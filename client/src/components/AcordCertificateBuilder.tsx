@@ -3,6 +3,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useKlutchSignoff } from "@/hooks/useKlutchSignoff";
+import { useAuth } from "@/_core/hooks/useAuth";
+import { useImpersonation } from "@/contexts/ImpersonationContext";
+import { ACORD_HANDLER_LOCKED_FIELDS, METROCARS_CERTIFICATE_DATE, normalizeAcordHandlerDefaults } from "@shared/acordHandlerDefaults";
 import { renderAcordCertificatePdf } from "@/lib/acordCertificatePdf";
 import type { AcordCertificateData } from "@shared/acordCertificate";
 import {
@@ -47,14 +50,18 @@ function Panel({ title, children }: { title: string; children: ReactNode }) {
 
 /** Client-only document preparation. No policy issuance, sending, shared save, or coverage determination. */
 export default function AcordCertificateBuilder({ initialDraft, initialPreset, initialState = "MD", lockedPreset, allowedPresets, onDraftChange, sampleMode = false }: AcordCertificateBuilderProps) {
+  const { user } = useAuth();
+  const { isImpersonating } = useImpersonation();
+  const canEditDefaults = user?.role === "admin" && !isImpersonating;
   const presetChoices = Object.entries(ACORD_PRESETS).filter(([key]) => lockedPreset
     ? key === lockedPreset : !allowedPresets || allowedPresets.includes(key as AcordPreset));
   const defaultPreset = initialPreset && (!allowedPresets || allowedPresets.includes(initialPreset))
     ? initialPreset : allowedPresets?.includes("klutch-fl-uber-black") ? "klutch-fl-uber-black" : allowedPresets?.[0];
   const enforcePreset = (value: AcordDraft) => {
     const requiredPreset = lockedPreset || (allowedPresets && !allowedPresets.includes(value.preset) ? defaultPreset : undefined);
-    return requiredPreset && value.preset !== requiredPreset
+    const prepared = requiredPreset && value.preset !== requiredPreset
       ? applyAcordPreset(value, requiredPreset, initialState) : value;
+    return normalizeAcordHandlerDefaults(prepared, { canEditDefaults, metroCertificateDate: METROCARS_CERTIFICATE_DATE });
   };
   const incomingDraft = () => enforcePreset(initialDraft == null && (lockedPreset || initialPreset)
     ? applyAcordPreset(emptyAcordDraft(today()), (lockedPreset || initialPreset)!, initialState)
@@ -72,7 +79,7 @@ export default function AcordCertificateBuilder({ initialDraft, initialPreset, i
   const mounted = useRef(true);
   const sourceFingerprint = fingerprint(initialDraft);
   const lastIncoming = useRef(sourceFingerprint);
-  const presetPolicyKey = fingerprint([lockedPreset, allowedPresets, initialState]);
+  const presetPolicyKey = fingerprint([lockedPreset, allowedPresets, initialState, canEditDefaults, user?.id, isImpersonating, METROCARS_CERTIFICATE_DATE]);
   const lastPresetPolicyKey = useRef(presetPolicyKey);
   const lastEmitted = useRef("");
   const callbackRef = useRef(onDraftChange);
@@ -164,7 +171,7 @@ export default function AcordCertificateBuilder({ initialDraft, initialPreset, i
     busyRef.current = true;
     setBusy(true); setError(""); setPendingAction(null);
     const requestEpoch = epoch.current;
-    const snapshot = draft;
+    const snapshot = enforcePreset(draft);
     const checks = consent;
     try {
       if (!isDraft && missing.length) throw new Error("Complete every listed requirement and reconfirm before preparing a final PDF.");
@@ -207,7 +214,7 @@ export default function AcordCertificateBuilder({ initialDraft, initialPreset, i
         subrogationWaived: snapshot.subrogationWaived && Boolean(snapshot.endorsementReference.trim()),
         endorsementNotes: snapshot.endorsementReference,
         vehicle: [snapshot.vehicleYear, snapshot.vehicleMake, snapshot.vehicleModel].filter(Boolean).join(" "), vin: snapshot.vin.toUpperCase(),
-        description: [acordOperatorDescription(snapshot), snapshot.plate ? `Plate: ${snapshot.plate}` : "", snapshot.preset === "metrocars-minimum" ? "MetroCars self-insured auto liability; not a policy issued by an insurance carrier. Subject to the self-insurance authorization and applicable agreement." : "", snapshot.description, snapshot.coverageReference ? `Policy / self-insurance source: ${snapshot.coverageReference}` : ""].filter(Boolean).join("\n"),
+        description: [acordOperatorDescription(snapshot), snapshot.plate ? `Plate: ${snapshot.plate}` : "", snapshot.description, snapshot.preset !== "metrocars-minimum" && snapshot.coverageReference ? `Policy / self-insurance source: ${snapshot.coverageReference}` : ""].filter(Boolean).join("\n"),
         holderLines: [snapshot.holderName, ...lines(snapshot.holderAddress)].filter(Boolean),
         representativeName, representativeTitle,
       };
@@ -236,20 +243,28 @@ export default function AcordCertificateBuilder({ initialDraft, initialPreset, i
     else void renderPdf(action, action === "preview");
   }
   function clear() {
-    const blank = emptyAcordDraft();
-    for (const key of Object.keys(blank) as (keyof AcordDraft)[]) {
-      if (typeof blank[key] === "string" && key !== "preset" && key !== "state") {
-        (blank as unknown as Record<string, unknown>)[key] = "";
-      }
-    }
-    blank.preset = lockedPreset || draft.preset;
-    blank.state = lockedPreset ? lockedPreset === "klutch-fl-uber-black" ? "FL" : initialState : draft.state;
-    replace(blank);
+    replace(applyAcordPreset(emptyAcordDraft(today()), lockedPreset || draft.preset, lockedPreset ? initialState : draft.state));
+  }
+  const isMetroCars = draft.preset === "metrocars-minimum";
+  function isLocked(key: keyof AcordDraft) {
+    return (!canEditDefaults && ACORD_HANDLER_LOCKED_FIELDS.includes(key))
+      || (isMetroCars && ["policyNumber", "revisionNumber", "issueDate", "effectiveDate", "expirationDate", "description", "coverageReference"].includes(key));
+  }
+  function isRequired(key: keyof AcordDraft) {
+    return ["namedOperator", "operatorAddress", "vehicleYear", "vehicleMake", "vehicleModel", "vin"].includes(key)
+      || (isMetroCars && key === "plate")
+      || (!isMetroCars && ["holderName", "holderAddress"].includes(key));
   }
   function field(key: keyof AcordDraft, label: string, multiline = false, type = "text") {
     const id = `acord-${key}`;
-    const common = { id, name: key, value: String(draft[key]), autoComplete: "off", onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => update(key, event.target.value as never) };
-    return <div key={key} className={`space-y-1 ${multiline ? "sm:col-span-2" : ""}`}><label htmlFor={id} className="text-xs font-medium">{label}</label>{multiline ? <Textarea {...common} rows={3} className="resize-y text-sm" /> : <Input {...common} type={type} className="h-9 text-sm" />}</div>;
+    const locked = isLocked(key);
+    const required = isRequired(key);
+    const common = { id, name: key, value: String(draft[key]), autoComplete: "off", readOnly: locked, required, "aria-required": required,
+      "aria-describedby": isMetroCars && ["namedOperator", "operatorAddress"].includes(key) ? "acord-member-help" : undefined,
+      placeholder: isMetroCars && key === "revisionNumber" ? "Not applicable — no revision" : undefined,
+      onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => { if (!locked) update(key, event.target.value as never); } };
+    const classes = `text-sm ${locked ? "bg-muted text-muted-foreground cursor-default" : ""}`;
+    return <div key={key} className={`space-y-1 ${multiline ? "sm:col-span-2" : ""}`}><label htmlFor={id} className="text-xs font-medium">{label}{required && <span className="ml-1.5 text-[10px] font-semibold text-destructive">Required</span>}</label>{multiline ? <Textarea {...common} rows={3} className={`resize-y ${classes}`} /> : <Input {...common} type={type} className={`h-9 ${classes}`} />}</div>;
   }
   function confirmation(key: keyof Consent, label: string) {
     return <label key={key} className="flex items-start gap-2 text-xs leading-5"><input id={`acord-confirm-${key}`} type="checkbox" className="mt-1 shrink-0 accent-primary" checked={consent[key]} onChange={event => { invalidateOutput(); setConsent(previous => ({ ...previous, [key]: event.target.checked })); }} />{label}</label>;
@@ -270,33 +285,41 @@ export default function AcordCertificateBuilder({ initialDraft, initialPreset, i
 
     <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
       <div className="space-y-4">
+        {isMetroCars && <section aria-labelledby="acord-member-title" className="rounded-lg border-2 border-primary/30 bg-primary/5 p-4 text-foreground">
+          <h3 id="acord-member-title" className="text-sm font-semibold">Member details · Required</h3>
+          <p id="acord-member-help" className="mt-1 text-xs leading-5">Enter the member’s full name and full mailing address—not MetroCars’ company address. Both must appear on this certificate.</p>
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">{field("namedOperator", "Named operator · Member’s full name")}{field("operatorAddress", "Operator address · Member’s mailing address", true)}</div>
+        </section>}
         <Panel title="Producer & named insured"><div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {field("producerName", "Producer / organization")}{field("contactName", "Producer contact")}{field("producerAddress", "Producer address", true)}
           {field("phone", "Phone")}{field("fax", "Fax")}{field("email", "Email", false, "email")}{field("insuredOrganization", "Named insured organization")}
-          {field("insuredOrganizationAddress", "Named insured organization address", true)}{field("namedOperator", "Named operator")}{field("operatorAddress", "Operator address", true)}
-        </div></Panel>
+          {field("insuredOrganizationAddress", "Named insured organization address", true)}{!isMetroCars && <>{field("namedOperator", "Named operator")}{field("operatorAddress", "Operator address", true)}</>}
+        </div><p className="mt-3 text-xs leading-5 text-muted-foreground">Please leave producer contact as Jasmine Lane Acosta when possible; your own name is also permitted. {canEditDefaults ? "Standard company and limit fields can be edited in Admin View." : "Company information and state-based limits are locked for handlers."}</p></Panel>
         <Panel title="Policy / self-insurance record"><div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {field("policyNumber", draft.preset === "metrocars-minimum" ? "Self-insurance certificate / record number" : "Policy number")}{field("certificateNumber", "Certificate ID")}{field("revisionNumber", "Revision ID")}
           {field("issueDate", "Certificate date", false, "date")}{field("effectiveDate", "Effective date", false, "date")}{field("expirationDate", "Expiration date", false, "date")}
           {field("coverageReference", "Actual policy / self-insurance source reference", true)}
-        </div><p className="mt-3 text-xs leading-5 text-muted-foreground">Enter a traceable issued-policy, declarations / endorsement, or self-insurance authorization reference. Preset source links alone are not evidence of actual coverage.</p></Panel>
-        <Panel title="Vehicle & certificate holder"><div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {field("vehicleYear", "Vehicle year")}{field("vehicleMake", "Vehicle make")}{field("vehicleModel", "Vehicle model")}{field("vin", "VIN (17 characters)")}{field("plate", "License plate")}{field("holderName", "Certificate holder")}{field("holderAddress", "Certificate holder address", true)}
+        </div>{isMetroCars && <p id="acord-shared-date-status" role="status" className="mt-3 text-xs font-medium">{METROCARS_CERTIFICATE_DATE ? "The certificate date and term are shared across all MetroCars certificates. Expiration is at 12:00 a.m.; no revision ID applies." : "The shared MetroCars certificate date is awaiting confirmation. It is not today’s date; draft preview remains available."}</p>}<p className="mt-3 text-xs leading-5 text-muted-foreground">{isMetroCars ? "The shared self-insurance record is S0137. These dates come from the confirmed certificate—not the member’s rental. Renewal will not extend this term until the renewed certificate dates are confirmed and updated." : "Enter a traceable issued-policy, declarations / endorsement, or self-insurance authorization reference. Preset source links alone are not evidence of actual coverage."}</p></Panel>
+        <Panel title={isMetroCars ? "Vehicle details · Required" : "Vehicle details"}><div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {field("vehicleYear", "Vehicle year")}{field("vehicleMake", "Vehicle make")}{field("vehicleModel", "Vehicle model")}{field("vin", "VIN (17 characters)")}{field("plate", "License plate")}
+        </div></Panel>
+        <Panel title={isMetroCars ? "Certificate holder · Optional" : "Certificate holder"}><div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {field("holderName", "Certificate holder")}{field("holderAddress", "Certificate holder address", true)}
         </div></Panel>
       </div>
       <div className="space-y-4">
         <Panel title="Actual liability limits & covered-auto scope">
-          <div className="space-y-1"><label htmlFor="acord-limitBasis" className="text-xs font-medium">Verified limit format</label><select id="acord-limitBasis" className={inputClass} value={draft.limitBasis} onChange={event => update("limitBasis", event.target.value as AcordDraft["limitBasis"])}><option value="">Select actual policy format…</option><option value="csl">{draft.preset === "klutch-fl-uber-black" ? "Combined single limit (Uber reference $300,000)" : "Combined single limit"}</option><option value="split">{draft.preset === "klutch-fl-uber-black" ? "Split limits (Uber reference $125k / $250k / $50k)" : "Split limits"}</option><option value="both">Both — only if actual policy documentation confirms both</option></select></div>
+          <div className="space-y-1"><label htmlFor="acord-limitBasis" className="text-xs font-medium">Verified limit format</label><select id="acord-limitBasis" className={`${inputClass} ${!canEditDefaults ? "bg-muted text-muted-foreground" : ""}`} value={draft.limitBasis} disabled={!canEditDefaults} onChange={event => { if (canEditDefaults) update("limitBasis", event.target.value as AcordDraft["limitBasis"]); }}><option value="">Select actual policy format…</option><option value="csl">{draft.preset === "klutch-fl-uber-black" ? "Combined single limit (Uber reference $300,000)" : "Combined single limit"}</option><option value="split">{draft.preset === "klutch-fl-uber-black" ? "Split limits (Uber reference $125k / $250k / $50k)" : "Split limits"}</option><option value="both">Both — only if actual policy documentation confirms both</option></select></div>
           <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">{(draft.limitBasis === "csl" || draft.limitBasis === "both") && field("combinedSingleLimit", "Combined single limit (USD)")}{(draft.limitBasis === "split" || draft.limitBasis === "both") && <>{field("biPerson", "BI per person (USD)")}{field("biAccident", "BI per accident (USD)")}{field("propertyDamage", "Property damage (USD)")}</>}</div>
           {draft.limitBasis === "both" && <div className="mt-3 rounded-md border border-border p-3">{confirmation("both", "I verified that the actual policy documentation expressly provides both CSL and split limits; this is not a preset assumption.")}</div>}
           {draft.limitBasis === "csl" && <div className="mt-3 rounded-md border border-border p-3">{confirmation("csl", "I verified the actual policy documentation expressly states this combined single limit. It is not calculated from separate BI and PD limits.")}</div>}
-          <fieldset className="mt-4 space-y-2"><legend className="mb-2 text-xs font-medium">Covered autos — select only the actual record's scope</legend>{scopes.map(([value, label]) => <label key={value} className="flex items-center gap-2 text-xs"><input type="checkbox" checked={draft.autoScopes.includes(value)} onChange={event => update("autoScopes", event.target.checked ? value === "any" ? ["any"] : [...draft.autoScopes.filter(scope => scope !== "any"), value] : draft.autoScopes.filter(scope => scope !== value))} />{label}</label>)}</fieldset>
+          <fieldset className="mt-4 space-y-2" disabled={!canEditDefaults}><legend className="mb-2 text-xs font-medium">Covered autos — select only the actual record's scope</legend>{scopes.map(([value, label]) => <label key={value} className={`flex items-center gap-2 text-xs ${!canEditDefaults ? "text-muted-foreground" : ""}`}><input type="checkbox" checked={draft.autoScopes.includes(value)} onChange={event => { if (canEditDefaults) update("autoScopes", event.target.checked ? value === "any" ? ["any"] : [...draft.autoScopes.filter(scope => scope !== "any"), value] : draft.autoScopes.filter(scope => scope !== value)); }} />{label}</label>)}</fieldset>
           <p className="mt-3 text-xs leading-5 text-muted-foreground">Scheduled means listed on the actual coverage schedule, not that this COI must list every auto. Non-owned is a distinct scope, not an unlisted vehicle; it excludes autos the insured owns, leases, hires, rents or borrows. Owned or Any auto may be broader only if the source supports it. Verify every selection against the issued policy or, for MetroCars, the self-insurance authorization; Scheduled is only a preset starting point.</p>
         </Panel>
         <Panel title="Endorsement status & manual coverage notes">
           <div className="space-y-2"><label className="flex items-center gap-2 text-xs"><input id="acord-additionalInsured" type="checkbox" checked={draft.additionalInsured} onChange={event => update("additionalInsured", event.target.checked)} />Additional-insured status explicitly supported by actual provision</label><label className="flex items-center gap-2 text-xs"><input id="acord-subrogationWaived" type="checkbox" checked={draft.subrogationWaived} onChange={event => update("subrogationWaived", event.target.checked)} />Subrogation waiver explicitly supported by actual provision</label></div>
-          <div className="mt-3 grid gap-3">{field("endorsementReference", "Actual provision / endorsement reference", true)}{field("description", "Description / manual UM, PIP or other coverage notes", true)}</div>
-          <p className="mt-3 text-xs leading-5 text-muted-foreground">Additional-insured and waiver boxes start unchecked; a request or certificate cannot create an endorsement. UM, PIP, physical damage and other coverages are not filled or certified automatically. Enter only verified facts, with references, in the description.</p>
+          <div className="mt-3 grid gap-3">{field("endorsementReference", "Actual provision / endorsement reference", true)}{field("description", isMetroCars ? "Standard state-based description" : "Description / manual UM, PIP or other coverage notes", true)}</div>
+          <p className="mt-3 text-xs leading-5 text-muted-foreground">{isMetroCars ? "The standard description follows the selected state. The member’s name/address and vehicle details are included automatically in the PDF. No extra coverage or endorsement is inferred; any additional-insured or waiver status still requires an actual provision." : "Additional-insured and waiver boxes start unchecked; a request or certificate cannot create an endorsement. UM, PIP, physical damage and other coverages are not filled or certified automatically. Enter only verified facts, with references, in the description."}</p>
         </Panel>
         <Panel title="Authorized representative">
           {draft.preset === "metrocars-minimum" ? <><div className="grid grid-cols-1 gap-3 sm:grid-cols-2">{field("metrocarsRepresentative", "MetroCars representative name")}{field("metrocarsRepresentativeTitle", "MetroCars representative title")}</div><p className="mt-2 text-xs leading-5 text-muted-foreground">Enter the expressly authorized MetroCars representative. Your login is not used to fill these fields.</p></> : <><div className="grid grid-cols-1 gap-3 sm:grid-cols-2"><div><label htmlFor="acord-klutch-name" className="text-xs font-medium">Approved Klutch representative</label><Input id="acord-klutch-name" value={signoff.signoff?.name ?? ""} readOnly className="mt-1 h-9 bg-muted text-sm" /></div><div><label htmlFor="acord-klutch-title" className="text-xs font-medium">Approved title</label><Input id="acord-klutch-title" value={signoff.signoff?.title ?? ""} readOnly className="mt-1 h-9 bg-muted text-sm" /></div></div><p className="mt-2 text-xs leading-5 text-muted-foreground">Read-only canonical sign-off; freshly checked before every PDF, including drafts. This text is not a digital signature.</p>{!signoff.ready && <p className="mt-2 text-xs" role="status">The approved Klutch sign-off is unavailable or refreshing. Reload it before preparing a PDF.</p>}<Button type="button" variant="outline" size="sm" className="mt-2" disabled={busy} onClick={() => { invalidate(); void signoff.refetch().catch(() => setError("Could not reload the approved Klutch sign-off. Please retry.")); }}>Reload approved sign-off</Button></>}

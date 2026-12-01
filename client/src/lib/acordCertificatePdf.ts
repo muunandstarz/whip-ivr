@@ -289,7 +289,7 @@ function draftDetails(input: AcordCertificateData, supplied: string[] | undefine
     ["Policy number", !!plain(input.policyNumber)], ["Policy effective date", !!plain(input.effectiveDate)],
     ["Policy expiration date", !!plain(input.expirationDate)], ["Certificate issue date", !!plain(input.issueDate)],
     ["Auto coverage categories", input.autoScopes.length > 0],
-    ["Certificate holder and address", lines(input.holderLines).length >= 2],
+    ["Certificate holder and address", input.selfInsured === true || lines(input.holderLines).length >= 2],
     ["Authorized representative", !!plain(input.authorizedRepresentative || input.representativeName)],
   ];
   if (input.limitBasis !== "split") required.push(["Combined single limit", !!plain(input.combinedSingleLimit)]);

@@ -8,6 +8,9 @@ import {
   createAcordCertificatePdf, renderAcordCertificatePdf, type AcordCertificateData,
 } from "./acordCertificatePdf";
 
+import { ACORD_STATES } from "@shared/acordPresets";
+import { METROCARS_CERTIFICATE_DATE, METROCARS_EFFECTIVE_DATE, METROCARS_EXPIRATION_DATE, METROCARS_RECORD_ID, metrocarsStandardDescription } from "@shared/acordHandlerDefaults";
+
 const FICTIONAL: AcordCertificateData = {
   issueDate: "2026-11-19", producerName: "Example Coverage Agency (FICTIONAL)",
   producerAddressLines: ["100 Example Street", "Example City, MD 20000"],
@@ -180,6 +183,15 @@ describe("ACORD 25 exact-template local renderer", () => {
     expect(textStrings(doc).filter(value => value === "DRAFT INCOMPLETE")).toHaveLength(doc.getPageCount());
   });
 
+  it("keeps self-insured holders optional in drafts while retaining commercial-holder requirements", async () => {
+    const optional = await render({ ...FICTIONAL, selfInsured: true, holderLines: [] }, { draft: true });
+    const text = textStrings(await PDFDocument.load(optional.bytes)).join("\n");
+    expect(text).not.toContain("- Certificate holder and address");
+    expect(text).toContain("DRAFT INCOMPLETE");
+    const commercial = await render({ ...FICTIONAL, selfInsured: false, holderLines: [] }, { draft: true });
+    expect(textStrings(await PDFDocument.load(commercial.bytes)).join("\n")).toContain("- Certificate holder and address");
+  });
+
   it("does not invent or require an insurer NAIC for explicitly documented self-insurance", async () => {
     const result = await render({ ...FICTIONAL, insurerName: "Example Leasing Corp. — Self-insured", selfInsured: true, naic: "" }, { draft: true });
     const doc = await PDFDocument.load(result.bytes);
@@ -261,6 +273,24 @@ describe("ACORD 25 exact-template local renderer", () => {
 // This never downloads customer PDFs and is not a dependency for portable CI tests.
 const actualFixture = process.env.ACORD_TEMPLATE_FIXTURE;
 describe.skipIf(!actualFixture)("actual supplied ACORD 25 blank integration", () => {
+  it.each(ACORD_STATES)("keeps ordinary MetroCars %s certificates one page with member, vehicle, record and midnight expiration", async state => {
+    const result = await renderAcordCertificatePdf({
+      ...FICTIONAL, issueDate: METROCARS_CERTIFICATE_DATE,
+      producerName: "Whip Claims Management", producerAddressLines: ["14670 Southlawn Ln", "Rockville, MD 20850"],
+      contactName: "Jasmine Lane Acosta", insuredLines: ["Metrocars Leasing Corp.", "P.O. Box 10622", "Rockville, MD 20850", "Named operator: FICTIONAL TEST MEMBER"],
+      insurerName: "MetroCars — Self-insured (not an insurance carrier)", selfInsured: true, naic: "", certificateNumber: "", revisionNumber: "",
+      policyNumber: METROCARS_RECORD_ID, effectiveDate: METROCARS_EFFECTIVE_DATE, expirationDate: METROCARS_EXPIRATION_DATE,
+      limitBasis: "split", vehicle: "2026 Toyota Camry", vin: "1HGCM82633A000001", holderLines: [],
+      description: `Driver: FICTIONAL TEST MEMBER; 100 Example Avenue, Rockville, MD 20850\nPlate: TEST123\n${metrocarsStandardDescription(state)}`,
+      authorizedRepresentative: "FICTIONAL AUTHORIZED REPRESENTATIVE\nSYNTHETIC TEST TITLE",
+    }, { templateBytes: readFileSync(actualFixture!), draft: false, sample: true });
+    const text = textStrings(await PDFDocument.load(result.bytes)).join("\n").replace(/\s+/g, " ");
+    expect(result.pageCount).toBe(1);
+    expect(result.warnings).toEqual([]);
+    for (const value of ["02/01/2026", "01/31/2027", "12:00 a.m.", "S0137", `(${state})`, "FICTIONAL TEST MEMBER", "100 Example Avenue", "1HGCM82633A000001", "TEST123", "not a carrier-issued policy"])
+      expect(text).toContain(value);
+  });
+
   it("preserves the exact original form content and flattens fictional facts", async () => {
     const bytes = readFileSync(actualFixture!);
     const before = await PDFDocument.load(bytes);

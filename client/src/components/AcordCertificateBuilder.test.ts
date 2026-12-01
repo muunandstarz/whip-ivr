@@ -6,7 +6,14 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { applyAcordPreset, emptyAcordDraft, type AcordDraft } from "@shared/acordPresets";
 
-const mocks = vi.hoisted(() => ({ pdf: vi.fn(), fresh: vi.fn(), refetch: vi.fn(), hook: vi.fn(), ready: true, revision: 7, identityKey: "staff" }));
+const mocks = vi.hoisted(() => ({ pdf: vi.fn(), fresh: vi.fn(), refetch: vi.fn(), hook: vi.fn(), ready: true, revision: 7, identityKey: "staff", user: { id: 1, role: "admin" }, isImpersonating: false, metroDate: "2026-02-01" }));
+vi.mock("@/_core/hooks/useAuth", () => ({ useAuth: () => ({ user: mocks.user }) }));
+vi.mock("@/contexts/ImpersonationContext", () => ({ useImpersonation: () => ({ isImpersonating: mocks.isImpersonating }) }));
+// Use the confirmed date by default; allow a missing-configuration simulation.
+vi.mock("@shared/acordHandlerDefaults", async importOriginal => {
+  const actual = await importOriginal<typeof import("@shared/acordHandlerDefaults")>();
+  return { ...actual, get METROCARS_CERTIFICATE_DATE() { return mocks.metroDate; } };
+});
 vi.mock("@/lib/acordCertificatePdf", () => ({ renderAcordCertificatePdf: mocks.pdf }));
 vi.mock("@/hooks/useKlutchSignoff", () => ({ useKlutchSignoff: (enabled: boolean) => {
   mocks.hook(enabled);
@@ -38,6 +45,7 @@ function complete(preset: AcordDraft["preset"] = "klutch-minimum"): AcordDraft {
     namedOperator: "TEST OPERATOR", operatorAddress: "TEST ADDRESS", policyNumber: "TEST-POLICY",
     certificateNumber: "TEST-CERT", holderName: "TEST HOLDER", holderAddress: "TEST ADDRESS",
     vehicleYear: "2026", vehicleMake: "TEST", vehicleModel: "MODEL", vin: "1HGCM82633A000001",
+    plate: "TEST-PLATE",
     coverageReference: "TEST ACTUAL RECORD", metrocarsRepresentative: "TEST METRO AUTHORITY", metrocarsRepresentativeTitle: "TEST TITLE" };
 }
 async function mount(initialDraft?: unknown, sampleMode = false) {
@@ -65,6 +73,7 @@ beforeEach(() => {
   });
   for (const mock of [mocks.pdf, mocks.fresh, mocks.refetch, mocks.hook, saved]) mock.mockReset();
   mocks.ready = true; mocks.revision = 7; mocks.identityKey = "staff";
+  mocks.user = { id: 1, role: "admin" }; mocks.isImpersonating = false; mocks.metroDate = "2026-02-01";
   mocks.fresh.mockImplementation(async () => ({ name: "Approved Representative", title: "Approved Title", revision: mocks.revision }));
   mocks.refetch.mockResolvedValue({});
   mocks.pdf.mockResolvedValue({ bytes: new Uint8Array([37, 80, 68, 70]), warnings: [], filename: "unused.pdf", pageCount: 1 });
@@ -120,9 +129,9 @@ describe("ACORD certificate builder", () => {
     expect(container.querySelector<HTMLSelectElement>("#acord-state")?.value).toBe("MD");
     expect(input("contactName").value).toBe("Jasmine Lane Acosta");
     expect(input("metrocarsRepresentative").value).toBe("");
-    expect(input("description").value).toBe("");
-    expect(input("coverageReference").value).toBe("");
-    expect(container.textContent).toContain("UM, PIP, physical damage and other coverages are not filled or certified automatically");
+    expect(input("description").value).toContain("MD");
+    expect(input("coverageReference").value).toContain("S0137");
+    expect(container.textContent).toContain("No extra coverage or endorsement is inferred");
     await draftPreview();
     const data = mocks.pdf.mock.calls[0][0];
     expect(data.description).toContain("MetroCars self-insured auto liability");
@@ -224,8 +233,8 @@ describe("ACORD certificate builder", () => {
     await click(button("Clear certificate"));
     expect(preset.value).toBe("metrocars-minimum");
     expect(container.querySelector<HTMLSelectElement>("#acord-state")?.value).toBe("MD");
-    expect(input("policyNumber").value).toBe("");
-    expect(input("description").value).toBe("");
+    expect(input("policyNumber").value).toBe("S0137");
+    expect(input("description").value).toContain("MD");
     await draftPreview();
     expect(mocks.pdf.mock.calls[0][0].description).not.toMatch(/\bPIP\b|personal injury protection/i);
     expect(mocks.pdf.mock.calls[0][0].naic).toBeUndefined();
@@ -238,7 +247,8 @@ describe("ACORD certificate builder", () => {
     expect(description.split("\n")[0]).toBe("Driver: Synthetic Example Driver; 100 Example Avenue, Suite 2, Rockville, MD 20850");
     expect(description.match(/Synthetic Example Driver/g)).toHaveLength(1);
     expect(description.match(/100 Example Avenue/g)).toHaveLength(1);
-    expect(description).toContain("Verified manual note");
+    if (preset === "metrocars-minimum") expect(description).toContain("S0137");
+    else expect(description).toContain("Verified manual note");
     expect(description).not.toMatch(/Named operator address|demonstration only|No insurance or Uber approval represented/i);
     expect(description.includes("self-insured auto liability")).toBe(preset === "metrocars-minimum");
   });
@@ -393,7 +403,8 @@ describe("ACORD certificate builder", () => {
     expect(container.querySelector("iframe")).toBeNull();
     await click(button("Clear certificate"));
     expect(input("namedOperator").value).toBe("");
-    expect(input("producerName").value).toBe("");
+    expect(input("producerName").value).toBe("Whip Claims Management");
+    expect(input("contactName").value).toBe("Jasmine Lane Acosta");
     expect(input("effectiveDate").value).toBe("");
     expect(input("coverageReference").value).toBe("");
     expect(saved.mock.calls.at(-1)?.[0].namedOperator).toBe("");
@@ -475,5 +486,134 @@ describe("ACORD certificate builder", () => {
     expect(data.description).not.toContain(data.vehicle);
     expect(data.description).not.toContain("TEST ENDORSEMENT");
     expect(data.endorsementNotes).toBe("TEST ENDORSEMENT");
+  });
+});
+
+describe("handler-safe ACORD defaults and MetroCars required details", () => {
+  it.each(["klutch-fl-uber-black", "klutch-minimum", "metrocars-minimum"] as const)("locks prefilled company and limit fields but permits producer contact for %s", async preset => {
+    mocks.user = { id: 2, role: "user" };
+    await mount({ ...complete(preset), producerName: "FORGED PRODUCER", insuredOrganization: "FORGED ORGANIZATION", biPerson: "1", propertyDamage: "2", autoScopes: ["any"] });
+    for (const key of ["producerName", "producerAddress", "phone", "fax", "email", "insuredOrganization", "insuredOrganizationAddress", "biPerson", "biAccident", "propertyDamage"]) {
+      expect(input(key).readOnly, key).toBe(true);
+      expect(input(key).className, key).toContain("bg-muted");
+    }
+    expect(container.querySelector<HTMLSelectElement>("#acord-limitBasis")?.disabled).toBe(true);
+    expect(container.querySelector<HTMLFieldSetElement>("fieldset")?.disabled).toBe(true);
+    expect(input("producerName").value).toBe("Whip Claims Management");
+    expect(input("insuredOrganization").value).not.toBe("FORGED ORGANIZATION");
+    expect(input("biPerson").value).not.toBe("1");
+    expect(saved.mock.calls.at(-1)?.[0].autoScopes).toEqual(["scheduled"]);
+    await change("producerName", "DOM CHANGE");
+    expect(saved.mock.calls.at(-1)?.[0].producerName).toBe("Whip Claims Management");
+    expect(input("contactName").readOnly).toBe(false);
+    await change("contactName", "Fictional Handler Contact");
+    await draftPreview();
+    expect(mocks.pdf.mock.calls[0][0].contactName).toBe("Fictional Handler Contact");
+    expect(mocks.pdf.mock.calls[0][0].producerName).toBe("Whip Claims Management");
+  });
+  it("preserves native admin edits but revokes them and any prepared output on entry to handler preview", async () => {
+    const draft = { ...complete(), producerName: "ADMIN PRODUCER", biPerson: "123456", biAccident: "234567" };
+    await mount(draft); await confirmAll(); await click(button("Download final PDF"));
+    expect(input("producerName").readOnly).toBe(false);
+    expect(input("biPerson").value).toBe("123456");
+    mocks.isImpersonating = true;
+    await mount(draft);
+    expect(input("producerName").readOnly).toBe(true);
+    expect(input("producerName").value).toBe("Whip Claims Management");
+    expect(input("biPerson").value).toBe("30000");
+    expect(input("contactName").value).toBe("TEST PRODUCER CONTACT");
+    expect(checkbox("source").checked).toBe(false);
+    expect(container.querySelector("iframe")).toBeNull();
+    mocks.isImpersonating = false;
+    await mount(draft);
+    expect(input("producerName").readOnly).toBe(false);
+    expect(checkbox("source").checked).toBe(false);
+  });
+  it("highlights the MetroCars member section and requires every vehicle field while the holder remains optional", async () => {
+    mocks.user = { id: 2, role: "user" };
+    await mount({ ...complete("metrocars-minimum"), holderName: "", holderAddress: "" });
+    expect(container.querySelector("#acord-member-title")?.textContent).toContain("Required");
+    expect(container.querySelector("#acord-member-help")?.textContent).toContain("member’s full name and full mailing address");
+    for (const key of ["namedOperator", "operatorAddress", "vehicleYear", "vehicleMake", "vehicleModel", "vin", "plate"]) {
+      expect(input(key).required, key).toBe(true);
+      expect(input(key).getAttribute("aria-required"), key).toBe("true");
+      expect(input(key).readOnly, key).toBe(false);
+    }
+    for (const key of ["holderName", "holderAddress"]) {
+      expect(input(key).required).toBe(false);
+      expect(input(key).readOnly).toBe(false);
+    }
+    await confirmAll(); await click(button("Download final PDF"));
+    expect(mocks.pdf.mock.calls[0][1].draft).toBe(false);
+    expect(mocks.pdf.mock.calls[0][0].holderLines).toEqual([]);
+    await change("plate", ""); await confirmAll(); await click(button("Download final PDF"));
+    expect(mocks.pdf).toHaveBeenCalledOnce();
+    expect(container.querySelector('[role="dialog"]')?.textContent).toContain("plate");
+    await click(button("Return to editing"));
+    await change("namedOperator", ""); await change("operatorAddress", "");
+    await click(button("Download final PDF"));
+    expect(container.querySelector('[role="dialog"]')?.textContent).toContain("Named operator");
+    expect(container.querySelector('[role="dialog"]')?.textContent).toContain("Operator address");
+  });
+  it("uses fixed S0137, no revision, and the shared date in UI, restored drafts and renderer inputs", async () => {
+    await mount({ ...complete("metrocars-minimum"), policyNumber: "FORGED", revisionNumber: "FORGED REVISION", issueDate: "1999-01-01", description: "FORGED NOTE", coverageReference: "FORGED SOURCE" });
+    expect(input("policyNumber").value).toBe("S0137");
+    expect(input("revisionNumber").value).toBe("");
+    expect(input("issueDate").value).toBe("2026-02-01");
+    expect(input("effectiveDate").value).toBe("2026-02-01");
+    expect(input("expirationDate").value).toBe("2027-01-31");
+    for (const key of ["policyNumber", "revisionNumber", "issueDate", "effectiveDate", "expirationDate", "description", "coverageReference"]) expect(input(key).readOnly, key).toBe(true);
+    await draftPreview();
+    const data = mocks.pdf.mock.calls[0][0];
+    expect(data.policyNumber).toBe("S0137");
+    expect(data.revisionNumber).toBe("");
+    expect(data.issueDate).toBe("2026-02-01");
+    expect(data.effectiveDate).toBe("2026-02-01");
+    expect(data.expirationDate).toBe("2027-01-31");
+    expect(data.description).toContain("01/31/2027 at 12:00 a.m.");
+    expect(data.description).toContain("S0137");
+    expect(data.description).not.toContain("FORGED");
+  });
+  it("recalculates the locked state-based limits and description without losing member or vehicle facts", async () => {
+    mocks.user = { id: 2, role: "user" };
+    await mount(complete("metrocars-minimum"));
+    await change("state", "VA");
+    expect(input("biPerson").value).toBe("50000");
+    expect(input("biAccident").value).toBe("100000");
+    expect(input("propertyDamage").value).toBe("25000");
+    expect(input("description").value).toContain("VA");
+    expect(input("description").value).not.toContain("Maryland");
+    expect(input("namedOperator").value).toBe("TEST OPERATOR");
+    expect(input("vin").value).toBe("1HGCM82633A000001");
+    expect(input("issueDate").value).toBe("2026-02-01");
+    await click(button("Clear certificate"));
+    expect(input("contactName").value).toBe("Jasmine Lane Acosta");
+    expect(input("policyNumber").value).toBe("S0137");
+    expect(input("producerName").value).toBe("Whip Claims Management");
+    expect(input("namedOperator").value).toBe("");
+    expect(input("vin").value).toBe("");
+  });
+  it("never substitutes today or a saved issue date when the shared date is pending, and still offers a draft", async () => {
+    mocks.metroDate = "";
+    await mount(complete("metrocars-minimum"));
+    expect(input("issueDate").value).toBe("");
+    expect(container.querySelector("#acord-shared-date-status")?.textContent).toContain("awaiting confirmation");
+    await confirmAll(); await click(button("Download final PDF"));
+    expect(mocks.pdf).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="dialog"]')?.textContent).toContain("Certificate date");
+    await click(button("Download watermarked draft"));
+    expect(mocks.pdf.mock.calls[0][0].issueDate).toBe("");
+    expect(mocks.pdf.mock.calls[0][1].draft).toBe(true);
+  });
+  it("discards a pending admin PDF when handler preview begins", async () => {
+    let finish!: (value: unknown) => void;
+    mocks.pdf.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    const draft = complete();
+    await mount(draft); await confirmAll(); await click(button("Download final PDF"));
+    mocks.isImpersonating = true; await mount(draft);
+    await act(async () => { finish({ bytes: new Uint8Array([1]), warnings: [], filename: "old.pdf", pageCount: 1 }); });
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+    expect(HTMLAnchorElement.prototype.click).not.toHaveBeenCalled();
+    expect(container.querySelector("iframe")).toBeNull();
   });
 });

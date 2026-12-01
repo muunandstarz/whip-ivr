@@ -11,7 +11,7 @@ function complete(preset: AcordDraft["preset"] = "klutch-minimum"): AcordDraft {
     namedOperator: "TEST OPERATOR", operatorAddress: "TEST ADDRESS", holderName: "TEST HOLDER", holderAddress: "TEST ADDRESS",
     policyNumber: "TEST RECORD", coverageReference: "TEST DECLARATIONS / AUTHORIZATION",
     effectiveDate: "2026-01-01", expirationDate: "2027-01-01", vehicleYear: "2026", vehicleMake: "TEST", vehicleModel: "MODEL",
-    vin: "1HGCM82633A000001", metrocarsRepresentative: "TEST AUTHORITY", metrocarsRepresentativeTitle: "TEST TITLE" };
+    vin: "1HGCM82633A000001", plate: "TEST PLATE", metrocarsRepresentative: "TEST AUTHORITY", metrocarsRepresentativeTitle: "TEST TITLE" };
 }
 
 describe("ACORD preset starting points", () => {

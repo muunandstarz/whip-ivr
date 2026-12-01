@@ -70,7 +70,10 @@ export function acordAmount(value:string):number|null {
 }
 export function validateAcordDraft(d:AcordDraft):string[] {
   const errors:string[]=[];
-  for(const [field,label] of [["producerName","Producer name"],["insuredOrganization","Named insured organization"],["insuredOrganizationAddress","Named insured address"],["namedOperator","Named operator"],["operatorAddress","Operator address"],["policyNumber","Policy / self-insurance certificate number"],["holderName","Certificate holder"],["holderAddress","Certificate holder address"],["coverageReference","Verified policy / self-insurance source reference"]] as const) if(!d[field].trim()) errors.push(label);
+  for(const [field,label] of [["producerName","Producer name"],["insuredOrganization","Named insured organization"],["insuredOrganizationAddress","Named insured address"],["namedOperator","Named operator"],["operatorAddress","Operator address"],["policyNumber","Policy / self-insurance certificate number"],["holderName","Certificate holder"],["holderAddress","Certificate holder address"],["coverageReference","Verified policy / self-insurance source reference"]] as const) {
+    if(d.preset==="metrocars-minimum" && (field==="holderName"||field==="holderAddress")) continue;
+    if(!d[field].trim()) errors.push(label);
+  }
   for(const [field,label] of [["issueDate","Certificate date"],["effectiveDate","Policy effective date"],["expirationDate","Policy expiration date"]] as const) if(!validAcordDate(d[field])) errors.push(`${label} (valid date required)`);
   if(validAcordDate(d.effectiveDate)&&validAcordDate(d.expirationDate)&&d.expirationDate<=d.effectiveDate) errors.push("Expiration must be after effective date");
   if(d.preset==="klutch-fl-uber-black") {
@@ -99,6 +102,7 @@ export function validateAcordDraft(d:AcordDraft):string[] {
   if(d.vin && !/^[A-HJ-NPR-Z0-9]{17}$/i.test(d.vin.trim())) errors.push("VIN (17 valid characters required)");
   if(!d.vin.trim()) errors.push("Vehicle VIN");
   if(!d.vehicleYear.trim()||!d.vehicleMake.trim()||!d.vehicleModel.trim()) errors.push("Vehicle year / make / model");
+  if(d.preset==="metrocars-minimum" && !d.plate.trim()) errors.push("Vehicle plate");
   if((d.additionalInsured||d.subrogationWaived)&&!d.endorsementReference.trim()) errors.push("Actual provision / endorsement reference for additional-insured or waiver status");
   if(d.preset==="metrocars-minimum" && (!d.metrocarsRepresentative.trim()||!d.metrocarsRepresentativeTitle.trim())) errors.push("MetroCars authorized representative name and title");
   return errors;
