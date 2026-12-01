@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react';
-import { CalendarDays, Link2, Megaphone, PartyPopper, Pencil, Save, Sparkles, X } from 'lucide-react';
+import { CalendarDays, ChevronDown, ChevronUp, Link2, Megaphone, PartyPopper, Save, Settings2, Sparkles, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '@/_core/hooks/useAuth';
 import { trpc } from '@/lib/trpc';
 import { useImpersonation } from '@/contexts/ImpersonationContext';
+import { safeDashboardUpdateHref, type TeamUpdate } from '@shared/teamUpdates';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -12,146 +13,151 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 
-const MONTHS = [
-  'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December',
-];
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const updateDate = (value: number) => new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'America/New_York' }).format(new Date(value));
 
-export default function DashboardAnnouncementCard() {
+/** Shared team briefing on both dashboards; editing is restricted to Settings. */
+export default function DashboardAnnouncementCard({ management = false }: { management?: boolean }) {
   const { user } = useAuth();
-  const isAdmin = user?.role === 'admin';
   const { impersonating, isImpersonating } = useImpersonation();
+  const canManage = user?.role === 'admin' && !isImpersonating;
   const previewInput = { previewHandlerId: impersonating?.id ?? null };
   const utils = trpc.useUtils();
-  const { data, isLoading } = trpc.announcements.getDashboardMessage.useQuery(previewInput, { staleTime: 60_000 });
-  const { data: birthdayData } = trpc.announcements.getBirthdayPreference.useQuery(previewInput, { staleTime: 60_000 });
-  const { data: announcements } = trpc.announcements.list.useQuery(undefined, { enabled: isAdmin && !isImpersonating, staleTime: 60_000 });
+  const { data, isLoading, error } = trpc.announcements.getDashboardMessage.useQuery(previewInput, {
+    enabled: !management || canManage, staleTime: 15_000, refetchInterval: 60_000, refetchOnWindowFocus: true,
+  });
+  const { data: birthdayData } = trpc.announcements.getBirthdayPreference.useQuery(previewInput, { enabled: !management, staleTime: 60_000 });
+  const { data: announcements } = trpc.announcements.list.useQuery(undefined, { enabled: management && canManage, staleTime: 15_000 });
+  const [editOpen, setEditOpen] = useState(false);
+  const [birthdayOpen, setBirthdayOpen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [title, setTitle] = useState('');
+  const [message, setMessage] = useState('');
+  const [kind, setKind] = useState<'feature' | 'message'>('feature');
+  const [actionLabel, setActionLabel] = useState('');
+  const [actionHref, setActionHref] = useState('');
+  const [month, setMonth] = useState(String(new Date().getMonth() + 1));
+  const [day, setDay] = useState(String(new Date().getDate()));
+  const [optedIn, setOptedIn] = useState(false);
+
+  const refresh = () => { void utils.announcements.getDashboardMessage.invalidate(); void utils.announcements.list.invalidate(); };
   const saveAnnouncement = trpc.announcements.save.useMutation({
     onSuccess: (result) => {
-      utils.announcements.getDashboardMessage.invalidate();
-      utils.announcements.list.invalidate();
-      toast.success(result.endsAt ? 'Feature announcement is live for 48 hours and stays in this week’s updates' : 'Dashboard message saved');
+      refresh();
+      toast.success(result.endsAt ? 'Team update published: 48-hour highlight and 30-day recap' : 'Dashboard message saved');
       setEditOpen(false);
     },
-    onError: (error) => toast.error(error.message),
+    onError: (cause) => toast.error(cause.message),
   });
   const archiveAnnouncement = trpc.announcements.archive.useMutation({
-    onSuccess: () => { utils.announcements.getDashboardMessage.invalidate(); utils.announcements.list.invalidate(); toast.success('Announcement archived'); },
-    onError: (error) => toast.error(error.message),
+    onSuccess: () => { refresh(); toast.success('Announcement archived'); },
+    onError: (cause) => toast.error(cause.message),
   });
   const saveBirthday = trpc.announcements.setBirthdayPreference.useMutation({
-    onSuccess: () => { utils.announcements.getBirthdayPreference.invalidate(); utils.announcements.getDashboardMessage.invalidate(); toast.success('Birthday preference saved'); setBirthdayOpen(false); },
-    onError: (error) => toast.error(error.message),
+    onSuccess: () => { void utils.announcements.getBirthdayPreference.invalidate(); void utils.announcements.getDashboardMessage.invalidate(); toast.success('Birthday preference saved'); setBirthdayOpen(false); },
+    onError: (cause) => toast.error(cause.message),
   });
 
   const birthday = birthdayData?.preference ?? null;
   const current = data?.announcement ?? null;
   const fallback = data?.fallback ?? { title: 'Good morning, team', message: 'Start with the facts, document the decision, and keep the next step clear.' };
-  const visible = current ?? fallback;
-  const [editOpen, setEditOpen] = useState(false);
-  const [birthdayOpen, setBirthdayOpen] = useState(false);
-  const [title, setTitle] = useState('');
-  const [message, setMessage] = useState('');
-  const [kind, setKind] = useState<'feature' | 'message'>('message');
-  const [actionLabel, setActionLabel] = useState('');
-  const [actionHref, setActionHref] = useState('');
-  const [month, setMonth] = useState(String(birthday?.birthMonth ?? new Date().getMonth() + 1));
-  const [day, setDay] = useState(String(birthday?.birthDay ?? new Date().getDate()));
-  const [optedIn, setOptedIn] = useState(Boolean(birthday?.isOptedIn));
-
-  const birthdayNames = useMemo(() => data?.birthdayNames ?? [], [data?.birthdayNames]);
-  const upcomingBirthdays = useMemo(() => data?.upcomingBirthdays ?? [], [data?.upcomingBirthdays]);
-  const weeklyUpdates = useMemo(
-    () => (data?.weeklyUpdates ?? []).filter((item) => item.id !== current?.id),
-    [data?.weeklyUpdates, current?.id],
-  );
+  const updates = useMemo(() => data?.teamUpdates?.items ?? [], [data?.teamUpdates]);
+  const latest = data?.teamUpdates?.latest ?? null;
+  const visible = latest ?? current ?? fallback;
+  const visibleHref = safeDashboardUpdateHref(latest?.actionHref ?? current?.actionHref);
+  const visibleLabel = latest?.actionLabel ?? current?.actionLabel;
+  const recap = updates.filter(item => item.id !== latest?.id);
+  const recapShown = expanded ? recap : recap.slice(0, 3);
+  const birthdayNames = data?.birthdayNames ?? [];
+  const upcomingBirthdays = data?.upcomingBirthdays ?? [];
   const greetingName = data?.viewer?.name?.split(' ')[0] || user?.name?.split(' ')[0] || 'team';
+
   const beginEdit = () => {
-    const selected = current;
-    setTitle(selected?.title ?? 'Good morning, team');
-    setMessage(selected?.message ?? '');
-    setKind(selected?.kind === 'feature' ? 'feature' : 'message');
-    setActionLabel(selected?.actionLabel ?? '');
-    setActionHref(selected?.actionHref ?? '');
-    setEditOpen(true);
+    setTitle(''); setMessage(''); setKind('feature'); setActionLabel('Open updated page'); setActionHref(''); setEditOpen(true);
   };
   const submitAnnouncement = () => {
+    if (!canManage || !management) return;
     if (!title.trim() || !message.trim()) { toast.error('Add a title and message first'); return; }
-    saveAnnouncement.mutate({
-      // A daily persisted message is history, not the admin's feature draft.
-      id: current?.isAutomated ? undefined : current?.id,
-      title: title.trim(),
-      message: message.trim(),
-      kind,
-      actionLabel: actionLabel.trim() || null,
-      actionHref: actionHref.trim() || null,
-      isActive: true,
-    });
+    const href = actionHref.trim();
+    if (kind === 'feature' && (!safeDashboardUpdateHref(href) || !actionLabel.trim())) { toast.error('Add a page link beginning with / and a button label'); return; }
+    if (href && !safeDashboardUpdateHref(href)) { toast.error('Use a dashboard page link beginning with /'); return; }
+    saveAnnouncement.mutate({ title: title.trim(), message: message.trim(), kind, actionLabel: actionLabel.trim() || null, actionHref: href || null, isActive: true });
   };
   const openBirthdayPreference = () => {
-    setMonth(String(birthday?.birthMonth ?? new Date().getMonth() + 1));
-    setDay(String(birthday?.birthDay ?? new Date().getDate()));
-    setOptedIn(Boolean(birthday?.isOptedIn));
-    setBirthdayOpen(true);
-  };
-  const submitBirthday = () => {
-    saveBirthday.mutate({ isOptedIn: optedIn, birthMonth: optedIn ? Number(month) : null, birthDay: optedIn ? Number(day) : null });
+    setMonth(String(birthday?.birthMonth ?? new Date().getMonth() + 1)); setDay(String(birthday?.birthDay ?? new Date().getDate())); setOptedIn(Boolean(birthday?.isOptedIn)); setBirthdayOpen(true);
   };
 
-  return (
-    <Card className="overflow-hidden border-[#ff6221]/25 bg-gradient-to-r from-[#171b31] via-[#20284a] to-[#171b31] text-white shadow-md">
-      <CardContent className="p-0">
-        <div className="flex flex-col gap-4 px-5 py-4 md:flex-row md:items-center">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#ff6221] text-white shadow-sm">
-            {current?.kind === 'feature' ? <Megaphone className="h-5 w-5" /> : <Sparkles className="h-5 w-5" />}
+  function updateCard(update: TeamUpdate) {
+    const href = safeDashboardUpdateHref(update.actionHref);
+    return <article key={update.id} data-team-update={update.id} className="min-w-0 rounded-lg border border-white/10 bg-white/[0.06] px-3 py-3">
+      <time dateTime={new Date(update.publishedAt).toISOString()} className="text-[11px] font-medium text-slate-300">{updateDate(update.publishedAt)}</time>
+      <h3 className="mt-1 text-sm font-semibold leading-5 text-white">{update.title}</h3>
+      <p className="mt-1 text-xs leading-5 text-slate-200">{update.message}</p>
+      {href && update.actionLabel && <a href={href} className="mt-2 inline-flex min-h-8 items-center gap-1.5 text-xs font-semibold text-[#ffb18e] underline underline-offset-2 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"><Link2 className="h-3.5 w-3.5 shrink-0" />{update.actionLabel}</a>}
+    </article>;
+  }
+
+  if (management && !canManage) return <p className="text-sm text-muted-foreground">Team update publishing is available in Admin View only.</p>;
+
+  return <Card aria-label={management ? 'Team update management' : 'Team updates and morning briefing'} className="overflow-hidden border-[#ff6221]/25 bg-gradient-to-r from-[#171b31] via-[#20284a] to-[#171b31] text-white shadow-md">
+    <CardContent className="p-0">
+      <div className="flex flex-col gap-3 px-5 py-4 md:flex-row md:items-start">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#ff6221] text-white shadow-sm">{latest || current?.kind === 'feature' ? <Megaphone className="h-5 w-5" /> : <Sparkles className="h-5 w-5" />}</div>
+        <div className="min-w-0 flex-1">
+          <div className="mb-1 flex flex-wrap items-center gap-2">
+            <span className="text-xs font-semibold uppercase tracking-[0.12em] text-[#ffb18e]">{isLoading ? 'Loading team updates…' : `Good morning, ${greetingName}`}</span>
+            {isImpersonating && <Badge className="border-0 bg-sky-300/15 px-2 py-0 text-[10px] text-sky-100">Handler preview · {data?.viewer?.name ?? impersonating?.name}</Badge>}
+            {latest && <Badge className="border-0 bg-[#ff6221]/20 px-2 py-0 text-[10px] text-[#ffd7c5]">Team update · {updateDate(latest.publishedAt)}</Badge>}
           </div>
-          <div className="min-w-0 flex-1">
-            <div className="mb-1 flex flex-wrap items-center gap-2">
-              <span className="text-xs font-semibold uppercase tracking-[0.16em] text-[#ffb18e]">{isLoading ? 'Loading briefing…' : `Good morning, ${greetingName}`}</span>
-              {isImpersonating && <Badge className="border-0 bg-sky-300/15 px-2 py-0 text-[10px] text-sky-100">Handler preview · {data?.viewer?.name ?? impersonating?.name}</Badge>}
-              {current?.kind === 'feature' && <Badge className="border-0 bg-[#ff6221]/20 px-2 py-0 text-[10px] text-[#ffd7c5]">New feature · 48 hours</Badge>}
-            </div>
-            <h2 className="text-base font-semibold leading-tight text-white">{visible.title}</h2>
-            <p className="mt-1 max-w-4xl text-sm leading-5 text-slate-200">{visible.message}</p>
-            <div className="mt-2 flex flex-wrap gap-2">
-              {birthdayNames.length > 0 && <div className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-xs font-medium text-amber-100"><PartyPopper className="h-3.5 w-3.5 text-[#ffb18e]" /> Happy birthday, {birthdayNames.join(' and ')}!</div>}
-              {upcomingBirthdays.map((person) => <div key={`${person.name}-${person.dateLabel}`} className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-xs font-medium text-slate-100"><CalendarDays className="h-3.5 w-3.5 text-[#ffb18e]" /> {person.name}'s birthday is {person.daysAway === 1 ? 'tomorrow' : `in ${person.daysAway} days`} ({person.dateLabel})</div>)}
-            </div>
-          </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
-            {current?.actionHref && current?.actionLabel && <a href={current.actionHref} className="inline-flex h-8 items-center gap-1.5 rounded-md bg-[#ff6221] px-3 text-xs font-semibold text-white transition-colors hover:bg-[#e5541a]"><Link2 className="h-3.5 w-3.5" /> {current.actionLabel}</a>}
-            {isAdmin && !isImpersonating && <Button type="button" size="sm" variant="outline" onClick={beginEdit} className="h-8 border-white/25 bg-white/5 text-xs text-white hover:bg-white/15 hover:text-white"><Pencil className="mr-1 h-3.5 w-3.5" /> Edit</Button>}
-          </div>
+          <h2 className="text-base font-semibold leading-6 text-white">{visible.title}</h2>
+          <p className="mt-1 max-w-4xl text-sm leading-6 text-slate-200">{visible.message}</p>
+          {error && <p role="status" className="mt-2 text-xs text-slate-300">Team updates are temporarily unavailable. Refresh to try again.</p>}
+          {!management && <div className="mt-2 flex flex-wrap gap-2">
+            {birthdayNames.length > 0 && <div className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-xs font-medium text-amber-100"><PartyPopper className="h-3.5 w-3.5 text-[#ffb18e]" />Happy birthday, {birthdayNames.join(' and ')}!</div>}
+            {upcomingBirthdays.map(person => <div key={`${person.name}-${person.dateLabel}`} className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-xs font-medium text-slate-100"><CalendarDays className="h-3.5 w-3.5 text-[#ffb18e]" />{person.name}'s birthday is {person.daysAway === 1 ? 'tomorrow' : `in ${person.daysAway} days`} ({person.dateLabel})</div>)}
+          </div>}
         </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {visibleHref && visibleLabel && <a href={visibleHref} className="inline-flex min-h-9 items-center gap-1.5 rounded-md bg-[#ff6221] px-3 text-xs font-semibold text-white hover:bg-[#e5541a] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"><Link2 className="h-3.5 w-3.5" />{visibleLabel}</a>}
+          {canManage && !management && <a href="/settings?tab=team-updates" className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-white/25 px-3 text-xs text-white hover:bg-white/10"><Settings2 className="h-3.5 w-3.5" />Manage updates</a>}
+        </div>
+      </div>
 
-        {weeklyUpdates.length > 0 && <div className="border-t border-white/10 bg-black/10 px-5 py-3">
-          <div className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-[#ffb18e]">
-            <Megaphone className="h-3.5 w-3.5" /> This week’s updates
+      {recap.length > 0 && <section aria-label="Past 30 days of dashboard updates" className="border-t border-white/10 bg-black/10 px-5 py-4">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div><h2 className="text-sm font-semibold text-white">What’s new · Past 30 days</h2><p className="mt-0.5 text-xs text-slate-300">High-level improvements and direct links to the affected pages. Existing page permissions still apply.</p></div>
+          <span className="text-xs text-slate-300">{updates.length} updates</span>
+        </div>
+        <div id={management ? 'managed-team-update-recap' : 'team-update-recap'} className="grid gap-3 lg:grid-cols-3">{recapShown.map(updateCard)}</div>
+        {recap.length > 3 && <button type="button" aria-expanded={expanded} aria-controls={management ? 'managed-team-update-recap' : 'team-update-recap'} onClick={() => setExpanded(value => !value)} className="mt-3 inline-flex min-h-9 items-center gap-1.5 rounded-md border border-white/20 px-3 text-xs font-semibold text-[#ffb18e] hover:bg-white/10">{expanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}{expanded ? 'Show fewer updates' : `View all ${updates.length} updates`}</button>}
+      </section>}
+
+      {!management && <div className="flex flex-col gap-2 border-t border-white/10 bg-black/10 px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
+        {!isImpersonating && birthdayData && !birthday?.isOptedIn && <p className="text-xs text-slate-300">Want a birthday shout-out? <button type="button" onClick={openBirthdayPreference} className="font-semibold text-[#ffb18e] underline underline-offset-2 hover:text-white">Share your month and day</button> — no birth year collected.</p>}
+        <p className="text-xs leading-5 text-slate-300">{latest ? fallback.message : 'Published improvements stay in the recap for 30 days.'}</p>
+      </div>}
+
+      {birthdayOpen && !isImpersonating && !management && <div className="border-t border-white/10 bg-[#11182e] px-5 py-4">
+        <div className="mb-3 flex items-center justify-between"><div><h3 className="text-sm font-semibold">Birthday recognition</h3><p className="text-xs text-slate-300">Only your month and day are stored. You can turn this off at any time.</p></div><Button aria-label="Close birthday preferences" type="button" variant="ghost" size="icon" className="h-7 w-7 text-slate-300 hover:text-white" onClick={() => setBirthdayOpen(false)}><X className="h-4 w-4" /></Button></div>
+        <div className="flex flex-wrap items-end gap-3"><div className="flex items-center gap-2"><Switch checked={optedIn} onCheckedChange={setOptedIn} id="birthday-opt" /><Label htmlFor="birthday-opt" className="text-xs text-slate-100">Include me in birthday recognition</Label></div>
+          {optedIn && <><label className="text-xs text-slate-200">Month<select value={month} onChange={event => setMonth(event.target.value)} className="ml-1 h-8 rounded border border-white/20 bg-white/10 px-2 text-xs text-white">{MONTHS.map((label, index) => <option key={label} value={index + 1} className="text-black">{label}</option>)}</select></label><label className="text-xs text-slate-200">Day<select value={day} onChange={event => setDay(event.target.value)} className="ml-1 h-8 rounded border border-white/20 bg-white/10 px-2 text-xs text-white">{Array.from({ length: 31 }, (_, index) => index + 1).map(value => <option key={value} value={value} className="text-black">{value}</option>)}</select></label></>}
+          <Button type="button" size="sm" className="h-8 bg-[#ff6221] text-xs hover:bg-[#e5541a]" onClick={() => saveBirthday.mutate({ isOptedIn: optedIn, birthMonth: optedIn ? Number(month) : null, birthDay: optedIn ? Number(day) : null })} disabled={saveBirthday.isPending}>{saveBirthday.isPending ? 'Saving…' : 'Save preference'}</Button>
+        </div>
+      </div>}
+
+      {management && canManage && <section aria-label="Publish a team update" className="border-t border-white/10 bg-[#11182e] px-5 py-4">
+        <h2 className="text-base font-semibold text-white">Publish team updates</h2><p className="mt-1 text-xs leading-5 text-slate-300">Published product improvements appear automatically with their release. Add a team message here for operational changes: new updates lead for 48 hours and stay in the 30-day recap.</p>
+        {!editOpen && <Button type="button" size="sm" onClick={beginEdit} className="mt-3 bg-[#ff6221] text-xs hover:bg-[#e5541a]">Add team update</Button>}
+        {editOpen && <form onSubmit={event => { event.preventDefault(); submitAnnouncement(); }} className="mt-4 space-y-3">
+          <div className="grid gap-3 md:grid-cols-2"><div><Label htmlFor="announcement-title" className="text-xs text-slate-200">Title</Label><Input id="announcement-title" required maxLength={180} value={title} onChange={event => setTitle(event.target.value)} className="mt-1 h-9 border-white/20 bg-white/5 text-sm text-white" /></div>
+            <div><Label htmlFor="announcement-kind" className="text-xs text-slate-200">Message type</Label><select id="announcement-kind" value={kind} onChange={event => setKind(event.target.value as 'feature' | 'message')} className="mt-1 h-9 w-full rounded-md border border-white/20 bg-white/5 px-2 text-sm text-white"><option value="feature" className="text-black">Team update · 30-day recap</option><option value="message" className="text-black">Morning message</option></select></div>
+            <div className="md:col-span-2"><Label htmlFor="announcement-message" className="text-xs text-slate-200">Team-facing summary</Label><Textarea id="announcement-message" required maxLength={4000} value={message} onChange={event => setMessage(event.target.value)} placeholder="What changed, and what should the team do differently?" className="mt-1 min-h-20 border-white/20 bg-white/5 text-sm text-white" /></div>
+            {kind === 'feature' && <><div><Label htmlFor="announcement-label" className="text-xs text-slate-200">Button label</Label><Input id="announcement-label" required maxLength={80} value={actionLabel} onChange={event => setActionLabel(event.target.value)} className="mt-1 h-9 border-white/20 bg-white/5 text-sm text-white" /></div><div><Label htmlFor="announcement-href" className="text-xs text-slate-200">Updated page link</Label><Input id="announcement-href" required maxLength={512} value={actionHref} onChange={event => setActionHref(event.target.value)} placeholder="/kb/metrocars-coi" className="mt-1 h-9 border-white/20 bg-white/5 text-sm text-white" /></div></>}
           </div>
-          <div className="grid gap-2 lg:grid-cols-2">
-            {weeklyUpdates.map((update) => <div key={update.id} className="rounded-lg border border-white/10 bg-white/[0.06] px-3 py-2.5">
-              <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
-                <div className="min-w-0 flex-1">
-                  <h3 className="text-sm font-semibold text-white">{update.title}</h3>
-                  <p className="mt-0.5 text-xs leading-4 text-slate-200">{update.message}</p>
-                </div>
-                {update.actionHref && update.actionLabel && <a href={update.actionHref} className="shrink-0 text-xs font-semibold text-[#ffb18e] underline underline-offset-2 hover:text-white">{update.actionLabel}</a>}
-              </div>
-            </div>)}
-          </div>
-        </div>}
-
-        {(isImpersonating || !birthday?.isOptedIn) && <div className="flex flex-col gap-2 border-t border-white/10 bg-black/10 px-5 py-2.5 sm:flex-row sm:items-center sm:justify-between">
-          {isImpersonating
-            ? <p className="text-xs text-slate-300">Preview: {data?.viewer?.name ?? impersonating?.name} {birthday?.isOptedIn ? 'has already shared birthday recognition preferences, so this prompt is hidden.' : 'will see the birthday prompt until they share a month and day.'}</p>
-            : <p className="text-xs text-slate-300">Want a birthday shout-out? <button type="button" onClick={openBirthdayPreference} className="font-semibold text-[#ffb18e] underline underline-offset-2 hover:text-white">Share your month and day</button> — no birth year collected.</p>}
-          <span className="text-[11px] text-slate-400">Daily messages are published automatically each morning.</span>
-        </div>}
-
-        {birthdayOpen && !isImpersonating && <div className="border-t border-white/10 bg-[#11182e] px-5 py-4"><div className="mb-3 flex items-center justify-between"><div><h3 className="text-sm font-semibold">Birthday recognition</h3><p className="text-xs text-slate-300">Only your month and day are stored. You can turn this off at any time.</p></div><Button type="button" variant="ghost" size="icon" className="h-7 w-7 text-slate-300 hover:text-white" onClick={() => setBirthdayOpen(false)}><X className="h-4 w-4" /></Button></div><div className="flex flex-wrap items-end gap-3"><div className="flex items-center gap-2"><Switch checked={optedIn} onCheckedChange={setOptedIn} id="birthday-opt" /><Label htmlFor="birthday-opt" className="text-xs text-slate-100">Include me in birthday recognition</Label></div>{optedIn && <><label className="text-xs text-slate-200">Month<select value={month} onChange={(event) => setMonth(event.target.value)} className="ml-1 h-8 rounded border border-white/20 bg-white/10 px-2 text-xs text-white">{MONTHS.map((label, index) => <option key={label} value={index + 1} className="text-black">{label}</option>)}</select></label><label className="text-xs text-slate-200">Day<select value={day} onChange={(event) => setDay(event.target.value)} className="ml-1 h-8 rounded border border-white/20 bg-white/10 px-2 text-xs text-white">{Array.from({ length: 31 }, (_, index) => index + 1).map((value) => <option key={value} value={value} className="text-black">{value}</option>)}</select></label></>}<Button type="button" size="sm" className="h-8 bg-[#ff6221] text-xs hover:bg-[#e5541a]" onClick={submitBirthday} disabled={saveBirthday.isPending}>{saveBirthday.isPending ? 'Saving…' : 'Save preference'}</Button></div></div>}
-
-        {isAdmin && !isImpersonating && editOpen && <div className="border-t border-white/10 bg-[#11182e] px-5 py-4"><div className="mb-3 flex items-center justify-between"><div><h3 className="text-sm font-semibold">Dashboard announcement</h3><p className="text-xs text-slate-300">New feature messages lead for 48 hours, then remain visible in this week’s updates. Otherwise the scheduled daily team message is shown.</p></div><Button type="button" variant="ghost" size="icon" className="h-7 w-7 text-slate-300 hover:text-white" onClick={() => setEditOpen(false)}><X className="h-4 w-4" /></Button></div><div className="grid gap-3 md:grid-cols-2"><div><Label className="text-xs text-slate-200">Title</Label><Input value={title} onChange={(event) => setTitle(event.target.value)} className="mt-1 h-8 border-white/20 bg-white/5 text-sm text-white" /></div><div><Label className="text-xs text-slate-200">Message type</Label><select value={kind} onChange={(event) => setKind(event.target.value as 'feature' | 'message')} className="mt-1 h-8 w-full rounded-md border border-white/20 bg-white/5 px-2 text-sm text-white"><option value="message" className="text-black">Morning message</option><option value="feature" className="text-black">New feature announcement (48-hour lead, weekly recap)</option></select></div><div className="md:col-span-2"><Label className="text-xs text-slate-200">Message</Label><Textarea value={message} onChange={(event) => setMessage(event.target.value)} className="mt-1 min-h-20 border-white/20 bg-white/5 text-sm text-white" /></div>{kind === 'feature' && <><div><Label className="text-xs text-slate-200">Button label</Label><Input value={actionLabel} onChange={(event) => setActionLabel(event.target.value)} placeholder="See how it works" className="mt-1 h-8 border-white/20 bg-white/5 text-sm text-white placeholder:text-slate-500" /></div><div><Label className="text-xs text-slate-200">Button link</Label><Input value={actionHref} onChange={(event) => setActionHref(event.target.value)} placeholder="/claims-workspace" className="mt-1 h-8 border-white/20 bg-white/5 text-sm text-white placeholder:text-slate-500" /></div></>}</div><div className="mt-3 flex flex-wrap justify-end gap-2">{current && <Button type="button" size="sm" variant="outline" className="h-8 border-white/20 bg-white/5 text-xs text-white hover:bg-white/15 hover:text-white" disabled={archiveAnnouncement.isPending} onClick={() => archiveAnnouncement.mutate({ id: current.id })}>Return to daily message</Button>}<Button type="button" size="sm" className="h-8 bg-[#ff6221] text-xs hover:bg-[#e5541a]" disabled={saveAnnouncement.isPending} onClick={submitAnnouncement}><Save className="mr-1 h-3.5 w-3.5" />{saveAnnouncement.isPending ? 'Saving…' : 'Publish message'}</Button></div>{announcements && announcements.length > 1 && <p className="mt-2 text-[11px] text-slate-400">{announcements.length} announcements in history. The newest active item leads the banner; feature updates remain in the weekly recap.</p>}</div>}
-      </CardContent>
-    </Card>
-  );
+          <div className="flex flex-wrap justify-end gap-2"><Button type="button" variant="outline" size="sm" onClick={() => setEditOpen(false)} className="border-white/20 text-white">Cancel</Button><Button type="submit" size="sm" className="bg-[#ff6221] hover:bg-[#e5541a]" disabled={saveAnnouncement.isPending}><Save className="mr-1 h-3.5 w-3.5" />{saveAnnouncement.isPending ? 'Publishing…' : 'Publish team update'}</Button></div>
+        </form>}
+        {announcements && announcements.filter(item => item.kind === 'feature' && item.isActive).length > 0 && <div className="mt-5 space-y-2"><h3 className="text-xs font-semibold text-slate-200">Your active team announcements</h3>{announcements.filter(item => item.kind === 'feature' && item.isActive).map(item => <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded border border-white/10 p-2 text-xs"><span className="min-w-0 break-words">{item.title}</span><Button type="button" size="sm" variant="outline" className="h-8 border-white/20 text-xs text-white" disabled={archiveAnnouncement.isPending} onClick={() => archiveAnnouncement.mutate({ id: item.id })}>Archive</Button></div>)}</div>}
+      </section>}
+    </CardContent>
+  </Card>;
 }

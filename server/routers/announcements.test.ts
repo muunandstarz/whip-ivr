@@ -113,4 +113,54 @@ describe('dashboard announcements', () => {
     expect(preference.viewer).toEqual({ name: 'Announcement Preview Handler', isHandlerPreview: true });
     expect(preference.preference).toMatchObject({ isOptedIn: true, birthMonth: 9, birthDay: 22 });
   });
+
+  it('merges the same safe release catalogue and a 20-day announcement for all dashboard viewers', async () => {
+    await conn.execute('UPDATE dashboard_announcements SET starts_at=?, ends_at=? WHERE id=?', [
+      new Date(Date.now() - 20 * 24 * 60 * 60 * 1000),
+      new Date(Date.now() - 18 * 24 * 60 * 60 * 1000), weeklyAnnouncementId,
+    ]);
+    const admin = await appRouter.createCaller(context('admin')).announcements.getDashboardMessage();
+    const handler = await appRouter.createCaller(context('user')).announcements.getDashboardMessage();
+    const preview = await appRouter.createCaller(context('admin', previewHandlerId)).announcements.getDashboardMessage({ previewHandlerId });
+    expect(handler.teamUpdates).toEqual(admin.teamUpdates);
+    expect(preview.teamUpdates).toEqual(admin.teamUpdates);
+    expect(handler.teamUpdates.windowDays).toBe(30);
+    expect(handler.teamUpdates.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: `announcement:${weeklyAnnouncementId}`, title: 'Weekly recap test', source: 'announcement' }),
+      expect.objectContaining({ id: 'release-metrocars-fields-20261201', actionHref: '/kb/metrocars-coi', source: 'release' }),
+    ]));
+    expect(handler.weeklyUpdates.some(item => item.id === weeklyAnnouncementId)).toBe(false);
+    expect(handler.teamUpdates.latest?.id).not.toBe(`announcement:${weeklyAnnouncementId}`);
+    for (const item of handler.teamUpdates.items) {
+      expect(Object.keys(item).sort()).toEqual(['actionHref', 'actionLabel', 'id', 'message', 'publishedAt', 'source', 'title'].sort());
+    }
+  });
+
+  it('removes an explicitly archived manual update from the monthly recap', async () => {
+    await appRouter.createCaller(context('admin')).announcements.archive({ id: weeklyAnnouncementId });
+    const dashboard = await appRouter.createCaller(context('user')).announcements.getDashboardMessage();
+    expect(dashboard.teamUpdates.items.some(item => item.id === `announcement:${weeklyAnnouncementId}`)).toBe(false);
+  });
+
+  it('rejects unsafe announcement links at the API boundary without writing a record', async () => {
+    const admin = appRouter.createCaller(context('admin'));
+    const before = await admin.announcements.list();
+    for (const actionHref of ['https://outside.invalid', '//outside.invalid', 'javascript:alert(1)', '/%5Coutside.invalid']) {
+      await expect(admin.announcements.save({ title: 'Unsafe link regression', message: 'Never published', kind: 'feature', actionHref })).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    }
+    expect((await admin.announcements.list()).map(item => item.id)).toEqual(before.map(item => item.id));
+  });
+
+  it('denies publishing, listing and archiving to handlers and active administrator previews', async () => {
+    const previewContext = context('admin', previewHandlerId);
+    previewContext.req.headers['x-impersonate-handler-id'] = String(previewHandlerId);
+    for (const ctx of [context('user'), previewContext]) {
+      const viewer = appRouter.createCaller(ctx);
+      await expect(viewer.announcements.list()).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      await expect(viewer.announcements.save({ title: 'Forbidden regression', message: 'Never published', kind: 'feature' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      await expect(viewer.announcements.archive({ id: announcementId })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    }
+    const anonymous = context('user'); anonymous.user = null;
+    await expect(appRouter.createCaller(anonymous).announcements.getDashboardMessage()).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  });
 });

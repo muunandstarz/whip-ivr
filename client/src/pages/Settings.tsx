@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { trpc } from "@/lib/trpc";
 import WhipLayout from "@/components/WhipLayout";
+import DashboardAnnouncementCard from "@/components/DashboardAnnouncementCard";
+import { useImpersonation } from "@/contexts/ImpersonationContext";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -79,7 +81,8 @@ function CopyCode({ value }: { value: string }) {
 
 export default function Settings() {
   const { data: trpcUser } = trpc.auth.me.useQuery();
-  const isAdmin = trpcUser?.role === "admin";
+  const { isImpersonating } = useImpersonation();
+  const isAdmin = trpcUser?.role === "admin" && !isImpersonating;
 
   const { data: scripts, refetch } = trpc.settings.getCallScripts.useQuery(undefined, {
     enabled: isAdmin,
@@ -148,12 +151,17 @@ export default function Settings() {
           </div>
         </div>
 
-        <Tabs defaultValue="scripts">
-          <TabsList className="mb-4">
+        <Tabs defaultValue={new URLSearchParams(window.location.search).get("tab") === "team-updates" ? "team-updates" : "scripts"}>
+          <TabsList className="mb-4 grid h-auto w-full grid-cols-2 gap-1 sm:grid-cols-4">
             <TabsTrigger value="scripts">Call Scripts</TabsTrigger>
             <TabsTrigger value="ivr">IVR Setup</TabsTrigger>
             <TabsTrigger value="features">Feature Controls</TabsTrigger>
+            <TabsTrigger value="team-updates">Team Updates</TabsTrigger>
           </TabsList>
+
+          <TabsContent value="team-updates" className="space-y-4">
+            <DashboardAnnouncementCard management />
+          </TabsContent>
 
           <TabsContent value="features" className="space-y-4">
             <Card>

@@ -5,6 +5,8 @@ import { dashboardAnnouncementAutomation, dashboardAnnouncements, handlers, user
 import { getDb } from '../db.js';
 import { adminProcedure, protectedProcedure, router } from '../_core/trpc.js';
 import { featureAnnouncementWindow, dailyMessage, summarizeBirthdays } from '../announcementsAutomation.js';
+import { TEAM_RELEASE_NOTES } from '../../shared/teamReleaseNotes.js';
+import { buildTeamUpdates, safeDashboardUpdateHref } from '../../shared/teamUpdates.js';
 
 const dashboardViewerInput = z.object({
   /** Keeps React Query's cache separate when an admin changes Handler View. */
@@ -48,10 +50,17 @@ const announcementInput = z.object({
   message: z.string().trim().min(2).max(4000),
   kind: z.enum(['feature', 'message']),
   actionLabel: z.string().trim().max(80).nullable().optional(),
-  actionHref: z.string().trim().max(512).nullable().optional(),
+  actionHref: z.string().trim().max(512).nullable().optional().refine(value => !value || safeDashboardUpdateHref(value) !== null, 'Use a dashboard page link beginning with /.'),
   isActive: z.boolean().default(true),
   startsAt: z.date().nullable().optional(),
   endsAt: z.date().nullable().optional(),
+});
+
+const announcementAdminProcedure = adminProcedure.use(({ ctx, next }) => {
+  if (ctx.req.headers['x-impersonate-handler-id']) {
+    throw new TRPCError({ code: 'FORBIDDEN', message: 'Exit Handler View to manage team announcements.' });
+  }
+  return next();
 });
 
 export const announcementsRouter = router({
@@ -65,18 +74,28 @@ export const announcementsRouter = router({
       or(isNull(dashboardAnnouncements.startsAt), lte(dashboardAnnouncements.startsAt, now)),
       or(isNull(dashboardAnnouncements.endsAt), gte(dashboardAnnouncements.endsAt, now)),
     )).orderBy(desc(dashboardAnnouncements.updatedAt), desc(dashboardAnnouncements.id));
-    // A feature takes the primary greeting position for 48 hours, but handlers
-    // should still be able to see the useful changes made this week after that
-    // initial window closes. Archived updates stay out of this list.
+    // Expiry limits the headline, not the rolling-month product recap. An
+    // explicit archive still removes an announcement from both views.
+    const monthlyStart = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
     const weeklyStart = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-    const weeklyUpdates = await db.select().from(dashboardAnnouncements).where(and(
+    const monthlyUpdates = await db.select().from(dashboardAnnouncements).where(and(
       eq(dashboardAnnouncements.isActive, true),
       eq(dashboardAnnouncements.kind, 'feature'),
       or(
-        gte(dashboardAnnouncements.startsAt, weeklyStart),
-        and(isNull(dashboardAnnouncements.startsAt), gte(dashboardAnnouncements.createdAt, weeklyStart)),
+        and(
+          gte(dashboardAnnouncements.startsAt, monthlyStart),
+          lte(dashboardAnnouncements.startsAt, now),
+        ),
+        and(
+          isNull(dashboardAnnouncements.startsAt),
+          gte(dashboardAnnouncements.createdAt, monthlyStart),
+          lte(dashboardAnnouncements.createdAt, now),
+        ),
       ),
     )).orderBy(desc(dashboardAnnouncements.startsAt), desc(dashboardAnnouncements.id));
+    // Retain the legacy seven-day raw announcement subset for existing clients.
+    const weeklyUpdates = monthlyUpdates.filter((item) => (item.startsAt ?? item.createdAt) >= weeklyStart);
+    const teamUpdates = buildTeamUpdates(TEAM_RELEASE_NOTES, monthlyUpdates, now);
     // New-feature messages take precedence over the automated daily message. A manual
     // non-feature message is next; the persisted daily entry is the final fallback.
     const announcement = active.find((item) => item.kind === 'feature')
@@ -94,6 +113,7 @@ export const announcementsRouter = router({
     return {
       announcement,
       weeklyUpdates,
+      teamUpdates,
       fallback: { title: 'Good morning, team', message: dailyMessage(now) },
       birthdayNames: birthdays.todayBirthdays,
       upcomingBirthdays: birthdays.upcomingBirthdays,
@@ -141,13 +161,13 @@ export const announcementsRouter = router({
     return rows[0] ?? null;
   }),
 
-  list: adminProcedure.query(async () => {
+  list: announcementAdminProcedure.query(async () => {
     const db = await getDb();
     if (!db) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Database unavailable' });
     return db.select().from(dashboardAnnouncements).orderBy(desc(dashboardAnnouncements.updatedAt), desc(dashboardAnnouncements.id));
   }),
 
-  save: adminProcedure.input(announcementInput).mutation(async ({ ctx, input }) => {
+  save: announcementAdminProcedure.input(announcementInput).mutation(async ({ ctx, input }) => {
     const db = await getDb();
     if (!db) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Database unavailable' });
     const now = new Date();
@@ -180,7 +200,7 @@ export const announcementsRouter = router({
     return { id: Number(result[0].insertId), endsAt };
   }),
 
-  archive: adminProcedure.input(z.object({ id: z.number().int().positive() })).mutation(async ({ input }) => {
+  archive: announcementAdminProcedure.input(z.object({ id: z.number().int().positive() })).mutation(async ({ input }) => {
     const db = await getDb();
     if (!db) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Database unavailable' });
     await db.update(dashboardAnnouncements).set({ isActive: false }).where(eq(dashboardAnnouncements.id, input.id));
