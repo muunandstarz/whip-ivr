@@ -39,6 +39,7 @@ import Glossary from "./pages/kb/Glossary";
 import ResourcesLinks from "./pages/kb/ResourcesLinks";
 import VehicleAnatomy from "./pages/kb/VehicleAnatomy";
 import KlutchPolicyDocuments from "./pages/kb/KlutchPolicyDocuments";
+import AcordCOI from "./pages/kb/AcordCOI";
 import MetroCarsCOI from "./pages/kb/MetroCarsCOI";
 import LegacyMetroCarsCOI from "./pages/kb/LegacyMetroCarsCOI";
 import ClaimsWorkspace from "./pages/ClaimsWorkspace";
@@ -143,6 +144,7 @@ function Router() {
       <Route path="/kb/resources" component={ResourcesLinks} />
       <Route path="/kb/vehicle-anatomy" component={VehicleAnatomy} />
       <Route path="/kb/klutch-policy-documents" component={KlutchPolicyDocuments} />
+      <Route path="/kb/acord-coi" component={AcordCOI} />
       <Route path="/kb/metrocars-coi" component={MetroCarsCOI} />
       <Route path="/kb/metrocars-coi-original" component={LegacyMetroCarsCOI} />
       <Route path="/lou-calculator" component={LouCalculatorRedirect} />

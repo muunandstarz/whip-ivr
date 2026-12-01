@@ -1,5 +1,6 @@
 import WhipLayout from "@/components/WhipLayout";
 import { UnifiedCOITab } from "@/pages/DocGenerator";
+import CertificateNavigation from "@/components/CertificateNavigation";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
 import { trpc } from "@/lib/trpc";
@@ -65,7 +66,8 @@ export default function LegacyMetroCarsCOI() {
             </div>
           </div>
         </header>
-        <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+        <main className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6 lg:px-8">
+          <CertificateNavigation />
           <UnifiedCOITab carrierMode="metrocars" />
         </main>
       </div>

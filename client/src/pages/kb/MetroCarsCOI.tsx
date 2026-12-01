@@ -1,5 +1,6 @@
 import WhipLayout from "@/components/WhipLayout";
 import AcordCertificateBuilder from "@/components/AcordCertificateBuilder";
+import CertificateNavigation from "@/components/CertificateNavigation";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
 import { AlertTriangle, FileText, ShieldCheck } from "lucide-react";
@@ -64,7 +65,8 @@ export default function MetroCarsCOI() {
             </div>
           </div>
         </header>
-        <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+        <main className="mx-auto max-w-7xl space-y-5 px-4 py-6 sm:px-6 lg:px-8">
+          <CertificateNavigation />
           <AcordCertificateBuilder initialPreset="metrocars-minimum" lockedPreset="metrocars-minimum" initialState="MD" />
         </main>
       </div>

@@ -15,11 +15,11 @@ describe("Klutch carrier-style print frame", () => {
     expect(rule(".dec>.foot")).toContain("left:48px;right:48px");
     expect(css).toContain(".pip-history-doc>.foot,.sheet:has(>.pip-history-doc)>.foot{left:48px;right:48px}");
   });
-  it("retains readable body sizes and uses compact leading rather than scaling entire pages down", () => {
+  it("retains readable body sizes and comfortable correspondence leading without scaling pages down", () => {
     expect(rule(".dec")).toContain("font-size:12.5px;line-height:1.4");
     expect(rule(".pip-history-doc")).toContain("font-size:12.5px;line-height:1.45");
     expect(rule(".end")).toContain("font-size:12.6px;line-height:1.45");
-    expect(rule(".ltr")).toContain("font-size:13.3px;line-height:1.45");
+    expect(rule(".ltr")).toContain("font-size:13.3px;line-height:1.6");
     expect(rule(".dec .two>div")).toContain("min-width:0");
   });
   it("reduces only the denial letter body by exactly one point, leaving page/logo/footer and other documents unchanged", () => {

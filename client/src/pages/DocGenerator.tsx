@@ -8776,6 +8776,12 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
     return WHIP_STATES.includes(s) ? s : "MD";
   })();
   const [activeTab, setActiveTab] = useState<DocGenTab>(initialTab);
+  // Wouter reuses this page when only a bookmark/query or direct-tab prop changes.
+  // Apply an incoming destination once, not on background provider updates or
+  // ordinary in-page tab clicks, which must retain the user's current inputs.
+  useEffect(() => {
+    setActiveTab(normalizeDocGeneratorTab(directInitialTab || new URLSearchParams(search).get("tab")));
+  }, [search, directInitialTab]);
   useEffect(() => {
     if (activeTab === "klutch-policy-documents") {
       navigate("/kb/klutch-policy-documents");

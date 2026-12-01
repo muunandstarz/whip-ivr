@@ -74,13 +74,17 @@ input:focus,select:focus{outline:2px solid var(--lime);border-color:var(--teal)}
 .dec .sig{margin-top:22px}.dec .sig img{height:34px;display:block}
 .dec .sig .ln{border-top:1px solid #333;width:230px;font-size:11px;padding-top:3px}
 .foot{position:absolute;left:56px;right:56px;bottom:22px;border-top:1px solid #d8d8d8;padding-top:7px;font-size:10px;color:#666;text-align:center;font-family:"SS",Arial}
-.ltr{font-family:Arial,Helvetica,sans-serif;font-size:13.3px;line-height:1.45;color:#000;padding:56px 56px 0;overflow-wrap:anywhere}
-.ltr img.lg{height:53px;display:block;margin-bottom:14px}
-.ltr p{margin-bottom:6px}.ltr .ln{line-height:1.3}.ltr .gap{height:9px}
+.ltr{font-family:Arial,Helvetica,sans-serif;font-size:13.3px;line-height:1.6;color:#000;padding:56px 56px 0;overflow-wrap:anywhere;display:flow-root}
+.ltr img.lg{height:53px;display:block;margin-bottom:20px}
+.ltr p{margin:0 0 12px}.ltr .ln{line-height:1.45}.ltr .gap{height:14px}
+.ltr .ltr-closing{margin-top:18px;break-inside:avoid;page-break-inside:avoid}
+.ltr .ltr-closing>p{margin-bottom:18px}
+.ltr .ltr-closing>.gap{height:14px}
+.ltr .ltr-fragment{margin-bottom:0}
 /* 1pt is 4/3 CSS px; reduce only denial body/sign-off, not every correspondence page. */
 .ltr.klutch-denial{font-size:calc(13.3px - 1pt)}
 .ltr .q{margin-left:36px;margin-right:36px}
-.ltr .ol{margin-left:36px;margin-bottom:3px}
+.ltr .ol{margin-left:36px;margin-bottom:6px}
 .ltr+.foot{font-family:Arial;left:56px;right:56px;border:0;bottom:30px;font-size:10px}
 .ltr>.foot{left:56px;right:56px}
 /* Endorsement-only policy schedule: no correspondence letterhead or salutation. */
@@ -473,7 +477,7 @@ function buildExistingPoiCorrespondence(pol,s){
  const miss=[];for(const [k,label] of [["pn","actual existing policy number"],["member","named insured"],["mno","member number"],["vin","VIN"],["vehicle","vehicle"],["dol","date of loss"],["carrier","carrier name"],["attn","adjuster name and title"],["caddr","carrier address"],["ccity","carrier city, state ZIP"],["cclm","carrier claim number"],["poiPosition","reviewed coverage position"],["poiPositionRef","determination source reference"]])if(!String(s[k]||"").trim())miss.push(label);
  if(!s.poiPositionConfirmed)miss.push("reviewed determination attestation");
  const text=String(s.poiPosition||"").trim();
- const html=`<div class="sheet"><div class="ltr"><img class="lg" src="${LOGO}" alt="Klutch Risk Retention Group"><p>${esc(ld(s.date||today()))}</p><div>${esc(s.carrier||"")} Claims<br>Attn: ${esc(s.attn||"")}<br>${esc(s.caddr||"")}<br>${esc(s.ccity||"")}</div><div class="gap"></div><div>RE: Coverage Position — Existing POI Correspondence<br>Your Claim Number: ${esc(s.cclm||"")}<br>Existing Policy Number: ${esc(s.pn||"")}<br>Date of Loss: ${esc(ld(s.dol))}<br>Member: ${esc(s.member||"")} · ${esc(s.mno||"")}<br>Vehicle: ${esc(s.vehicle||"")} (${esc(s.vin||"")})<br>POI term: ${esc(s.eff||"")} – ${esc(s.exp||"")}</div><div class="gap"></div><p>Dear ${esc(s.attn||"")}:</p><p>This correspondence references existing proof of insurance retained in the claim file. The original POI source is ${esc(s.poiReference||"")}, issued by ${esc(s.poiIssuer||"")} and dated ${esc(s.poiIssuedOn||"")}. The policy number and term above were checked against that source by the preparing operator.</p><p><b>Reviewed coverage position</b> (source: ${esc(s.poiPositionRef||"")}):</p><p style="white-space:pre-wrap">${esc(text)}</p><p>This letter does not issue, register, renew, endorse, cancel, replace or extend a policy or POI. No coverage or denial is established by the policy number alone. Refer to the original issued policy documents and the retained determination for applicable terms and findings.</p><p>Please reference the claim number above in further correspondence.</p><p>Sincerely,</p><div>${esc(klutchSignoffAccess.signoff.name)}<br>${esc(klutchSignoffAccess.signoff.title)}<br>Klutch Risk Retention Group<br>claims@klutchinsurance.com</div>${FOOT}</div></div>`;
+ const html=`<div class="sheet"><div class="ltr"><img class="lg" src="${LOGO}" alt="Klutch Risk Retention Group"><p>${esc(ld(s.date||today()))}</p><div>${esc(s.carrier||"")} Claims<br>Attn: ${esc(s.attn||"")}<br>${esc(s.caddr||"")}<br>${esc(s.ccity||"")}</div><div class="gap"></div><div>RE: Coverage Position — Existing POI Correspondence<br>Your Claim Number: ${esc(s.cclm||"")}<br>Existing Policy Number: ${esc(s.pn||"")}<br>Date of Loss: ${esc(ld(s.dol))}<br>Member: ${esc(s.member||"")} · ${esc(s.mno||"")}<br>Vehicle: ${esc(s.vehicle||"")} (${esc(s.vin||"")})<br>POI term: ${esc(s.eff||"")} – ${esc(s.exp||"")}</div><div class="gap"></div><p>Dear ${esc(s.attn||"")}:</p><p>This correspondence references existing proof of insurance retained in the claim file. The original POI source is ${esc(s.poiReference||"")}, issued by ${esc(s.poiIssuer||"")} and dated ${esc(s.poiIssuedOn||"")}. The policy number and term above were checked against that source by the preparing operator.</p><p><b>Reviewed coverage position</b> (source: ${esc(s.poiPositionRef||"")}):</p><p style="white-space:pre-wrap">${esc(text)}</p><p>This letter does not issue, register, renew, endorse, cancel, replace or extend a policy or POI. No coverage or denial is established by the policy number alone. Refer to the original issued policy documents and the retained determination for applicable terms and findings.</p><p>Please reference the claim number above in further correspondence.</p><div class="ltr-closing"><p>Sincerely,</p><div>${esc(klutchSignoffAccess.signoff.name)}<br>${esc(klutchSignoffAccess.signoff.title)}<br>Klutch Risk Retention Group<br>claims@klutchinsurance.com</div></div>${FOOT}</div></div>`;
  return {html,miss};
 }
 function buildForm(){
@@ -660,6 +664,35 @@ function fit(){const pv=$("#pv");if(!pv)return;const k=Math.min(1,(pv.clientWidt
 window.addEventListener("resize",fit);
 const FOOT=`<div class="foot">Klutch Risk Retention Group  |  424 Church Street, Suite 800, Nashville, Tennessee 37219</div>`;
 const L=(t)=>`<div class="ln">${t}</div>`,P=t=>`<p>${t}</p>`,G=`<div class="gap"></div>`;
+/* Measure the same unscaled Letter frame used for preview/PDF. Never shrink type to fit. */
+function paginateLetter(html){
+ if(typeof document==="undefined")return html;
+ const box=document.createElement("div");box.style.cssText="position:fixed;left:-30000px;top:0;visibility:hidden;width:816px";box.innerHTML=html;document.body.appendChild(box);
+ try{
+  for(const original of [...box.querySelectorAll(".sheet")]){
+   let sheet=original,body=sheet.querySelector(".ltr");if(!body)continue;
+   const footer=sheet.querySelector(".foot"),blocks=[...body.children].filter(el=>el!==footer);if(footer?.parentElement===body)sheet.appendChild(footer);body.replaceChildren();
+   const room=()=>Math.min(980,(sheet.querySelector(".foot")?.getBoundingClientRect().top||sheet.getBoundingClientRect().top+996)-sheet.getBoundingClientRect().top-16);
+   const fits=el=>el.getBoundingClientRect().bottom-sheet.getBoundingClientRect().top<=room();
+   const nextPage=()=>{const next=document.createElement("div");next.className=original.className;const nextBody=document.createElement("div");nextBody.className=body.className;next.appendChild(nextBody);if(footer)next.appendChild(footer.cloneNode(true));sheet.after(next);sheet=next;body=nextBody};
+   for(let block of blocks){
+    body.appendChild(block);if(fits(block))continue;
+    if(body.children.length>1){block.remove();nextPage();body.appendChild(block);if(fits(block))continue}
+    /* Only plain text paragraphs/lines can be divided; the approved closing stays intact. */
+    if(!block.matches("p,.ln")||block.children.length)throw new Error("A letter section is too tall for its page; no clipped document was generated.");
+    let remaining=block.textContent||"";
+    while(!fits(block)){
+     let low=0,high=remaining.length;while(low<high){const mid=Math.ceil((low+high)/2);block.textContent=remaining.slice(0,mid);if(fits(block))low=mid;else high=mid-1}
+     if(!low)throw new Error("A letter line is too tall for its page; no clipped document was generated.");
+     const boundary=remaining.slice(0,low).search(/\s+\S*$/),cut=boundary>0?boundary+1:low;
+     block.textContent=remaining.slice(0,cut);block.classList.add("ltr-fragment");remaining=remaining.slice(cut);
+     const continuation=block.cloneNode(false);continuation.classList.remove("ltr-fragment");nextPage();body.appendChild(continuation);block=continuation;block.textContent=remaining;
+    }
+   }
+  }
+  return box.innerHTML;
+ }finally{box.remove()}
+}
 function paginateMdPip(html,policyNumber){
  const box=document.createElement("div");box.style.cssText="position:fixed;left:-30000px;top:0;visibility:hidden;width:816px";box.innerHTML=html;document.body.appendChild(box);
  for(const original of [...box.querySelectorAll(".sheet")]){
@@ -785,8 +818,8 @@ function buildDoc(d,pol,claim,s){
    ${P("Because the loss occurred while you were logged on to the platform, the exclusion applies and coverage is unavailable for this claim.")}
    ${P("This decision concerns coverage under your Klutch policy only. It does not determine whether coverage is available through "+tnc+" or another insurer.")}
    ${P("If you believe our findings are incorrect or have additional information that may affect this decision, please send it to claims@klutchinsurance.com for review.")}
-   ${P("Sincerely,")}<div class="gap"></div>${hand()}${G}${L("cc:  Metrocars Leasing Corp")}</div>${FOOT}`);
-  return{html,miss,claim:denialClaim.kc};
+   <div class="ltr-closing">${P("Sincerely,")}${hand()}${G}${L("cc:  Metrocars Leasing Corp")}</div></div>${FOOT}`);
+  return{html:paginateLetter(html),miss,claim:denialClaim.kc};
  }
  if(d==="car"){
   if(!s.dol)miss.push("date of loss");if(!s.tnc)miss.push("TNC platform");if(!["1","2","3"].includes(String(s.period)))miss.push("applicable reviewed TNC period (1, 2 or 3)");if(!s.tncEvidenceConfirmed)miss.push("reviewed TNC activity, exclusion applicability and existing denial");
@@ -801,8 +834,8 @@ function buildDoc(d,pol,claim,s){
    ${P("Our investigation determined that "+esc(nm)+" was driving in period "+carrierClaim.period+" on the "+esc(carrierClaim.tnc)+" platform at the time of the loss, based on "+esc(s.rec||"")+". Klutch has denied coverage for this loss to its insured. The Klutch policy is not available as other insurance for this loss, and Klutch will not be contributing to any payment.")}
    ${P("Please direct all communications about the repair of the vehicle and the payment of any physical damage loss to Whip Claims Management at claims@drivewhip.com and reference the claim numbers above.")}
    ${P("Copies of the policy declarations and the denial are enclosed. Please contact our office with any questions.")}
-   ${P("Sincerely,")}<div class="gap"></div>${hand()}${G}${L("Enclosures:  Policy Declarations; Coverage Denial")}</div>${FOOT}`);
-  return{html,miss:[...new Set(miss)],claim:carrierClaim.kc};
+   <div class="ltr-closing">${P("Sincerely,")}${hand()}${G}${L("Enclosures:  Policy Declarations; Coverage Denial")}</div></div>${FOOT}`);
+  return{html:paginateLetter(html),miss:[...new Set(miss)],claim:carrierClaim.kc};
  }
  if(d==="can"){
   const cd=s.cdate;
@@ -814,8 +847,8 @@ function buildDoc(d,pol,claim,s){
    <div class="ol">1.  All coverage under this policy ends.</div><div class="ol">2.  Coverage applied only to the vehicle listed above. No coverage applies to you in any other vehicle.</div><div class="ol" style="margin-bottom:8px">3.  No coverage applies to any loss, liability, or claim arising from an occurrence after that date.</div>
    ${P("This cancellation does not affect coverage for covered losses that occurred before the cancellation effective date.")}
    ${P("If you believe this notice is in error, please contact us at claims@klutchinsurance.com.")}
-   ${P("Sincerely,")}<div class="gap"></div>${hand()}${G}${L("cc:  Metrocars Leasing Corp")}</div>${FOOT}`);
-  return{html,miss};
+   <div class="ltr-closing">${P("Sincerely,")}${hand()}${G}${L("cc:  Metrocars Leasing Corp")}</div></div>${FOOT}`);
+  return{html:paginateLetter(html),miss};
  }
 }
 function ask(msg,ok){return new Promise(res=>{const o=document.createElement("div");o.style.cssText="position:fixed;inset:0;background:rgba(1,51,57,.55);z-index:99;display:flex;align-items:center;justify-content:center;padding:16px";

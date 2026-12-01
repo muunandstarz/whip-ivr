@@ -29,10 +29,12 @@ describe("Handler Productivity Dashboard navigation", () => {
   });
 
   it("keeps the primary MetroCars ACORD COI limited to the active Liability handler context", () => {
-    expect(source).toContain('label: "MetroCars ACORD COI · Liability"');
-    expect(source).toContain("LIABILITY_COI_HANDLER_IDS");
-    expect(source).toContain("canAccessMetroCarsCOI");
-    expect(source).toContain("impersonating?.id");
+    const certificates = readFileSync(resolve(process.cwd(), "client/src/components/CertificateNavigation.tsx"), "utf8");
+    expect(source).toContain("<CertificateNavigation sidebar />");
+    expect(certificates).toContain('audience: "Liability Team + Admin"');
+    expect(certificates).toContain("LIABILITY_COI_HANDLER_IDS");
+    expect(certificates).toContain("impersonating?.id");
+    expect(certificates).toContain("viewer.admin && !viewer.isImpersonating");
   });
 
   it("adds the universally visible Training group as a new-window Claude artifact link", () => {

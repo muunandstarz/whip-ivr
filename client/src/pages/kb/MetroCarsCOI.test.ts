@@ -3,22 +3,27 @@ import { readFileSync } from "node:fs";
 const read = (file: string) => readFileSync(file, "utf8");
 const page = read("client/src/pages/kb/MetroCarsCOI.tsx");
 const original = read("client/src/pages/kb/LegacyMetroCarsCOI.tsx");
+const general = read("client/src/pages/kb/AcordCOI.tsx");
+const navigation = read("client/src/components/CertificateNavigation.tsx");
 const layout = read("client/src/components/WhipLayout.tsx");
 const routes = read("client/src/App.tsx");
+const docgen = read("client/src/pages/DocGenerator.tsx");
 
-describe("MetroCars primary ACORD and owner-only original certificate", () => {
-  it("keeps the existing staff URL and switches it to the locked MetroCars minimum ACORD preset", () => {
+describe("distinct grouped ACORD and owner-only original certificates", () => {
+  it("keeps the staff URL locked to MetroCars without PIP and exposes a separate all-preset ACORD route", () => {
     expect(routes).toContain('path="/kb/metrocars-coi" component={MetroCarsCOI}');
+    expect(routes).toContain('path="/kb/acord-coi" component={AcordCOI}');
     expect(page).toContain('<AcordCertificateBuilder initialPreset="metrocars-minimum" lockedPreset="metrocars-minimum" initialState="MD" />');
+    expect(general).toContain("<AcordCertificateBuilder />");
+    expect(general).not.toContain("lockedPreset=");
     expect(page).not.toContain("UnifiedCOITab");
     expect(page).toContain("PIP is not included in this liability certificate.");
-    expect(layout).toContain('label: "MetroCars ACORD COI · Liability"');
   });
-  it("retains effective Liability access and prevents Admin privileges leaking into unrelated handler previews", () => {
+  it("preserves Liability scope and does not turn owner oversight into handler-preview privileges", () => {
     expect(page).toContain('(user?.role === "admin" && !isImpersonating) ||');
-    expect(layout).toContain('const canAccessMetroCarsCOI = (isAdmin && !isImpersonating) ||');
     expect(page).toContain("LIABILITY_COI_HANDLER_IDS");
-    expect(layout).toContain("impersonating?.id");
+    expect(navigation).toContain("viewer.admin && !viewer.isImpersonating");
+    expect(navigation).toContain("impersonating?.id");
   });
   it("preserves the custom renderer at a distinct server-checked owner-only route", () => {
     expect(routes).toContain('path="/kb/metrocars-coi-original" component={LegacyMetroCarsCOI}');
@@ -28,11 +33,15 @@ describe("MetroCars primary ACORD and owner-only original certificate", () => {
     expect(original).toContain("access.viewerId === user.id");
     expect(original).toContain("if (!hasOwnerAccess)");
   });
-  it("renders a genuinely disabled gray original-form button rather than a hidden active anchor for nonowners", () => {
-    expect(layout).toContain("canUseOriginalMetroCarsCoi ? (");
-    expect(layout).toContain('disabled aria-disabled="true"');
-    expect(layout).toContain("text-white/25 cursor-not-allowed");
-    expect(layout).toContain('href="/kb/metrocars-coi-original"');
-    expect(layout).toContain("certificateAccess?.viewerId === user.id");
+  it("places the same three correctly highlighted destinations together in the sidebar and each workspace", () => {
+    expect(layout).toContain('href === "/doc-generator" && <CertificateNavigation sidebar />');
+    for (const source of [page, original, general]) expect(source).toContain("<CertificateNavigation />");
+    expect(navigation).toContain('const active = location === item.href');
+    expect(navigation).toContain('disabled aria-disabled="true"');
+    expect(navigation).toContain("certificateAccess?.viewerId === user?.id");
+  });
+  it("applies incoming Document Generator query destinations without resetting on background provider updates", () => {
+    expect(docgen).toContain('setActiveTab(normalizeDocGeneratorTab(directInitialTab || new URLSearchParams(search).get("tab")))');
+    expect(docgen).toContain('}, [search, directInitialTab]);');
   });
 });
