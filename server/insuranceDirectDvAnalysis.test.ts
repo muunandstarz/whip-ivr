@@ -208,10 +208,10 @@ describe("file validation and cleanup", () => {
     expect(mocks.catalog).not.toHaveBeenCalled();
   });
 
-  it("explicitly rejects more than 30 pages before text or image analysis", async () => {
-    mocks.info.mockResolvedValue({ total: 31 });
+  it("explicitly rejects more than 100 pages before text or image analysis", async () => {
+    mocks.info.mockResolvedValue({ total: 101 });
     const input = bytes(); const result = await analyzeInsuranceDirectDvUpload({ bytes: input, fileName: "long.pdf", mimeType: "application/pdf" });
-    expect(result.error).toContain("1–30"); expect(mocks.text).not.toHaveBeenCalled(); expect(mocks.screenshot).not.toHaveBeenCalled();
+    expect(result.error).toContain("1–100"); expect(mocks.text).not.toHaveBeenCalled(); expect(mocks.screenshot).not.toHaveBeenCalled();
     expect(mocks.destroy).toHaveBeenCalledOnce(); expect(input.every(byte => byte === 0)).toBe(true);
   });
 

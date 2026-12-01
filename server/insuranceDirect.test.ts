@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LIABILITY_STATEMENT_EXAMPLES, calculateDirectLou, directDemandItems, directMoney, directRepairDays, initialInsuranceDirectDraft, validateInsuranceDirectDemand } from "../shared/insuranceDirect";
+import { LIABILITY_STATEMENT_EXAMPLES, calculateDirectLou, directDemandItems, directMoney, directRepairDays, initialInsuranceDirectDraft, inferInsuranceDirectMarket, INSURANCE_DIRECT_ACCEPTED_LIABILITY, validateInsuranceDirectDemand } from "../shared/insuranceDirect";
 
 const baseInput = () => ({ draft: { ...initialInsuranceDirectDraft(), letterDate: "2026-11-03", insuredName: "Synthetic Insured", repairCompleted: "2026-10-15", liabilityStatement: "Liability accepted as documented in Exhibit A.", evidenceConfirmed: true, dopConfirmed: true }, claimNumber: "TST-0000-111111-222222", carrierClaimNumber: "SYN-123", carrier: "Synthetic Carrier", adjuster: "Synthetic Adjuster", dateOfLoss: "2026-10-01", vehicle: "2024 Tesla Model 3", vin: "5YJ3E1EA0PF000001", driver: "Synthetic Driver", repairFacility: "Total Recon", repairStart: "2026-10-05", repairEnd: "2026-10-15", handlerName: "Synthetic Handler", handlerTitle: "Claims Resolution Specialist", dailyRate: 50, louError: "", louAmount: 500 });
 
@@ -45,10 +45,10 @@ describe("Insurance Direct calculations and evidence", () => {
     expect(draft).not.toHaveProperty("utilizationOverride");
     expect(draft).not.toHaveProperty("utilizationOverrideBasis");
   });
-  it("validates gross LOU without an occupancy prerequisite and requires actual packet support", () => {
+  it("validates gross LOU without redundant packet confirmation checkboxes", () => {
     expect(validateInsuranceDirectDemand(baseInput())).toEqual([]);
     const draft = { ...baseInput().draft, evidenceConfirmed: false, dopConfirmed: false };
-    expect(validateInsuranceDirectDemand({ ...baseInput(), draft })).toHaveLength(2);
+    expect(validateInsuranceDirectDemand({ ...baseInput(), draft })).toEqual([]);
     expect(validateInsuranceDirectDemand({ ...baseInput(), louAmount: 450 }).join(" ")).toContain("must equal out-of-service days");
     expect(validateInsuranceDirectDemand({ ...baseInput(), louAmount: NaN }).join(" ")).toContain("positive and finite");
   });
@@ -115,3 +115,11 @@ describe("Insurance Direct calculations and evidence", () => {
     expect(directMoney("$1,234.56")).toBe(1234.56);
   });
 });
+
+ describe("Insurance Direct simple defaults and recognized full-claim markets", () => {
+  it.each([["RCK","DC"],["MIA","MIA"],["ATL","ATL"],["GA","ATL"],["GB","BWI"],["RVA","RIC"],["CHI","CHI"],["PHL","PHL"],["ORL","ORL"],["BOS","BOS"],["DAL","DAL"]])("infers %s as %s", (prefix,market) => { expect(inferInsuranceDirectMarket(`${prefix}-1234-123456-654321`)).toBe(market); });
+  it.each(["RCK", "RCK-1234", "RCK-1234-123456", "XXX-1234-123456-654321", "MIA-1234-123456-654321suffix"]) ("does not guess market from %s", claim => expect(inferInsuranceDirectMarket(claim)).toBe(""));
+  it("defaults acceptance wording without inventing when/how it was communicated", () => { const text=initialInsuranceDirectDraft().liabilityStatement; expect(text).toBe(INSURANCE_DIRECT_ACCEPTED_LIABILITY); expect(text).not.toMatch(/\[|\]|written|verbally|percent|\d{4}/); });
+  it("omits optional insured/adjuster requirements and requires a missing market only for LOU", () => { const input={...baseInput(),adjuster:"",draft:{...baseInput().draft,insuredName:"",evidenceConfirmed:false,dopConfirmed:false},marketCode:"DC"}; expect(validateInsuranceDirectDemand(input)).toEqual([]); expect(validateInsuranceDirectDemand({...input,marketCode:""}).join(" ")).toContain("Select the claim's market"); expect(validateInsuranceDirectDemand({...input,draft:dvDraft(),marketCode:"",repairStart:"",repairEnd:"",dailyRate:0,louAmount:0})).toEqual([]); });
+  it("still requires source-missing dates, complete claim identity and coherent chronology", () => { const input=baseInput(); expect(validateInsuranceDirectDemand({...input,repairStart:"",repairEnd:"",draft:{...input.draft,repairCompleted:""}}).join(" ")).toContain("repair completed date"); expect(validateInsuranceDirectDemand({...input,claimNumber:"RCK-1234"}).join(" ")).toContain("full Whip claim number"); expect(validateInsuranceDirectDemand({...input,repairEnd:"2026-10-05"}).join(" ")).toContain("return date must follow drop-off"); });
+ });

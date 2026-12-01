@@ -25,11 +25,13 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 import { trpc } from "@/lib/trpc";
 import { getHandlerExtension } from "@shared/handlerExtensions";
+import { useAuth } from "@/_core/hooks/useAuth";
+import { useImpersonation } from "@/contexts/ImpersonationContext";
 import { useKlutchSignoff } from "@/hooks/useKlutchSignoff";
 import { findLouVehicleRate, louRateSourceLabel } from "@shared/louRates";
-import { buildDvReportReference, DV_REFERENCE_STARTER, type DvReportFacts } from "@shared/insuranceDirectDv";
+import { buildDvReportReference, dvReportConflicts, type DvReportFacts } from "@shared/insuranceDirectDv";
 import InsuranceDirectDvReview from "@/components/InsuranceDirectDvReview";
-import { calculateDirectLou, directDemandItems, directMoney, directRepairDays, initialInsuranceDirectDraft, LIABILITY_STATEMENT_EXAMPLES, validateInsuranceDirectDemand, type InsuranceDirectDraft } from "@shared/insuranceDirect";
+import { calculateDirectLou, directDemandItems, directMoney, directRepairDays, initialInsuranceDirectDraft, inferInsuranceDirectMarket, validateInsuranceDirectDemand, type InsuranceDirectDraft } from "@shared/insuranceDirect";
 import { createInsuranceDirectPdf } from "@/lib/insuranceDirectPdf";
 import { createStandaloneLouPdf, appendLouPacketAttachment, numberLouPages, type StandaloneLouInput } from "@/lib/standaloneLouPdf";
 import { jsPDF } from "jspdf";
@@ -6264,7 +6266,25 @@ const STANDARD_LOU_RATES = [
   { label: "Custom / Enter manually", rate: "" },
 ];
 
-function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft?: Record<string, unknown>; onDraftChange?: (data: Record<string, unknown>) => void }) {
+export function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft?: Record<string, unknown>; onDraftChange?: (data: Record<string, unknown>) => void }) {
+  const { user, loading: authLoading } = useAuth();
+  const { impersonating } = useImpersonation();
+  const { data: handlerDirectory } = trpc.handlers.list.useQuery(undefined, { staleTime: 60_000 });
+  // Never fall back to the administrator while previewing a handler.
+  const effectiveHandler = impersonating
+    ? handlerDirectory?.find(handler => handler.id === impersonating.id)
+    : handlerDirectory?.find(handler => handler.id === user?.handlerProfileId)
+      || handlerDirectory?.find(handler => user?.email && handler.email?.toLowerCase() === user.email.toLowerCase());
+  const effectiveHandlerName = impersonating ? (effectiveHandler?.name || impersonating.name) : (effectiveHandler?.name || user?.name || "");
+  const effectiveHandlerEmail = impersonating ? (effectiveHandler?.email || impersonating.email) : (effectiveHandler?.email || user?.email || "");
+  const automaticHandler = useRef({ name: "", extension: "", email: "" });
+  const manualHandler = useRef({ name: false, extension: false, email: false });
+  const marketClaimPrefix = useRef("");
+  const marketExplicit = useRef(false);
+  const manualVehicleRate = useRef(false);
+  const automaticVehicleRate = useRef("");
+  const [restored, setRestored] = useState(false);
+  const [previewKind, setPreviewKind] = useState<"demand" | "lou">("demand");
   // Claim info
   const [claimNumber, setClaimNumber] = useState("");
   const [adverseClaimNo, setAdverseClaimNo] = useState("");
@@ -6278,9 +6298,9 @@ function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft?: Reco
   const [registeredOwner, setRegisteredOwner] = useState("Metrocars Leasing Corp.");
   const [vehicleStatus, setVehicleStatus] = useState("Actively leased / Revenue-generating");
   const [vehicleClass, setVehicleClass] = useState("");
-  const [marketCode, setMarketCode] = useState("DC");
+  const [marketCode, setMarketCode] = useState("");
   // Repair period
-  const [repairFacility, setRepairFacility] = useState("");
+  const [repairFacility, setRepairFacility] = useState("Total Recon");
   const [roNumber, setRoNumber] = useState("");
   const [dropOffDate, setDropOffDate] = useState("");
   const [pickUpDate, setPickUpDate] = useState("");
@@ -6292,56 +6312,123 @@ function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft?: Reco
   const [directDraft, setDirectDraft] = useState<InsuranceDirectDraft>(initialInsuranceDirectDraft);
   const setDirect = <K extends keyof InsuranceDirectDraft>(key: K, value: InsuranceDirectDraft[K]) => setDirectDraft((current) => ({ ...current, [key]: value }));
   const { hasLou, hasDv } = directDemandItems(directDraft.mode);
-  const [workflowStage, setWorkflowStage] = useState<1 | 2 | 3>(1);
-  const [dvRequested, setDvRequested] = useState(false);
-  const [dvReadyForUpload, setDvReadyForUpload] = useState(false);
-  // This verification is deliberately transient. Saved drafts retain inputs, not source approval.
+  // LOU-only opens the workspace immediately; DV has one optional preparation step.
+  const [workflowStage, setWorkflowStage] = useState<1 | 2>(2);
+  // Source approval is transient and belongs only to these exact identity/value inputs.
   const [dvSourceConfirmation, setDvSourceConfirmation] = useState("");
+  const appliedDvSource = useRef<DvReportFacts | null>(null);
+  const automaticDvValues = useRef({ amount: "", method: "", preloss: "", postloss: "" });
   const dvSourceKey = JSON.stringify([claimNumber, vin, directDraft.dvAmount, directDraft.dvMethod, directDraft.prelossValue, directDraft.postlossValue]);
-  const dvSourceConfirmed = dvSourceConfirmation === dvSourceKey;
-  useEffect(() => { setDvSourceConfirmation(current => current && current !== dvSourceKey ? "" : current); }, [dvSourceKey]);
-  const showDemand = workflowStage === 3;
-  const setShowDemand = (show: boolean) => setWorkflowStage(show ? 3 : 2);
+  const dvSourceConfirmed = Boolean(claimNumber.trim() && /^[A-HJ-NPR-Z0-9]{17}$/i.test(vin) && dvSourceConfirmation && dvSourceConfirmation === dvSourceKey);
+  useEffect(() => {
+    setDvSourceConfirmation(current => {
+      if (!current || current === dvSourceKey) return current;
+      const previous = JSON.parse(current) as string[];
+      const next = JSON.parse(dvSourceKey) as string[];
+      const report = appliedDvSource.current;
+      const filledBlanksOnly = (!previous[0] || previous[0] === next[0]) && (!previous[1] || previous[1] === next[1]);
+      const valuesUnchanged = previous.slice(2).every((value, index) => value === next[index + 2]);
+      // A matching repair upload may fill a previously blank identity; never approve a changed identity.
+      const matchedSourceIdentity = report && ((report.vin.trim() && report.vin.trim().toUpperCase() === vin.trim().toUpperCase())
+        || ((report.ourClaimNumber || (report.claimNumberRole === "our" ? report.claimNumber : "")) === claimNumber && Boolean(claimNumber.trim())));
+      return report && filledBlanksOnly && valuesUnchanged && matchedSourceIdentity && !dvReportConflicts({ claimNumber, vin }, report).length ? dvSourceKey : "";
+    });
+  }, [dvSourceKey]);
+  const showDemand = workflowStage === 2;
   const selectDemandMode = (mode: InsuranceDirectDraft["mode"]) => {
-    setDirect("mode", mode); setDvSourceConfirmation("");
-    if (mode !== "lou" && !dvRequested) setWorkflowStage(1);
+    setDirect("mode", mode);
+    if (mode === "lou") { setWorkflowStage(2); setDvSourceConfirmation(""); appliedDvSource.current = null; automaticDvValues.current = { amount: "", method: "", preloss: "", postloss: "" }; }
+    else if (!hasDv) setWorkflowStage(1);
   };
   const applyDvReport = (report: DvReportFacts) => {
-    const nextClaim = claimNumber.trim() ? claimNumber : report.claimNumberRole === "our" ? report.claimNumber : claimNumber;
+    if (dvReportConflicts({ claimNumber, vin }, report).length) {
+      setDvSourceConfirmation("");
+      toast.error("The completed report does not match this claim/vehicle. Upload the matching report.");
+      return;
+    }
+    const ownClaim = report.ourClaimNumber || (report.claimNumberRole === "our" ? report.claimNumber : "");
+    const nextClaim = claimNumber.trim() ? claimNumber : ownClaim;
     const nextVin = vin.trim() ? vin : report.vin;
-    if (!claimNumber.trim() && report.claimNumberRole === "our") setClaimNumber(report.claimNumber);
+    if (!claimNumber.trim() && ownClaim) setClaimNumber(ownClaim);
     if (!vin.trim() && report.vin) setVin(report.vin);
     if (!ymm.trim()) setYmm([report.vehicleYear, report.vehicleMake, report.vehicleModel].filter(Boolean).join(" "));
     if (!dateOfLoss.trim() && report.dateOfLoss) setDateOfLoss(report.dateOfLoss);
-    if (!repairFacility.trim() && report.repairFacility) setRepairFacility(report.repairFacility);
+    if ((!repairFacility.trim() || repairFacility === "Total Recon") && report.repairFacility) setRepairFacility(report.repairFacility);
+    if (!adverseClaimNo.trim() && report.carrierClaimNumber) setAdverseClaimNo(report.carrierClaimNumber);
+    if (!adverseCarrier.trim() && report.carrierName) setAdverseCarrier(report.carrierName);
+    if (!adjuster.trim() && report.carrierAdjusterName) setAdjuster(report.carrierAdjusterName);
+    if (!memberDriver.trim() && report.driverName) setMemberDriver(report.driverName);
+    if (!roNumber.trim() && report.roNumber) setRoNumber(report.roNumber);
+    if (!dropOffDate.trim() && (report.repairStart || report.estimateDate)) setDropOffDate(report.repairStart || report.estimateDate || "");
+    if (!pickUpDate.trim() && report.returnedToService) setPickUpDate(report.returnedToService);
     const reference = buildDvReportReference(report);
-    setDirectDraft(prev => ({ ...prev, dvAmount: report.dvAmount, prelossValue: report.prelossValue || "", postlossValue: report.postlossValue || "", dvMethod: reference, carfaxReported: false, evidenceConfirmed: false, dopConfirmed: false }));
-    setDvSourceConfirmation(JSON.stringify([nextClaim, nextVin, report.dvAmount, reference, report.prelossValue || "", report.postlossValue || ""]));
+    const previousAutomatic = automaticDvValues.current;
+    const nextAmount = !directDraft.dvAmount.trim() || directDraft.dvAmount === previousAutomatic.amount ? report.dvAmount : directDraft.dvAmount;
+    const nextMethod = !directDraft.dvMethod.trim() || directDraft.dvMethod === previousAutomatic.method ? reference : directDraft.dvMethod;
+    const nextPreloss = !directDraft.prelossValue.trim() || directDraft.prelossValue === previousAutomatic.preloss ? report.prelossValue || "" : directDraft.prelossValue;
+    const nextPostloss = !directDraft.postlossValue.trim() || directDraft.postlossValue === previousAutomatic.postloss ? report.postlossValue || "" : directDraft.postlossValue;
+    automaticDvValues.current = { amount: report.dvAmount, method: reference, preloss: report.prelossValue || "", postloss: report.postlossValue || "" };
+    setDirectDraft(current => ({ ...current,
+      insuredName: current.insuredName.trim() ? current.insuredName : report.carrierInsuredName || "",
+      repairCompleted: current.repairCompleted.trim() ? current.repairCompleted : report.repairCompleted || "",
+      dvAmount: nextAmount, dvMethod: nextMethod, prelossValue: nextPreloss, postlossValue: nextPostloss,
+      // A report mentioning Carfax does not establish that a separate exhibit is enclosed.
+      carfaxReported: false, evidenceConfirmed: false, dopConfirmed: false,
+    }));
+    const matchesSource = directMoney(nextAmount) === directMoney(report.dvAmount) && nextMethod === reference
+      && nextPreloss === (report.prelossValue || "") && nextPostloss === (report.postlossValue || "");
+    appliedDvSource.current = matchesSource ? report : null;
+    setDvSourceConfirmation(matchesSource && Boolean(report.vin.trim() || ownClaim.trim())
+      ? JSON.stringify([nextClaim, nextVin, nextAmount, nextMethod, nextPreloss, nextPostloss]) : "");
     setPreviewPdfUrl(null);
-    toast.success("Completed DV report reviewed and applied. Carrier, liability, repair dates, and enclosures still require confirmation.");
+    toast.success(matchesSource ? "Completed DV report applied. Fill only the missing facts below; all fields remain editable." : "Missing report facts filled. Your existing DV edits were preserved; use the report-supported amount and source before generating.");
+  };
+  const confirmManualDvSource = (confirmed: boolean) => {
+    appliedDvSource.current = null;
+    if (!confirmed) { setDvSourceConfirmation(""); return; }
+    const rawAmount = Number(directDraft.dvAmount.replace(/[$,\s]/g, ""));
+    const identityValid = /^[A-Z]{2,3}-\d{4}-\d{6}-\d{6}$/i.test(claimNumber.trim()) && /^[A-HJ-NPR-Z0-9]{17}$/i.test(vin);
+    const sourceValid = Number.isFinite(rawAmount) && rawAmount > 0 && directMoney(directDraft.dvAmount) > 0
+      && Boolean(directDraft.dvMethod.trim()) && !/[\[\]{}]/.test(directDraft.dvMethod);
+    if (!identityValid || !sourceValid) {
+      setDvSourceConfirmation("");
+      toast.error("Enter the matching full Whip claim number, valid VIN, positive final DV opinion, and completed report source before using manual facts.");
+      return;
+    }
+    // The reader exposes this callback only after a genuine parser failure, not a rejected source/auth failure.
+    setDvSourceConfirmation(dvSourceKey);
+    toast.success("Your entered completed-report source facts are applied to this claim. Finish any missing facts below.");
   };
   const repairReader = trpc.docgen.readInsuranceDirectRepair.useMutation();
   const applyRepairFields = (patch: RepairPrefillPatch) => {
-    if (patch.claimNumber !== undefined) setClaimNumber(patch.claimNumber);
-    if (patch.vin !== undefined) setVin(patch.vin);
-    if (patch.vehicle !== undefined) setYmm(patch.vehicle);
-    if (patch.dateOfLoss !== undefined) setDateOfLoss(patch.dateOfLoss);
-    if (patch.repairFacility !== undefined) setRepairFacility(patch.repairFacility);
-    if (patch.roNumber !== undefined) setRoNumber(patch.roNumber);
-    if (patch.repairStart !== undefined) setDropOffDate(patch.repairStart);
-    if (patch.returnedToService !== undefined) setPickUpDate(patch.returnedToService);
-    setDirectDraft(current => ({ ...current, ...(patch.repairCompleted !== undefined ? { repairCompleted: patch.repairCompleted } : {}), evidenceConfirmed: false, dopConfirmed: false }));
+    if (!claimNumber.trim() && patch.claimNumber) setClaimNumber(patch.claimNumber);
+    if (!vin.trim() && patch.vin) setVin(patch.vin);
+    if (!ymm.trim() && patch.vehicle) setYmm(patch.vehicle);
+    if (!dateOfLoss.trim() && patch.dateOfLoss) setDateOfLoss(patch.dateOfLoss);
+    if ((!repairFacility.trim() || repairFacility === "Total Recon") && patch.repairFacility) setRepairFacility(patch.repairFacility);
+    if (!roNumber.trim() && patch.roNumber) setRoNumber(patch.roNumber);
+    if (!dropOffDate.trim() && patch.repairStart) setDropOffDate(patch.repairStart);
+    if (!pickUpDate.trim() && patch.returnedToService) setPickUpDate(patch.returnedToService);
+    if (!adverseCarrier.trim() && patch.carrier) setAdverseCarrier(patch.carrier);
+    if (!adverseClaimNo.trim() && patch.carrierClaimNumber) setAdverseClaimNo(patch.carrierClaimNumber);
+    if (!adjuster.trim() && patch.adjuster) setAdjuster(patch.adjuster);
+    if (!memberDriver.trim() && patch.driver) setMemberDriver(patch.driver);
+    setDirectDraft(current => ({ ...current,
+      repairCompleted: current.repairCompleted.trim() ? current.repairCompleted : patch.repairCompleted || "",
+      insuredName: current.insuredName.trim() ? current.insuredName : patch.insuredName || "",
+      evidenceConfirmed: false, dopConfirmed: false,
+    }));
     setPreviewPdfUrl(null);
   };
 
-  const [liabilityExample, setLiabilityExample] = useState("");
   useEffect(() => { document.getElementById("lou-workflow-start")?.scrollIntoView({ block: "start" }); }, [workflowStage]);
   const [previewPdfUrl, setPreviewPdfUrl] = useState<string | null>(null);
   const [vinDecoding, setVinDecoding] = useState(false);
 
   // ── tRPC market pricing ──
   const { data: allMarkets } = trpc.lou.getMarketPricing.useQuery(undefined, { staleTime: 300_000 });
-  const markets = Array.isArray(allMarkets) ? allMarkets : [];
+  const approvedMarkets = ["DC", "BWI", "ATL", "CHI", "RIC", "PHL", "MIA", "ORL", "BOS", "DAL"];
+  const markets = Array.isArray(allMarkets) ? allMarkets.filter(market => approvedMarkets.includes(market.code)) : [];
   const currentMarket = markets.find(m => m.code === marketCode);
   const marketName = currentMarket?.name || marketCode;
   const vehicleOptions = currentMarket?.vehicles || [];
@@ -6350,7 +6437,7 @@ function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft?: Reco
   // ── tRPC utilization rows ──
   const { data: utilRowsData } = trpc.lou.getUtilRows.useQuery(
     { marketCode, dropOff: dropOffDate, pickUp: pickUpDate },
-    { enabled: !!(dropOffDate && pickUpDate && dropOffDate < pickUpDate), staleTime: 300_000 }
+    { enabled: !!(marketCode && dropOffDate && pickUpDate && dropOffDate < pickUpDate), staleTime: 300_000 }
   );
   const utilRows = utilRowsData || [];
   // ── sessionStorage persistence: restore on mount ──
@@ -6359,13 +6446,10 @@ function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft?: Reco
     if (saved) {
       try {
         const s = JSON.parse(saved);
-        if (s.workflowProgress && typeof s.workflowProgress === "object") {
-          const progress = s.workflowProgress;
-          const requested = progress.dvRequested === true;
-          setDvRequested(requested); setDvReadyForUpload(progress.dvReadyForUpload === true && requested);
-          const stage = [1, 2, 3].includes(progress.stage) ? progress.stage : 1;
-          setWorkflowStage(s.directDraft?.mode !== "lou" && !requested ? 1 : stage);
-        }
+        // Legacy three-stage drafts migrate to the upload/workspace step without approval.
+        const mode = ["lou", "dv", "both"].includes(s.directDraft?.mode) ? s.directDraft.mode : "lou";
+        setWorkflowStage(mode === "lou" || s.workflowProgress?.stage >= 2 ? 2 : 1);
+        marketClaimPrefix.current = typeof s.claimNumber === "string" ? s.claimNumber.trim().split("-")[0].toUpperCase() : "";
         if (s.claimNumber) setClaimNumber(s.claimNumber);
         if (s.adverseClaimNo) setAdverseClaimNo(s.adverseClaimNo);
         if (s.dateOfLoss) setDateOfLoss(s.dateOfLoss);
@@ -6376,35 +6460,115 @@ function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft?: Reco
         if (s.memberDriver) setMemberDriver(s.memberDriver);
         if (s.registeredOwner) setRegisteredOwner(s.registeredOwner);
         if (s.vehicleStatus) setVehicleStatus(s.vehicleStatus);
-        if (s.vehicleClass) setVehicleClass(s.vehicleClass);
-        if (s.marketCode) setMarketCode(s.marketCode);
+        if (s.vehicleClass) {
+          setVehicleClass(s.vehicleClass);
+          manualVehicleRate.current = s.vehicleRateManual !== false;
+          automaticVehicleRate.current = s.vehicleRateManual === false ? s.vehicleClass : "";
+        }
+        const inferredMarket = inferInsuranceDirectMarket(typeof s.claimNumber === "string" ? s.claimNumber : "");
+        const savedMarket = ({ GB: "BWI", GA: "ATL", RVA: "RIC" } as Record<string, string>)[s.marketCode] || s.marketCode || "";
+        const isCurrentWorkflow = s.workflowProgress?.version === 2;
+        // Old DC was a silent default, not reliable evidence of a deliberate selection.
+        setMarketCode(isCurrentWorkflow ? savedMarket : inferredMarket || (savedMarket !== "DC" ? savedMarket : ""));
+        marketExplicit.current = isCurrentWorkflow ? s.marketExplicit === true : Boolean(!inferredMarket && savedMarket && savedMarket !== "DC");
         if (s.repairFacility) setRepairFacility(s.repairFacility);
         if (s.roNumber) setRoNumber(s.roNumber);
         if (s.dropOffDate) setDropOffDate(s.dropOffDate);
         if (s.pickUpDate) setPickUpDate(s.pickUpDate);
         if (s.dailyRate) setDailyRate(s.dailyRate);
         if (s.customRate) setCustomRate(s.customRate);
-        if (s.louHandlerName) setLouHandlerName(s.louHandlerName);
+        if (s.louHandlerName && (!impersonating || s.louHandlerName === impersonating.name)) {
+          setLouHandlerName(s.louHandlerName);
+          manualHandler.current.name = s.handlerManual?.name !== false;
+        }
         if (s.handlerTitle) setHandlerTitle(s.handlerTitle);
-        if (s.directDraft && typeof s.directDraft === "object") setDirectDraft({ ...initialInsuranceDirectDraft(), ...s.directDraft, mode: ["lou", "dv", "both"].includes(s.directDraft.mode) ? s.directDraft.mode : "lou", evidenceConfirmed: false, dopConfirmed: false, authorityVerified: false });
+        if (s.directDraft && typeof s.directDraft === "object") {
+          const previewMismatch = Boolean(impersonating && s.louHandlerName !== impersonating.name);
+          manualHandler.current.extension = !previewMismatch && Boolean(s.directDraft.handlerExtension) && s.handlerManual?.extension !== false;
+          manualHandler.current.email = !previewMismatch && Boolean(s.directDraft.handlerEmail && s.directDraft.handlerEmail !== "claims@drivewhip.com") && s.handlerManual?.email !== false;
+          setDirectDraft({ ...initialInsuranceDirectDraft(), ...s.directDraft, mode,
+            liabilityStatement: s.directDraft.liabilityStatement?.trim() ? s.directDraft.liabilityStatement : initialInsuranceDirectDraft().liabilityStatement,
+            ...(previewMismatch ? { handlerExtension: "", handlerEmail: effectiveHandlerEmail || "claims@drivewhip.com" } : {}),
+            carfaxReported: false, evidenceConfirmed: false, dopConfirmed: false,
+          });
+        }
       } catch { /* ignore */ }
     }
+    setDvSourceConfirmation("");
+    setRestored(true);
   }, []);
+  // Populate the effective handler, but preserve deliberate manual edits.
+  useEffect(() => {
+    if (!restored || authLoading || !effectiveHandlerName.trim()) return;
+    const adminPreviewName = Boolean(impersonating && louHandlerName === user?.name && louHandlerName !== effectiveHandlerName);
+    const adminPreviewEmail = Boolean(impersonating && directDraft.handlerEmail === user?.email && directDraft.handlerEmail !== effectiveHandlerEmail);
+    if (adminPreviewName) { manualHandler.current.name = false; manualHandler.current.extension = false; }
+    if (adminPreviewEmail) manualHandler.current.email = false;
+    const previous = automaticHandler.current;
+    const extension = effectiveHandler?.extension || getHandlerExtension(effectiveHandlerName) || "";
+    setLouHandlerName(current => !manualHandler.current.name && (!current.trim() || current === previous.name || adminPreviewName) ? effectiveHandlerName : current);
+    setDirectDraft(current => ({ ...current,
+      handlerExtension: !manualHandler.current.extension && (!current.handlerExtension.trim() || current.handlerExtension === previous.extension || adminPreviewName) ? extension : current.handlerExtension,
+      handlerEmail: !manualHandler.current.email && (!current.handlerEmail.trim() || current.handlerEmail === "claims@drivewhip.com" || current.handlerEmail === previous.email || adminPreviewEmail) ? effectiveHandlerEmail || "claims@drivewhip.com" : current.handlerEmail,
+    }));
+    automaticHandler.current = { name: effectiveHandlerName, extension, email: effectiveHandlerEmail || "claims@drivewhip.com" };
+  }, [restored, authLoading, effectiveHandlerName, effectiveHandlerEmail, effectiveHandler?.extension, impersonating?.id]);
+  useEffect(() => {
+    if (!restored) return;
+    const prefix = claimNumber.trim().split("-")[0].toUpperCase();
+    const inferred = inferInsuranceDirectMarket(claimNumber);
+    if (prefix !== marketClaimPrefix.current) {
+      marketClaimPrefix.current = prefix;
+      marketExplicit.current = false;
+      setMarketCode(inferred);
+    } else if (!marketExplicit.current) setMarketCode(inferred);
+  }, [claimNumber, restored]);
+  // Infer only one exact offered model/year. Never choose a neighboring class or year band.
+  useEffect(() => {
+    if (!restored || manualVehicleRate.current || (vehicleClass && vehicleClass !== automaticVehicleRate.current)) return;
+    const normalize = (value: string) => value.toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim();
+    const yearMatch = /\b(?:19|20)\d{2}\b/.exec(ymm);
+    const year = yearMatch ? Number(yearMatch[0]) : null;
+    const model = normalize(ymm.replace(/\b(?:19|20)\d{2}\b/g, ""));
+    const trims = /^(?:LE|SE|XLE|XSE|L|S|LX|EX|EX L|SPORT|TOURING|LIMITED|PLATINUM|SR|SR5|AWD|FWD|RWD|LR|SR|LONG RANGE|STANDARD RANGE|PERFORMANCE)(?: (?:AWD|FWD|RWD))?$/;
+    const matching = vehicleOptions.filter(option => {
+      const band = /\((\d{4})(?: & (older|newer))?\)/.exec(option.model);
+      if (year === null || (band && (band[2] === "older" ? year > Number(band[1]) : band[2] === "newer" ? year < Number(band[1]) : year !== Number(band[1])))) return false;
+      const bases = option.model === "Toyota Prius Hybrid / Crown" ? ["Toyota Prius Hybrid", "Toyota Crown"] : [option.model.replace(/\s*\([^)]*\)/g, "")];
+      return bases.some(base => {
+        const exact = normalize(base);
+        if (model === exact) return true;
+        if (!model.startsWith(exact + " ")) return false;
+        const suffix = model.slice(exact.length + 1);
+        return trims.test(suffix) || (option.model === "Toyota Corolla (Gas & Hybrid)" && /^(?:GAS|HYBRID)(?: (?:LE|SE|XLE|XSE))?$/.test(suffix));
+      });
+    });
+    if (matching.length === 1) {
+      automaticVehicleRate.current = matching[0].model;
+      setVehicleClass(matching[0].model);
+      setDailyRate(matching[0].dailyRate.toFixed(2));
+    } else if (automaticVehicleRate.current) {
+      automaticVehicleRate.current = "";
+      setVehicleClass("");
+      setDailyRate("");
+    }
+  }, [restored, ymm, marketCode, allMarkets, vehicleClass]);
   // ── sessionStorage persistence: save on change ──
   useEffect(() => {
+    if (!restored) return;
     const draftData = {
       claimNumber, adverseClaimNo, dateOfLoss, adverseCarrier, adjuster,
       ymm, vin, memberDriver, registeredOwner, vehicleStatus, vehicleClass, marketCode,
       repairFacility, roNumber, dropOffDate, pickUpDate, dailyRate, customRate,
-      louHandlerName, handlerTitle, directDraft, workflowProgress: { stage: workflowStage, dvRequested, dvReadyForUpload },
+      louHandlerName, handlerTitle, directDraft, workflowProgress: { version: 2, stage: workflowStage }, marketExplicit: marketExplicit.current, handlerManual: { ...manualHandler.current },
+      vehicleRateManual: manualVehicleRate.current,
     };
     sessionStorage.setItem("lou_calc_state", JSON.stringify(draftData));
     onDraftChange?.(draftData);
-  }, [claimNumber, adverseClaimNo, dateOfLoss, adverseCarrier, adjuster, ymm, vin, memberDriver, registeredOwner, vehicleStatus, vehicleClass, marketCode, repairFacility, roNumber, dropOffDate, pickUpDate, dailyRate, customRate, louHandlerName, handlerTitle, directDraft, workflowStage, dvRequested, dvReadyForUpload]);
+  }, [claimNumber, adverseClaimNo, dateOfLoss, adverseCarrier, adjuster, ymm, vin, memberDriver, registeredOwner, vehicleStatus, vehicleClass, marketCode, repairFacility, roNumber, dropOffDate, pickUpDate, dailyRate, customRate, louHandlerName, handlerTitle, directDraft, workflowStage, restored]);
   // A preview belongs only to the exact current inputs, never a stale prior claim.
   useEffect(() => { setPreviewPdfUrl(null); }, [claimNumber, adverseClaimNo, dateOfLoss, adverseCarrier, adjuster, ymm, vin, memberDriver, registeredOwner, vehicleStatus, vehicleClass, marketCode, repairFacility, roNumber, dropOffDate, pickUpDate, dailyRate, customRate, louHandlerName, handlerTitle, directDraft, showDemand, utilRowsData]);
   useEffect(() => () => { if (previewPdfUrl) URL.revokeObjectURL(previewPdfUrl); }, [previewPdfUrl]);
-  useEffect(() => { setDirectDraft((current) => ({ ...current, evidenceConfirmed: false, dopConfirmed: false })); }, [claimNumber, adverseClaimNo, dateOfLoss, adverseCarrier, adjuster, ymm, vin, memberDriver, registeredOwner, vehicleStatus, vehicleClass, marketCode, repairFacility, roNumber, dropOffDate, pickUpDate, dailyRate, customRate, directDraft.mode, directDraft.insuredName, directDraft.repairCompleted, directDraft.liabilityStatement, directDraft.dvAmount, directDraft.prelossValue, directDraft.postlossValue, directDraft.dvMethod, directDraft.carfaxReported]);
   // Resolve only this market's published rate; never carry an unavailable model's old price.
   useEffect(() => {
     if (!allMarkets || !vehicleClass) return;
@@ -6453,7 +6617,7 @@ function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft?: Reco
     }
     if (!dropOffDate || !pickUpDate || days <= 0) return [];
     const rows: Array<{date: string; location: string; vehicleClass: string; fleetCount: number; rentCount: number; availableCount: number; utilization: string; sourceMonth: string | null; dataStatus: "unavailable"}> = [];
-    const start = new Date(dropOffDate);
+    const start = new Date(`${dropOffDate}T00:00:00`);
     for (let i = 0; i < days; i++) {
       const d = new Date(start);
       d.setDate(d.getDate() + i);
@@ -6475,19 +6639,13 @@ function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft?: Reco
   const directLou = calculateDirectLou({ days, dailyRate: effectiveRate });
   const dvAmount = directMoney(directDraft.dvAmount);
   const directTotal = directMoney((hasLou ? directLou.amount : 0) + (hasDv ? dvAmount : 0));
-  const claimErrors = validateInsuranceDirectDemand({ draft: directDraft, claimNumber, carrierClaimNumber: adverseClaimNo, carrier: adverseCarrier, adjuster, dateOfLoss, vehicle: ymm, vin, driver: memberDriver, repairFacility, repairStart: dropOffDate, repairEnd: pickUpDate, handlerName: louHandlerName, handlerTitle, dailyRate: effectiveRate, louError: directLou.error, louAmount: directLou.amount });
+  const claimErrors = validateInsuranceDirectDemand({ draft: directDraft, claimNumber, carrierClaimNumber: adverseClaimNo, carrier: adverseCarrier, adjuster, dateOfLoss, vehicle: ymm, vin, driver: memberDriver, repairFacility, repairStart: dropOffDate, repairEnd: pickUpDate, handlerName: louHandlerName, handlerTitle, dailyRate: effectiveRate, louError: directLou.error, louAmount: directLou.amount, marketCode });
 
-  const dvCompletionErrors = hasDv && !dvSourceConfirmed ? ["DV is pending or unverified. Upload and explicitly apply the completed report in step 3, or confirm its manual source after a genuine reader failure."] : [];
+  const dvCompletionErrors = hasDv && !dvSourceConfirmed ? ["Upload the completed DV report for this claim/vehicle in Step 2. Its amount and source must match the current demand."] : [];
   const directErrors = [...dvCompletionErrors, ...claimErrors];
-
-  const openDirectDemand = () => {
-    if (days <= 0 || effectiveRate <= 0) { toast.error("Enter a valid repair period and daily rate before using LOU in the letter."); return; }
-    if (directDraft.mode === "dv") setDirect("mode", "both");
-    setPreviewPdfUrl(null);
-    if (hasDv && !dvRequested) { setWorkflowStage(1); toast.info("Request the DV report first, then prepare LOU while it is pending."); return; }
-    setShowDemand(true);
-    toast.success(`LOU of $${louTotal} carried into the Insurance Direct letter.`);
-  };
+  const missingClaimFacts = !claimNumber.trim() || !adverseClaimNo.trim() || !adverseCarrier.trim() || !dateOfLoss;
+  const missingVehicleFacts = !ymm.trim() || !/^[A-HJ-NPR-Z0-9]{17}$/i.test(vin) || !memberDriver.trim() || (hasLou && (!marketCode || (!dailyRate && !customRate)));
+  const missingRepairFacts = !repairFacility.trim() || !(directDraft.repairCompleted || pickUpDate) || (hasLou && (!dropOffDate || !pickUpDate));
 
   // One source record feeds the normal LOU PDF and the active-claim cover letter.
   const louRecord: StandaloneLouInput = {
@@ -6505,7 +6663,8 @@ function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft?: Reco
     verifiedAuthority: directDraft.authorityVerified ? directDraft.stateAuthority : "",
   };
   const handleStandaloneLou = (shouldDownload = true) => {
-    if (directLou.error || !claimNumber.trim() || !ymm.trim()) { toast.error(directLou.error || "Enter the claim number and vehicle before producing the LOU form."); return; }
+    if (directLou.error || !claimNumber.trim() || !ymm.trim() || !marketCode) { toast.error(directLou.error || "Enter the claim number, vehicle, and market before producing the LOU form."); return; }
+    setPreviewKind("lou");
     const doc = createStandaloneLouPdf(louRecord);
     setPreviewPdfUrl(getPDFDataUrl(doc));
     if (shouldDownload) downloadPDF(doc, `Whip_LOU_${claimNumber || "Draft"}.pdf`);
@@ -6513,6 +6672,7 @@ function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft?: Reco
 
   const handleDownload = (shouldDownload = true) => {
     if (directErrors.length) { toast.error(directErrors[0]); return; }
+    setPreviewKind("demand");
     const doc = createInsuranceDirectPdf({
       letterDate: formatNorthAmericanLetterDate(directDraft.letterDate), claimNumber, carrierClaimNumber: adverseClaimNo,
       dateOfLoss: formatNorthAmericanLetterDate(dateOfLoss), carrier: adverseCarrier, adjuster, insuredName: directDraft.insuredName,
@@ -6537,50 +6697,38 @@ function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft?: Reco
 
   return (
     <div id="lou-workflow-start" className="space-y-4 max-w-4xl">
-      <div className="rounded-lg border border-border bg-muted/20 p-4 space-y-3">
-        <h2 className="text-base font-semibold">Insurance Direct: Loss of Use</h2>
-        <p className="text-xs leading-5 text-muted-foreground">Request diminished value first because the report takes time. Prepare loss of use while it is pending, then review the completed DV report and create the active-claim demand. LOU-only skips DV. The full standard LOU form and calculation remain unchanged. This is not a subrogation demand.</p>
-        <div className="space-y-1"><Label htmlFor="lou-direct-mode" className="text-xs font-semibold">Demand items — select before starting</Label><select id="lou-direct-mode" className="w-full h-9 rounded-md border border-input bg-background px-2 text-xs" value={directDraft.mode} onChange={event => selectDemandMode(event.target.value as InsuranceDirectDraft["mode"])}><option value="lou">Loss of Use only — skip DV</option><option value="both">Loss of Use and Diminished Value</option><option value="dv">Diminished Value only</option></select></div>
-        <nav aria-label="Insurance Direct workflow steps" className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-          <Button id="lou-step-request" variant={workflowStage === 1 ? "default" : "outline"} size="sm" onClick={() => setWorkflowStage(1)}>1. Start / Request DV</Button>
-          <Button id="lou-step-calculator" variant={workflowStage === 2 ? "default" : "outline"} size="sm" disabled={hasDv && !dvRequested} onClick={() => setWorkflowStage(2)}>2. Prepare LOU</Button>
-          <Button id="lou-step-letter" variant={showDemand ? "default" : "outline"} size="sm" disabled={hasDv && !dvRequested} onClick={() => setShowDemand(true)}>3. Review & Create Demand</Button>
+      <div className="rounded-lg border border-border bg-muted/20 p-4 space-y-3 text-foreground">
+        <h2 className="text-base font-semibold">Insurance Direct · LOU & Diminished Value</h2>
+        <p className="text-xs leading-5 text-muted-foreground">Get Carfax and complete the DV report in the dedicated calculator, then upload it here. Report facts fill automatically; add only what is missing and produce the demand. LOU-only skips the DV step. The full standard LOU form remains available on its own.</p>
+        <div className="space-y-1"><Label htmlFor="lou-direct-mode" className="text-xs font-semibold">What are you demanding?</Label><select id="lou-direct-mode" className="w-full h-9 rounded-md border border-input bg-background px-2 text-xs" value={directDraft.mode} onChange={event => selectDemandMode(event.target.value as InsuranceDirectDraft["mode"])}><option value="lou">Loss of Use only — skip DV</option><option value="both">Loss of Use + Diminished Value</option><option value="dv">Diminished Value only</option></select></div>
+        <nav aria-label="Insurance Direct workflow steps" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <Button id="lou-step-request" className="h-auto min-h-11 whitespace-normal px-3 py-2 leading-snug" variant={workflowStage === 1 ? "default" : "outline"} size="sm" disabled={!hasDv} onClick={() => setWorkflowStage(1)}>1. Get Carfax + Complete DV Report{!hasDv ? " (skipped)" : ""}</Button>
+          <Button id="lou-step-letter" className="h-auto min-h-11 whitespace-normal px-3 py-2 leading-snug" variant={showDemand ? "default" : "outline"} size="sm" onClick={() => setWorkflowStage(2)}>2. Upload, Fill Missing Facts & Produce Demand</Button>
         </nav>
-        <p id="lou-dv-progress" role="status" className="text-xs font-semibold">DV: {!hasDv ? "Not included — LOU-only" : dvSourceConfirmed ? "Completed report reviewed" : dvRequested ? "Requested—waiting" : "Not started"}{hasDv && dvRequested && !dvSourceConfirmed ? " · Your manual indication only; no automatic monitoring." : ""}</p>
+        <p id="lou-dv-progress" role="status" className="text-xs font-semibold">{!hasDv ? "LOU-only · No DV report required" : dvSourceConfirmed ? "Completed DV report applied to this claim" : "Upload the completed DV report in Step 2"}</p>
       </div>
-      {workflowStage === 1 && <Panel title="Step 1 · Start / Request Diminished Value" tag="EXTERNAL CALCULATOR">
-        {hasDv ? <div className="space-y-3">
-          <p className="text-xs leading-5 text-muted-foreground">Open the dedicated calculator, sign in, and request the report there first. Keep this tab open; your claim inputs are saved in this browser session. Opening the link does not submit a request or confirm completion. No numbers are transferred automatically.</p>
-          <Button asChild size="sm" variant="outline"><a id="lou-open-dv-calculator" href="https://dvcalc-unkzbfqd.manus.space/agent-login" target="_blank" rel="noopener noreferrer"><Calculator className="mr-2 h-4 w-4" />Open DV Calculator<ExternalLink className="ml-2 h-3.5 w-3.5" /></a></Button>
-          <label className="flex items-start gap-2 text-xs leading-5"><input id="lou-dv-requested" type="checkbox" className="mt-1 shrink-0" checked={dvRequested} onChange={event => { setDvRequested(event.target.checked); if (!event.target.checked) { setDvReadyForUpload(false); setDvSourceConfirmation(""); } }} /><span>I requested the report in the external calculator (or already have a requested report). This is my manual indication, not a verified external status.</span></label>
-          <Button id="lou-start-lou" size="sm" disabled={!dvRequested} onClick={() => setWorkflowStage(directDraft.mode === "dv" ? 3 : 2)}>{directDraft.mode === "dv" ? "Continue to Completed Report Review" : "Continue to LOU While DV Is Pending"}</Button>
-        </div> : <div className="space-y-3"><p className="text-xs leading-5 text-muted-foreground">DV is not included. Skip the external request and completed DV report review; prepare the usual LOU calculation and cover letter.</p><Button id="lou-skip-dv" size="sm" onClick={() => setWorkflowStage(2)}>Skip DV — Prepare LOU</Button></div>}
-      </Panel>}
-      {workflowStage === 2 && <div className="rounded-lg border border-border bg-muted/20 p-4 text-xs leading-5"><strong>Step 2 · Prepare Loss of Use</strong><p>{hasDv ? "DV report requested—waiting on the external calculator. Work on the repair facts, rates, and LOU below while it is pending. When your report is complete, go to step 3 to upload and review it." : "Prepare the LOU record below; no DV report is required."}</p><Button id="lou-report-ready-next" size="sm" variant="outline" className="mt-2" onClick={() => setShowDemand(true)}>{hasDv ? "LOU Prepared — Continue to Report Review" : "Continue to LOU-only Demand"}</Button></div>}
-      {showDemand && hasDv && <div className="rounded-lg border border-border bg-muted/20 p-4 space-y-3 text-xs leading-5">
-        <h3 className="text-sm font-semibold">Step 3 · Completed Report & Final Demand</h3>
-        <p>{dvSourceConfirmed ? "Completed DV source reviewed. Finish the claim facts and packet checks below to create the demand." : "DV remains pending or unverified. Return to the external calculator to check it yourself. You can keep working on LOU, but cannot download a final DV demand until its completed source is reviewed."}</p>
-        {!dvReadyForUpload && <Button id="lou-dv-report-ready" size="sm" variant="outline" onClick={() => setDvReadyForUpload(true)}>My Completed DV Report Is Ready — Review It</Button>}
-        <Button size="sm" variant="outline" onClick={() => setWorkflowStage(2)}>Keep Working on LOU</Button>
+      {workflowStage === 1 && hasDv && <div className="rounded-lg bg-teal-50/70 text-teal-950 dark:bg-teal-950/25 dark:text-teal-100 [&>div]:border-teal-200 dark:[&>div]:border-teal-800">
+        <Panel title="Step 1 · Get Carfax + Complete the DV Report" tag="DEDICATED CALCULATOR">
+          <div className="space-y-3"><p className="text-xs leading-5 text-foreground/80">Open the dedicated calculator to get Carfax and complete the diminished-value appraisal. Keep this workspace open; inputs are saved in this browser session. The external report is not monitored or transferred by opening this link.</p>
+            <Button asChild size="sm" variant="outline"><a id="lou-open-dv-calculator" href="https://dvcalc-unkzbfqd.manus.space/agent-login" target="_blank" rel="noopener noreferrer"><Calculator className="mr-2 h-4 w-4" />Open DV Calculator<ExternalLink className="ml-2 h-3.5 w-3.5" /></a></Button>
+            <div><Button id="lou-start-workspace" size="sm" onClick={() => setWorkflowStage(2)}>Continue to Step 2 · Upload Completed Report</Button></div>
+            <p className="text-xs text-foreground/80">Already have the completed report? Go straight to Step 2. No request or readiness confirmation is needed.</p>
+          </div>
+        </Panel>
       </div>}
-      {showDemand && hasDv && dvReadyForUpload && <InsuranceDirectDvReview current={{ claimNumber, vin, dvAmount: directDraft.dvAmount, dvMethod: directDraft.dvMethod, prelossValue: directDraft.prelossValue, postlossValue: directDraft.postlossValue }} confirmed={dvSourceConfirmed} onApply={applyDvReport} onInvalidate={() => { setDvSourceConfirmation(""); setPreviewPdfUrl(null); }} onManualConfirm={checked => { setDvSourceConfirmation(checked ? dvSourceKey : ""); setDirectDraft(current => ({ ...current, evidenceConfirmed: false, dopConfirmed: false })); }} />}
-      {workflowStage !== 1 && <>
-      <InsuranceDirectRepairUpload current={{ claimNumber, vin, vehicle: ymm, dateOfLoss, repairFacility, roNumber, repairStart: dropOffDate, returnedToService: pickUpDate, repairCompleted: directDraft.repairCompleted || pickUpDate }} analyze={input => repairReader.mutateAsync(input)} onApply={applyRepairFields} />
-      {showDemand && <Panel title="Active-Claim LOU/DV Cover Letter" tag="REPAIRS COMPLETED · NOT SUBROGATION">
-        <p className="mb-3 text-xs leading-5 text-muted-foreground">Use for direct demands to the responsible carrier after the vehicle has been repaired in real time. Choose loss of use, documented diminished value, or both. The letter demands these items in addition to repair costs; it does not demand repair costs again. No letter is sent automatically.</p>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field label="Letter Date" id="lou-letter-date" value={directDraft.letterDate} onChange={(value) => setDirect("letterDate", value)} type="date" required />
-          <Field label="Their Insured's Name" id="lou-insured" value={directDraft.insuredName} onChange={(value) => setDirect("insuredName", value)} placeholder="Carrier's insured — not the Whip driver" required />
-          <Field label="Repair Completed Date" id="lou-completed" value={directDraft.repairCompleted || pickUpDate} onChange={(value) => setDirect("repairCompleted", value)} type="date" required />
-        </div>
-        <div className="mt-3 space-y-2">
-          <Label htmlFor="lou-liability-example" className="text-xs font-semibold">Liability statement examples — choose a starting point</Label>
-          <select id="lou-liability-example" className="w-full h-9 rounded-md border border-input bg-background px-2 text-xs" value={liabilityExample} onChange={(event) => setLiabilityExample(event.target.value)}><option value="">— Choose an example —</option>{LIABILITY_STATEMENT_EXAMPLES.map((example) => <option key={example.id} value={example.id}>{example.label}</option>)}</select>
-          {liabilityExample && <div className="rounded-md border border-border bg-muted/20 p-3 space-y-2"><p className="text-xs leading-5 whitespace-pre-wrap">{LIABILITY_STATEMENT_EXAMPLES.find((example) => example.id === liabilityExample)?.text}</p><p className="text-xs text-muted-foreground">{LIABILITY_STATEMENT_EXAMPLES.find((example) => example.id === liabilityExample)?.note}</p><Button id="lou-use-liability-example" variant="outline" size="sm" onClick={() => { const example = LIABILITY_STATEMENT_EXAMPLES.find((item) => item.id === liabilityExample); if (example) setDirect("liabilityStatement", example.text); }}>Use example in editable statement</Button></div>}
-          <TextareaField label="Verified Liability Statement" id="lou-liability" value={directDraft.liabilityStatement} onChange={(value) => setDirect("liabilityStatement", value)} placeholder="State the actual verified position and source. Acceptance wording is only appropriate when documented." rows={3} />
-          <p className="text-xs leading-5 text-muted-foreground">Replace every bracketed placeholder with verified claim facts and identify the correspondence, note, or exhibit. Selecting an example does not verify liability or insert it automatically. Repair payment alone is not treated as carrier acceptance.</p>
-        </div>
-      </Panel>}
+      {showDemand && <>
+      <section aria-label="Step 2 uploads" className="rounded-lg border border-teal-200 bg-teal-50/70 p-4 text-teal-950 dark:border-teal-800 dark:bg-teal-950/25 dark:text-teal-100 space-y-3">
+        <div><h3 className="text-sm font-semibold">Step 2 · {hasDv ? "Upload Completed Report" : "LOU Workspace"}</h3><p className="mt-1 text-xs leading-5">{hasDv ? "Upload the completed DV appraisal below. Source-supported facts fill blank fields automatically; your edits stay intact. Only missing facts need attention." : "No Carfax or DV report is required. Enter the LOU facts below, or optionally prefill them from the repair document."}</p></div>
+        {hasDv && <InsuranceDirectDvReview current={{ claimNumber, vin, dvAmount: directDraft.dvAmount, dvMethod: directDraft.dvMethod, prelossValue: directDraft.prelossValue, postlossValue: directDraft.postlossValue }} confirmed={dvSourceConfirmed} onApply={applyDvReport} onInvalidate={() => { appliedDvSource.current = null; setDvSourceConfirmation(""); setPreviewPdfUrl(null); }} onManualConfirm={confirmManualDvSource} />}
+        <details open={!hasDv || (hasLou ? !dropOffDate || !pickUpDate : !(directDraft.repairCompleted || pickUpDate))} className="rounded-md border border-teal-200 p-3 dark:border-teal-800">
+          <summary className="cursor-pointer text-xs font-semibold">Optional repair bill / estimate upload{dropOffDate && pickUpDate ? " · dates already filled" : " · use if repair dates are missing"}</summary>
+          <p className="mt-2 text-xs leading-5">If the DV report does not supply the repair dates, optionally upload a final repair bill or estimate—or enter the missing dates below. Document dates are not automatically treated as return-to-service dates. Files are not attached to the PDF.</p>
+          <div className="mt-3"><InsuranceDirectRepairUpload current={{ claimNumber, vin, vehicle: ymm, dateOfLoss, repairFacility: repairFacility === "Total Recon" ? "" : repairFacility, roNumber, repairStart: dropOffDate, returnedToService: pickUpDate, repairCompleted: directDraft.repairCompleted || pickUpDate, carrier: adverseCarrier, carrierClaimNumber: adverseClaimNo, adjuster, insuredName: directDraft.insuredName, driver: memberDriver }} analyze={input => repairReader.mutateAsync(input)} onApply={applyRepairFields} /></div>
+        </details>
+      </section>
+      <p className="text-xs leading-5 text-muted-foreground">Fill missing claim, vehicle, and completed-repair facts. Prefilled sections can be expanded to edit any value. The demand is produced here; it is not sent automatically.</p>
+      <details open={missingClaimFacts} className="rounded-lg bg-blue-50/60 text-blue-950 dark:bg-blue-950/25 dark:text-blue-100 [&>div]:border-blue-200 dark:[&>div]:border-blue-800">
+        <summary className="cursor-pointer px-4 py-3 text-xs font-semibold">Claim facts{missingClaimFacts ? " · fill missing information" : ` · ${claimNumber} · ${adverseCarrier} · edit`}</summary>
       <Panel title="Claim Information">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <Field label="Whip Claim No." id="lou-claim" value={claimNumber} onChange={setClaimNumber} placeholder="XXX-1234-123456-123456" required />
@@ -6589,15 +6737,17 @@ function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft?: Reco
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
           <Field label="Their Insurance Carrier" id="lou-carrier" value={adverseCarrier} onChange={setAdverseCarrier} placeholder="e.g. Farmers Insurance" required />
-          <Field label="Their Adjuster" id="lou-adjuster" value={adjuster} onChange={setAdjuster} placeholder="Carrier's handling adjuster" required />
+          <Field label="Their Adjuster (optional)" id="lou-adjuster" value={adjuster} onChange={setAdjuster} placeholder="Carrier's handling adjuster" />
         </div>
       </Panel>
-
+      </details>
+      <details open={missingVehicleFacts} className="rounded-lg bg-blue-50/60 text-blue-950 dark:bg-blue-950/25 dark:text-blue-100 [&>div]:border-blue-200 dark:[&>div]:border-blue-800">
+        <summary className="cursor-pointer px-4 py-3 text-xs font-semibold">Vehicle & market{missingVehicleFacts ? " · fill missing information" : ` · ${ymm} · ${marketName} · edit`}</summary>
       <Panel title="Vehicle Information">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Field label="Year / Make / Model" id="lou-ymm" value={ymm} onChange={setYmm} placeholder="e.g. TOYOTA CAMRY LE 2023" required />
           <div className="space-y-1">
-            <Label className="text-xs font-semibold text-foreground/80">VIN</Label>
+            <Label htmlFor="lou-vin" className="text-xs font-semibold text-foreground/80">VIN</Label>
             <div className="flex gap-1.5">
               <Input
                 id="lou-vin"
@@ -6623,12 +6773,12 @@ function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft?: Reco
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
           <Field label="Whip Driver" id="lou-driver" value={memberDriver} onChange={setMemberDriver} placeholder="First Last" required />
-          <div className="space-y-1"><Label htmlFor="lou-owner" className="text-xs font-semibold">Vehicle Owner</Label><Input id="lou-owner" value="Metrocars Leasing Corp." readOnly className="h-8 text-sm bg-muted/30" /></div>
+          <Field label="Vehicle Owner" id="lou-owner" value={registeredOwner} onChange={setRegisteredOwner} />
         </div>
         <div className="grid grid-cols-2 gap-3 mt-3">
           <div>
-            <label className="block text-xs font-medium text-foreground/70 mb-1">Vehicle Status</label>
-            <select className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs focus:outline-none focus:ring-1 focus:ring-ring" value={vehicleStatus} onChange={e => setVehicleStatus(e.target.value)}>
+            <label htmlFor="lou-vehicle-status" className="block text-xs font-medium text-foreground/70 mb-1">Vehicle Status</label>
+            <select className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs focus:outline-none focus:ring-1 focus:ring-ring" id="lou-vehicle-status" value={vehicleStatus} onChange={e => setVehicleStatus(e.target.value)}>
               <option>Actively leased / Revenue-generating</option>
               <option>Owner-operated / Personal use</option>
               <option>Commercial fleet vehicle</option>
@@ -6636,8 +6786,8 @@ function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft?: Reco
             </select>
           </div>
           <div>
-            <label className="block text-xs font-medium text-foreground/70 mb-1">Vehicle Class</label>
-            <select className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs focus:outline-none focus:ring-1 focus:ring-ring" id="lou-vehicle-type" value={vehicleClass} onChange={e => { setVehicleClass(e.target.value); setDailyRate(vehicleOptions.find(v => v.model === e.target.value)?.dailyRate.toFixed(2) || ""); }}>
+            <label htmlFor="lou-vehicle-type" className="block text-xs font-medium text-foreground/70 mb-1">Published Vehicle Type / Model Year</label>
+            <select className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs focus:outline-none focus:ring-1 focus:ring-ring" id="lou-vehicle-type" value={vehicleClass} onChange={e => { manualVehicleRate.current = true; setVehicleClass(e.target.value); setDailyRate(vehicleOptions.find(v => v.model === e.target.value)?.dailyRate.toFixed(2) || ""); }}>
               <option value="">— Select vehicle type / model year —</option>
               {vehicleClass && !publishedRate && <option value={vehicleClass} disabled>{vehicleClass} — no published rate; reselect</option>}
               {vehicleOptions.map(v => <option key={v.model} value={v.model}>{v.model} — ${v.weeklyRate.toFixed(2)}/week · ${v.dailyRate.toFixed(2)}/day</option>)}
@@ -6645,22 +6795,28 @@ function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft?: Reco
           </div>
         </div>
         <div className="mt-3">
-          <label className="block text-xs font-medium text-foreground/70 mb-1">Market / Location</label>
-          <select className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs focus:outline-none focus:ring-1 focus:ring-ring" id="lou-market" value={marketCode} onChange={e => setMarketCode(e.target.value)}>
+          <label htmlFor="lou-market" className="block text-xs font-medium text-foreground/70 mb-1">Market / Location{hasLou ? " (required for LOU)" : " (optional for DV-only)"}</label>
+          <select className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs focus:outline-none focus:ring-1 focus:ring-ring" id="lou-market" value={marketCode} onChange={e => { marketExplicit.current = true; setMarketCode(e.target.value); }}>
+            <option value="">— Choose market / location —</option>
             {markets.map(m => <option key={m.code} value={m.code}>{m.name}</option>)}
           </select>
+          {!marketCode && hasLou && <p className="mt-2 text-xs text-foreground/80">Choose a market. Only a recognized complete Whip claim number can prefill it; no default location is assumed.</p>}
           {currentMarket && <p id="lou-rate-source" className="mt-2 text-xs leading-5 text-muted-foreground">{louRateSourceLabel(currentMarket)} Blank / not-offered cells are excluded. Confirm applicability to this repair period.</p>}
           {vehicleClass && !publishedRate && <p role="alert" className="mt-2 text-xs text-destructive">No published rate for this vehicle/model-year in this market. Select an offered type or use a documented custom override; no other market's rate is substituted.</p>}
         </div>
       </Panel>
-
+      </details>
+      <details open={missingRepairFacts} className="rounded-lg bg-amber-50/70 text-amber-950 dark:bg-amber-950/25 dark:text-amber-100 [&>div]:border-amber-200 dark:[&>div]:border-amber-800">
+        <summary className="cursor-pointer px-4 py-3 text-xs font-semibold">Completed repair facts{missingRepairFacts ? " · fill missing dates" : ` · ${repairFacility} · edit`}</summary>
       <Panel title="Completed Repair Period" tag="RETURN DATE EXCLUDED FROM LOU DAYS">
+        <p className="mb-3 text-xs leading-5 text-muted-foreground">Brought-in date uses Vehicle In when stated, otherwise the labeled estimate-written date. Vehicle Out is the release date. Correct these if the actual dates differ; missing dates must be entered.</p>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Repair Facility" id="lou-facility" value={repairFacility} onChange={setRepairFacility} placeholder="e.g. Total Recon — Laurel" />
           <Field label="RO Number" id="lou-ro" value={roNumber} onChange={setRoNumber} placeholder="e.g. 1739" />
+          <Field label="Repair Completed Date" id="lou-completed" value={directDraft.repairCompleted || pickUpDate} onChange={value => setDirect("repairCompleted", value)} type="date" required />
         </div>
-        {(!showDemand || hasLou) && <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-3">
-          <Field label="Drop-Off Date" id="lou-dropoff" value={dropOffDate} onChange={setDropOffDate} type="date" required />
+        {hasLou && <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-3">
+          <Field label="Brought-In / Repair Start Date" id="lou-dropoff" value={dropOffDate} onChange={setDropOffDate} type="date" required />
           <Field label="Returned to Service" id="lou-pickup" value={pickUpDate} onChange={setPickUpDate} type="date" required />
           <div className="flex flex-col justify-end">
             <div className="p-2 rounded-md bg-muted/40 border border-border text-center">
@@ -6670,12 +6826,13 @@ function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft?: Reco
           </div>
         </div>}
       </Panel>
+      </details>
 
-      {(!showDemand || hasLou) && <Panel title="Daily Rate" tag="AUTO-CALCULATES">
+      {hasLou && <div className="rounded-lg bg-amber-50/70 text-foreground dark:bg-amber-950/25 [&>div]:border-amber-200 dark:[&>div]:border-amber-800"><Panel title="Daily Rate" tag="AUTO-CALCULATES">
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="block text-xs font-medium text-foreground/70 mb-1">Whip Standard Rate</label>
-            <select className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs focus:outline-none focus:ring-1 focus:ring-ring" id="lou-standard-rate" value={publishedRate ? vehicleClass : ""} onChange={e => { setVehicleClass(e.target.value); const selected = vehicleOptions.find(v => v.model === e.target.value); setDailyRate(selected?.dailyRate.toFixed(2) || ""); }}>
+            <label htmlFor="lou-standard-rate" className="block text-xs font-medium text-foreground/70 mb-1">Whip Standard Rate</label>
+            <select className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs focus:outline-none focus:ring-1 focus:ring-ring" id="lou-standard-rate" value={publishedRate ? vehicleClass : ""} onChange={e => { manualVehicleRate.current = true; setVehicleClass(e.target.value); const selected = vehicleOptions.find(v => v.model === e.target.value); setDailyRate(selected?.dailyRate.toFixed(2) || ""); }}>
               <option value="">— Select rate —</option>
               {vehicleOptions.map(v => (
                 <option key={v.model} value={v.model}>{v.model} — ${v.weeklyRate.toFixed(2)}/week · ${v.dailyRate.toFixed(2)}/day</option>
@@ -6690,47 +6847,51 @@ function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft?: Reco
           </div>
         )}
         <p className="mt-3 text-xs leading-5 text-muted-foreground">LOU = documented days out of service × selected daily rate. The same calculator amount appears in the demand letter and support schedule. Reported monthly utilization is evidence context, not a multiplier.</p>
-      </Panel>}
+      </Panel></div>}
 
-      {showDemand && hasDv && <Panel title="Diminished Value" tag="MANUAL OR REVIEWED REPORT · NO FORM DEFAULTS">
-        <div id="lou-dv-field-guide" className="mb-3 space-y-2 rounded-md border border-border bg-muted/20 p-3 text-xs leading-5">
-          <p><strong>Where to look:</strong> On a CarSense report, use <strong>Section 4 · Diminished Value Calculation → TOTAL DIMINISHED VALUE</strong>. The total can continue onto the next page. Use that final dollar opinion—not total repair cost, average comparable value, severity score, or the rounded DV percentage.</p>
-          <p><strong>What to write:</strong> Name the appraisal company/appraiser, report ID/date, stated method, and the final-opinion section/page. These are in the report header and Section 4/5. Use the editable starter below; replace every bracketed item with this claim's facts.</p>
-          <p><strong>Optional values:</strong> Leave pre-loss/post-repair fields blank unless the report expressly states both. Do not manufacture a post-repair value by subtracting DV from an adjusted value. Confirm any separate CarFax enclosure yourself.</p>
-          <div className="flex flex-wrap gap-2"><Button id="lou-dv-use-reference" size="sm" variant="outline" onClick={() => setDirect("dvMethod", DV_REFERENCE_STARTER)}>Use Editable Source Wording</Button><Button id="lou-dv-clear-fields" size="sm" variant="outline" onClick={() => { setDvSourceConfirmation(""); setDvReadyForUpload(false); setDirectDraft(prev => ({ ...prev, dvAmount: "", prelossValue: "", postlossValue: "", dvMethod: "", carfaxReported: false, evidenceConfirmed: false })); }}>Clear DV Fields</Button></div>
-        </div>
+      {hasDv && <div className="rounded-lg bg-violet-50/60 text-foreground dark:bg-violet-950/25 [&>div]:border-violet-200 dark:[&>div]:border-violet-800"><Panel title="Diminished Value" tag="COMPLETED REPORT · EDITABLE FACTS">
+        <p className="mb-3 text-xs leading-5 text-muted-foreground">The completed report supplies its final DV opinion and source reference automatically. These are editable, but changing the amount, source, or claim identity invalidates source approval. Optional appraised values stay blank unless expressly stated in the report.</p>
         <Field label="Report-Supported DV Demand Amount ($)" id="lou-dv-amount" value={directDraft.dvAmount} onChange={(value) => setDirect("dvAmount", value)} type="number" required />
         <details className="mt-3"><summary className="cursor-pointer text-xs font-medium">Optional appraised values · only if both are expressly stated</summary><div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
           <Field label="Optional Appraised Pre-Loss Value ($)" id="lou-dv-pre" value={directDraft.prelossValue} onChange={(value) => setDirect("prelossValue", value)} type="number" />
           <Field label="Optional Appraised Post-Repair Value ($)" id="lou-dv-post" value={directDraft.postlossValue} onChange={(value) => setDirect("postlossValue", value)} type="number" />
         </div>
-        <p className="mt-2 text-xs text-muted-foreground">Optional values are for explaining the report only. They never set or change the manual DV amount; if provided, both must agree with it.</p></details>
+        <p className="mt-2 text-xs text-muted-foreground">Optional values are for explaining the report only. They never set or change the report-supported DV amount; if provided, both must agree with it.</p></details>
         <div className="mt-3"><TextareaField label="Appraisal Method / Source Reference" id="lou-dv-method" value={directDraft.dvMethod} onChange={(value) => setDirect("dvMethod", value)} placeholder="Method and exhibit/reference from the actual appraisal" rows={2} /></div>
-        <div className="mt-3 flex items-center justify-between gap-3"><label className="flex items-center gap-2 text-xs"><Checkbox checked={directDraft.carfaxReported} onCheckedChange={(checked) => setDirect("carfaxReported", checked === true)} />Loss appears on the Carfax history report being enclosed</label><p className="text-sm font-semibold">Documented DV: ${dvAmount.toFixed(2)}</p></div>
-      </Panel>}
+        <p className="mt-3 text-sm font-semibold">Documented DV: ${dvAmount.toFixed(2)}</p>
+        <p className="mt-2 text-xs text-muted-foreground">The upload does not attach Carfax or the appraisal to the PDF. Provide the actual source exhibits separately when sending.</p>
+      </Panel></div>}
 
+      <details className="rounded-lg border border-border bg-muted/10 text-foreground">
+        <summary className="cursor-pointer px-4 py-3 text-xs font-semibold">Handler · {louHandlerName || "choose handler"} · edit contact details</summary>
       <Panel title="Handler">
         <div className="grid grid-cols-2 gap-3">
-          <HandlerSelect value={louHandlerName} onChange={setLouHandlerName} onHandlerChange={(handler) => setDirect("handlerExtension", handler.extension || "")} label="Handler Name" id="lou-handler" />
+          <HandlerSelect value={louHandlerName} onChange={value => { manualHandler.current.name = true; setLouHandlerName(value); }} onHandlerChange={(handler) => { manualHandler.current.extension = true; setDirect("handlerExtension", handler.extension || ""); }} label="Handler Name" id="lou-handler" />
           <Field label="Title" id="lou-title" value={handlerTitle} onChange={setHandlerTitle} placeholder="e.g. Claims Resolution Specialist" />
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3"><Field label="Handler Extension" id="lou-handler-ext" value={directDraft.handlerExtension} onChange={(value) => setDirect("handlerExtension", value)} placeholder="Auto-fills from the IVR directory" /><Field label="Handler Email" id="lou-handler-email" value={directDraft.handlerEmail} onChange={(value) => setDirect("handlerEmail", value)} placeholder="claims@drivewhip.com" /></div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3"><Field label="Handler Extension" id="lou-handler-ext" value={directDraft.handlerExtension} onChange={(value) => { manualHandler.current.extension = true; setDirect("handlerExtension", value); }} placeholder="Auto-fills from the IVR directory" /><Field label="Handler Email" id="lou-handler-email" value={directDraft.handlerEmail} onChange={(value) => { manualHandler.current.email = true; setDirect("handlerEmail", value); }} placeholder="claims@drivewhip.com" /></div>
       </Panel>
+      </details>
 
-      {showDemand && <Panel title="Supporting Packet & Optional Authority" tag="HANDLER VERIFIED">
-        <TextareaField label="Optional Verified Authority for the Loss State" id="lou-state-authority" value={directDraft.stateAuthority} onChange={(value) => { setDirectDraft((current) => ({ ...current, stateAuthority: value, authorityVerified: false })); }} placeholder="Leave blank unless the exact citation and relevance to this loss state have been verified. No default legal authority is inserted." rows={2} />
-        {directDraft.stateAuthority.trim() && <label className="mt-2 flex items-center gap-2 text-xs"><Checkbox checked={directDraft.authorityVerified} onCheckedChange={(checked) => setDirect("authorityVerified", checked === true)} />I verified this authority and its applicability to the loss state.</label>}
-        <label className="mt-3 flex items-start gap-2 text-xs leading-5"><Checkbox checked={directDraft.evidenceConfirmed} onCheckedChange={(checked) => setDirect("evidenceConfirmed", checked === true)} /><span>Repairs are completed. The standard LOU form is included automatically when claiming LOU. The claim supports the stated liability position and selected amounts. I will enclose the repair estimate/final bill and image report{hasLou ? ", and any additional fleet logs or claim evidence supporting the LOU record" : ""}{hasDv ? ", and the diminished-value appraisal" : ""}{hasDv && directDraft.carfaxReported ? ", including the Carfax history report" : ""}.</span></label>
-        <label className="mt-3 flex items-start gap-2 text-xs leading-5"><Checkbox checked={directDraft.dopConfirmed} onCheckedChange={(checked) => setDirect("dopConfirmed", checked === true)} /><span>The Direction of Pay and Vehicle Ownership Notice for Metrocars Leasing Corp. will be enclosed. This generator does not create or attach those source exhibits automatically.</span></label>
-      </Panel>}
-
-      {/* Direct-insurance summary: distinct from the unchanged subrogation handoff. */}
-      {!showDemand && <div className="rounded-lg border border-border bg-muted/20 p-4 space-y-3">
-        <div><div className="text-xs font-semibold text-muted-foreground uppercase">Standalone LOU Calculator — Total</div><div id="lou-calculator-total" className="text-3xl font-bold">${louTotal}</div><p className="text-xs text-muted-foreground">{days} days × ${effectiveRate.toFixed(2)}/day = ${louTotal}</p></div>
-        <div className="flex flex-wrap gap-2"><Button id="lou-use-in-letter" size="sm" onClick={openDirectDemand}>Push LOU to Active-Claim Cover Letter</Button><Button variant="outline" size="sm" onClick={() => { selectDemandMode("dv"); if (dvRequested) setShowDemand(true); }}>Build DV-only Letter</Button><Button id="lou-preview-form" variant="outline" size="sm" onClick={() => handleStandaloneLou(false)}>Preview LOU Form</Button><Button id="lou-download-form" variant="outline" size="sm" onClick={() => handleStandaloneLou()}>Download LOU Form</Button></div>
-        <p className="text-xs text-muted-foreground">The usual LOU form can be previewed or downloaded on its own. Push this record to step 3 to fill the cover letter and automatically append that same LOU form. There is no Subro handoff in this active-claim workflow.</p>
+      <div className="rounded-lg bg-violet-50/60 text-foreground dark:bg-violet-950/25 [&>div]:border-violet-200 dark:[&>div]:border-violet-800">
+        <Panel title="Demand Letter" tag="ACTIVE CLAIM · NOT SUBROGATION">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field label="Letter Date" id="lou-letter-date" value={directDraft.letterDate} onChange={value => setDirect("letterDate", value)} type="date" required />
+            <Field label="Their Insured's Name (optional)" id="lou-insured" value={directDraft.insuredName} onChange={value => setDirect("insuredName", value)} placeholder="Carrier's insured — not the Whip driver" />
+          </div>
+          <div className="mt-3 rounded-md border border-violet-200 bg-background/70 p-3 dark:border-violet-800">
+            <p className="text-xs font-semibold">Liability position</p><p className="mt-1 text-xs leading-5 whitespace-pre-wrap">{directDraft.liabilityStatement}</p>
+            <details className="mt-2"><summary className="cursor-pointer text-xs font-medium">Edit liability statement / add exception details</summary><div className="mt-3"><TextareaField label="Liability Statement" id="lou-liability" value={directDraft.liabilityStatement} onChange={value => setDirect("liabilityStatement", value)} placeholder="Edit if the accepted-liability position does not describe this claim." rows={3} /></div><p className="mt-2 text-xs text-muted-foreground">Use only actual claim facts. No acceptance date, communication method, or manual source entry is required.</p></details>
+          </div>
+          <details className="mt-3"><summary className="cursor-pointer text-xs font-medium">Optional verified loss-state authority</summary><div className="mt-3"><TextareaField label="Optional Verified Authority" id="lou-state-authority" value={directDraft.stateAuthority} onChange={value => setDirectDraft(current => ({ ...current, stateAuthority: value, authorityVerified: Boolean(value.trim()) }))} placeholder="Leave blank unless the exact citation and relevance to the loss state have been verified." rows={2} /></div><p className="mt-2 text-xs text-muted-foreground">Only enter authority you have verified for this loss state. No legal authority is supplied by default.</p></details>
+        </Panel>
+      </div>
+      {hasLou && <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-4 text-amber-950 dark:border-amber-800 dark:bg-amber-950/25 dark:text-amber-100 space-y-3">
+        <div><div className="text-xs font-semibold uppercase">Standalone LOU Calculator — Total</div><div id="lou-calculator-total" className="text-3xl font-bold">${louTotal}</div><p className="text-xs">{days} days × ${effectiveRate.toFixed(2)}/day = ${louTotal}</p></div>
+        <div className="flex flex-wrap gap-2"><Button id="lou-preview-form" variant="outline" size="sm" onClick={() => handleStandaloneLou(false)}>Preview LOU Form</Button><Button id="lou-download-form" variant="outline" size="sm" onClick={() => handleStandaloneLou()}>Download LOU Form</Button></div>
+        <p className="text-xs leading-5">This exact LOU record is included automatically in the active-claim demand packet. The usual complete LOU support form can also be produced on its own; no subrogation handoff is used.</p>
       </div>}
-      {showDemand && <div className="p-4 rounded-xl border border-border bg-muted/20">
+      {showDemand && <div className="p-4 rounded-xl border border-violet-200 bg-violet-50/60 text-foreground dark:border-violet-800 dark:bg-violet-950/25">
         <div className="flex flex-wrap gap-4 items-center justify-between">
           <div>
             <div className="text-xs text-muted-foreground font-medium uppercase tracking-wider">Insurance Direct — Total Demand</div>
@@ -6740,13 +6901,13 @@ function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft?: Reco
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button variant="outline" size="sm" className="gap-1.5" onClick={handlePreviewOnly}><Eye className="w-3.5 h-3.5" />Preview Cover Letter + LOU Packet</Button>
-            <Button id="lou-final-download" disabled={hasDv && !dvSourceConfirmed} size="sm" className="gap-1.5 bg-slate-900 hover:bg-slate-800 text-white" onClick={() => handleDownload()}><Download className="w-3.5 h-3.5" />Download Cover Letter + LOU Packet</Button>
+            <Button variant="outline" size="sm" className="gap-1.5" onClick={handlePreviewOnly}><Eye className="w-3.5 h-3.5" />{hasLou ? "Preview Cover Letter + LOU Packet" : "Preview DV Demand"}</Button>
+            <Button id="lou-final-download" disabled={directErrors.length > 0} size="sm" className="gap-1.5 bg-slate-900 hover:bg-slate-800 text-white" onClick={() => handleDownload()}><Download className="w-3.5 h-3.5" />{hasLou ? "Download Cover Letter + LOU Packet" : "Download DV Demand"}</Button>
           </div>
         </div>
-        <p id="lou-demand-readiness" role="status" className="mt-3 text-xs font-semibold">{directErrors.length ? (hasDv && !dvSourceConfirmed ? "DV pending / source unverified — final demand blocked" : "Complete the remaining claim and packet checks") : "Demand ready — verified inputs and packet checks complete"}</p>
-        {directErrors.length > 0 && <details className="mt-3 rounded-md border border-border bg-background p-3 text-xs text-muted-foreground"><summary className="cursor-pointer font-semibold text-foreground">Complete before generating — {directErrors.length} remaining checks</summary><ul className="mt-2 list-disc pl-4 space-y-1">{directErrors.map((error) => <li key={error}>{error}</li>)}</ul></details>}
-        <div className="mt-3 rounded-md border border-border bg-background p-3 text-xs leading-5"><strong>Packet order:</strong> active-claim cover letter{hasLou ? " → full Loss of Use / Rental Reimbursement Request → its monthly utilization and supporting basis" : " (DV only; no LOU form)"}. <strong>Attach separately:</strong> {hasDv ? "DV appraisal/report, " : ""}repair estimate/final bill, image report, applicable fleet logs, Direction of Pay/ownership notice, and any additional claim exhibits. Source exhibits are not created or embedded in the packet; completed DV uploads are used only for review by the report reader.</div>
+        <p id="lou-demand-readiness" role="status" className="mt-3 text-xs font-semibold">{directErrors.length ? (hasDv && !dvSourceConfirmed ? "Upload the matching completed DV report to produce a final DV demand" : "Fill the remaining missing facts") : "Demand ready — no additional confirmation steps"}</p>
+        {directErrors.length > 0 && <div className="mt-3 rounded-md border border-border bg-background p-3 text-xs text-muted-foreground"><p className="font-semibold text-foreground">Missing or invalid facts · {directErrors.length}</p><ul className="mt-2 list-disc pl-4 space-y-1">{directErrors.map((error) => <li key={error}>{error}</li>)}</ul></div>}
+        <div className="mt-3 rounded-md border border-border bg-background p-3 text-xs leading-5"><strong>Packet order:</strong> active-claim cover letter{hasLou ? " → full Loss of Use / Rental Reimbursement Request → its monthly utilization and supporting basis" : " (DV only; no LOU form)"}. <strong>Attach separately:</strong> {hasDv ? "DV appraisal/report, " : ""}repair estimate/final bill, image report, applicable fleet logs, Direction of Pay/ownership notice, and any additional claim exhibits. Source exhibits are not created or embedded in the packet. Uploads only prefill facts; this generator does not represent that separate exhibits have already been enclosed.</div>
       </div>}
 
       {/* Monthly Fleet Utilization Preview */}
@@ -6789,11 +6950,11 @@ function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft?: Reco
         <PreviewPanel
           text=""
           onCopy={() => toast.info("Copy the PDF from the preview")}
-          onDownload={showDemand ? handleDownload : handleStandaloneLou}
-          filename={showDemand ? `Whip_Insurance_Direct_${directDraft.mode.toUpperCase()}_${claimNumber || "Draft"}.pdf` : `Whip_LOU_${claimNumber || "Draft"}.pdf`}
+          onDownload={previewKind === "demand" ? handleDownload : handleStandaloneLou}
+          filename={previewKind === "demand" ? `Whip_Insurance_Direct_${directDraft.mode.toUpperCase()}_${claimNumber || "Draft"}.pdf` : `Whip_LOU_${claimNumber || "Draft"}.pdf`}
           pdfUrl={previewPdfUrl}
         
-        onPreview={showDemand ? handlePreviewOnly : () => handleStandaloneLou(false)}/>
+        onPreview={previewKind === "demand" ? handlePreviewOnly : () => handleStandaloneLou(false)}/>
       )}
       </>}
     </div>

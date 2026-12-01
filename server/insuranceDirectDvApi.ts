@@ -3,21 +3,21 @@ import multer from "multer";
 import { sdk } from "./_core/sdk";
 import { analyzeInsuranceDirectDvUpload } from "./insuranceDirectDvAnalysis";
 import { createInsuranceDirectDvReview } from "./db";
-import { dvReportToDollarFacts } from "../shared/insuranceDirectDv";
+import { DV_REPORT_MAX_BYTES, dvReportToDollarFacts } from "../shared/insuranceDirectDv";
 
 /** DV source PDFs/images are never passed to /api/upload/document or object storage. */
 export function registerInsuranceDirectDvApi(app: Express): void {
-  const memoryUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024, files: 1 } });
+  const memoryUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: DV_REPORT_MAX_BYTES, files: 1 } });
   app.post("/api/insurance-direct/dv-report/analyze", async (req, res) => {
     const user = await sdk.authenticateRequest(req).catch(() => null);
     if (!user) { res.status(401).json({ error: "Sign in to read a DV report." }); return; }
     memoryUpload.single("file")(req, res, async (uploadError) => {
       try {
-        if (uploadError) { res.status(400).json({ error: "Upload one PDF, PNG, JPG, or WEBP report, up to 20 MB." }); return; }
+        if (uploadError) { res.status(400).json({ error: "Upload one PDF, PNG, JPG, or WEBP report, up to 50 MB." }); return; }
         if (!req.file) { res.status(400).json({ error: "Choose a DV report to read." }); return; }
         const result = await analyzeInsuranceDirectDvUpload({ bytes: req.file.buffer, fileName: req.file.originalname, mimeType: req.file.mimetype });
         const report = result.report ? dvReportToDollarFacts(result.report) : undefined;
-        const claimNumber = (result.report?.claimNumberRole === "our" ? result.report.claimNumber : String(req.body?.claimNumber || ""))
+        const claimNumber = (result.report?.ourClaimNumber || (result.report?.claimNumberRole === "our" ? result.report.claimNumber : String(req.body?.claimNumber || "")))
           .replace(/[\u0000-\u001f]/g, "").trim().slice(0, 96);
         // Persist only the normalized review outcome, never the source file,
         // filename, extracted text, rendered pages, storage key, or document URL.

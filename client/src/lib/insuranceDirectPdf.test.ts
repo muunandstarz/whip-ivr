@@ -270,7 +270,7 @@ describe("Insurance Direct jsPDF renderer", () => {
     const text = pdfText(createInsuranceDirectPdf(input({ hasLou: false, attachLouSchedule: true })));
     expect(text).toContain("Demand for Diminished Value");
     expect(text).toContain("That loss in value is a damage your insured caused");
-    expect(text).toContain("The enclosed diminished-value documentation supports the manually entered amount of $3,000.00");
+    expect(text).toContain("The enclosed diminished-value documentation supports the report-supported amount of $3,000.00");
     expect(text).toContain("$25,000.00 before the loss and $22,000.00 after repair");
     expect(text).toContain("using Comparable-market appraisal");
     expect(text).toContain("they reconcile to the entered amount");
@@ -285,7 +285,7 @@ describe("Insurance Direct jsPDF renderer", () => {
     const before = structuredClone(source);
     const doc = createInsuranceDirectPdf(source);
     const text = pdfText(doc);
-    expect(text).toContain("manually entered amount of $2,345.67");
+    expect(text).toContain("report-supported amount of $2,345.67");
     expect(text).toContain("using Handler-entered comparable-market analysis, Exhibit D");
     expect(text).toContain("Pay $2,345.67.");
     expect(text).not.toMatch(/\$25,000|\$22,000|before the loss and|supplied supporting values|pre-loss|post-repair|automatic|17c|Carfax|NaN|undefined|null/);
@@ -298,7 +298,7 @@ describe("Insurance Direct jsPDF renderer", () => {
     expect(text).toContain("Total demand $3,345.67");
     expect(text).toContain("Pay $3,345.67.");
     expect(text).toContain("20 days at $50.00 per day, for $1,000.00");
-    expect(text).toContain("manually entered amount of $2,345.67");
+    expect(text).toContain("report-supported amount of $2,345.67");
   });
 
   it("renders both items, exactly one total table row, and the selected combined thesis", () => {

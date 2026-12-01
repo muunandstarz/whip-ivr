@@ -361,10 +361,10 @@ export function createInsuranceDirectPdf(input: InsuranceDirectPdfInput): jsPDF 
     text: `Re: Claim #${field(input.claimNumber)} — ${field(input.carrier)} Claim No. ${field(input.carrierClaimNumber)} — Date of Loss: ${field(input.dateOfLoss)}`,
     gap: 2,
   });
-  layout.block({ text: `To: ${field(input.adjuster)}, ${field(input.carrier)}`, gap: 2 });
+  layout.block({ text: `To: ${[plain(input.adjuster), plain(input.carrier)].filter(Boolean).join(", ")}`, gap: 2 });
   layout.block({ text: `Demand for ${title}`, bold: true, gap: 3 });
   // Six identity rows; VIN is on its own line within the vehicle row.
-  layout.identity("Your insured", field(input.insuredName));
+  if (plain(input.insuredName)) layout.identity("Your insured", plain(input.insuredName));
   layout.identity("Vehicle owner", OWNER);
   layout.identity("Driver", field(input.driver));
   layout.identity("Vehicle", `${field(input.vehicle)}\nVIN: ${field(input.vin)}`);
@@ -397,7 +397,7 @@ export function createInsuranceDirectPdf(input: InsuranceDirectPdfInput): jsPDF 
   if (input.hasDv) {
     layout.section(
       "Diminished value",
-      `The enclosed diminished-value documentation supports the manually entered amount of ${money(input.dvAmount)} for loss in value after repair, using ${field(input.dvMethod).replace(/\.+$/, "")}.${hasValues ? ` The supplied supporting values are ${money(input.prelossValue)} before the loss and ${money(input.postlossValue)} after repair; they reconcile to the entered amount.` : ""}${input.carfaxReported ? " The loss is reported on the enclosed Carfax history, so the next buyer will see it." : ""}`,
+      `The enclosed diminished-value documentation supports the report-supported amount of ${money(input.dvAmount)} for loss in value after repair, using ${field(input.dvMethod).replace(/\.+$/, "")}.${hasValues ? ` The supplied supporting values are ${money(input.prelossValue)} before the loss and ${money(input.postlossValue)} after repair; they reconcile to the entered amount.` : ""}${input.carfaxReported ? " The loss is reported on the enclosed Carfax history, so the next buyer will see it." : ""}`,
     );
   }
   if (plain(input.stateAuthority)) layout.block({ text: plain(input.stateAuthority) });

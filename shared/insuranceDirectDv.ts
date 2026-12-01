@@ -1,10 +1,39 @@
+/** Shared upload/parser limits. No accepted report is silently truncated. */
+export const DV_REPORT_MAX_BYTES = 50 * 1024 * 1024;
+export const DV_REPORT_MAX_PAGES = 100;
+/** Maximum images per visual batch; complete longer scans use sequential batches. */
+export const DV_REPORT_MAX_VISION_PAGES = 8;
+
+export const DV_OPTIONAL_FACT_FIELDS = [
+  "ourClaimNumber", "carrierClaimNumber", "carrierName", "carrierAdjusterName",
+  "carrierInsuredName", "driverName", "repairStart", "returnedToService",
+  "repairCompleted", "estimateDate", "roNumber",
+] as const;
+export type DvOptionalFactField = typeof DV_OPTIONAL_FACT_FIELDS[number];
+
 export interface DvReportFacts {
   reportId: string; reportDate: string; appraiser: string; methodology: string;
+  /** Legacy reference. Only role=our permits treating this as the Whip claim. */
   claimNumber: string; claimNumberRole: "our" | "unknown"; claimantName: string;
   vehicleYear: string; vehicleMake: string; vehicleModel: string; vin: string;
   dateOfLoss: string; repairFacility: string; dvAmount: string;
   adjustedVehicleValue: string; prelossValue: string; postlossValue: string;
   carfaxReported: boolean | null; dvSourcePage: string; warnings: string[];
+  /** Optional for old saved reviews/callers; new results omit unsupported fields. */
+  ourClaimNumber?: string;
+  carrierClaimNumber?: string;
+  carrierName?: string;
+  carrierAdjusterName?: string;
+  /** Only explicitly identified carrier/adverse insured, not claimant/owner/appraiser. */
+  carrierInsuredName?: string;
+  /** Only an explicitly labeled driver, never automatically the claimant/owner. */
+  driverName?: string;
+  /** ISO date-only strings from separately labeled dates; never copied from reportDate. */
+  repairStart?: string;
+  returnedToService?: string;
+  repairCompleted?: string;
+  estimateDate?: string;
+  roNumber?: string;
 }
 
 /** The request-only parser uses integer cents; UI and retained reviews use USD dollar strings. */
@@ -36,6 +65,7 @@ const identity = (value: string) => value.trim().toUpperCase().replace(/\s+/g, "
 export function dvReportConflicts(current: { claimNumber: string; vin: string }, report: DvReportFacts): string[] {
   const conflicts: string[] = [];
   if (current.vin.trim() && report.vin.trim() && identity(current.vin) !== identity(report.vin)) conflicts.push("The report VIN does not match this form's VIN. Do not apply another vehicle's report.");
-  if (current.claimNumber.trim() && report.claimNumber.trim() && report.claimNumberRole === "our" && identity(current.claimNumber) !== identity(report.claimNumber)) conflicts.push("The report's Whip claim number does not match this form. Select the correct claim/report or clear this form before proceeding.");
+  const ownReferences = [report.ourClaimNumber || "", report.claimNumberRole === "our" ? report.claimNumber : ""].filter(Boolean);
+  if (new Set(ownReferences.map(identity)).size > 1 || (current.claimNumber.trim() && ownReferences.some(reference => identity(current.claimNumber) !== identity(reference)))) conflicts.push("The report's Whip claim number does not match this form. Select the correct claim/report or clear this form before proceeding.");
   return conflicts;
 }

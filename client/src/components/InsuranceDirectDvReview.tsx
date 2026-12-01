@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { buildDvReportReference, dvReportConflicts, type DvReportFacts } from "@shared/insuranceDirectDv";
+import { DV_REPORT_MAX_BYTES, DV_REPORT_MAX_PAGES, buildDvReportReference, dvReportConflicts, type DvReportFacts } from "@shared/insuranceDirectDv";
 
 export interface InsuranceDirectDvReviewProps {
   current: { claimNumber: string; vin: string; dvAmount: string; dvMethod: string; prelossValue: string; postlossValue: string };
@@ -9,36 +9,41 @@ export interface InsuranceDirectDvReviewProps {
   onInvalidate: () => void;
   onManualConfirm: (checked: boolean) => void;
 }
+const MAX_BYTES = DV_REPORT_MAX_BYTES;
+const key = (claimNumber: string, vin: string) => `${claimNumber}|${vin}`;
 
-/** Mounted only in final review. Files/results remain transient; there is no external-job polling. */
+/** Source processing is transient. Same-claim supported facts apply once, never on a later edit. */
 export default function InsuranceDirectDvReview({ current, confirmed, onApply, onInvalidate, onManualConfirm }: InsuranceDirectDvReviewProps) {
   const [report, setReport] = useState<DvReportFacts | null>(null);
-  const [reviewed, setReviewed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [manualAllowed, setManualAllowed] = useState(false);
   const requestId = useRef(0);
   const controller = useRef<AbortController | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  const identity = `${current.claimNumber}|${current.vin}`;
+  const latest = useRef(current); latest.current = current;
+  const identity = key(current.claimNumber, current.vin);
+  const appliedIdentity = useRef(identity);
   const conflicts = report ? dvReportConflicts(current, report) : [];
   useEffect(() => {
+    if (appliedIdentity.current === identity) return;
+    appliedIdentity.current = identity;
     requestId.current += 1; controller.current?.abort();
-    setReport(null); setReviewed(false); setBusy(false); setError(""); setManualAllowed(false);
-    return () => { requestId.current += 1; controller.current?.abort(); };
+    setReport(null); setBusy(false); setError(""); setManualAllowed(false);
   }, [identity]);
-  useEffect(() => { setReviewed(false); }, [current.dvAmount, current.dvMethod, current.prelossValue, current.postlossValue]);
+  useEffect(() => () => { requestId.current += 1; controller.current?.abort(); }, []);
 
   const clear = () => {
     requestId.current += 1; controller.current?.abort();
-    setReport(null); setReviewed(false); setBusy(false); setError(""); setManualAllowed(false);
+    setReport(null); setBusy(false); setError(""); setManualAllowed(false);
     if (input.current) input.current.value = "";
     onInvalidate();
   };
   const readReport = async (file: File) => {
     clear();
-    if (!file.size || file.size > 20 * 1024 * 1024 || !["application/pdf", "image/png", "image/jpeg", "image/webp"].includes(file.type)) {
-      setError("Choose a nonempty completed DV report: PDF, PNG, JPG, or WEBP, up to 20 MB. A repair bill is not a DV appraisal."); return;
+    const mime = file.type || (/\.pdf$/i.test(file.name) ? "application/pdf" : "");
+    if (!file.size || file.size > MAX_BYTES || !["application/pdf", "image/png", "image/jpeg", "image/webp"].includes(mime)) {
+      setError("Choose a nonempty completed DV report: PDF, PNG, JPG, or WEBP, up to 50 MB / 100 PDF pages. A repair bill is not a DV appraisal."); return;
     }
     const id = ++requestId.current;
     const abort = new AbortController(); controller.current = abort;
@@ -51,13 +56,17 @@ export default function InsuranceDirectDvReview({ current, confirmed, onApply, o
       const result = await response.json() as { report?: DvReportFacts; currency?: string; amountUnit?: string; error?: string };
       if (id !== requestId.current) return;
       if (!response.ok || !result.report) {
-        // Authentication, invalid uploads, and malformed contracts are not a parser-failure bypass.
-        const sourceRejected = /repair (?:invoice|bill|estimate)|multiple.*(?:VIN|vehicle)|different.*(?:VIN|vehicle)|ambiguous.*(?:VIN|vehicle)|file type|contents are invalid|nonempty|1–30 pages|not a (?:DV|diminished)/i.test(result.error || "");
+        const sourceRejected = /repair (?:invoice|bill|estimate)|multiple.*(?:VIN|vehicle)|different.*(?:VIN|vehicle)|ambiguous.*(?:VIN|vehicle)|file type|contents are invalid|nonempty|pages|too large|not a (?:DV|diminished)/i.test(result.error || "");
         setManualAllowed((response.status === 422 || response.status === 500) && !!result.error && !result.report && !sourceRejected);
         throw new Error(result.error || "The report could not be read. Retry with the completed appraisal.");
       }
-      if (result.currency !== "USD" || result.amountUnit !== "dollars" || !/^(?:0|[1-9]\d*)\.\d{2}$/.test(result.report.dvAmount) || Number(result.report.dvAmount) <= 0 || !["prelossValue", "postlossValue", "adjustedVehicleValue"].every(key => { const value = result.report![key as keyof DvReportFacts]; return value === "" || (typeof value === "string" && /^(?:0|[1-9]\d*)\.\d{2}$/.test(value)); })) throw new Error("The reader returned unverified currency units. Retry; no values were applied.");
+      if (result.currency !== "USD" || result.amountUnit !== "dollars" || !/^(?:0|[1-9]\d*)\.\d{2}$/.test(result.report.dvAmount) || Number(result.report.dvAmount) <= 0 || !["prelossValue", "postlossValue", "adjustedVehicleValue"].every(name => { const value = result.report![name as keyof DvReportFacts]; return value === "" || (typeof value === "string" && /^(?:0|[1-9]\d*)\.\d{2}$/.test(value)); })) throw new Error("The reader returned unverified currency units. Retry; no values were applied.");
       setReport(result.report);
+      if (dvReportConflicts(latest.current, result.report).length) return;
+      // Parent fills only blank identities; anticipate that own update without clearing this result.
+      const ownClaim = result.report.ourClaimNumber || (result.report.claimNumberRole === "our" ? result.report.claimNumber : "");
+      appliedIdentity.current = key(latest.current.claimNumber.trim() ? latest.current.claimNumber : ownClaim, latest.current.vin.trim() ? latest.current.vin : result.report.vin);
+      onApply(result.report);
     } catch (failure) {
       if (id === requestId.current) setError(failure instanceof Error ? failure.message : "The reader failed. Retry; your form was not changed.");
     } finally {
@@ -66,23 +75,27 @@ export default function InsuranceDirectDvReview({ current, confirmed, onApply, o
     }
   };
 
-  return <section id="lou-dv-final-review" className="rounded-lg border border-border p-4 space-y-3">
-    <h3 className="text-sm font-semibold">Completed DV Report · Review & Apply</h3>
-    <p className="text-xs leading-5 text-muted-foreground">Only upload once the external report is complete. This is a DV appraisal, not a repair invoice. Opening the calculator does not submit a request, and this page does not monitor it. Nothing is imported automatically. Source files are processed transiently, not stored; the existing reader records structured review outcomes.</p>
-    <input ref={input} id="lou-dv-report-file" type="file" accept="application/pdf,image/png,image/jpeg,image/webp" className="hidden" onChange={event => { const file = event.currentTarget.files?.[0]; if (file) void readReport(file); }} />
-    <div className="flex flex-wrap gap-2"><Button id="lou-dv-read-report" size="sm" variant="outline" disabled={busy} onClick={() => input.current?.click()}>{busy ? "Reading completed report…" : "Upload Completed DV Report"}</Button><Button id="lou-dv-reset-review" size="sm" variant="outline" onClick={clear}>Reset Report Review</Button></div>
+  return <section id="lou-dv-final-review" className="rounded-xl border border-teal-300/50 bg-teal-50/60 dark:bg-teal-950/20 p-4 space-y-3 text-foreground">
+    <h3 className="text-sm font-semibold">Upload Completed DV Report</h3>
+    <p className="text-xs leading-5 text-muted-foreground">Up to {DV_REPORT_MAX_BYTES / (1024 * 1024)} MB / {DV_REPORT_MAX_PAGES} PDF pages. Report-supported facts and the final DV opinion prefill automatically; correct anything below before downloading. Opening the calculator does not submit a request. Files are processed temporarily, not stored or attached to your packet.</p>
+    <input ref={input} id="lou-dv-report-file" type="file" accept="application/pdf,image/png,image/jpeg,image/webp,.pdf" className="hidden" onChange={event => { const file = event.currentTarget.files?.[0]; if (file) void readReport(file); }} />
+    <div className="flex flex-wrap gap-2"><Button id="lou-dv-read-report" size="sm" variant="outline" disabled={busy} onClick={() => input.current?.click()}>{busy ? "Reading and prefilling…" : "Upload Completed DV Report"}</Button>{(report || error || busy) && <Button id="lou-dv-reset-review" size="sm" variant="outline" onClick={clear}>{busy ? "Cancel Reading" : "Clear Report"}</Button>}</div>
     {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
-    {report && <div className="rounded-md border border-border bg-muted/20 p-3 space-y-3 text-xs leading-5">
-      <div className="grid gap-2 sm:grid-cols-2"><p><strong>Reported final DV:</strong> ${report.dvAmount}</p><p><strong>Source:</strong> {report.dvSourcePage || "Locate final opinion in report"}</p><p><strong>Report:</strong> {report.reportId || "Not stated"} · {report.reportDate || "Date not stated"}</p><p><strong>Vehicle:</strong> {[report.vehicleYear, report.vehicleMake, report.vehicleModel].filter(Boolean).join(" ") || "Not stated"}</p><p className="break-all"><strong>VIN:</strong> {report.vin || "Not stated — verify source yourself"}</p><p className="break-all"><strong>Claim:</strong> {report.claimNumber || "Not stated"} {report.claimNumberRole !== "our" ? "(role unknown; not assigned to Whip)" : ""}</p><p><strong>Report claimant:</strong> {report.claimantName || "Not stated"} (role must be verified; not automatically the driver or insured)</p></div>
-      {report.adjustedVehicleValue && <p>Adjusted calculation basis: ${report.adjustedVehicleValue}. Not automatically treated as a pre-loss/post-repair appraisal pair.</p>}
-      <p className="break-words">{buildDvReportReference(report)}</p>
-      {report.carfaxReported === true && <p>The appraisal describes a Carfax-reported incident. This does not confirm a separate Carfax enclosure.</p>}
-      {report.warnings.map((warning, index) => <p key={index}>{warning}</p>)}
+    {report && <div className="rounded-md border border-border bg-background/80 p-3 space-y-2 text-xs leading-5">
+      <p><strong>Final DV:</strong> ${report.dvAmount} <span className="text-muted-foreground">· {report.dvSourcePage || "Final report opinion"}</span></p>
       {conflicts.map(conflict => <p role="alert" className="text-destructive" key={conflict}>{conflict}</p>)}
-      <label className="flex items-start gap-2"><input id="lou-dv-reviewed" type="checkbox" className="mt-1 shrink-0" checked={reviewed} disabled={!!conflicts.length} onChange={event => setReviewed(event.target.checked)} /><span>I matched this completed report to this VIN/Whip claim and verified the final DV opinion and source. Apply replaces only reviewed DV fields and fills blank report-supported identity facts.</span></label>
-      <Button id="lou-dv-apply-report" size="sm" disabled={!reviewed || !!conflicts.length} onClick={() => { if (reviewed && !conflicts.length) onApply(report); }}>Apply Reviewed Report to This Form</Button>
+      <details><summary className="cursor-pointer font-medium">Source details and extracted facts</summary><div className="mt-2 space-y-2">
+        <p className="break-words">{buildDvReportReference(report)}</p>
+        <p><strong>Vehicle:</strong> {[report.vehicleYear, report.vehicleMake, report.vehicleModel].filter(Boolean).join(" ") || "Not stated"}</p>
+        <p className="break-all"><strong>VIN:</strong> {report.vin || "Not stated"}</p>
+        <p className="break-all"><strong>Claim:</strong> {report.claimNumber || "Not stated"} {report.claimNumberRole !== "our" ? "(role unknown; not assigned to Whip)" : ""}</p>
+        {report.claimantName && <p>Report claimant: {report.claimantName}. Only explicitly identified drivers or carrier insureds prefill those roles.</p>}
+        {report.adjustedVehicleValue && <p>Adjusted calculation basis: ${report.adjustedVehicleValue}; not an invented pre/post value pair.</p>}
+        {report.carfaxReported === true && <p>The report describes a Carfax incident; it does not confirm a separate Carfax enclosure.</p>}
+        {report.warnings.map((warning, index) => <p key={index}>{warning}</p>)}
+      </div></details>
     </div>}
-    {manualAllowed && <div id="lou-dv-manual-fallback" className="rounded-md border border-border p-3 text-xs leading-5 space-y-2"><p><strong>Reader failed — manual source verification</strong></p><p>Use the field guide below to enter the completed report's final DV amount and source. This is not permission to use an estimate or a still-pending report.</p><label className="flex items-start gap-2"><input id="lou-dv-manual-confirmed" type="checkbox" className="mt-1 shrink-0" checked={confirmed} onChange={event => onManualConfirm(event.target.checked)} /><span>I have the completed DV appraisal, matched its VIN/Whip claim, and personally verified the manually entered final DV amount and source reference. I will enclose that report.</span></label></div>}
-    {confirmed && <p id="lou-dv-source-confirmed" role="status" className="text-xs font-semibold">Completed report reviewed. Reconfirm if the claim, VIN, DV amount, or source changes.</p>}
+    {manualAllowed && <div id="lou-dv-manual-fallback" className="rounded-md border border-border p-3 text-xs leading-5 space-y-2"><p><strong>Reader unavailable</strong> — enter the completed report's final DV amount and source in the editable fields below. Never use repair cost as DV.</p><Button id="lou-dv-manual-confirmed" size="sm" variant="outline" onClick={() => onManualConfirm(true)}>Use My Entered Completed-Report Facts</Button></div>}
+    {confirmed && !conflicts.length && <p id="lou-dv-source-confirmed" role="status" className="text-xs font-semibold">Report prefilled. Review the remaining fields, then generate your demand.</p>}
   </section>;
 }

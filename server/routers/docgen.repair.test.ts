@@ -43,6 +43,12 @@ describe("protected transient Insurance Direct repair mutation", () => {
     await expect(docgenRouter.createCaller(ctx).readInsuranceDirectRepair(input)).resolves.toEqual(result);
     expect(reference?.every(byte => byte === 0)).toBe(true); expect(mocks.storage).not.toHaveBeenCalled(); expect(mocks.write).not.toHaveBeenCalled();
   });
+  it("returns optional role-aware facts and estimate provenance without writing storage or customer records", async () => {
+    const output = { modelId: "deterministic-repair", warnings: ["Estimate-written date default; review and override."], facts: { carrier: "Synthetic Adverse Carrier", carrierRole: "adverse", carrierClaimNumber: "ADV-1", carrierClaimNumberRole: "adverse", adjuster: "Synthetic Adjuster", adjusterRole: "adverse", insuredName: "Synthetic Insured", insuredNameRole: "adverse", driver: "Synthetic Member", driverRole: "our", estimateDate: "2026-09-03", estimateDateKind: "estimate_written", repairStart: "2026-09-03", repairStartSource: "estimate_date", returnedToService: "2026-09-10", repairCompleted: "", repairTotal: "100.00", sourcePages: { estimateDate: "1", repairStart: "1" } } };
+    mocks.analyze.mockResolvedValue(output);
+    await expect(docgenRouter.createCaller(ctx).readInsuranceDirectRepair(input)).resolves.toEqual(output);
+    expect(mocks.storage).not.toHaveBeenCalled(); expect(mocks.write).not.toHaveBeenCalled();
+  });
   it("clears caller bytes and hides source-bearing unexpected failures", async () => {
     let reference: Buffer | undefined;
     mocks.analyze.mockImplementation(async upload => { reference = upload.bytes; throw new Error("PRIVATE raw source exception"); });

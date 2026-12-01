@@ -47,14 +47,15 @@ describe("Insurance Direct standalone Loss of Use calculator and evidence", () =
     expect(renderer).not.toContain("adjusted by the fleet utilization rate");
   });
 
-  it("retains an independent LOU preparation stage and carries its total into the final letter after optional DV review", () => {
-    expect(standalone).toContain("const [workflowStage, setWorkflowStage] = useState<1 | 2 | 3>(1)");
-    expect(standalone).toContain("const showDemand = workflowStage === 3");
-    expect(standalone).toContain("setWorkflowStage(show ? 3 : 2)");
-    expect(standalone).toContain('id="lou-skip-dv"');
+  it("keeps standalone LOU output and includes the same record automatically in the two-step demand", () => {
+
+
+
+
     expect(standalone).toContain('id="lou-calculator-total"');
-    expect(standalone).toContain('id="lou-use-in-letter"');
-    expect(standalone).toContain("Push LOU to Active-Claim Cover Letter");
+    expect(standalone).toContain("const showDemand = workflowStage === 2");
+
+
     expect(standalone).toContain("Preview Cover Letter + LOU Packet");
     expect(standalone).toContain("Download Cover Letter + LOU Packet");
     expect(standalone).toContain("createStandaloneLouPdf(louRecord)");
@@ -71,25 +72,23 @@ describe("Insurance Direct standalone Loss of Use calculator and evidence", () =
     expect(standalone).toContain("onDraftChange?.(draftData)");
   });
 
-  it("uses manually entered DV without deriving or importing a valuation", () => {
+  it("uses report-supported DV without deriving an invented valuation", () => {
     expect(standalone).toContain("const dvAmount = directMoney(directDraft.dvAmount);");
     expect(standalone).toContain('id="lou-dv-amount"');
     expect(standalone).not.toContain("directMoney(directDraft.prelossValue) - directMoney(directDraft.postlossValue)");
-    expect(standalone).toContain("They never set or change the manual DV amount");
+    expect(standalone).toContain("report.dvAmount");
     const insuranceGroup = source.slice(source.indexOf('label: "Insurance Direct",'), source.indexOf('label: "Medical Review",'));
     const subroGroup = source.slice(source.indexOf('label: "Subrogation",'), source.indexOf('label: "Insurance Direct",'));
     expect(insuranceGroup).toContain('id: "dv-calculator"');
     expect(subroGroup).not.toContain('id: "dv-calculator"');
   });
 
-  it("offers editable liability examples rather than automatically claiming carrier acceptance", () => {
-    expect(standalone).toContain('id="lou-liability-example"');
-    expect(standalone).toContain("Use example in editable statement");
-    expect(standalone).toContain("Selecting an example does not verify liability or insert it automatically");
-    expect(standalone).toContain("Repair payment alone is not treated as carrier acceptance");
-    expect(standalone).toContain('setDirect("liabilityStatement", example.text)');
+  it("uses the accepted-liability workflow with an editable exception and no date/method gate", () => {
+    expect(standalone).toContain('id="lou-liability"');
+    expect(standalone).toContain("No acceptance date, communication method, or manual source entry is required");
+    expect(standalone).not.toContain('id="lou-liability-example"');
+    expect(calculations).toContain("INSURANCE_DIRECT_ACCEPTED_LIABILITY");
   });
-
   it("uses a full-width grouped form selector on mobile and preserves desktop navigation", () => {
     expect(source).toContain('aside className="hidden md:flex w-56');
     expect(source).toContain('htmlFor="docgen-mobile-form"');

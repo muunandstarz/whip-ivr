@@ -58,8 +58,8 @@ describe("Medical Bill Review and total-loss subrogation demand", () => {
   it("retargets standalone LOU to the active-claim cover letter while preserving the separate Subro mini calculator", () => {
     expect(clientSource).toContain('const LOU_DEMAND_HANDOFF_KEY = "lou_demand_handoff";');
     const standalone = clientSource.slice(clientSource.indexOf("function LOUCalculatorTab("), clientSource.indexOf("// ─── Tab: Medical Bill Review"));
-    expect(standalone).toContain("Push LOU to Active-Claim Cover Letter");
-    expect(standalone).toContain("setShowDemand(true)");
+    expect(standalone).toContain("createInsuranceDirectPdf({");
+    expect(standalone).toContain("attachLouSchedule: hasLou, louRecord");
     expect(standalone).not.toContain("onPushToDemand");
     expect(standalone).not.toContain('onNavigate("subro-demand")');
     expect(standalone).not.toContain('sessionStorage.setItem(LOU_DEMAND_HANDOFF_KEY');

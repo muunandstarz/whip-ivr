@@ -1,5 +1,14 @@
 export type InsuranceDirectMode = "lou" | "dv" | "both";
 
+export const INSURANCE_DIRECT_ACCEPTED_LIABILITY = "The handling carrier has accepted liability for this loss. This demand addresses the remaining documented damages.";
+/** Only complete Whip references identify a market; short/unknown prefixes must be selected. */
+export function inferInsuranceDirectMarket(claimNumber: string): string {
+  const match = /^(RCK|GB|ATL|GA|CHI|RVA|PHL|MIA|ORL|BOS|DAL)-\d{4}-\d{6}-\d{6}$/i.exec(claimNumber.trim());
+  if (!match) return "";
+  const aliases: Record<string, string> = { RCK: "DC", GB: "BWI", ATL: "ATL", GA: "ATL", CHI: "CHI", RVA: "RIC", PHL: "PHL", MIA: "MIA", ORL: "ORL", BOS: "BOS", DAL: "DAL" };
+  return aliases[match[1].toUpperCase()] || "";
+}
+
 /** Editable starting points only: every placeholder must be replaced with verified facts. */
 export const LIABILITY_STATEMENT_EXAMPLES: Array<{ id: string; label: string; text: string; note: string }> = [
   {
@@ -86,7 +95,7 @@ export interface InsuranceDirectDraft {
 export function initialInsuranceDirectDraft(): InsuranceDirectDraft {
   const now = new Date();
   const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-  return { mode: "lou", letterDate: date, insuredName: "", repairCompleted: "", liabilityStatement: "", dvAmount: "", prelossValue: "", postlossValue: "", dvMethod: "", carfaxReported: false, stateAuthority: "", authorityVerified: false, handlerExtension: "", handlerEmail: "claims@drivewhip.com", evidenceConfirmed: false, dopConfirmed: false };
+  return { mode: "lou", letterDate: date, insuredName: "", repairCompleted: "", liabilityStatement: INSURANCE_DIRECT_ACCEPTED_LIABILITY, dvAmount: "", prelossValue: "", postlossValue: "", dvMethod: "", carfaxReported: false, stateAuthority: "", authorityVerified: false, handlerExtension: "", handlerEmail: "claims@drivewhip.com", evidenceConfirmed: false, dopConfirmed: false };
 }
 
 export function validateInsuranceDirectDemand(input: {
@@ -107,10 +116,12 @@ export function validateInsuranceDirectDemand(input: {
   dailyRate: number;
   louError: string;
   louAmount: number;
+  marketCode?: string;
 }) {
   const errors: string[] = [];
-  const required = { "letter date": input.draft.letterDate, "Whip claim number": input.claimNumber, "carrier claim number": input.carrierClaimNumber, "carrier name": input.carrier, "carrier adjuster": input.adjuster, "date of loss": input.dateOfLoss, "carrier's insured": input.draft.insuredName, "driver": input.driver, "vehicle year/make/model": input.vehicle, "repair facility": input.repairFacility, "repair completed date": input.draft.repairCompleted || input.repairEnd, "verified liability statement": input.draft.liabilityStatement, "handler": input.handlerName, "handler title": input.handlerTitle };
+  const required = { "letter date": input.draft.letterDate, "Whip claim number": input.claimNumber, "carrier claim number": input.carrierClaimNumber, "carrier name": input.carrier, "date of loss": input.dateOfLoss, "driver": input.driver, "vehicle year/make/model": input.vehicle, "repair facility": input.repairFacility, "repair completed date": input.draft.repairCompleted || input.repairEnd, "liability statement": input.draft.liabilityStatement, "handler": input.handlerName, "handler title": input.handlerTitle };
   for (const [label, value] of Object.entries(required)) if (!value.trim()) errors.push(`Enter the ${label}.`);
+  if (input.claimNumber.trim() && !/^[A-Z]{2,3}-\d{4}-\d{6}-\d{6}$/i.test(input.claimNumber.trim())) errors.push("Enter the full Whip claim number (XXX-1234-123456-123456).");
   if (/[\[\]{}]/.test(input.draft.liabilityStatement)) errors.push("Replace every square-bracket or brace placeholder in the liability statement with verified claim facts and source/exhibit references, or remove unused placeholders before generating the letter.");
   for (const [label, value] of [["letter date", input.draft.letterDate], ["date of loss", input.dateOfLoss], ["repair completed date", input.draft.repairCompleted || input.repairEnd]]) {
     const time = Date.parse(`${value}T00:00:00Z`);
@@ -122,6 +133,7 @@ export function validateInsuranceDirectDemand(input: {
   if (completed && input.draft.letterDate && completed > input.draft.letterDate) errors.push("Repair completion cannot follow the letter date; this form is for completed repairs.");
   const { hasLou, hasDv } = directDemandItems(input.draft.mode);
   if (hasLou) {
+    if (input.marketCode !== undefined && !["DC", "BWI", "ATL", "CHI", "RIC", "PHL", "MIA", "ORL", "BOS", "DAL"].includes(input.marketCode)) errors.push("Select the claim's market; its full claim number does not identify a supported market.");
     const days = directRepairDays(input.repairStart, input.repairEnd);
     if (days <= 0) errors.push("Enter a valid completed out-of-service period; return date must follow drop-off.");
     if (input.dailyRate <= 0 || !Number.isFinite(input.dailyRate)) errors.push("Enter a positive daily rate.");
@@ -145,8 +157,8 @@ export function validateInsuranceDirectDemand(input: {
     if (/[\[\]{}]/.test(input.draft.dvMethod)) errors.push("Replace the source-wording placeholders with this appraisal report’s ID/date, method and final-opinion section/page.");
   }
   if (input.draft.stateAuthority.trim() && !input.draft.authorityVerified) errors.push("Confirm that any optional state authority is verified for the loss state, or leave it blank.");
-  if (!input.draft.evidenceConfirmed) errors.push("Confirm repairs are complete and all selected damage items have the listed supporting exhibits.");
-  if (!input.draft.dopConfirmed) errors.push("Confirm the Direction of Pay and Vehicle Ownership Notice will be enclosed.");
+  // The final action is a draft download, not sending or proof of enclosure.
+  // A visible attach-separately reminder replaces redundant checkbox gates.
   if (input.draft.handlerEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.draft.handlerEmail)) errors.push("Enter a valid handler email address.");
   return errors;
 }

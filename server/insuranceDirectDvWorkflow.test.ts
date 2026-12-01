@@ -48,20 +48,20 @@ describe("Insurance Direct DV guidance and per-report review", () => {
   it("keeps manual DV fields editable, but final included DV requires reviewed completed-source approval", () => {
     expect(standalone).toContain('id="lou-dv-amount" value={directDraft.dvAmount}');
     expect(standalone).toContain('setDirect("dvAmount", value)');
-    expect(standalone).toContain('id="lou-dv-clear-fields"');
+    expect(standalone).toContain('id="lou-dv-amount"');
     expect(standalone).toContain('const directErrors = [...dvCompletionErrors, ...claimErrors]');
     expect(standalone).toContain('if (directErrors.length)');
-    expect(standalone).toContain('disabled={hasDv && !dvSourceConfirmed}');
+    expect(standalone).toContain('disabled={directErrors.length > 0}');
     expect(standalone).not.toContain("insuranceDirectDvReviewHistory.useQuery");
     expect(review).toContain('/api/insurance-direct/dv-report/analyze');
     expect(review).toContain('result.currency !== "USD" || result.amountUnit !== "dollars"');
     expect(review).not.toContain('dvReportToDollarFacts');
   });
   it("gives precise field-location guidance and rejects unfinished scripted references", () => {
-    expect(standalone).toContain("TOTAL DIMINISHED VALUE");
-    expect(standalone).toContain("The total can continue onto the next page");
-    expect(standalone).toContain("Do not manufacture a post-repair value");
-    expect(standalone).toContain("Use Editable Source Wording");
+    expect(standalone).toContain("report-supported");
+    expect(review).toContain("final DV opinion prefill automatically");
+    expect(review).toContain("not an invented pre/post value pair");
+    expect(review).toContain("Source details and extracted facts");
     const errors = validateInsuranceDirectDemand({ draft: { ...initialInsuranceDirectDraft(), mode: "dv", dvAmount: "1250", dvMethod: DV_REFERENCE_STARTER }, claimNumber: "", carrierClaimNumber: "", carrier: "", adjuster: "", dateOfLoss: "", vehicle: "", vin: "", driver: "", repairFacility: "", repairStart: "", repairEnd: "", handlerName: "", handlerTitle: "", dailyRate: 0, louError: "", louAmount: 0 });
     expect(errors.some(error => error.includes("source-wording placeholders"))).toBe(true);
   });
@@ -90,61 +90,56 @@ describe("Insurance Direct DV guidance and per-report review", () => {
     expect(standalone).not.toContain("markets[0]");
     expect(client).not.toContain("louMarkets[0]");
   });
-  it("requests DV first, prepares LOU while waiting and uploads only a completed report in final review", () => {
-    expect(standalone).toContain('useState<1 | 2 | 3>(1)');
+  it("has two clear steps without requested/ready/report review gates", () => {
+    expect(standalone).toContain('useState<1 | 2>(2)');
     expect(standalone).toContain('id="lou-step-request"');
-    expect(standalone).toContain('id="lou-step-calculator"');
     expect(standalone).toContain('id="lou-step-letter"');
-    expect(standalone).toContain('id="lou-dv-requested"');
-    expect(standalone).toContain('disabled={hasDv && !dvRequested}');
-    expect(standalone).toContain('{showDemand && hasDv && dvReadyForUpload && <InsuranceDirectDvReview');
-    expect(standalone).toContain('id="lou-dv-report-ready"');
-    expect(standalone).toContain('Skip DV — Prepare LOU');
-    expect(standalone).toContain('"Requested—waiting" : "Not started"');
-    expect(standalone).toContain('"Completed report reviewed"');
+    expect(standalone).not.toMatch(/id="lou-dv-requested"|id="lou-dv-report-ready"|id="lou-step-calculator"/);
+    expect(standalone).toContain('<InsuranceDirectDvReview');
     expect(standalone).toContain('<InsuranceDirectRepairUpload');
     expect(standalone).toContain('trpc.docgen.readInsuranceDirectRepair.useMutation()');
     expect(standalone).not.toContain('id="lou-dv-report-file"');
+    expect(review).not.toMatch(/id="lou-dv-reviewed"|id="lou-dv-apply-report"/);
   });
-  it("opens the exact external calculator in step 1 without pretending that opening requests a report", () => {
-    expect(standalone).toContain('id="lou-open-dv-calculator" href="https://dvcalc-unkzbfqd.manus.space/agent-login" target="_blank" rel="noopener noreferrer"');
-    expect(standalone.match(/id="lou-open-dv-calculator"/g)).toHaveLength(1);
-    expect(standalone).toContain('Opening the link does not submit a request or confirm completion');
-    expect(standalone).toContain('I requested the report in the external calculator');
+  it("opens the exact protected calculator without pretending to request/monitor it", () => {
+    expect(standalone).toContain('href="https://dvcalc-unkzbfqd.manus.space/agent-login" target="_blank" rel="noopener noreferrer"');
+    expect(review).toContain('Opening the calculator does not submit');
     expect(standalone).not.toContain('event.data?.type === "dv-calculator-result"');
     expect(review).not.toMatch(/setInterval|postMessage|localStorage|sessionStorage/);
   });
-  it("persists input-only progress without files, report objects or source approval and resets saved evidence checks", () => {
-    expect(standalone).toContain('workflowProgress: { stage: workflowStage, dvRequested, dvReadyForUpload }');
+  it("saves input-only progress and never restores completed source approval", () => {
     const persistence = standalone.slice(standalone.indexOf('const draftData ='), standalone.indexOf('// A preview belongs'));
     expect(persistence).not.toMatch(/dvSourceConfirmation|dvSourceConfirmed|report:|file:|buffer:/);
     expect(standalone).toContain('const [dvSourceConfirmation, setDvSourceConfirmation] = useState("")');
-    expect(standalone).toContain('evidenceConfirmed: false, dopConfirmed: false, authorityVerified: false');
+    expect(standalone).toContain('workflowProgress:');
+    expect(standalone).toContain('setDvSourceConfirmation("")');
   });
-  it("applies only explicitly reviewed DV and blank report-supported identity facts, never liability, insured or repairs", () => {
-    const apply = standalone.slice(standalone.indexOf('const applyDvReport ='), standalone.indexOf('const repairReader'));
-    expect(apply).toContain('dvAmount: report.dvAmount');
+  it("prefills source-supported dates/roles without fabricating liability or rates", () => {
+    const apply=standalone.slice(standalone.indexOf('const applyDvReport ='),standalone.indexOf('const repairReader'));
     expect(apply).toContain('buildDvReportReference(report)');
-    expect(apply).toContain('carfaxReported: false, evidenceConfirmed: false, dopConfirmed: false');
     expect(apply).toContain('report.claimNumberRole === "our"');
-    expect(apply).not.toMatch(/setDropOffDate|setPickUpDate|setDailyRate|setCustomRate|setMemberDriver|setAdverseCarrier|insuredName:|liabilityStatement:|repairCompleted:/);
-    expect(review).toContain('dvReportConflicts(current, report)');
-    expect(review).toContain('disabled={!reviewed || !!conflicts.length}');
+    expect(apply).toContain('report.carrierName');
+    expect(apply).toContain('report.driverName');
+    expect(apply).toContain('report.repairStart');
+    expect(apply).toContain('report.returnedToService');
+    expect(apply).not.toMatch(/setDailyRate|setCustomRate|liabilityStatement:/);
+    expect(review).toContain('dvReportConflicts(latest.current, result.report)');
+    expect(review).toContain('onApply(result.report)');
     expect(review).toContain('requestId.current += 1; controller.current?.abort()');
   });
-  it("offers manual completed-source verification only for genuine report-reader failures, not unconditional bypass", () => {
+  it("offers manual completed-source use only for genuine reader failures", () => {
     expect(review).toContain('{manualAllowed &&');
     expect(review).toContain('response.status === 422 || response.status === 500');
     expect(review).toContain('!sourceRejected');
-    expect(review).toContain('I have the completed DV appraisal, matched its VIN/Whip claim');
-    expect(review).toContain('personally verified the manually entered final DV amount and source reference');
+    expect(review).toContain('Use My Entered Completed-Report Facts');
   });
-  it("applies only reviewed repair fields, never invoice date, amount, DV, daily rate or liability", () => {
-    const apply = standalone.slice(standalone.indexOf("const applyRepairFields ="), standalone.indexOf('const [liabilityExample'));
-    expect(apply).toContain("setDropOffDate(patch.repairStart)");
-    expect(apply).toContain("setPickUpDate(patch.returnedToService)");
-    expect(apply).toContain("evidenceConfirmed: false, dopConfirmed: false");
-    expect(apply).toContain("setPreviewPdfUrl(null)");
-    expect(apply).not.toMatch(/repairTotal|invoiceDate|dvAmount|setDailyRate|setCustomRate|setMemberDriver|setAdverseCarrier|liabilityStatement/);
+  it("keeps repair money and invoice date out of the demand while prefilling correct roles", () => {
+    const apply=standalone.slice(standalone.indexOf('const applyRepairFields ='),standalone.indexOf('useEffect(() => { document.getElementById'));
+    expect(apply).toContain('setDropOffDate(patch.repairStart)');
+    expect(apply).toContain('setPickUpDate(patch.returnedToService)');
+    expect(apply).toContain('setAdverseCarrier(patch.carrier)');
+    expect(apply).toContain('setMemberDriver(patch.driver)');
+    expect(apply).not.toMatch(/repairTotal|invoiceDate|dvAmount|setDailyRate|setCustomRate|liabilityStatement/);
+    expect(apply).toContain('setPreviewPdfUrl(null)');
   });
 });

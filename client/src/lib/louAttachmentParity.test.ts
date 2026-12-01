@@ -227,7 +227,7 @@ describe("Full standalone LOU renderer attachment parity (runtime jsPDF)", () =>
     const start = firstLouPage(packet);
     assertFullPageParity(standalone, packet, start);
     const cover = pageText(packet).slice(0, start).join(" ");
-    expect(cover).toContain("manually entered amount of $3,000.00");
+    expect(cover).toContain("report-supported amount of $3,000.00");
     expect(cover).toContain("10 days at $61.29 per day, for $612.90");
     expect(cover).toContain("Total demand $3,612.90");
     expect(cover).toContain("Pay $3,612.90.");
