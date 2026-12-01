@@ -9,12 +9,13 @@ const layout = read("client/src/components/WhipLayout.tsx");
 const routes = read("client/src/App.tsx");
 const docgen = read("client/src/pages/DocGenerator.tsx");
 
-describe("distinct grouped ACORD and owner-only original certificates", () => {
-  it("keeps the staff URL locked to MetroCars without PIP and exposes a separate all-preset ACORD route", () => {
+describe("distinct grouped Klutch, MetroCars ACORD and Native certificates", () => {
+  it("keeps the staff URL locked to MetroCars without PIP and exposes a separate Klutch-only ACORD route", () => {
     expect(routes).toContain('path="/kb/metrocars-coi" component={MetroCarsCOI}');
     expect(routes).toContain('path="/kb/acord-coi" component={AcordCOI}');
     expect(page).toContain('<AcordCertificateBuilder initialPreset="metrocars-minimum" lockedPreset="metrocars-minimum" initialState="MD" />');
-    expect(general).toContain("<AcordCertificateBuilder />");
+    expect(general).toContain("<AcordCertificateBuilder allowedPresets={KLUTCH_COI_PRESETS} />");
+    expect(general).toContain('KLUTCH_COI_PRESETS = ["klutch-fl-uber-black", "klutch-minimum"]');
     expect(general).not.toContain("lockedPreset=");
     expect(page).not.toContain("UnifiedCOITab");
     expect(page).toContain("PIP is not included in this liability certificate.");
@@ -25,13 +26,15 @@ describe("distinct grouped ACORD and owner-only original certificates", () => {
     expect(navigation).toContain("viewer.admin && !viewer.isImpersonating");
     expect(navigation).toContain("impersonating?.id");
   });
-  it("preserves the custom renderer at a distinct server-checked owner-only route", () => {
+  it("preserves the custom renderer at a distinct server-checked Liability/native-admin route", () => {
     expect(routes).toContain('path="/kb/metrocars-coi-original" component={LegacyMetroCarsCOI}');
     expect(original).toContain('carrierMode="metrocars"');
     expect(original).toContain("trpc.kb.originalMetroCarsCoiAccess.useQuery");
-    expect(original).toContain("!isImpersonating && !isError");
-    expect(original).toContain("access.viewerId === user.id");
-    expect(original).toContain("if (!hasOwnerAccess)");
+    expect(original).toContain("canUseLiabilityCoi");
+    expect(original).toContain("matchesCertificateViewer");
+    expect(original).toContain("!isError && access?.allowed === true");
+    expect(original).toContain("access.viewerId === user?.id");
+    expect(original).toContain("if (!hasNativeAccess)");
   });
   it("places the same three correctly highlighted destinations together in the sidebar and each workspace", () => {
     expect(layout).toContain('href === "/doc-generator" && <CertificateNavigation sidebar />');

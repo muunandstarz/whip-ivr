@@ -16,6 +16,7 @@ let impersonating: any = null;
 const user = { id: 1, name: 'Synthetic Admin', email: 'admin@example.test', handlerProfileId: 1 };
 const directory = [ { id: 1, name: 'Synthetic Admin', email: 'admin@example.test', extension: '001' }, { id: 2, name: 'Synthetic Handler', email: 'handler@example.test', extension: '012' } ];
 const pdf = vi.fn(() => ({ output: () => 'synthetic' }));
+const appendPacket = vi.fn(async (_cover: Uint8Array, _file: File): Promise<Uint8Array> => new Uint8Array([37,80,68,70]));
 const blank = () => null;
 const Field = ({ id, value, onChange, type = 'text', label }: any) => React.createElement('label', null, label, React.createElement('input', { id, type, value, onChange: (event: any) => onChange(event.target.value) }));
 const Input = (props: any) => React.createElement('input', props);
@@ -27,10 +28,10 @@ const scope = {
   trpc: { handlers: { list: { useQuery: () => ({ data: directory }) } }, lou: { getMarketPricing: { useQuery: () => ({ data: MARKET_PRICING }) }, getUtilRows: { useQuery: () => ({ data: undefined }) } }, docgen: { readInsuranceDirectRepair: { useMutation: () => ({ mutateAsync: vi.fn() }) } } },
   getHandlerExtension: () => null, initialInsuranceDirectDraft, directDemandItems, directMoney, directRepairDays, calculateDirectLou, validateInsuranceDirectDemand, inferInsuranceDirectMarket, buildDvReportReference, dvReportConflicts, findLouVehicleRate, louRateSourceLabel,
   summarizeLouUtilizationRows: () => [], louUtilizationSourceNote: () => 'Synthetic source', louUtilizationReconciliation: () => 'Synthetic reconciliation', formatLouUtilization: (value: any) => `${value}%`,
-  formatNorthAmericanLetterDate: (value: any) => value, WHIP_LOGO_B64: '', createStandaloneLouPdf: pdf, createInsuranceDirectPdf: pdf, getPDFDataUrl: () => 'data:application/pdf,synthetic', downloadPDF: vi.fn(), toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
+  formatNorthAmericanLetterDate: (value: any) => value, WHIP_LOGO_B64: '', createStandaloneLouPdf: pdf, createInsuranceDirectPdf: pdf, appendInsuranceDirectDvReport: appendPacket, getPDFDataUrl: () => 'data:application/pdf,synthetic', downloadPDF: vi.fn(), toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
   Field, Input, Button, Panel, Label: ({ children, ...props }: any) => React.createElement('label', props, children), TextareaField: Field,
   HandlerSelect: Field, PreviewPanel: blank,
-  InsuranceDirectDvReview: (props: any) => { dvProps = props; return React.createElement('div', { id: 'synthetic-dv-reader' }); },
+  InsuranceDirectDvReview: (props: any) => { dvProps = { ...props, onApply: (report: any) => { props.onSourceFile(new File(['synthetic'], 'completed-dv.pdf', {type:'application/pdf'})); props.onApply(report); } }; return React.createElement('div', { id: 'synthetic-dv-reader' }); },
   InsuranceDirectRepairUpload: (props: any) => { repairProps = props; return React.createElement('div', { id: 'synthetic-repair-reader' }); },
   Calculator: blank, ExternalLink: blank, Search: blank, RefreshCw: blank, Download: blank, Eye: blank,
 };
@@ -51,7 +52,7 @@ const change = async (id: string, value: string) => {
 const click = async (id: string) => { await act(async () => field(id).click()); };
 const draft = (extra: any = {}) => ({ claimNumber: ownClaim, adverseClaimNo: 'CARRIER-1', adverseCarrier: 'Synthetic Carrier', dateOfLoss: '2026-11-01', ymm: '2025 Toyota Camry LE', vin, memberDriver: 'Synthetic Driver', repairFacility: 'Synthetic Total Recon', dropOffDate: '2026-11-03', pickUpDate: '2026-11-13', directDraft: { ...initialInsuranceDirectDraft(), mode: 'both', letterDate: '2026-12-01', repairCompleted: '2026-11-12' }, workflowProgress: { stage: 3 }, ...extra });
 
-beforeEach(() => { (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true; sessionStorage.clear(); impersonating = null; pdf.mockClear(); dvProps = null; repairProps = null; container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container); Element.prototype.scrollIntoView = vi.fn(); });
+beforeEach(() => { (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true; sessionStorage.clear(); impersonating = null; pdf.mockClear(); appendPacket.mockClear(); dvProps = null; repairProps = null; container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container); Element.prototype.scrollIntoView = vi.fn(); URL.createObjectURL = vi.fn(() => 'blob:synthetic-packet'); URL.revokeObjectURL = vi.fn(); });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); });
 
 describe('Simplified Insurance Direct executable workspace', () => {
@@ -206,5 +207,54 @@ describe('Manual completed-source callback safeguards', () => {
     expect(field('lou-dropoff').value).toBe('2026-11-04');
     expect(field('lou-pickup').value).toBe('2026-11-13');
     expect(field('lou-dropoff').value).not.toBe(report.reportDate);
+  });
+ });
+
+ describe('DV report attachment source availability', () => {
+  it('requires the in-memory upload even if report facts have been approved', async () => {
+    await mount(draft());
+    await act(async () => dvProps.onApply(report));
+    expect(field('lou-final-download').disabled).toBe(false);
+    expect(container.querySelector('#lou-dv-attachment-status')?.textContent).toContain('completed-dv.pdf');
+    await act(async () => dvProps.onSourceFile(null));
+    expect(dvProps.confirmed).toBe(true);
+    expect(field('lou-final-download').disabled).toBe(true);
+  });
+  it('drops the source when switching to LOU-only and requires re-upload on return to DV', async () => {
+    await mount(draft());
+    await act(async () => dvProps.onApply(report));
+    await change('lou-direct-mode','lou');
+    expect(container.querySelector('#lou-dv-attachment-status')).toBeNull();
+    await change('lou-direct-mode','both');
+    await click('lou-step-letter');
+    expect(field('lou-final-download').disabled).toBe(true);
+  });
+ });
+
+ describe('Merged packet async preview safeguards', () => {
+  it('previews the merged PDF using the exact original source file', async () => {
+    await mount(draft());await act(async () => dvProps.onApply(report));
+    await click('lou-final-preview');
+    expect(appendPacket).toHaveBeenCalledOnce();
+    expect(appendPacket.mock.calls[0][1].name).toBe('completed-dv.pdf');
+    expect(URL.createObjectURL).toHaveBeenCalledOnce();
+    expect(field('lou-final-download').disabled).toBe(false);
+  });
+  it('does not expose or download a late packet after claim fields change', async () => {
+    let resolve!: (value: Uint8Array) => void;
+    appendPacket.mockImplementationOnce(() => new Promise(done => {resolve=done;}));
+    await mount(draft());await act(async () => dvProps.onApply(report));
+    await click('lou-final-preview');
+    expect(field('lou-final-download').disabled).toBe(true);
+    await change('lou-carrier','Changed carrier');
+    await act(async () => resolve(new Uint8Array([37,80,68,70])));
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+  });
+  it('does not create a partial preview when attaching fails', async () => {
+    appendPacket.mockRejectedValueOnce(new Error('The report could not be attached.'));
+    await mount(draft());await act(async () => dvProps.onApply(report));
+    await click('lou-final-preview');
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+    expect(field('lou-final-download').disabled).toBe(false);
   });
  });

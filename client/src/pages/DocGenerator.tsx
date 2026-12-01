@@ -33,6 +33,7 @@ import { buildDvReportReference, dvReportConflicts, type DvReportFacts } from "@
 import InsuranceDirectDvReview from "@/components/InsuranceDirectDvReview";
 import { calculateDirectLou, directDemandItems, directMoney, directRepairDays, initialInsuranceDirectDraft, inferInsuranceDirectMarket, validateInsuranceDirectDemand, type InsuranceDirectDraft } from "@shared/insuranceDirect";
 import { createInsuranceDirectPdf } from "@/lib/insuranceDirectPdf";
+import { appendInsuranceDirectDvReport } from "@/lib/insuranceDirectPacket";
 import { createStandaloneLouPdf, appendLouPacketAttachment, numberLouPages, type StandaloneLouInput } from "@/lib/standaloneLouPdf";
 import { jsPDF } from "jspdf";
 import { AlignmentType, BorderStyle, Document as WordDocument, Footer, Header, ImageRun, Packer, Paragraph, ShadingType, Table, TableCell, TableRow, TextRun, WidthType } from "docx";
@@ -6317,6 +6318,12 @@ export function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft
   // Source approval is transient and belongs only to these exact identity/value inputs.
   const [dvSourceConfirmation, setDvSourceConfirmation] = useState("");
   const appliedDvSource = useRef<DvReportFacts | null>(null);
+  const [dvReportFile, setDvReportFile] = useState<File | null>(null);
+  const [packetBusy, setPacketBusy] = useState(false);
+  const packetRevision = useRef(0);
+  const packetMounted = useRef(true);
+  const updateDvReportFile = (file: File | null) => { packetRevision.current += 1; setDvReportFile(file); setPreviewPdfUrl(null); };
+  useEffect(() => () => { packetMounted.current = false; packetRevision.current += 1; }, []);
   const automaticDvValues = useRef({ amount: "", method: "", preloss: "", postloss: "" });
   const dvSourceKey = JSON.stringify([claimNumber, vin, directDraft.dvAmount, directDraft.dvMethod, directDraft.prelossValue, directDraft.postlossValue]);
   const dvSourceConfirmed = Boolean(claimNumber.trim() && /^[A-HJ-NPR-Z0-9]{17}$/i.test(vin) && dvSourceConfirmation && dvSourceConfirmation === dvSourceKey);
@@ -6337,7 +6344,7 @@ export function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft
   const showDemand = workflowStage === 2;
   const selectDemandMode = (mode: InsuranceDirectDraft["mode"]) => {
     setDirect("mode", mode);
-    if (mode === "lou") { setWorkflowStage(2); setDvSourceConfirmation(""); appliedDvSource.current = null; automaticDvValues.current = { amount: "", method: "", preloss: "", postloss: "" }; }
+    if (mode === "lou") { updateDvReportFile(null); setWorkflowStage(2); setDvSourceConfirmation(""); appliedDvSource.current = null; automaticDvValues.current = { amount: "", method: "", preloss: "", postloss: "" }; }
     else if (!hasDv) setWorkflowStage(1);
   };
   const applyDvReport = (report: DvReportFacts) => {
@@ -6567,7 +6574,7 @@ export function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft
     onDraftChange?.(draftData);
   }, [claimNumber, adverseClaimNo, dateOfLoss, adverseCarrier, adjuster, ymm, vin, memberDriver, registeredOwner, vehicleStatus, vehicleClass, marketCode, repairFacility, roNumber, dropOffDate, pickUpDate, dailyRate, customRate, louHandlerName, handlerTitle, directDraft, workflowStage, restored]);
   // A preview belongs only to the exact current inputs, never a stale prior claim.
-  useEffect(() => { setPreviewPdfUrl(null); }, [claimNumber, adverseClaimNo, dateOfLoss, adverseCarrier, adjuster, ymm, vin, memberDriver, registeredOwner, vehicleStatus, vehicleClass, marketCode, repairFacility, roNumber, dropOffDate, pickUpDate, dailyRate, customRate, louHandlerName, handlerTitle, directDraft, showDemand, utilRowsData]);
+  useEffect(() => { packetRevision.current += 1; setPreviewPdfUrl(null); }, [dvReportFile, claimNumber, adverseClaimNo, dateOfLoss, adverseCarrier, adjuster, ymm, vin, memberDriver, registeredOwner, vehicleStatus, vehicleClass, marketCode, repairFacility, roNumber, dropOffDate, pickUpDate, dailyRate, customRate, louHandlerName, handlerTitle, directDraft, showDemand, utilRowsData]);
   useEffect(() => () => { if (previewPdfUrl) URL.revokeObjectURL(previewPdfUrl); }, [previewPdfUrl]);
   // Resolve only this market's published rate; never carry an unavailable model's old price.
   useEffect(() => {
@@ -6642,7 +6649,8 @@ export function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft
   const claimErrors = validateInsuranceDirectDemand({ draft: directDraft, claimNumber, carrierClaimNumber: adverseClaimNo, carrier: adverseCarrier, adjuster, dateOfLoss, vehicle: ymm, vin, driver: memberDriver, repairFacility, repairStart: dropOffDate, repairEnd: pickUpDate, handlerName: louHandlerName, handlerTitle, dailyRate: effectiveRate, louError: directLou.error, louAmount: directLou.amount, marketCode });
 
   const dvCompletionErrors = hasDv && !dvSourceConfirmed ? ["Upload the completed DV report for this claim/vehicle in Step 2. Its amount and source must match the current demand."] : [];
-  const directErrors = [...dvCompletionErrors, ...claimErrors];
+  const dvAttachmentErrors = hasDv && !dvReportFile ? ["Upload the DV report to attach it to the demand PDF. Files are not retained after refresh or Clear Form."] : [];
+  const directErrors = [...dvCompletionErrors, ...dvAttachmentErrors, ...claimErrors];
   const missingClaimFacts = !claimNumber.trim() || !adverseClaimNo.trim() || !adverseCarrier.trim() || !dateOfLoss;
   const missingVehicleFacts = !ymm.trim() || !/^[A-HJ-NPR-Z0-9]{17}$/i.test(vin) || !memberDriver.trim() || (hasLou && (!marketCode || (!dailyRate && !customRate)));
   const missingRepairFacts = !repairFacility.trim() || !(directDraft.repairCompleted || pickUpDate) || (hasLou && (!dropOffDate || !pickUpDate));
@@ -6670,30 +6678,55 @@ export function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft
     if (shouldDownload) downloadPDF(doc, `Whip_LOU_${claimNumber || "Draft"}.pdf`);
   };
 
-  const handleDownload = (shouldDownload = true) => {
+  const handleDownload = async (shouldDownload = true) => {
+    if (packetBusy) return;
     if (directErrors.length) { toast.error(directErrors[0]); return; }
-    setPreviewKind("demand");
-    const doc = createInsuranceDirectPdf({
-      letterDate: formatNorthAmericanLetterDate(directDraft.letterDate), claimNumber, carrierClaimNumber: adverseClaimNo,
-      dateOfLoss: formatNorthAmericanLetterDate(dateOfLoss), carrier: adverseCarrier, adjuster, insuredName: directDraft.insuredName,
-      driver: memberDriver, vehicle: ymm, vin, repairFacility,
-      repairCompleted: formatNorthAmericanLetterDate(directDraft.repairCompleted || pickUpDate),
-      liabilityStatement: directDraft.liabilityStatement,
-      hasLou, hasDv, louDays: days, dailyRate: effectiveRate,
-      louAmount: hasLou ? directLou.amount : 0, repairStart: formatNorthAmericanLetterDate(dropOffDate), repairEnd: formatNorthAmericanLetterDate(pickUpDate),
-      prelossValue: directDraft.prelossValue.trim() ? directMoney(directDraft.prelossValue) : undefined, postlossValue: directDraft.postlossValue.trim() ? directMoney(directDraft.postlossValue) : undefined,
-      dvAmount: hasDv ? dvAmount : 0, dvMethod: directDraft.dvMethod,
-      carfaxReported: hasDv && directDraft.carfaxReported,
-      stateAuthority: directDraft.authorityVerified ? directDraft.stateAuthority : "",
-      handlerName: louHandlerName, handlerTitle, handlerExtension: directDraft.handlerExtension,
-      handlerEmail: directDraft.handlerEmail || "claims@drivewhip.com", logoBase64: WHIP_LOGO_B64,
-      snapshots: utilizationSnapshots, marketName, sourceNote: louUtilizationSourceNote(getUtilizationRows()),
-      reconciliation: louUtilizationReconciliation(utilizationSnapshots), attachLouSchedule: hasLou, louRecord,
-    });
-    setPreviewPdfUrl(getPDFDataUrl(doc));
-    if (shouldDownload) downloadPDF(doc, `Whip_Insurance_Direct_${directDraft.mode.toUpperCase()}_${claimNumber || "Draft"}.pdf`);
+    const revision = packetRevision.current;
+    setPacketBusy(true);
+    try {
+      const doc = createInsuranceDirectPdf({
+        letterDate: formatNorthAmericanLetterDate(directDraft.letterDate), claimNumber, carrierClaimNumber: adverseClaimNo,
+        dateOfLoss: formatNorthAmericanLetterDate(dateOfLoss), carrier: adverseCarrier, adjuster, insuredName: directDraft.insuredName,
+        driver: memberDriver, vehicle: ymm, vin, repairFacility,
+        repairCompleted: formatNorthAmericanLetterDate(directDraft.repairCompleted || pickUpDate),
+        liabilityStatement: directDraft.liabilityStatement,
+        hasLou, hasDv, louDays: days, dailyRate: effectiveRate,
+        louAmount: hasLou ? directLou.amount : 0, repairStart: formatNorthAmericanLetterDate(dropOffDate), repairEnd: formatNorthAmericanLetterDate(pickUpDate),
+        prelossValue: directDraft.prelossValue.trim() ? directMoney(directDraft.prelossValue) : undefined, postlossValue: directDraft.postlossValue.trim() ? directMoney(directDraft.postlossValue) : undefined,
+        dvAmount: hasDv ? dvAmount : 0, dvMethod: directDraft.dvMethod,
+        carfaxReported: hasDv && directDraft.carfaxReported,
+        stateAuthority: directDraft.authorityVerified ? directDraft.stateAuthority : "",
+        handlerName: louHandlerName, handlerTitle, handlerExtension: directDraft.handlerExtension,
+        handlerEmail: directDraft.handlerEmail || "claims@drivewhip.com", logoBase64: WHIP_LOGO_B64,
+        snapshots: utilizationSnapshots, marketName, sourceNote: louUtilizationSourceNote(getUtilizationRows()),
+        reconciliation: louUtilizationReconciliation(utilizationSnapshots), attachLouSchedule: hasLou, louRecord,
+      });
+      if (!hasDv) {
+        if (!packetMounted.current || packetRevision.current !== revision) return;
+        setPreviewKind("demand");
+        setPreviewPdfUrl(getPDFDataUrl(doc));
+        if (shouldDownload) downloadPDF(doc, `Whip_Insurance_Direct_${directDraft.mode.toUpperCase()}_${claimNumber || "Draft"}.pdf`);
+        return;
+      }
+      const bytes = await appendInsuranceDirectDvReport(new Uint8Array(doc.output("arraybuffer")), dvReportFile!);
+      if (!packetMounted.current || packetRevision.current !== revision) return;
+      const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: "application/pdf" }));
+      setPreviewKind("demand");
+      setPreviewPdfUrl(url);
+      if (shouldDownload) {
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = `Whip_Insurance_Direct_${directDraft.mode.toUpperCase()}_${claimNumber || "Draft"}.pdf`;
+        document.body.appendChild(anchor); anchor.click(); anchor.remove();
+      }
+    } catch (error) {
+      if (packetMounted.current && packetRevision.current === revision) {
+        setPreviewPdfUrl(null);
+        toast.error(error instanceof Error ? error.message : "The DV report could not be attached. No incomplete demand was downloaded. Upload a readable report and try again.");
+      }
+    } finally { if (packetMounted.current) setPacketBusy(false); }
   };
-  const handlePreviewOnly = () => { handleDownload(false); };
+  const handlePreviewOnly = () => { void handleDownload(false); };
 
   return (
     <div id="lou-workflow-start" className="space-y-4 max-w-4xl">
@@ -6719,7 +6752,7 @@ export function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft
       {showDemand && <>
       <section aria-label="Step 2 uploads" className="rounded-lg border border-teal-200 bg-teal-50/70 p-4 text-teal-950 dark:border-teal-800 dark:bg-teal-950/25 dark:text-teal-100 space-y-3">
         <div><h3 className="text-sm font-semibold">Step 2 · {hasDv ? "Upload Completed Report" : "LOU Workspace"}</h3><p className="mt-1 text-xs leading-5">{hasDv ? "Upload the completed DV appraisal below. Source-supported facts fill blank fields automatically; your edits stay intact. Only missing facts need attention." : "No Carfax or DV report is required. Enter the LOU facts below, or optionally prefill them from the repair document."}</p></div>
-        {hasDv && <InsuranceDirectDvReview current={{ claimNumber, vin, dvAmount: directDraft.dvAmount, dvMethod: directDraft.dvMethod, prelossValue: directDraft.prelossValue, postlossValue: directDraft.postlossValue }} confirmed={dvSourceConfirmed} onApply={applyDvReport} onInvalidate={() => { appliedDvSource.current = null; setDvSourceConfirmation(""); setPreviewPdfUrl(null); }} onManualConfirm={confirmManualDvSource} />}
+        {hasDv && <InsuranceDirectDvReview current={{ claimNumber, vin, dvAmount: directDraft.dvAmount, dvMethod: directDraft.dvMethod, prelossValue: directDraft.prelossValue, postlossValue: directDraft.postlossValue }} confirmed={dvSourceConfirmed} onApply={applyDvReport} onSourceFile={updateDvReportFile} onInvalidate={() => { appliedDvSource.current = null; setDvSourceConfirmation(""); setPreviewPdfUrl(null); }} onManualConfirm={confirmManualDvSource} />}
         <details open={!hasDv || (hasLou ? !dropOffDate || !pickUpDate : !(directDraft.repairCompleted || pickUpDate))} className="rounded-md border border-teal-200 p-3 dark:border-teal-800">
           <summary className="cursor-pointer text-xs font-semibold">Optional repair bill / estimate upload{dropOffDate && pickUpDate ? " · dates already filled" : " · use if repair dates are missing"}</summary>
           <p className="mt-2 text-xs leading-5">If the DV report does not supply the repair dates, optionally upload a final repair bill or estimate—or enter the missing dates below. Document dates are not automatically treated as return-to-service dates. Files are not attached to the PDF.</p>
@@ -6859,7 +6892,7 @@ export function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft
         <p className="mt-2 text-xs text-muted-foreground">Optional values are for explaining the report only. They never set or change the report-supported DV amount; if provided, both must agree with it.</p></details>
         <div className="mt-3"><TextareaField label="Appraisal Method / Source Reference" id="lou-dv-method" value={directDraft.dvMethod} onChange={(value) => setDirect("dvMethod", value)} placeholder="Method and exhibit/reference from the actual appraisal" rows={2} /></div>
         <p className="mt-3 text-sm font-semibold">Documented DV: ${dvAmount.toFixed(2)}</p>
-        <p className="mt-2 text-xs text-muted-foreground">The upload does not attach Carfax or the appraisal to the PDF. Provide the actual source exhibits separately when sending.</p>
+        <p className="mt-2 text-xs text-muted-foreground">The uploaded DV report is appended automatically to this PDF packet. Carfax and other exhibits still need to be supplied separately.</p>
       </Panel></div>}
 
       <details className="rounded-lg border border-border bg-muted/10 text-foreground">
@@ -6901,13 +6934,14 @@ export function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button variant="outline" size="sm" className="gap-1.5" onClick={handlePreviewOnly}><Eye className="w-3.5 h-3.5" />{hasLou ? "Preview Cover Letter + LOU Packet" : "Preview DV Demand"}</Button>
-            <Button id="lou-final-download" disabled={directErrors.length > 0} size="sm" className="gap-1.5 bg-slate-900 hover:bg-slate-800 text-white" onClick={() => handleDownload()}><Download className="w-3.5 h-3.5" />{hasLou ? "Download Cover Letter + LOU Packet" : "Download DV Demand"}</Button>
+            <Button id="lou-final-preview" disabled={packetBusy || directErrors.length > 0} variant="outline" size="sm" className="gap-1.5" onClick={handlePreviewOnly}><Eye className="w-3.5 h-3.5" />{hasLou ? "Preview Cover Letter + LOU Packet" : "Preview DV Demand"}</Button>
+            <Button id="lou-final-download" disabled={packetBusy || directErrors.length > 0} size="sm" className="gap-1.5 bg-slate-900 hover:bg-slate-800 text-white" onClick={() => { void handleDownload(); }}><Download className="w-3.5 h-3.5" />{packetBusy ? "Preparing PDF packet…" : hasLou ? "Download Cover Letter + LOU Packet" : "Download DV Demand"}</Button>
           </div>
         </div>
         <p id="lou-demand-readiness" role="status" className="mt-3 text-xs font-semibold">{directErrors.length ? (hasDv && !dvSourceConfirmed ? "Upload the matching completed DV report to produce a final DV demand" : "Fill the remaining missing facts") : "Demand ready — no additional confirmation steps"}</p>
         {directErrors.length > 0 && <div className="mt-3 rounded-md border border-border bg-background p-3 text-xs text-muted-foreground"><p className="font-semibold text-foreground">Missing or invalid facts · {directErrors.length}</p><ul className="mt-2 list-disc pl-4 space-y-1">{directErrors.map((error) => <li key={error}>{error}</li>)}</ul></div>}
-        <div className="mt-3 rounded-md border border-border bg-background p-3 text-xs leading-5"><strong>Packet order:</strong> active-claim cover letter{hasLou ? " → full Loss of Use / Rental Reimbursement Request → its monthly utilization and supporting basis" : " (DV only; no LOU form)"}. <strong>Attach separately:</strong> {hasDv ? "DV appraisal/report, " : ""}repair estimate/final bill, image report, applicable fleet logs, Direction of Pay/ownership notice, and any additional claim exhibits. Source exhibits are not created or embedded in the packet. Uploads only prefill facts; this generator does not represent that separate exhibits have already been enclosed.</div>
+        {hasDv && dvReportFile && <p id="lou-dv-attachment-status" className="mt-3 break-words text-xs font-semibold">DV report attached to generated packet: {dvReportFile.name}. All report pages follow the demand{hasLou ? " and standard LOU support" : ""}. Re-upload after refresh or Clear Form.</p>}
+        <div className="mt-3 rounded-md border border-border bg-background p-3 text-xs leading-5"><strong>Packet order:</strong> active-claim cover letter{hasLou ? " → full Loss of Use / Rental Reimbursement Request → its monthly utilization and supporting basis" : " (DV only; no LOU form)"}{hasDv ? " → uploaded DV report (all pages)" : ""}. <strong>Attach separately:</strong> repair estimate/final bill, image report, applicable fleet logs, Carfax, Direction of Pay/ownership notice, and any additional claim exhibits. Only the uploaded DV report is automatically appended; other source exhibits are not created or embedded.</div>
       </div>}
 
       {/* Monthly Fleet Utilization Preview */}

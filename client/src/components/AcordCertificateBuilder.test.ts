@@ -139,6 +139,70 @@ describe("ACORD certificate builder", () => {
     expect(input("policyNumber").value).toBe("TEST-POLICY");
     expect(checkbox("source").checked).toBe(false);
   });
+  it("offers only the two exact Klutch choices when the workspace supplies allowedPresets", async () => {
+    await act(async () => { root.render(React.createElement(AcordCertificateBuilder, {
+      allowedPresets: ["klutch-fl-uber-black", "klutch-minimum"], onDraftChange: saved,
+    })); });
+    const preset = container.querySelector<HTMLSelectElement>("#acord-preset")!;
+    expect(Array.from(preset.options).map(option => [option.value, option.textContent])).toEqual([
+      ["klutch-fl-uber-black", "Klutch Florida Uber Black"], ["klutch-minimum", "Klutch Minimum Limits"],
+    ]);
+    expect(preset.disabled).toBe(false);
+    await change("preset", "klutch-minimum");
+    expect(preset.value).toBe("klutch-minimum");
+    await click(button("Clear certificate"));
+    expect(preset.value).toBe("klutch-minimum");
+    expect(Array.from(preset.options).map(option => option.value)).not.toContain("metrocars-minimum");
+  });
+  it("migrates a persisted MetroCars preset only inside the Klutch workspace and emits the allowed draft", async () => {
+    const restrictedMount = async (initialDraft?: unknown) => {
+      await act(async () => { root.render(React.createElement(AcordCertificateBuilder, {
+        initialDraft, allowedPresets: ["klutch-fl-uber-black", "klutch-minimum"], onDraftChange: saved,
+      })); });
+    };
+    await restrictedMount({ ...complete("metrocars-minimum"), consent: { source: true, authority: true } });
+    const preset = container.querySelector<HTMLSelectElement>("#acord-preset")!;
+    expect(preset.value).toBe("klutch-fl-uber-black");
+    expect(preset.options).toHaveLength(2);
+    expect(container.querySelector<HTMLSelectElement>("#acord-state")?.value).toBe("FL");
+    expect(input("namedOperator").value).toBe("TEST OPERATOR");
+    expect(input("policyNumber").value).toBe("TEST-POLICY");
+    expect(input("contactName").value).toBe("TEST PRODUCER CONTACT");
+    expect(input("klutch-name")).not.toBeNull();
+    expect(input("metrocarsRepresentative")).toBeNull();
+    expect(checkbox("source").checked).toBe(false);
+    expect(saved.mock.calls.at(-1)?.[0].preset).toBe("klutch-fl-uber-black");
+    expect(saved.mock.calls.at(-1)?.[0]).not.toHaveProperty("consent");
+    await confirmAll();
+    await restrictedMount(saved.mock.calls.at(-1)![0]);
+    expect(checkbox("source").checked).toBe(true);
+    await restrictedMount({ ...complete("metrocars-minimum"), certificateNumber: "EXTERNAL-METRO" });
+    expect(preset.value).toBe("klutch-fl-uber-black");
+    expect(input("certificateNumber").value).toBe("EXTERNAL-METRO");
+    expect(checkbox("source").checked).toBe(false);
+    await click(button("Clear certificate"));
+    expect(preset.value).toBe("klutch-fl-uber-black");
+    expect(input("policyNumber").value).toBe("");
+  });
+  it("preserves a saved allowed Klutch preset and changes no facts or coverage limits", async () => {
+    const draft = { ...complete("klutch-minimum"), biPerson: "123456", description: "VERIFIED MANUAL NOTE" };
+    await act(async () => { root.render(React.createElement(AcordCertificateBuilder, {
+      initialDraft: draft, allowedPresets: ["klutch-fl-uber-black", "klutch-minimum"], onDraftChange: saved,
+    })); });
+    expect(container.querySelector<HTMLSelectElement>("#acord-preset")?.value).toBe("klutch-minimum");
+    expect(input("biPerson").value).toBe("123456");
+    expect(input("contactName").value).toBe("TEST PRODUCER CONTACT");
+    expect(input("description").value).toBe("VERIFIED MANUAL NOTE");
+  });
+  it("enforces a newly restricted workspace even when its incoming draft fingerprint is unchanged", async () => {
+    const draft = complete("metrocars-minimum");
+    await mount(draft);
+    await act(async () => { root.render(React.createElement(AcordCertificateBuilder, {
+      initialDraft: draft, allowedPresets: ["klutch-fl-uber-black", "klutch-minimum"], onDraftChange: saved,
+    })); });
+    expect(container.querySelector<HTMLSelectElement>("#acord-preset")?.value).toBe("klutch-fl-uber-black");
+    expect(saved.mock.calls.at(-1)?.[0].preset).toBe("klutch-fl-uber-black");
+  });
   it("keeps the dedicated MetroCars preset locked through stale Klutch restore and resets to MD with no PIP", async () => {
     const lockedMount = async (initialDraft?: unknown) => {
       await act(async () => { root.render(React.createElement(AcordCertificateBuilder, { initialPreset: "metrocars-minimum", lockedPreset: "metrocars-minimum", initialState: "MD", initialDraft, onDraftChange: saved })); });

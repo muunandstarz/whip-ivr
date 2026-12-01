@@ -1,26 +1,28 @@
-import React from "react";
+import React, { useMemo } from "react";
 import { Link, useLocation } from "wouter";
 import { FileText, LockKeyhole } from "lucide-react";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
 import { trpc } from "@/lib/trpc";
+import { LIABILITY_COI_HANDLER_IDS, matchesCertificateViewer } from "@shared/coiAccess";
 
 export const COI_WORKSPACES = [
-  { href: "/kb/acord-coi", label: "ACORD COIs", audience: "All Claims · MetroCars / Klutch", access: "claims" },
-  { href: "/kb/metrocars-coi", label: "MetroCars ACORD", audience: "Liability Team + Admin", access: "liability" },
-  { href: "/kb/metrocars-coi-original", label: "Original MetroCars COI", audience: "Owner only", access: "owner" },
+  { href: "/kb/acord-coi", label: "Klutch COIs", audience: "Management/Admin Only", access: "claims", note: null },
+  { href: "/kb/metrocars-coi", label: "MetroCars ACORD", audience: "Liability Team + Admin", access: "liability", note: null },
+  { href: "/kb/metrocars-coi-original", label: "Native MetroCars COI", audience: "Liability Only", access: "native", note: "Use only as permitted." },
 ] as const;
-const LIABILITY_COI_HANDLER_IDS = new Set([2, 90002, 330001]);
 
 export function certificatePermissions(viewer: {
   authenticated: boolean; admin: boolean; isImpersonating: boolean;
-  effectiveHandlerId?: number | null; ownerAllowed: boolean;
+  effectiveHandlerId?: number | null; nativeAllowed: boolean;
 }) {
+  const liability = viewer.authenticated && ((viewer.admin && !viewer.isImpersonating)
+    || (viewer.effectiveHandlerId != null && LIABILITY_COI_HANDLER_IDS.has(viewer.effectiveHandlerId)));
   return {
+    // The Management/Admin audience label is advisory, not an authorization gate.
     claims: viewer.authenticated,
-    liability: viewer.authenticated && ((viewer.admin && !viewer.isImpersonating)
-      || (viewer.effectiveHandlerId != null && LIABILITY_COI_HANDLER_IDS.has(viewer.effectiveHandlerId))),
-    owner: viewer.authenticated && viewer.admin && !viewer.isImpersonating && viewer.ownerAllowed,
+    liability,
+    native: liability && viewer.nativeAllowed,
   };
 }
 
@@ -29,13 +31,16 @@ export default function CertificateNavigation({ sidebar = false }: { sidebar?: b
   const [location] = useLocation();
   const { user } = useAuth();
   const { impersonating, isImpersonating } = useImpersonation();
-  const { data: certificateAccess, isError } = trpc.kb.certificateAccess.useQuery(undefined, {
-    enabled: !!user && !isImpersonating, staleTime: 0,
-  });
+  const effectiveHandlerId = isImpersonating ? impersonating?.id : user?.handlerProfileId;
+  const previewHandlerId = isImpersonating ? impersonating?.id ?? null : null;
+  const queryInput = useMemo(() => ({ previewHandlerId }), [previewHandlerId]);
+  const { data: certificateAccess, isError } = trpc.kb.certificateAccess.useQuery(queryInput,
+    { enabled: !!user, retry: false, staleTime: 0 });
   const permissions = certificatePermissions({
-    authenticated: !!user, admin: user?.role === "admin", isImpersonating,
-    effectiveHandlerId: isImpersonating ? impersonating?.id : user?.handlerProfileId,
-    ownerAllowed: !isError && certificateAccess?.viewerId === user?.id && certificateAccess?.canUseOriginalMetroCarsCoi === true,
+    authenticated: !!user, admin: user?.role === "admin", isImpersonating, effectiveHandlerId,
+    nativeAllowed: !isError && certificateAccess?.viewerId === user?.id
+      && matchesCertificateViewer(certificateAccess, { viewerId: user?.id, effectiveHandlerId, isImpersonating })
+      && certificateAccess?.canUseOriginalMetroCarsCoi === true,
   });
   if (!user) return null;
   return (
@@ -50,7 +55,7 @@ export default function CertificateNavigation({ sidebar = false }: { sidebar?: b
           : `flex min-h-12 w-full items-center gap-2 rounded-md border px-3 py-2 text-left text-sm ${!allowed ? "border-border bg-muted/30 text-muted-foreground cursor-not-allowed" : active ? "border-foreground/40 bg-accent text-accent-foreground" : "border-border bg-card text-card-foreground hover:bg-accent hover:text-accent-foreground"}`;
         const content = <>
           {allowed ? <FileText className="h-4 w-4 shrink-0" aria-hidden="true" /> : <LockKeyhole className="h-4 w-4 shrink-0" aria-hidden="true" />}
-          <span className="min-w-0"><span className="block leading-4">{item.label}</span><span className={`mt-0.5 block text-[10px] leading-4 ${sidebar ? "opacity-70" : "text-muted-foreground"}`}>{item.audience}</span></span>
+          <span className="min-w-0"><span className="block leading-4">{item.label}</span><span className={`mt-0.5 block text-[10px] leading-4 ${sidebar ? "opacity-70" : "text-muted-foreground"}`}>{item.audience}</span>{item.note && <span className={`mt-0.5 block text-[10px] font-medium leading-4 ${sidebar ? "text-red-400" : "text-red-600"}`}>{item.note}</span>}</span>
         </>;
         return allowed
           ? <Link key={item.href} href={item.href} aria-current={active ? "page" : undefined} className={className}>{content}</Link>

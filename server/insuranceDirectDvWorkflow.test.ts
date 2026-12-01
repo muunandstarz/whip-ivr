@@ -49,9 +49,9 @@ describe("Insurance Direct DV guidance and per-report review", () => {
     expect(standalone).toContain('id="lou-dv-amount" value={directDraft.dvAmount}');
     expect(standalone).toContain('setDirect("dvAmount", value)');
     expect(standalone).toContain('id="lou-dv-amount"');
-    expect(standalone).toContain('const directErrors = [...dvCompletionErrors, ...claimErrors]');
+    expect(standalone).toContain('const directErrors = [...dvCompletionErrors, ...dvAttachmentErrors, ...claimErrors]');
     expect(standalone).toContain('if (directErrors.length)');
-    expect(standalone).toContain('disabled={directErrors.length > 0}');
+    expect(standalone).toContain('disabled={packetBusy || directErrors.length > 0}');
     expect(standalone).not.toContain("insuranceDirectDvReviewHistory.useQuery");
     expect(review).toContain('/api/insurance-direct/dv-report/analyze');
     expect(review).toContain('result.currency !== "USD" || result.amountUnit !== "dollars"');

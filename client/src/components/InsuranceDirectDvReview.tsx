@@ -8,12 +8,13 @@ export interface InsuranceDirectDvReviewProps {
   onApply: (report: DvReportFacts) => void;
   onInvalidate: () => void;
   onManualConfirm: (checked: boolean) => void;
+  onSourceFile?: (file: File | null) => void;
 }
 const MAX_BYTES = DV_REPORT_MAX_BYTES;
 const key = (claimNumber: string, vin: string) => `${claimNumber}|${vin}`;
 
 /** Source processing is transient. Same-claim supported facts apply once, never on a later edit. */
-export default function InsuranceDirectDvReview({ current, confirmed, onApply, onInvalidate, onManualConfirm }: InsuranceDirectDvReviewProps) {
+export default function InsuranceDirectDvReview({ current, confirmed, onApply, onInvalidate, onManualConfirm, onSourceFile }: InsuranceDirectDvReviewProps) {
   const [report, setReport] = useState<DvReportFacts | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -27,9 +28,16 @@ export default function InsuranceDirectDvReview({ current, confirmed, onApply, o
   const conflicts = report ? dvReportConflicts(current, report) : [];
   useEffect(() => {
     if (appliedIdentity.current === identity) return;
+    const [previousClaim, previousVin] = appliedIdentity.current.split("|");
+    const fillsBlanksOnly = (!previousClaim || previousClaim === current.claimNumber) && (!previousVin || previousVin === current.vin);
+    const ownClaim = report?.ourClaimNumber || (report?.claimNumberRole === "our" ? report.claimNumber : "");
+    const sourceMatches = report && ((report.vin && report.vin.toUpperCase() === current.vin.toUpperCase()) || (ownClaim && ownClaim === current.claimNumber));
+    if (fillsBlanksOnly && sourceMatches && !dvReportConflicts(current, report!).length) { appliedIdentity.current = identity; return; }
     appliedIdentity.current = identity;
     requestId.current += 1; controller.current?.abort();
     setReport(null); setBusy(false); setError(""); setManualAllowed(false);
+    if (input.current) input.current.value = "";
+    onSourceFile?.(null);
   }, [identity]);
   useEffect(() => () => { requestId.current += 1; controller.current?.abort(); }, []);
 
@@ -37,6 +45,7 @@ export default function InsuranceDirectDvReview({ current, confirmed, onApply, o
     requestId.current += 1; controller.current?.abort();
     setReport(null); setBusy(false); setError(""); setManualAllowed(false);
     if (input.current) input.current.value = "";
+    onSourceFile?.(null);
     onInvalidate();
   };
   const readReport = async (file: File) => {
@@ -45,6 +54,8 @@ export default function InsuranceDirectDvReview({ current, confirmed, onApply, o
     if (!file.size || file.size > MAX_BYTES || !["application/pdf", "image/png", "image/jpeg", "image/webp"].includes(mime)) {
       setError("Choose a nonempty completed DV report: PDF, PNG, JPG, or WEBP, up to 50 MB / 100 PDF pages. A repair bill is not a DV appraisal."); return;
     }
+    // The original File stays in browser memory only, never in a persisted draft.
+    onSourceFile?.(file);
     const id = ++requestId.current;
     const abort = new AbortController(); controller.current = abort;
     setBusy(true);
@@ -77,7 +88,7 @@ export default function InsuranceDirectDvReview({ current, confirmed, onApply, o
 
   return <section id="lou-dv-final-review" className="rounded-xl border border-teal-300/50 bg-teal-50/60 dark:bg-teal-950/20 p-4 space-y-3 text-foreground">
     <h3 className="text-sm font-semibold">Upload Completed DV Report</h3>
-    <p className="text-xs leading-5 text-muted-foreground">Up to {DV_REPORT_MAX_BYTES / (1024 * 1024)} MB / {DV_REPORT_MAX_PAGES} PDF pages. Report-supported facts and the final DV opinion prefill automatically; correct anything below before downloading. Opening the calculator does not submit a request. Files are processed temporarily, not stored or attached to your packet.</p>
+    <p className="text-xs leading-5 text-muted-foreground">Up to {DV_REPORT_MAX_BYTES / (1024 * 1024)} MB / {DV_REPORT_MAX_PAGES} PDF pages. Report-supported facts and the final DV opinion prefill automatically; correct anything below before downloading. Opening the calculator does not submit a request. The uploaded DV report is attached automatically to your demand PDF. It stays in browser memory only, not saved in drafts or server storage.</p>
     <input ref={input} id="lou-dv-report-file" type="file" accept="application/pdf,image/png,image/jpeg,image/webp,.pdf" className="hidden" onChange={event => { const file = event.currentTarget.files?.[0]; if (file) void readReport(file); }} />
     <div className="flex flex-wrap gap-2"><Button id="lou-dv-read-report" size="sm" variant="outline" disabled={busy} onClick={() => input.current?.click()}>{busy ? "Reading and prefilling…" : "Upload Completed DV Report"}</Button>{(report || error || busy) && <Button id="lou-dv-reset-review" size="sm" variant="outline" onClick={clear}>{busy ? "Cancel Reading" : "Clear Report"}</Button>}</div>
     {error && <p role="alert" className="text-xs text-destructive">{error}</p>}

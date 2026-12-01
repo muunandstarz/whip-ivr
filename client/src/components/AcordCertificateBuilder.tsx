@@ -21,6 +21,8 @@ export interface AcordCertificateBuilderProps {
   initialState?: AcordState;
   /** Dedicated certificate pages may lock the preset, including restored legacy inputs. */
   lockedPreset?: AcordPreset;
+  /** Workspace choices only; excluded saved presets migrate to an allowed default. */
+  allowedPresets?: readonly [AcordPreset, ...AcordPreset[]];
   onDraftChange?: (value: Record<string, unknown>) => void;
   /** Adds a second, permanent sample watermark; never removes the draft watermark. */
   sampleMode?: boolean;
@@ -44,9 +46,16 @@ function Panel({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /** Client-only document preparation. No policy issuance, sending, shared save, or coverage determination. */
-export default function AcordCertificateBuilder({ initialDraft, initialPreset, initialState = "MD", lockedPreset, onDraftChange, sampleMode = false }: AcordCertificateBuilderProps) {
-  const enforcePreset = (value: AcordDraft) => lockedPreset && value.preset !== lockedPreset
-    ? applyAcordPreset(value, lockedPreset, initialState) : value;
+export default function AcordCertificateBuilder({ initialDraft, initialPreset, initialState = "MD", lockedPreset, allowedPresets, onDraftChange, sampleMode = false }: AcordCertificateBuilderProps) {
+  const presetChoices = Object.entries(ACORD_PRESETS).filter(([key]) => lockedPreset
+    ? key === lockedPreset : !allowedPresets || allowedPresets.includes(key as AcordPreset));
+  const defaultPreset = initialPreset && (!allowedPresets || allowedPresets.includes(initialPreset))
+    ? initialPreset : allowedPresets?.includes("klutch-fl-uber-black") ? "klutch-fl-uber-black" : allowedPresets?.[0];
+  const enforcePreset = (value: AcordDraft) => {
+    const requiredPreset = lockedPreset || (allowedPresets && !allowedPresets.includes(value.preset) ? defaultPreset : undefined);
+    return requiredPreset && value.preset !== requiredPreset
+      ? applyAcordPreset(value, requiredPreset, initialState) : value;
+  };
   const incomingDraft = () => enforcePreset(initialDraft == null && (lockedPreset || initialPreset)
     ? applyAcordPreset(emptyAcordDraft(today()), (lockedPreset || initialPreset)!, initialState)
     : restoreAcordDraft(initialDraft, today()));
@@ -63,6 +72,8 @@ export default function AcordCertificateBuilder({ initialDraft, initialPreset, i
   const mounted = useRef(true);
   const sourceFingerprint = fingerprint(initialDraft);
   const lastIncoming = useRef(sourceFingerprint);
+  const presetPolicyKey = fingerprint([lockedPreset, allowedPresets, initialState]);
+  const lastPresetPolicyKey = useRef(presetPolicyKey);
   const lastEmitted = useRef("");
   const callbackRef = useRef(onDraftChange);
   callbackRef.current = onDraftChange;
@@ -93,6 +104,11 @@ export default function AcordCertificateBuilder({ initialDraft, initialPreset, i
     lastEmitted.current = fingerprint(next);
     replace(next);
   }, [sourceFingerprint]);
+  useEffect(() => {
+    if (presetPolicyKey === lastPresetPolicyKey.current) return;
+    lastPresetPolicyKey.current = presetPolicyKey;
+    replace(enforcePreset(draft));
+  }, [presetPolicyKey]);
   useEffect(() => {
     const value = { ...draft, autoScopes: [...draft.autoScopes] };
     lastEmitted.current = fingerprint(value);
@@ -244,7 +260,7 @@ export default function AcordCertificateBuilder({ initialDraft, initialPreset, i
     <section className="rounded-lg border border-border bg-muted/40 p-4">
       <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-base font-semibold">ACORD 25 · Certificate builder</h2><p className="mt-1 text-xs leading-5 text-muted-foreground">Prepare evidence from verified records, not a new policy. Nothing is issued or sent here.</p></div><Button type="button" variant="outline" size="sm" onClick={clear}>Clear certificate</Button></div>
       <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div className="space-y-1"><label htmlFor="acord-preset" className="text-xs font-medium">Certificate preset</label><select id="acord-preset" className={inputClass} value={draft.preset} disabled={Boolean(lockedPreset)} onChange={event => replace(applyAcordPreset(draft, lockedPreset || event.target.value as AcordPreset))}>{Object.entries(ACORD_PRESETS).filter(([key]) => !lockedPreset || key === lockedPreset).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></div>
+        <div className="space-y-1"><label htmlFor="acord-preset" className="text-xs font-medium">Certificate preset</label><select id="acord-preset" className={inputClass} value={draft.preset} disabled={Boolean(lockedPreset)} onChange={event => replace(applyAcordPreset(draft, lockedPreset || event.target.value as AcordPreset))}>{presetChoices.map(([key, label]) => <option key={key} value={key}>{allowedPresets && !lockedPreset && key === "klutch-fl-uber-black" ? "Klutch Florida Uber Black" : allowedPresets && !lockedPreset && key === "klutch-minimum" ? "Klutch Minimum Limits" : label}</option>)}</select></div>
         <div className="space-y-1"><label htmlFor="acord-state" className="text-xs font-medium">Reference state</label><select id="acord-state" className={inputClass} value={draft.state} disabled={draft.preset === "klutch-fl-uber-black"} onChange={event => replace(applyAcordPreset(draft, draft.preset, event.target.value as AcordState))}>{ACORD_STATES.map(state => <option key={state} value={state}>{state}</option>)}</select></div>
       </div>
       <p className="mt-3 text-xs leading-5 text-muted-foreground">{draft.preset === "klutch-fl-uber-black" ? "Owner-provided Florida Uber Black requirements (not independently confirmed platform guidance): Sunbeam Fleet named insured, active Florida coverage, policy number and NAIC 17966, BI at least $125,000 per person / $250,000 per accident and PD at least $50,000. Separately verify the documented policy satisfies the supplied $300,000 combined BI + PD requirement. Split-limit arithmetic does not establish a $300,000 CSL. A CSL-only policy still requires verification of the separate BI / PD requirements. These are starting points, not proof of coverage or platform acceptance." : `${draft.state} starting-point reference: BI $${reference.biPerson.toLocaleString()} / $${reference.biAccident.toLocaleString()}; PD $${reference.propertyDamage.toLocaleString()}. ${reference.note}`}</p>

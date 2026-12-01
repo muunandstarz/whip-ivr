@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
-import { canEditKlutchSignoff } from "../klutchSignoff";
+import { nativeMetroCarsCoiAccess } from "../metrocarsCoiAccess";
 import { protectedProcedure, router } from "../_core/trpc";
 import { invokeLLM } from "../_core/llm";
 
@@ -27,18 +27,21 @@ const STATE_RULES: Record<string, string> = {
   PA: "Pennsylvania — Modified Comparative, 51% Bar. Our driver can recover if 50% or less at fault.",
 };
 
+// Preview input only partitions the query cache and verifies identity. It never
+// grants a submitted handler ID or role; authorization uses authenticated ctx.
+const certificateViewerInput = z.object({ previewHandlerId: z.number().int().positive().nullable() }).strict().optional();
+
 export const kbRouter = router({
-  // Reuse the exact SDK-authenticated native-owner rule. No names, emails,
-  // submitted IDs, general admin privileges or handler preview grant access.
-  certificateAccess: protectedProcedure.query(({ ctx }) => ({
-    viewerId: ctx.user.id,
-    canUseOriginalMetroCarsCoi: canEditKlutchSignoff(ctx.user, ctx.req),
-  })),
-  originalMetroCarsCoiAccess: protectedProcedure.query(({ ctx }) => {
-    if (!canEditKlutchSignoff(ctx.user, ctx.req)) {
-      throw new TRPCError({ code: "FORBIDDEN", message: "The original MetroCars COI is available only to the project owner. Use the MetroCars ACORD certificate." });
+  certificateAccess: protectedProcedure.input(certificateViewerInput).query(({ ctx, input }) => {
+    const { allowed, ...identity } = nativeMetroCarsCoiAccess(ctx.user, ctx.req, input?.previewHandlerId);
+    return { ...identity, canUseOriginalMetroCarsCoi: allowed };
+  }),
+  originalMetroCarsCoiAccess: protectedProcedure.input(certificateViewerInput).query(({ ctx, input }) => {
+    const access = nativeMetroCarsCoiAccess(ctx.user, ctx.req, input?.previewHandlerId);
+    if (!access.allowed) {
+      throw new TRPCError({ code: "FORBIDDEN", message: "Native MetroCars COI is available only to authorized Liability handlers and native administrators. Use only as permitted." });
     }
-    return { viewerId: ctx.user.id, allowed: true as const };
+    return { ...access, allowed: true as const };
   }),
 
   searchPolicyTerms: protectedProcedure

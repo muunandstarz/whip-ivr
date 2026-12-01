@@ -19,7 +19,7 @@ async function upload(file = new File(["%PDF-1.7 synthetic"], "completed-dv.pdf"
 }
 beforeEach(() => {
   fetcher = vi.fn().mockImplementation(async () => success()); vi.stubGlobal("fetch", fetcher);
-  props = { current: { claimNumber: report.claimNumber, vin: report.vin, dvAmount: "", dvMethod: "", prelossValue: "", postlossValue: "" }, confirmed: false, onApply: vi.fn(), onInvalidate: vi.fn(), onManualConfirm: vi.fn() };
+  props = { current: { claimNumber: report.claimNumber, vin: report.vin, dvAmount: "", dvMethod: "", prelossValue: "", postlossValue: "" }, confirmed: false, onApply: vi.fn(), onInvalidate: vi.fn(), onManualConfirm: vi.fn(), onSourceFile: vi.fn() };
   container = document.createElement("div"); document.body.append(container); root = createRoot(container);
 });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals(); });
@@ -73,3 +73,37 @@ describe("Completed DV report automatic prefill", () => {
     await mount(); await upload(); props.current = { ...props.current, dvAmount: "1500.00" }; await mount(); expect(props.onApply).toHaveBeenCalledOnce();
   });
 });
+
+ describe('Transient DV attachment lifecycle', () => {
+  it('hands off the exact uploaded File without persisting its bytes, and clear removes it', async () => {
+    const file = new File(['%PDF-1.7 synthetic'], 'original.pdf', {type:'application/pdf'});
+    await mount(); await upload(file);
+    expect(props.onSourceFile).toHaveBeenLastCalledWith(file);
+    expect(container.textContent).toContain('attached automatically');
+    await click('lou-dv-reset-review');
+    expect(props.onSourceFile).toHaveBeenLastCalledWith(null);
+  });
+  it('keeps the source through genuine parser failure for manually entered report facts', async () => {
+    fetcher.mockResolvedValue(response({error:'The report-reading model is unavailable.'},422));
+    const file = new File(['synthetic'],'manual.pdf',{type:'application/pdf'});
+    await mount();await upload(file);
+    expect(props.onSourceFile).toHaveBeenLastCalledWith(file);
+    await click('lou-dv-manual-confirmed');
+    expect(props.onManualConfirm).toHaveBeenCalledWith(true);
+  });
+  it('preserves the attachment when a matched repair source fills a blank own-claim reference', async () => {
+    props.current.claimNumber='';
+    fetcher.mockResolvedValue(response({report:{...report,claimNumber:'',claimNumberRole:'unknown'},currency:'USD',amountUnit:'dollars'}));
+    const file = new File(['synthetic'],'matched.pdf',{type:'application/pdf'});
+    await mount();await upload(file);
+    props.current={...props.current,claimNumber:report.claimNumber};
+    await mount();expect(props.onSourceFile).toHaveBeenLastCalledWith(file);
+  });
+  it('identity edits and invalid replacement files remove the prior attachment', async () => {
+    await mount();await upload();
+    props.current={...props.current,vin:'OTHER-VIN'};await mount();
+    expect(props.onSourceFile).toHaveBeenLastCalledWith(null);
+    await upload(new File(['bad'],'bad.txt',{type:'text/plain'}));
+    expect(props.onSourceFile).toHaveBeenLastCalledWith(null);
+  });
+ });
