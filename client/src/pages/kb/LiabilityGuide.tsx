@@ -22,6 +22,7 @@ import ResourcePageFrame from "@/components/ResourcePageFrame";
 import LiabilityGuideMatrix from "./LiabilityGuideMatrix";
 import LiabilityLawReference from "./LiabilityLawReference";
 import { liabilityStateOptions } from "@shared/liabilityKnowledge";
+import "./liabilityPresentation.css";
 import {
   LIABILITY_MATRIX,
   emptyMatrixInput,
@@ -280,7 +281,10 @@ function LiabilityGuideBody({
   personalWorkspace: boolean;
   ownerId: number | null;
 }) {
-  const [facts, setFacts] = useState<LiabilityFacts>(emptyLiabilityFacts);
+  const [facts, setFacts] = useState<LiabilityFacts>(() => {
+    const requested = new URLSearchParams(window.location.search).get("state")?.toUpperCase();
+    return { ...emptyLiabilityFacts(), state: STATES.some(item => item.value === requested) ? requested! : "" };
+  });
   const currentFacts = useRef(facts);
   const [result, setResult] = useState<FaultResult | null>(null);
   const [rawResult, setRawResult] = useState<string | null>(null);
@@ -293,6 +297,7 @@ function LiabilityGuideBody({
   const [notice, setNotice] = useState("");
   const [source, setSource] = useState("");
   const [selectedScene, setSelectedScene] = useState("");
+  const [sceneImportOpen, setSceneImportOpen] = useState(false);
   const [decision, setDecision] = useState("");
   const [reviewed, setReviewed] = useState(false);
   const [copyStatus, setCopyStatus] = useState("");
@@ -306,7 +311,7 @@ function LiabilityGuideBody({
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const draftRef = useRef<HTMLTextAreaElement>(null);
   const workspace = trpc.claimsWorkspace.dashboard.useQuery(undefined, {
-    enabled: personalWorkspace,
+    enabled: personalWorkspace && sceneImportOpen,
     refetchOnWindowFocus: false,
     retry: false,
   });
@@ -358,17 +363,8 @@ function LiabilityGuideBody({
       "Recorded facts loaded from the saved scene. Verify the selected version. Any saved analysis is historical and needs a fresh analysis before drafting."
     );
   };
-  useEffect(() => {
-    if (!personalWorkspace || !workspace.data || initialHydration.current)
-      return;
-    initialHydration.current = true;
-    if (scenes[0]) {
-      const newest = scenes[0];
-      setSelectedScene(String(newest.id));
-      importScene(newest);
-    }
-    // One-time restoration only: background query updates must never overwrite edits.
-  }, [personalWorkspace, workspace.data, ownerId]);
+  // Reference browsing and fresh manual facts never depend on a saved scene.
+  // Importing a scene is an explicit, local action; background reads do not apply it.
 
   const edit = <K extends keyof LiabilityFacts>(
     key: K,
@@ -530,11 +526,11 @@ function LiabilityGuideBody({
   return (
     <ResourcePageFrame
       title="Liability Reference Guide"
-      description="Review recorded loss facts, identify evidence gaps, and prepare an AI-assisted decision draft—not an official determination."
+      description="Look up state rules, review an accident scenario, or enter recorded facts for Claude analysis. No saved scene is required."
       icon={Scale}
-      className="max-w-6xl"
+      className="liability-resource-page"
     >
-      <div className="space-y-6 break-words [overflow-wrap:anywhere]">
+      <div className="liability-content space-y-5 break-words [overflow-wrap:anywhere]">
         <nav
           aria-label="Liability reference sections"
           className="flex flex-wrap gap-2 rounded-xl border border-border bg-card p-3 text-sm text-card-foreground"
@@ -556,138 +552,10 @@ function LiabilityGuideBody({
             </a>
           ))}
         </nav>
-        <p
-          role="note"
-          className="rounded-xl border-2 border-border bg-background p-4 text-sm leading-6 text-foreground"
-        >
-          <strong>Selected official-reference snapshot:</strong> The state law
-          reference below covers selected checked provisions for the existing
-          ten states, not comprehensive or live certification of current or
-          claim-applicable law. Read each entry's verification status, dates,
-          conditions, exceptions and remaining gaps. Scenario investigation
-          prompts are not universal legal rules or automatic fault findings.
-          Confirm case-specific application with leadership or counsel before
-          official documentation.
-        </p>
-        <aside className="flex gap-3 rounded-xl border border-border bg-accent p-4 text-accent-foreground">
-          <AlertTriangle
-            className="mt-0.5 h-5 w-5 shrink-0"
-            aria-hidden="true"
-          />
-          <p className="text-sm leading-6">
-            <strong>Important:</strong> This guide is a reference tool — not a
-            substitute for professional judgment. Every accident is different.
-            Use this as a starting point, not a final answer. When facts are
-            unclear or the situation is complex, seek guidance from a senior
-            team member.
-          </p>
-        </aside>
         <LiabilityLawReference
           state={facts.state}
           onStateChange={value => edit("state", value)}
         />
-        <section
-          className="rounded-xl border border-border bg-card p-4 text-card-foreground sm:p-5"
-          aria-labelledby="liability-workspace-title"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 id="liability-workspace-title" className="font-semibold">
-              Saved Claims Workspace context
-            </h2>
-            <a
-              href="/claims-workspace"
-              className="rounded-md py-2 text-sm font-medium underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              Return to Claims Workspace
-            </a>
-          </div>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">
-            The most recently updated saved scene is loaded once when available.
-            Choose another version below if needed. Imports only change this
-            page; scene geometry is not treated as a driver statement or
-            verified evidence.
-          </p>
-          {!personalWorkspace ? (
-            <p role="status" className="mt-3 text-sm">
-              Personal scene import is unavailable while signed out or in
-              Handler View. No personal workspace data is loaded.
-            </p>
-          ) : workspace.isLoading ? (
-            <p role="status" className="mt-3 flex gap-2 text-sm">
-              <Loader2
-                className="h-4 w-4 motion-safe:animate-spin"
-                aria-hidden="true"
-              />
-              Loading saved scenes… You may enter facts manually without
-              waiting.
-            </p>
-          ) : workspace.error ? (
-            <div role="alert" className="mt-3 space-y-2 text-sm">
-              <p>
-                Saved scenes could not be loaded: {workspace.error.message}.
-                Manual intake remains available.
-              </p>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => void workspace.refetch()}
-              >
-                Retry loading scenes
-              </Button>
-            </div>
-          ) : !scenes.length ? (
-            <p role="status" className="mt-3 text-sm">
-              No saved scenes are available. Enter recorded facts below or save
-              a scene in Claims Workspace.
-            </p>
-          ) : (
-            <div className="mt-3 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
-              <div>
-                <label
-                  htmlFor="liability-scene"
-                  className="mb-1.5 block text-sm font-medium"
-                >
-                  Saved scene version
-                </label>
-                <select
-                  id="liability-scene"
-                  value={selectedScene}
-                  onChange={event => setSelectedScene(event.target.value)}
-                  className={selectClass}
-                >
-                  <option value="">Choose a scene…</option>
-                  {scenes.map(scene => (
-                    <option key={scene.id} value={scene.id}>
-                      {scene.title} — {scene.versionLabel}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={!selectedScene || loading}
-                onClick={() => {
-                  const scene = scenes.find(
-                    item => String(item.id) === selectedScene
-                  );
-                  if (scene && confirmReplace()) {
-                    initialHydration.current = true;
-                    importScene(scene);
-                  }
-                }}
-              >
-                Load selected scene
-              </Button>
-            </div>
-          )}
-          {source && (
-            <p className="mt-3 text-sm">
-              <strong>Recorded source:</strong> {source}. Edits below are local
-              and do not rewrite the saved source.
-            </p>
-          )}
-        </section>
         <section
           className="overflow-hidden rounded-xl border border-border bg-card text-card-foreground"
           aria-labelledby="liability-intake-title"
@@ -823,6 +691,7 @@ function LiabilityGuideBody({
               facts={facts}
               value={matrix}
               onChange={setMatrix}
+              onScenarioChange={value => edit("accidentType", value)}
             />
             <div
               id="liability-readiness"
@@ -917,6 +786,113 @@ function LiabilityGuideBody({
               </div>
             )}
           </form>
+        </section>
+        <div className="liability-optional-import">
+          <Button type="button" variant="outline" aria-expanded={sceneImportOpen}
+            aria-controls="liability-scene-import" onClick={() => setSceneImportOpen(open => !open)}>
+            {sceneImportOpen ? "Hide saved scene import" : "Import a saved scene (optional)"}
+          </Button>
+          <p className="mt-2 text-sm text-muted-foreground">Not required. Browse laws, enter facts and review the matrix directly on this page.</p>
+        </div>
+        <section
+          id="liability-scene-import"
+          hidden={!sceneImportOpen}
+          className="rounded-xl border border-border bg-card p-4 text-card-foreground sm:p-5"
+          aria-labelledby="liability-workspace-title"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 id="liability-workspace-title" className="font-semibold">
+              Saved Claims Workspace context
+            </h2>
+            <a
+              href="/claims-workspace"
+              className="rounded-md py-2 text-sm font-medium underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              Return to Claims Workspace
+            </a>
+          </div>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">
+            Nothing is loaded into your facts automatically. Choose a saved version and click Load selected scene if you want to import it. Imports only change this page; scene geometry is not a driver statement or verified evidence.
+          </p>
+          {!personalWorkspace ? (
+            <p role="status" className="mt-3 text-sm">
+              Personal scene import is unavailable while signed out or in
+              Handler View. No personal workspace data is loaded.
+            </p>
+          ) : workspace.isLoading ? (
+            <p role="status" className="mt-3 flex gap-2 text-sm">
+              <Loader2
+                className="h-4 w-4 motion-safe:animate-spin"
+                aria-hidden="true"
+              />
+              Loading saved scenes… You may enter facts manually without
+              waiting.
+            </p>
+          ) : workspace.error ? (
+            <div role="alert" className="mt-3 space-y-2 text-sm">
+              <p>
+                Saved scenes could not be loaded: {workspace.error.message}.
+                Manual intake remains available.
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void workspace.refetch()}
+              >
+                Retry loading scenes
+              </Button>
+            </div>
+          ) : !scenes.length ? (
+            <p role="status" className="mt-3 text-sm">
+              No saved scenes are available. The manual facts and law lookup above work without Claims Workspace.
+            </p>
+          ) : (
+            <div className="mt-3 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+              <div>
+                <label
+                  htmlFor="liability-scene"
+                  className="mb-1.5 block text-sm font-medium"
+                >
+                  Saved scene version
+                </label>
+                <select
+                  id="liability-scene"
+                  value={selectedScene}
+                  onChange={event => setSelectedScene(event.target.value)}
+                  className={selectClass}
+                >
+                  <option value="">Choose a scene…</option>
+                  {scenes.map(scene => (
+                    <option key={scene.id} value={scene.id}>
+                      {scene.title} — {scene.versionLabel}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={!selectedScene || loading}
+                onClick={() => {
+                  const scene = scenes.find(
+                    item => String(item.id) === selectedScene
+                  );
+                  if (scene && confirmReplace()) {
+                    initialHydration.current = true;
+                    importScene(scene);
+                  }
+                }}
+              >
+                Load selected scene
+              </Button>
+            </div>
+          )}
+          {source && (
+            <p className="mt-3 text-sm">
+              <strong>Recorded source:</strong> {source}. Edits below are local
+              and do not rewrite the saved source.
+            </p>
+          )}
         </section>
         {notice && (
           <p
@@ -1046,6 +1022,37 @@ function LiabilityGuideBody({
             </div>
           )}
         </section>
+        <details className="liability-safeguards rounded-xl border border-border bg-card p-4 text-card-foreground">
+          <summary className="cursor-pointer font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Reference scope &amp; decision safeguards</summary>
+          <div className="mt-4 space-y-3">
+        <p
+          role="note"
+          className="rounded-xl border-2 border-border bg-background p-4 text-sm leading-6 text-foreground"
+        >
+          <strong>Selected official-reference snapshot:</strong> The state law
+          reference below covers selected checked provisions for the existing
+          ten states, not comprehensive or live certification of current or
+          claim-applicable law. Read each entry's verification status, dates,
+          conditions, exceptions and remaining gaps. Scenario investigation
+          prompts are not universal legal rules or automatic fault findings.
+          Confirm case-specific application with leadership or counsel before
+          official documentation.
+        </p>
+        <aside className="flex gap-3 rounded-xl border border-border bg-accent p-4 text-accent-foreground">
+          <AlertTriangle
+            className="mt-0.5 h-5 w-5 shrink-0"
+            aria-hidden="true"
+          />
+          <p className="text-sm leading-6">
+            <strong>Important:</strong> This guide is a reference tool — not a
+            substitute for professional judgment. Every accident is different.
+            Use this as a starting point, not a final answer. When facts are
+            unclear or the situation is complex, seek guidance from a senior
+            team member.
+          </p>
+        </aside>
+          </div>
+        </details>
         {/* ── Always Do This First ───────────────────────────────────────────── */}
         <section
           id="liability-before"

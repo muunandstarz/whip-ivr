@@ -302,7 +302,7 @@ describe("LiabilityLawReference controlled scope and modes", () => {
       "Reference state"
     );
     expect(text()).toContain(
-      "Existing coverage: MD, VA, FL, GA, IL, MA, PA, TX, NC and NJ only."
+      "No scene, claim form or AI run is required."
     );
     expect(text()).toContain(
       "Coverage does not mean every issue is verified or complete."
@@ -315,6 +315,20 @@ describe("LiabilityLawReference controlled scope and modes", () => {
     expect(panel("negligence").hidden).toBe(false);
     expect(panel("traffic").hidden).toBe(true);
     expect(container.querySelector('[role="tab"]')).toBeNull();
+  });
+
+  it("keeps the selected negligence framework above traffic browsing without opening bottom cautions", async () => {
+    await click("Traffic laws");
+    const summary = find('[aria-label="Maryland negligence framework summary"]');
+    expect(summary.textContent).toContain(record().negligence.kind);
+    expect(summary.textContent).toContain(record().negligence.thresholdSummary);
+    expect(summary.compareDocumentPosition(find('[aria-label="Law reference view"]')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(find<HTMLDetailsElement>(".liability-record-cautions").open).toBe(false);
+    await click("View full negligence rule, dates & exceptions");
+    expect(panel("negligence").hidden).toBe(false);
+    expect(panel("traffic").hidden).toBe(true);
+    expect(mocks.analyze).not.toHaveBeenCalled();
+    expect(mocks.query).not.toHaveBeenCalled();
   });
 
   it("calls the parent callback and waits for controlled state; accepts form-side updates", async () => {
@@ -550,7 +564,7 @@ describe("Supplied facts, source provenance and caveats", () => {
         '[aria-label="Conditions and limitations"]'
       )!;
       expect(conditionSection.closest("details")).toBeNull();
-      const disclosure = article.querySelector("details")!;
+      const disclosure = article.querySelector("li details")!;
       expect(disclosure.open).toBe(false);
       expect(disclosure.querySelector("summary")?.textContent).toBe(
         "Evidence excerpt"

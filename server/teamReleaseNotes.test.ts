@@ -98,4 +98,15 @@ describe('team-facing published release catalogue', () => {
     expect(after.latest?.importance).not.toBe('major');
   });
 
+  it('ships the compact Home, content search, checked calendar and Intake fixes as dated linked updates', () => {
+    const ids = ['release-compact-home-20261202', 'release-resource-content-search-20261202', 'release-checked-time-off-20261202', 'release-intake-fragment-fix-20261202'];
+    const before = buildTeamUpdates(TEAM_RELEASE_NOTES, [], new Date('2026-12-02T22:28:56Z'));
+    expect(before.items.some(note => ids.includes(note.id))).toBe(false);
+    const after = buildTeamUpdates(TEAM_RELEASE_NOTES, [], new Date('2026-12-02T22:30:00Z'));
+    expect(after.items.slice(0, 4).map(note => note.id)).toEqual(ids);
+    expect(after.latest?.actionHref).toBe('/');
+    expect(after.items.find(note => note.id === ids[1])?.message).toContain('Private records');
+    expect(after.items.find(note => note.id === ids[2])?.message).toContain('automatic calendar refresh is not connected');
+  });
+
 });

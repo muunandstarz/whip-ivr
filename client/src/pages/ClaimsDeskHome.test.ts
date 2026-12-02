@@ -31,6 +31,7 @@ vi.mock('recharts', async () => {
   };
 });
 import ClaimsDeskHome, { CLAIMS_QUALITY_URL, CLAIMS_REPORTS_URL, deskScopeMatches } from './ClaimsDeskHome';
+import { HomeChartBar, HomeChartTooltip } from '@/components/ClaimsDeskHomeCharts';
 const now = new Date('2026-12-08T18:00:00Z');
 const all: ClaimsDeskScope = { kind: 'all', handlerId: null, handlerName: null, sourceHandlerIds: [] };
 const handler: ClaimsDeskScope = { kind: 'handler', handlerId: 7, handlerName: 'Actual Fixture Handler', sourceHandlerIds: [7] };
@@ -52,14 +53,15 @@ function evidence(): ClaimsDeskEvidence {
 let fixture: ClaimsDeskEvidence;
 let root: Root;
 let container: HTMLDivElement;
-async function render(allHistory = true) { await act(async () => root.render(React.createElement(ClaimsDeskHome))); if (allHistory && container.querySelector<HTMLSelectElement>('#desk-received')?.value === '48') await changeSelect('#desk-received', 'all'); }
+async function render(allHistory = true) { await act(async () => root.render(React.createElement(ClaimsDeskHome))); if (allHistory && summaryInput().receivedWithinHours === 48) await changeSelect('#desk-received', 'all'); }
 async function click(element: HTMLElement) { await act(async () => element.click()); }
 function button(text: string) { return Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(b => b.textContent?.includes(text))!; }
 function aria(label: string) { return Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(b => b.getAttribute('aria-label') === label)!; }
 function recordsInput(): ClaimsDeskSnapshotInput { return mocks.snapshot.mock.calls.filter(c => c[0].limit !== undefined).at(-1)![0]; }
 function summaryInput(): ClaimsDeskSnapshotInput { return mocks.snapshot.mock.calls.filter(c => c[0].limit === undefined).at(-1)![0]; }
-async function changeSelect(selector: string, value: string) { await act(async () => { const select = container.querySelector<HTMLSelectElement>(selector)!; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, value); select.dispatchEvent(new Event('change', { bubbles: true })); }); }
-async function changePeriod(period: string) { await act(async () => { const select = container.querySelector<HTMLSelectElement>('#desk-period')!; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, period); select.dispatchEvent(new Event('change', { bubbles: true })); }); }
+async function expand(label: string) { const toggle = container.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!; if (toggle.getAttribute('aria-expanded') !== 'true') await click(toggle); }
+async function changeSelect(selector: string, value: string) { await expand('Filters'); await act(async () => { const select = container.querySelector<HTMLSelectElement>(selector)!; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, value); select.dispatchEvent(new Event('change', { bubbles: true })); }); }
+async function changePeriod(period: string) { await changeSelect('#desk-period', period); }
 const rows = () => Array.from(container.querySelectorAll<HTMLTableRowElement>('tbody tr[data-record-key]'));
 beforeEach(() => {
   vi.clearAllMocks(); vi.stubGlobal('React', React); vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -109,6 +111,7 @@ describe('Claims Desk home actual rendered integration', () => {
   });
   it('every card, accessible chart cohort and header drill focuses the exact record table', async () => {
     await render(false);
+    await expand('View inbound chart data');
     const selectors = ['[data-metric="answered"]', '[data-metric="voicemails"]', '[data-metric="overdue"]', '[data-metric="no_note"]', '[aria-label="2026-12-08: 6 answered calls"]'];
     for (const selector of selectors) {
       await click(container.querySelector<HTMLButtonElement>(selector)!);
@@ -225,22 +228,27 @@ describe('Claims Desk home actual rendered integration', () => {
     expect(recordsInput()).toEqual({ period: 'today', selection: 'inbound', offset: 0, limit: 5, sort: 'oldest' });
     expect(summaryInput()).toEqual({ period: 'all' }); expect(container.querySelector('.cd-showing')?.textContent).toBe('Showing 5 of 6');
     await click(aria('Next records')); expect(recordsInput()).toMatchObject({ period: 'today', selection: 'inbound', offset: 5 });
-    await click(button('6 answered')); expect(recordsInput()).toMatchObject({ period: 'today', selection: 'answered', offset: 0 });
+    await expand('View inbound breakdown'); await click(container.querySelector<HTMLButtonElement>('.cd-definition button')!); expect(recordsInput()).toMatchObject({ period: 'today', selection: 'answered', offset: 0 });
     await click(button('6 received today')); expect(recordsInput()).toMatchObject({ period: 'today', selection: 'inbound' });
   });
-  it('chart segments and accessible chart numbers retain exact day/week on pagination', async () => {
-    await render(); await changePeriod('today');
+  it('chart segments and collapsed accessible chart data retain exact day/week on pagination without permanent linklists', async () => {
+    await render();
+    expect(container.querySelector('.cd-chart-record-links')).toBeNull();
+    expect(container.querySelector('.cd-callback-links')).toBeNull();
+    expect(container.querySelector('.cd-home-chart-table')).toBeNull();
+    expect(container.querySelector('[aria-label="View inbound chart data"]')?.getAttribute('aria-expanded')).toBe('false');
+    expect(container.querySelector('[aria-label="View callback chart data"]')?.getAttribute('aria-expanded')).toBe('false'); await changePeriod('today');
     await click(aria('Chart missed 2026-12-07'));
     expect(recordsInput()).toEqual({ period: 'today', selection: 'inbound_missed', day: '2026-12-07', offset: 0, limit: 5, sort: 'oldest' });
     expect(container.querySelector('.cd-showing')?.textContent).toBe('Showing 5 of 6');
     await click(aria('Next records')); expect(recordsInput()).toMatchObject({ day: '2026-12-07', offset: 5 });
-    await click(aria('2026-12-08: 6 answered calls')); expect(recordsInput()).toMatchObject({ day: '2026-12-08', selection: 'answered', offset: 0 });
+    await expand('View inbound chart data'); await click(aria('2026-12-08: 6 answered calls')); expect(recordsInput()).toMatchObject({ day: '2026-12-08', selection: 'answered', offset: 0 });
     await click(aria('Chart rate 2026-12-07'));
     expect(recordsInput()).toEqual({ period: 'today', selection: 'callbacks', week: '2026-12-07', offset: 0, limit: 5, sort: 'oldest' });
     expect(container.querySelector('.cd-showing')?.textContent).toBe('Showing 5 of 7');
     await click(aria('Next records')); expect(recordsInput()).toMatchObject({ week: '2026-12-07', offset: 5 });
-    const callbackLinks = container.querySelector('.cd-callback-links')!;
-    await click(Array.from(callbackLinks.querySelectorAll('button')).find(b => b.textContent === '1 on time')!);
+    await expand('View callback chart data');
+    await click(aria('Week of 2026-12-07: 1 on time callbacks'));
     expect(recordsInput()).toMatchObject({ week: '2026-12-07', selection: 'callbacks_on_time', offset: 0 });
     expect(container.querySelector('.cd-showing')?.textContent).toBe('Showing 1 of 1');
   });
@@ -286,6 +294,7 @@ describe('Claims Desk home actual rendered integration', () => {
     expect(recordsInput().handlerId).toBe(7); expect(summaryInput().handlerId).toBe(7);
     expect(container.querySelector('.cd-greeting p')?.textContent).toContain('Your answer rate is unavailable');
     expect(container.querySelector('.cd-greeting p')?.textContent).not.toContain('No inbound');
+    await expand('View inbound breakdown');
     expect(container.querySelector('.cd-definition')?.textContent).toContain('Attributed inbound volume (not a handler answer rate)');
     expect(container.querySelector('.cd-definition')?.textContent).not.toContain('%');
     expect(container.querySelector('[data-metric="answered"] .cd-status')?.textContent).toBe('Unavailable');
@@ -320,6 +329,7 @@ describe('Claims Desk home actual rendered integration', () => {
     const answered = container.querySelector('[data-metric="answered"]')!;
     expect(answered.textContent).toContain('Higher today'); expect(answered.textContent).not.toContain('+4');
     expect(answered.textContent).toContain('equal elapsed time');
+    await expand('View callback chart data');
     expect(container.textContent).toContain('not a historical weekly snapshot');
   });
   it('fails visibly on summary or record errors, does not expose stale counts, and retains refresh behavior', async () => {
@@ -328,5 +338,66 @@ describe('Claims Desk home actual rendered integration', () => {
     expect(container.querySelector('[data-metric="overdue"] strong')?.textContent).toBe('Unavailable');
     mocks.recordError = new Error('offline'); await render(); expect(container.textContent).toContain('Records could not load'); expect(rows()).toHaveLength(0);
     await click(aria('Refresh metrics')); expect(mocks.recordRefetch).toHaveBeenCalled(); expect(mocks.summaryRefetch).toHaveBeenCalled();
+  });
+  it('collapsed chart data exposes exact inbound/day and callback numerator/denominator records, not a linklist', async () => {
+    await render(false);
+    expect(container.querySelectorAll('.cd-home-chart-table')).toHaveLength(0);
+    await expand('View inbound chart data');
+    await click(aria('2026-12-08: 6 inbound calls'));
+    expect(recordsInput()).toMatchObject({ selection: 'inbound', day: '2026-12-08', receivedWithinHours: 48, offset: 0 });
+    expect(summaryInput()).toEqual({ period: 'all', receivedWithinHours: 48 });
+    await expand('View callback chart data');
+    const week = deriveClaimsDeskSnapshot(fixture, {}, now, all).callbackWeeks.find(row => row.week === '2026-12-07')!;
+    await click(aria(`Week of ${week.week}: ${week.total} eligible callbacks`));
+    expect(recordsInput()).toMatchObject({ selection: 'callbacks', week: week.week, receivedWithinHours: 48, offset: 0 });
+    await click(aria(`Week of ${week.week}: ${week.onTime} on time callbacks`));
+    expect(recordsInput()).toMatchObject({ selection: 'callbacks_on_time', week: week.week, receivedWithinHours: 48, offset: 0 });
+    await click(aria('View callback chart data'));
+    expect(container.querySelector('[aria-label="Callbacks returned within four business hours"] table')).toBeNull();
+    expect(container.querySelector('.cd-chart-record-links')).toBeNull();
+    mocks.summaryError = new Error('offline'); await render(false);
+    expect(container.querySelectorAll('.cd-home-chart-table')).toHaveLength(0);
+    expect(container.querySelector('[aria-label="View inbound chart data"]')).toBeNull();
+  });
+  it('retains protected-query enablement and bounded retry without retrying authentication/scope failures', async () => {
+    await render(false);
+    for (const [, options] of mocks.snapshot.mock.calls) {
+      expect(options).toMatchObject({ enabled: true, staleTime: 15000, refetchInterval: 60000, refetchOnMount: 'always', refetchOnWindowFocus: true });
+      for (const code of ['UNAUTHORIZED', 'FORBIDDEN', 'BAD_REQUEST']) expect(options.retry(0, { data: { code } })).toBe(false);
+      expect(options.retry(1, { data: { code: 'INTERNAL_SERVER_ERROR' } })).toBe(true);
+      expect(options.retry(2, { data: { code: 'INTERNAL_SERVER_ERROR' } })).toBe(false);
+    }
+    mocks.user = null; await render(false);
+    expect(mocks.snapshot.mock.calls.at(-1)![1].enabled).toBe(false);
+    expect(container.querySelectorAll('.cd-home-chart-table')).toHaveLength(0);
+    expect(container.querySelector('.cd-home-inbound-actions')).toBeNull();
+  });
+  it('custom SVG bars provide Enter, Space and touch/click access without duplicate parent activation', async () => {
+    const row = deriveClaimsDeskSnapshot(fixture, {}, now, all).inboundWeek.find(day => day.day === '2026-12-08')!;
+    const onSelect = vi.fn(); const parentClick = vi.fn();
+    await act(async () => root.render(React.createElement('svg', { onClick: parentClick }, React.createElement(HomeChartBar, { x: 3, y: 4, width: 20, height: 40, fill: '#5c56cd', payload: row, label: payload => `${payload.day}: ${payload.answered} answered / ${payload.received} inbound`, onSelect: payload => onSelect(payload.answeredSelection) }))));
+    const bar = container.querySelector<SVGRectElement>('rect')!;
+    expect(bar.getAttribute('role')).toBe('button'); expect(bar.getAttribute('tabindex')).toBe('0');
+    expect(bar.getAttribute('aria-controls')).toBe('metric-records'); expect(bar.getAttribute('aria-label')).toBe('2026-12-08: 6 answered / 6 inbound');
+    for (const key of ['Enter', ' ']) await act(async () => { bar.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); });
+    await act(async () => { bar.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    expect(onSelect).toHaveBeenCalledTimes(3); expect(parentClick).not.toHaveBeenCalled();
+    for (const [selection] of onSelect.mock.calls) expect(selection).toEqual(row.answeredSelection);
+    await act(async () => root.render(React.createElement('svg', null, React.createElement(HomeChartBar, { width: 20, height: 0, payload: row, label: () => 'Zero cohort', onSelect }))));
+    expect(container.querySelector('[role="button"]')).toBeNull();
+  });
+  it('rich chart tooltips retain exact captured inbound and callback counts, including excluded evidence', async () => {
+    const snapshot = deriveClaimsDeskSnapshot(fixture, {}, now, all);
+    const inbound = snapshot.inboundWeek.find(day => day.day === '2026-12-07')!;
+    await act(async () => root.render(React.createElement(HomeChartTooltip, { active: true, payload: [{ payload: inbound }] })));
+    expect(container.textContent).toContain('0 answered / 6 total inbound');
+    expect(container.textContent).toContain('6 not answered (including voicemail)');
+    const week = snapshot.callbackWeeks.find(row => row.week === '2026-12-07')!;
+    await act(async () => root.render(React.createElement(HomeChartTooltip, { active: true, callback: true, payload: [{ payload: week }] })));
+    expect(container.textContent).toContain(`${week.onTime} on time / ${week.total} eligible`);
+    expect(container.textContent).toContain(`${week.late} late · ${week.overdue} currently overdue`);
+    expect(container.textContent).toContain(`${week.pending} pending · ${week.excludedClosedWithoutCallback} closed without telephone callback (excluded)`);
+    await act(async () => root.render(React.createElement(HomeChartTooltip, { active: true, callback: true, payload: [{ payload: { ...week, rate: null, total: 0, onTime: 0 } }] })));
+    expect(container.textContent).toContain('No eligible callbacks'); expect(container.textContent).not.toContain('100%');
   });
 });

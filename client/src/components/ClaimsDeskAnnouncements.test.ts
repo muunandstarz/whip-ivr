@@ -33,7 +33,7 @@ vi.mock('@/lib/trpc', () => ({ trpc: {
   },
 } }));
 import ClaimsDeskAnnouncements from './ClaimsDeskAnnouncements';
-import { companyHolidaySummary, newHireWelcomes } from '@shared/companyCalendar';
+import { COMPANY_HOLIDAYS_2026, companyHolidaySummary, newHireWelcomes } from '@shared/companyCalendar';
 import { unavailableTimeOffCalendar } from '@shared/timeOffCalendar';
 const now = new Date('2026-12-08T18:00:00Z');
 function announcement(id: number, changes: Partial<DashboardAnnouncement> = {}): DashboardAnnouncement {
@@ -178,6 +178,43 @@ describe('Claims Desk announcements actual rendered native integration', () => {
     expect(timeOff.querySelector('a')?.getAttribute('rel')).toBe('noopener noreferrer');
     expect(timeOff.querySelector('button')).toBeNull();
   });
+  it('shows every supplied holiday now without expanding a calendar and mutes only past dates', async () => {
+    feed.companyHolidays = companyHolidaySummary(new Date('2026-12-02T17:00:00Z'));
+    await render();
+    const holidays = container.querySelector('[aria-label="Company Holidays"]')!;
+    const schedule = holidays.querySelector('[aria-label="Full 2026 company schedule"]')!;
+    const dates = Array.from(schedule.querySelectorAll<HTMLElement>('[data-company-date]'));
+    expect(dates.map(item => item.dataset.companyDate)).toEqual(COMPANY_HOLIDAYS_2026.map(item => item.date));
+    expect(holidays.querySelector('details')).toBeNull();
+    expect(schedule.closest('details')).toBeNull();
+    for (const [index, item] of dates.entries()) {
+      const past = COMPANY_HOLIDAYS_2026[index].date < '2026-12-02';
+      expect(item.querySelector('time')?.getAttribute('datetime')).toBe(COMPANY_HOLIDAYS_2026[index].date);
+      expect(item.querySelector('time')?.textContent).toContain('2026');
+      expect(item.textContent).toContain(COMPANY_HOLIDAYS_2026[index].name);
+      expect(item.dataset.past).toBe(String(past));
+      expect(item.classList.contains('text-muted-foreground')).toBe(past);
+      expect(item.querySelector('.line-through') !== null).toBe(past);
+      if (past) expect(item.textContent).toContain('Past company date');
+      if (COMPANY_HOLIDAYS_2026[index].kind === 'early_closure') expect(item.textContent).toContain('time not supplied');
+    }
+    expect(dates.filter(item => item.dataset.past === 'true')).toHaveLength(8);
+    expect(holidays.querySelector('[aria-label="Featured company dates in the next 14 days"]')?.textContent).toContain('No confirmed company holidays or early closures in the next 14 days');
+    expect(schedule.textContent).not.toMatch(/Martin Luther|Presidents|Veterans|Columbus|2027/);
+  });
+  it('retains the supplemental two-week highlights and never strikes a date on its Eastern day', async () => {
+    feed.companyHolidays = companyHolidaySummary(new Date('2026-12-25T02:00:00Z'));
+    await render();
+    const holidays = container.querySelector('[aria-label="Company Holidays"]')!;
+    const featured = holidays.querySelector('[aria-label="Featured company dates in the next 14 days"]')!;
+    expect(Array.from(featured.querySelectorAll('time')).map(item => item.getAttribute('datetime'))).toEqual(['2026-12-24', '2026-12-25', '2026-12-31']);
+    expect(holidays.querySelector('[data-company-date="2026-12-24"] .line-through')).toBeNull();
+    expect(holidays.querySelectorAll('[data-company-date]')).toHaveLength(11);
+    feed.companyHolidays = companyHolidaySummary(new Date('2027-01-01T17:00:00Z'));
+    await render();
+    expect(holidays.querySelectorAll('[data-past="true"]')).toHaveLength(11);
+    expect(holidays.textContent).toContain('No 2027 schedule has been supplied');
+  });
   it('renders supplied new-hire welcomes without fabricated IDs, birthdays or edit controls', async () => {
     await render();
     const welcomes = container.querySelector('[aria-label="New hire welcomes"]')!;
@@ -190,6 +227,11 @@ describe('Claims Desk announcements actual rendered native integration', () => {
     feed.newHireWelcomes = newHireWelcomes(new Date('2026-12-02T17:00:00Z')); await render();
     expect(container.textContent).toContain('Joining soon: Tanasia Brown');
     expect(container.textContent).toContain('Starts Dec 7, 2026');
+    expect(welcomes.textContent).toContain('Joining soon: Monique Scott');
+    expect(welcomes.textContent).toContain('Scheduled / upcoming welcome');
+    expect(welcomes.textContent).not.toContain('Started');
+    expect(welcomes.textContent).not.toContain('Welcome, Tanasia Brown!');
+    expect(Array.from(welcomes.querySelectorAll('time')).map(item => item.getAttribute('datetime'))).toEqual(['2026-12-07', '2026-12-07']);
     expect(mocks.save).not.toHaveBeenCalled();
   });
   it('labels the default weekly window and explicitly major 30-day launches', async () => {

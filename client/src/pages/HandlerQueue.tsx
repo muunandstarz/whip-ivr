@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
-import WhipLayout from "@/components/WhipLayout";
+import EmbeddedPageLayout from "@/components/EmbeddedPageLayout";
 import { trpc } from "@/lib/trpc";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -92,7 +92,6 @@ const PAGE_SIZE = 200;
 
 export default function HandlerQueue({ embedded = false, active = true }: IntakeViewProps = {}) {
   const { authUser, isAdmin, isImpersonating, effectiveHandlerName } = useIntakeHandlerScope();
-  const PageLayout = embedded ? React.Fragment : WhipLayout;
   const Heading = embedded ? "h2" : "h1";
   const [expandedHandlers, setExpandedHandlers] = useState<Set<string>>(new Set<string>());
   const [initialized, setInitialized] = useState(false);
@@ -216,7 +215,7 @@ export default function HandlerQueue({ embedded = false, active = true }: Intake
   const resetPage = () => { setPage(0); setInitialized(false); };
 
   return (
-    <PageLayout>
+    <EmbeddedPageLayout embedded={embedded}>
       <div className={embedded ? "space-y-5" : "p-6 space-y-5"}>
         {effectiveHandlerName && (
           <div className="px-3 py-2 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800">
@@ -543,6 +542,6 @@ export default function HandlerQueue({ embedded = false, active = true }: Intake
           </div>
         )}
       </div>
-    </PageLayout>
+    </EmbeddedPageLayout>
   );
 }

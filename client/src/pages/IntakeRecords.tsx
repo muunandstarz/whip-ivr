@@ -1,7 +1,7 @@
 import React from "react";
 import { useState, useMemo, useCallback, useEffect } from "react";
 import { useSearch } from "wouter";
-import WhipLayout from "@/components/WhipLayout";
+import EmbeddedPageLayout from "@/components/EmbeddedPageLayout";
 import { trpc } from "@/lib/trpc";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
@@ -167,7 +167,6 @@ export interface IntakeViewProps {
 
 export default function IntakeRecords({ embedded = false, active = true }: IntakeViewProps = {}) {
   const { authUser, isAdmin, isImpersonating, effectiveHandlerName, effectiveHandlerId } = useIntakeHandlerScope();
-  const PageLayout = embedded ? React.Fragment : WhipLayout;
   const Heading = embedded ? "h2" : "h1";
 
   // Tab state
@@ -259,7 +258,7 @@ export default function IntakeRecords({ embedded = false, active = true }: Intak
   const totalPages = Math.ceil((data?.total ?? 0) / PAGE_SIZE);
 
   return (
-    <PageLayout>
+    <EmbeddedPageLayout embedded={embedded}>
       <div className={embedded ? "space-y-5" : "p-6 space-y-5"}>
         {/* Handler-scoped view banner */}
         {effectiveHandlerName && (
@@ -725,6 +724,6 @@ export default function IntakeRecords({ embedded = false, active = true }: Intak
           </>
         )}
       </div>
-    </PageLayout>
+    </EmbeddedPageLayout>
   );
 }

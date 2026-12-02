@@ -8,7 +8,7 @@ import { featureAnnouncementWindow, dailyMessage, summarizeBirthdays, isBirthday
 import { TEAM_RELEASE_NOTES } from '../../shared/teamReleaseNotes.js';
 import { buildTeamUpdates, safeDashboardUpdateHref } from '../../shared/teamUpdates.js';
 import { companyHolidaySummary, newHireWelcomes } from '../../shared/companyCalendar.js';
-import { unavailableTimeOffCalendar } from '../../shared/timeOffCalendar.js';
+import { dashboardTimeOffCalendar } from '../timeOffCalendarSnapshot.js';
 
 const dashboardViewerInput = z.object({
   /** Keeps React Query's cache separate when an admin changes Handler View. */
@@ -127,7 +127,7 @@ export const announcementsRouter = router({
       birthdayNames: birthdays.todayBirthdays,
       upcomingBirthdays: birthdays.upcomingBirthdays,
       companyHolidays: companyHolidaySummary(now),
-      plannedTimeOff: unavailableTimeOffCalendar(),
+      plannedTimeOff: dashboardTimeOffCalendar(now),
       newHireWelcomes: newHireWelcomes(now),
       viewer: {
         name: viewer.name,

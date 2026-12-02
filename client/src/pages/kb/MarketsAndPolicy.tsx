@@ -190,7 +190,7 @@ function SearchField({
   total: number;
 }) {
   return (
-    <div className="rounded-xl border border-border bg-card p-4 text-card-foreground">
+    <div className="directory-search-panel rounded-xl border border-border bg-card p-4 text-card-foreground">
       <label htmlFor={id} className="text-sm font-semibold">
         {label}
       </label>
@@ -242,7 +242,7 @@ function EmptyResults({
   onClear: () => void;
 }) {
   return (
-    <div className="rounded-xl border border-dashed border-border bg-card p-5 text-card-foreground">
+    <div className="resource-empty-state rounded-xl border border-dashed border-border bg-card p-5 text-card-foreground">
       <p className="font-medium">No entries match “{query.trim()}”.</p>
       <p className="mt-1 text-sm text-muted-foreground">
         Try fewer words, a city, state, contact, or policy term.
@@ -293,13 +293,13 @@ function CopyButton({
 
 function MarketCard({ m }: { m: (typeof MARKET_DIRECTORY)[0] }) {
   return (
-    <div className="overflow-hidden rounded-xl border border-border bg-card text-card-foreground">
+    <div className="directory-disclosure-card overflow-hidden rounded-xl border border-border bg-card text-card-foreground">
       <details className="group">
         <summary
           className={`flex cursor-pointer list-none items-start justify-between gap-3 p-4 hover:bg-accent hover:text-accent-foreground ${focusClass}`}
         >
           <div className="min-w-0">
-            <p className="mb-1 text-xs font-medium tracking-wide text-muted-foreground">
+            <p className="directory-state-label mb-1 text-xs font-medium tracking-wide text-muted-foreground">
               {m.state}
             </p>
             <h3 className="text-base font-semibold">{m.city}</h3>
@@ -1249,14 +1249,14 @@ export default function MarketsAndPolicy() {
         title={totalReconEntry ? "Total Recon Repairs" : "Market and Policy Directory"}
         description={totalReconEntry ? "Compare the Laurel and Rockville locations, keep contact details handy, and review a claimant follow-up draft. Copy only — no sending or scheduling." : `Whip operates across ${MARKET_DIRECTORY.length} markets. Find local contacts, review saved policy references, or prepare a Total Recon repair follow-up.`}
         icon={BookOpen}
-        className="px-3 sm:px-4 lg:px-5 xl:px-6"
+        className="directory-resource-page px-3 sm:px-4 lg:px-5 xl:px-6"
       >
         <div className="grid gap-3 md:grid-cols-2">
           <section
             aria-label="Headquarters"
-            className="min-w-0 space-y-1 rounded-xl border border-border bg-card p-4 text-card-foreground shadow-sm"
+            className="directory-contact-card resource-tone-blue min-w-0 space-y-1 rounded-xl border border-border bg-card p-4 text-card-foreground shadow-sm"
           >
-            <p className="text-xs font-semibold tracking-wide text-muted-foreground">
+            <p className="directory-contact-heading text-xs font-semibold tracking-wide text-muted-foreground">
               Headquarters
             </p>
             <p className="text-base font-semibold">DriveWhip</p>
@@ -1285,9 +1285,9 @@ export default function MarketsAndPolicy() {
           </section>
           <section
             aria-label="Whip Claims Management contacts"
-            className="min-w-0 space-y-1 rounded-xl border border-border bg-card p-4 text-card-foreground shadow-sm"
+            className="directory-contact-card resource-tone-lavender min-w-0 space-y-1 rounded-xl border border-border bg-card p-4 text-card-foreground shadow-sm"
           >
-            <p className="text-xs font-semibold tracking-wide text-muted-foreground">
+            <p className="directory-contact-heading text-xs font-semibold tracking-wide text-muted-foreground">
               Whip Claims Management
             </p>
             <p className="text-xs text-muted-foreground">
@@ -1320,7 +1320,7 @@ export default function MarketsAndPolicy() {
         <div
           role="tablist"
           aria-label="Market and policy sections"
-          className="grid grid-cols-2 gap-1.5 rounded-xl border border-border bg-card p-2 text-card-foreground sm:grid-cols-3 xl:grid-cols-6"
+          className="directory-tabs grid grid-cols-2 gap-1.5 rounded-xl border border-border bg-card p-2 text-card-foreground sm:grid-cols-3 xl:grid-cols-6"
         >
           {TABS.map((tab, index) => (
             <button
@@ -1348,7 +1348,7 @@ export default function MarketsAndPolicy() {
                 chooseTab(TABS[next].id);
                 tabRefs.current[next]?.focus();
               }}
-              className={`min-h-11 rounded-lg border px-2 py-2 text-sm font-medium ${focusClass} ${activeTab === tab.id ? "border-primary bg-accent text-accent-foreground" : "border-transparent text-muted-foreground hover:bg-muted hover:text-foreground"}`}
+              className={`directory-tab resource-tone-${tab.id === "coverage" || tab.id === "tos" ? "lavender" : tab.id === "directory" || tab.id === "repair" ? "teal" : "blue"} min-h-11 rounded-lg border px-2 py-2 text-sm font-medium ${focusClass} ${activeTab === tab.id ? "border-primary bg-accent text-accent-foreground" : "border-transparent text-muted-foreground hover:bg-muted hover:text-foreground"}`}
             >
               {tab.label}
             </button>
@@ -1360,9 +1360,9 @@ export default function MarketsAndPolicy() {
           role="tabpanel"
           aria-labelledby={`market-tab-${activeTab}`}
           tabIndex={0}
-          className={`min-w-0 space-y-4 rounded-xl ${focusClass}`}
+          className={`directory-panel resource-tone-${activeTab === "coverage" || activeTab === "tos" ? "lavender" : activeTab === "directory" || activeTab === "repair" ? "teal" : "blue"} min-w-0 space-y-4 rounded-xl ${focusClass}`}
         >
-          <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="directory-panel-heading flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="text-lg font-semibold">{selectedTab.label}</h2>
               <p className="mt-1 text-sm leading-6 text-muted-foreground">
@@ -1395,23 +1395,30 @@ export default function MarketsAndPolicy() {
                 total={MARKET_DIRECTORY.length}
               />
               {filteredDirectory.length ? (
-                <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
-                  {filteredDirectory.map(m => (
-                    <div
-                      key={`${m.state}-${m.city}`}
-                      className="min-w-0 space-y-2"
-                    >
-                      <MarketCard m={m} />
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => openCoverage(m.state)}
-                        aria-label={`View ${m.city} market coverage`}
-                      >
-                        View market coverage
-                        <ChevronRight aria-hidden="true" className="h-4 w-4" />
-                      </Button>
-                    </div>
+                <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
+                  {Array.from(new Set(filteredDirectory.map(m => m.state))).map(state => (
+                    <section key={state} aria-label={`${state} markets`} className="space-y-2">
+                      <h3 className="directory-state-heading">{state}</h3>
+                      <div className="grid gap-3">
+                        {filteredDirectory.filter(m => m.state === state).map(m => (
+                          <div
+                            key={`${m.state}-${m.city}`}
+                            className="directory-market-entry min-w-0 space-y-2"
+                          >
+                            <MarketCard m={m} />
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => openCoverage(m.state)}
+                              aria-label={`View ${m.city} market coverage`}
+                            >
+                              View market coverage
+                              <ChevronRight aria-hidden="true" className="h-4 w-4" />
+                            </Button>
+                          </div>
+                        ))}
+                      </div>
+                    </section>
                   ))}
                 </div>
               ) : (
@@ -1440,7 +1447,7 @@ export default function MarketsAndPolicy() {
               {filteredTow.map(t => (
                 <article
                   key={t.name}
-                  className="space-y-3 rounded-xl border border-border bg-card p-4 text-card-foreground"
+                  className="directory-info-card space-y-3 rounded-xl border border-border bg-card p-4 text-card-foreground"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
@@ -1485,7 +1492,7 @@ export default function MarketsAndPolicy() {
           )}
 
           {activeTab === "coverage" && (
-            <div className="space-y-3">
+            <div className="directory-coverage-list">
               <SearchField
                 id="coverage-search"
                 label="Search coverage"
@@ -1498,7 +1505,7 @@ export default function MarketsAndPolicy() {
               {filteredCoverage.map(m => (
                 <div
                   key={m.abbr}
-                  className="overflow-hidden rounded-xl border border-border bg-card text-card-foreground"
+                  className="directory-disclosure-card overflow-hidden rounded-xl border border-border bg-card text-card-foreground"
                 >
                   <details
                     className="group"
@@ -1508,7 +1515,7 @@ export default function MarketsAndPolicy() {
                       className={`flex cursor-pointer list-none items-center justify-between gap-3 p-4 hover:bg-accent hover:text-accent-foreground ${focusClass}`}
                     >
                       <div className="flex min-w-0 items-start gap-3">
-                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-accent text-sm font-bold text-accent-foreground">
+                        <span className="directory-coverage-code flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-accent text-sm font-bold text-accent-foreground">
                           {m.abbr}
                         </span>
                         <div className="min-w-0">
@@ -1526,7 +1533,7 @@ export default function MarketsAndPolicy() {
                       />
                     </summary>
                     <div className="space-y-4 border-t border-border p-4">
-                      <dl className="grid gap-3 text-sm sm:grid-cols-2">
+                      <dl className="directory-fact-grid grid gap-3 text-sm sm:grid-cols-2">
                         <div>
                           <dt className="text-xs text-muted-foreground">
                             Policy Prefix
@@ -1540,7 +1547,7 @@ export default function MarketsAndPolicy() {
                           <dd className="mt-1">{m.negligence}</dd>
                         </div>
                       </dl>
-                      <div className="space-y-2 text-sm leading-6">
+                      <div className="directory-rule-context space-y-2 text-sm leading-6">
                         <p className="text-muted-foreground">{m.negligenceApplicability}</p>
                         <a className={`font-medium underline underline-offset-4 ${focusClass}`} href={m.negligenceHref}>
                           Review sourced negligence rules, exceptions and dates
@@ -1550,7 +1557,7 @@ export default function MarketsAndPolicy() {
                         <p className="mb-2 text-sm font-semibold">
                           Coverage by Period
                         </p>
-                        <dl className="space-y-2 text-sm">
+                        <dl className="directory-coverage-periods space-y-2 text-sm">
                           {[
                             ["Period 1", m.coverage.p1],
                             ["P2 / P3", m.coverage.p2p3],
@@ -1597,7 +1604,7 @@ export default function MarketsAndPolicy() {
               {filteredTos.map(s => (
                 <div
                   key={s.title}
-                  className="overflow-hidden rounded-xl border border-border bg-card text-card-foreground"
+                  className="directory-disclosure-card overflow-hidden rounded-xl border border-border bg-card text-card-foreground"
                 >
                   <details
                     className="group"
@@ -1644,7 +1651,7 @@ export default function MarketsAndPolicy() {
               {filteredGlossary.map(t => (
                 <article
                   key={t.term}
-                  className="rounded-xl border border-border bg-card p-4 text-card-foreground"
+                  className="directory-info-card rounded-xl border border-border bg-card p-4 text-card-foreground"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <h3 className="text-sm font-semibold">{t.term}</h3>

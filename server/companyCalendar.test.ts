@@ -12,6 +12,8 @@ describe('confirmed company calendar', () => {
   });
   it('uses Eastern dates and includes today and day 14, but excludes past and day 15', () => {
     expect(companyDateKey(new Date('2026-12-25T02:00:00Z'))).toBe('2026-12-24');
+    expect(companyHolidaySummary(new Date('2026-12-25T02:00:00Z')).today).toBe('2026-12-24');
+    expect(companyHolidaySummary(new Date('2026-12-02T17:00:00Z')).all).toEqual(COMPANY_HOLIDAYS_2026);
     expect(companyHolidaySummary(new Date('2026-12-10T17:00:00Z')).upcoming.map(item => item.date)).toEqual(['2026-12-24']);
     expect(companyHolidaySummary(new Date('2026-12-24T17:00:00Z')).upcoming.map(item => item.date)).toEqual(['2026-12-24', '2026-12-25', '2026-12-31']);
     expect(companyHolidaySummary(new Date('2026-12-26T17:00:00Z')).upcoming.map(item => item.date)).toEqual(['2026-12-31']);
@@ -36,6 +38,13 @@ describe('confirmed new hires', () => {
     expect(newHireWelcomes(new Date('2026-12-14T17:00:00Z'))).toEqual([]);
     expect(newHireWelcomes(new Date('2026-11-22T17:00:00Z'))).toEqual([]);
     for (const item of upcoming) expect(Object.keys(item).sort()).toEqual(['name', 'phase', 'role', 'startDate']);
+  });
+  it('includes exactly fourteen days ahead and uses the Eastern start date across midnight', () => {
+    expect(newHireWelcomes(new Date('2026-11-23T17:00:00Z')).map(item => item.phase)).toEqual(['upcoming', 'upcoming']);
+    expect(newHireWelcomes(new Date('2026-12-07T04:59:59Z')).map(item => item.phase)).toEqual(['upcoming', 'upcoming']);
+    expect(newHireWelcomes(new Date('2026-12-07T05:00:00Z')).map(item => item.phase)).toEqual(['first_week', 'first_week']);
+    expect(newHireWelcomes(new Date('2026-12-14T04:59:59Z'))).toHaveLength(2);
+    expect(newHireWelcomes(new Date('2026-12-14T05:00:00Z'))).toEqual([]);
   });
 });
 

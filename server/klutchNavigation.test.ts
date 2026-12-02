@@ -20,7 +20,7 @@ describe("Klutch coverage navigation", () => {
     expect(app).toContain('<Route path="/kb/klutch-policy-documents" component={KlutchPolicyDocuments} />');
     expect(app).toContain('<Route path="/reference-hub" component={ResourceIndex} />');
     expect(hub).toContain('referenceResources({');
-    expect(hub).toContain('href={item.href}');
+    expect(hub).toContain('href={match?.href ?? item.href}');
     for (const [admin, isImpersonating] of [[true, false], [true, true], [false, false]]) {
       const items = claimsDeskGroups(admin, isImpersonating).flatMap(group => group.items);
       expect(items.map(item => item.href)).not.toContain("/kb/klutch-policy-documents");

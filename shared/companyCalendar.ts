@@ -36,6 +36,7 @@ export function companyHolidaySummary(now: Date) {
   const today = companyDateKey(now);
   return {
     year: 2026 as const,
+    today,
     windowDays: 14 as const,
     upcoming: COMPANY_HOLIDAYS_2026.filter(item => {
       const daysAway = civilDateDistance(today, item.date);

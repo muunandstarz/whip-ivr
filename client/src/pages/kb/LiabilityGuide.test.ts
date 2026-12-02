@@ -188,6 +188,26 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+describe("manual-first reference presentation", () => {
+  it("puts law lookup before manual AI intake and hides optional scene import by default", () => {
+    expect(mocks.query).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: false }));
+    expect(find<HTMLElement>("#liability-scene-import").hidden).toBe(true);
+    const law = find('[aria-labelledby="liability-law-reference-title"]');
+    const intake = find('[aria-labelledby="liability-intake-title"]');
+    expect(law.compareDocumentPosition(intake) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(find<HTMLDetailsElement>(".liability-safeguards").open).toBe(false);
+  });
+  it("supports a known state content-search deep link without loading a scene or running AI", async () => {
+    window.history.replaceState({}, "", "/kb/liability-guide?reference=negligence&state=PA#liability-state-rules");
+    await remount();
+    expect(find<HTMLSelectElement>("#liability-reference-state").value).toBe("PA");
+    expect(find<HTMLSelectElement>("#liability-state").value).toBe("PA");
+    expect(find(".liability-negligence-kind").textContent).toContain("comparative");
+    expect(mocks.query).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: false }));
+    expect(mocks.analyze).not.toHaveBeenCalled();
+  });
+});
+
 describe("Liability intake helpers (no model or claim data)", () => {
   it("restores text only from recorded workpad, preserving statements and not inferring damage from diagram", () => {
     const imported = hydrateLiabilityScene(scene);
@@ -397,9 +417,11 @@ describe("Liability Guide mocked workflow", () => {
     );
     mocks.dashboard.data = { scenes: [scene] };
     await remount();
-    expect(find<HTMLSelectElement>("#liability-reference-state").value).toBe(
-      "MD"
-    );
+    expect(find<HTMLSelectElement>("#liability-reference-state").value).toBe("");
+    await click("Import a saved scene (optional)");
+    await fill("liability-scene", "8001");
+    await click("Load selected scene");
+    expect(find<HTMLSelectElement>("#liability-reference-state").value).toBe("MD");
     await click("Clear local facts");
     expect(find<HTMLSelectElement>("#liability-reference-state").value).toBe(
       ""
@@ -428,9 +450,15 @@ describe("Liability Guide mocked workflow", () => {
     );
     expect(find<HTMLElement>("#liability-state-rules").hidden).toBe(false);
   });
-  it("restores latest saved scene once without overwriting local edits on query updates", async () => {
+  it("only imports a saved scene on explicit request and never overwrites local edits on query updates", async () => {
     mocks.dashboard.data = { scenes: [scene] };
     await remount();
+    expect(find<HTMLTextAreaElement>("#liability-narrative").value).toBe("");
+    expect(mocks.query).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: false }));
+    await click("Import a saved scene (optional)");
+    expect(mocks.query).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: true }));
+    await fill("liability-scene", "8001");
+    await click("Load selected scene");
     expect(find<HTMLTextAreaElement>("#liability-narrative").value).toBe(
       scene.sceneData.workpad.narrative
     );
@@ -458,6 +486,7 @@ describe("Liability Guide mocked workflow", () => {
   it("does not overwrite typing when initial workspace loading finishes late", async () => {
     mocks.dashboard = { ...mocks.dashboard, data: undefined, isLoading: true };
     await render();
+    await click("Import a saved scene (optional)");
     expect(text()).toContain("Loading saved scenes");
     await fill("liability-narrative", "Typed synthetic account while waiting");
     mocks.dashboard = {
@@ -478,6 +507,8 @@ describe("Liability Guide mocked workflow", () => {
   it("requires confirmation before clear/import and never mutates the saved scene", async () => {
     mocks.dashboard.data = { scenes: [scene] };
     await remount();
+    await click("Import a saved scene (optional)");
+    await fill("liability-scene", "8001");
     await fill("liability-narrative", "Synthetic local edit");
     vi.mocked(window.confirm).mockReturnValue(false);
     await click("Clear local facts");
@@ -513,6 +544,9 @@ describe("Liability Guide mocked workflow", () => {
       ],
     };
     await remount();
+    await click("Import a saved scene (optional)");
+    await fill("liability-scene", "8001");
+    await click("Load selected scene");
     expect(text()).toContain("Previous / stale analysis");
     expect(text()).toContain(structured.faultAnalysis);
     expect(container.querySelector("#liability-decision")).toBeNull();
@@ -526,6 +560,7 @@ describe("Liability Guide mocked workflow", () => {
       refetch: mocks.refetch,
     };
     await render();
+    await click("Import a saved scene (optional)");
     expect(text()).toContain("Manual intake remains available");
     await click("Retry loading scenes");
     expect(mocks.refetch).toHaveBeenCalledOnce();

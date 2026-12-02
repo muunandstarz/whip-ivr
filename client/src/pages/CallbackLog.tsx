@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from "react";
-import WhipLayout from "@/components/WhipLayout";
+import EmbeddedPageLayout from "@/components/EmbeddedPageLayout";
 import { trpc } from "@/lib/trpc";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -69,7 +69,6 @@ const PAGE_SIZE = 25;
 export default function CallbackLog({ embedded = false, active = true }: IntakeViewProps = {}) {
   const [, navigate] = useLocation();
   const { authUser, isImpersonating, effectiveHandlerName } = useIntakeHandlerScope();
-  const PageLayout = embedded ? React.Fragment : WhipLayout;
   const Heading = embedded ? "h2" : "h1";
   const urlSearch = useSearch();
   const searchQuery = useMemo(() => new URLSearchParams(urlSearch).get("q") || "", [urlSearch]);
@@ -91,7 +90,7 @@ export default function CallbackLog({ embedded = false, active = true }: IntakeV
   const totalPages = Math.ceil(total / PAGE_SIZE);
 
   return (
-    <PageLayout>
+    <EmbeddedPageLayout embedded={embedded}>
       <div className={embedded ? "space-y-5" : "p-6 max-w-6xl mx-auto space-y-5"}>
         {effectiveHandlerName && (
           <div className="px-3 py-2 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800">
@@ -317,6 +316,6 @@ export default function CallbackLog({ embedded = false, active = true }: IntakeV
           </div>
         )}
       </div>
-    </PageLayout>
+    </EmbeddedPageLayout>
   );
 }

@@ -7,6 +7,30 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-compact-home-20261202', publishedAt: Date.parse('2026-12-02T22:29:00Z'), source: 'release',
+    title: 'Home keeps filters compact and charts interactive',
+    message: 'One Filters control expands the receipt, age, order and period options. The inbound card shows answered out of total, plus missed calls. Click a chart bar to open its supporting records; chart tables and the before/during/after-hours breakdown stay collapsed until needed. Captured outcomes are shown, but unavailable causes, queue waits and lunch/away evidence are not guessed.',
+    actionLabel: 'Open Home', actionHref: '/',
+  },
+  {
+    id: 'release-resource-content-search-20261202', publishedAt: Date.parse('2026-12-02T22:28:59Z'), source: 'release',
+    title: 'Search inside resources; use traffic references without Workspace',
+    message: 'Reference Hub searches static local page content and recorded reference text, with excerpts and matching-state links. Private records, uploaded documents and external app content are excluded. Traffic references show the selected negligence framework up front. The editable evidence matrix updates locally; source dates and longer cautions remain available. Market Directory and resource pages use tighter, clearer sections.',
+    actionLabel: 'Search Reference Hub', actionHref: '/reference-hub',
+  },
+  {
+    id: 'release-checked-time-off-20261202', publishedAt: Date.parse('2026-12-02T22:28:58Z'), source: 'release',
+    title: 'Scheduled time off shows names, dates and local times',
+    message: 'Home lists scheduled absences from the December 2 calendar check, including the owner’s confirmed personal-calendar absence. Timed entries use your local time zone. This is a dated saved schedule; automatic calendar refresh is not connected and older checks are labeled stale. All supplied 2026 company holidays are visible with past dates marked, separately from absences and the December 7 welcomes.',
+    actionLabel: 'See team dates', actionHref: '/',
+  },
+  {
+    id: 'release-intake-fragment-fix-20261202', publishedAt: Date.parse('2026-12-02T22:28:57Z'), source: 'release',
+    title: 'Intake tabs no longer trigger the Fragment warning',
+    message: 'Intake Records, By handler and Callback history keep their existing embedded layout without the invalid Fragment property warning. Existing return filters, records and Call Performance quality history are unchanged.',
+    actionLabel: 'Open Intake Records', actionHref: '/intake?return=1',
+  },
+  {
     id: 'release-liability-restored-20261202', publishedAt: Date.parse('2026-12-02T19:56:00Z'), source: 'release',
     title: 'Liability resources, traffic laws and negligence rules are back',
     message: 'Reference Hub now groups Liability Guide, Traffic Laws, Negligence Rules and Denied Claim Escalation. Search selected official references across the ten existing guide states, review duties and exceptions, and copy dated source-linked notes. Florida guidance includes its comparative-fault and filing-date qualifications. Evidence matrices organize review; citations and AI drafts are not final liability decisions.',

@@ -49,8 +49,16 @@ describe("Reference Hub practical discovery", () => {
   it("makes traffic laws and negligence directly discoverable in the liability category", async () => {
     await render(); await click("Liability & recovery");
     expect(node.querySelectorAll('section[aria-label="Liability & recovery"] a')).toHaveLength(4);
-    await search("traffic laws");
     expect(node.querySelector('a[href="/kb/liability-guide?reference=traffic#liability-traffic-laws"]')).not.toBeNull();
+    await search("traffic laws");
+    const traffic = node.querySelector('a.resource-card[href^="/kb/liability-guide?reference=traffic&state="]') as HTMLAnchorElement;
+    expect(traffic).not.toBeNull();
+    const destination = new URL(traffic.getAttribute('href')!, 'https://reference.invalid');
+    expect(destination.pathname).toBe('/kb/liability-guide');
+    expect(destination.searchParams.get('reference')).toBe('traffic');
+    expect(['MD', 'VA', 'FL', 'GA', 'IL', 'MA', 'PA', 'TX', 'NC', 'NJ']).toContain(destination.searchParams.get('state'));
+    expect(destination.hash).toBe('#liability-traffic-laws');
+    expect(traffic.querySelector('[data-resource-content-match]')).not.toBeNull();
     expect(node.querySelector('a[href="/pro-rata"]')).toBeNull();
   });
 });

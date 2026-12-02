@@ -1,0 +1,30 @@
+/* Local reference-workspace hierarchy; printed insurance documents are untouched. */
+.liability-content { --liability-teal: #eef8f6; --liability-blue: #f0f5fc; --liability-violet: #f4f1fb; }
+.liability-content > nav { background: var(--liability-violet); border-color: #dcd5ed; }
+.liability-content > nav a { text-decoration: none; background: color-mix(in srgb, var(--background) 80%, transparent); font-weight: 600; }
+.liability-content > nav a:hover { background: var(--accent); }
+.liability-law-browser { background: var(--liability-teal); border-color: #cddfdc; }
+.liability-law-browser > header h2 { font-size: 1.25rem; }
+.liability-law-browser .liability-primary-rule { background: var(--card); border-left: 4px solid #409b90; }
+.liability-negligence-kind { color: #205e58; }
+.liability-law-browser #liability-traffic-results article { background: var(--card); border-left: 3px solid #7892bd; }
+.liability-law-browser #liability-traffic-results article h4 { font-size: 1rem; }
+.liability-law-browser .liability-record-cautions { background: color-mix(in srgb, var(--background) 85%, transparent); }
+.liability-content > section[aria-labelledby="liability-intake-title"] > header { background: var(--liability-violet); }
+.liability-content > section[aria-labelledby="liability-result-title"] { border-top: 3px solid #869cbe; background: var(--liability-blue); }
+.liability-optional-import { padding: .25rem 0; }
+.liability-content .liability-safeguards { background: var(--muted); }
+.liability-content input, .liability-content select, .liability-content textarea { max-width: 100%; }
+.liability-content :is(h2,h3,h4,h5) { text-wrap: balance; }
+.dark .liability-content { --liability-teal: #162c2a; --liability-blue: #1d2638; --liability-violet: #28243a; }
+.dark .liability-content .liability-negligence-kind { color: #a8dfd4; }
+.dark .liability-law-browser { border-color: #3d5c57; }
+.high-contrast .liability-content { --liability-teal: var(--card); --liability-blue: var(--card); --liability-violet: var(--card); }
+.high-contrast .liability-content .liability-negligence-kind { color: var(--foreground); }
+.high-contrast .liability-content :is(.liability-law-browser,.liability-primary-rule,.liability-record-cautions) { border-color: var(--foreground); }
+@media (max-width: 639px) {
+  .liability-content > nav { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); padding: .5rem; gap: .5rem; }
+  .liability-content > nav a { padding: .5rem; font-size: .8125rem; line-height: 1.3; }
+  .liability-negligence-kind { font-size: 1.125rem; }
+  .liability-content button { white-space: normal; height: auto; min-height: 2.75rem; }
+}

@@ -26,7 +26,7 @@ describe("Klutch policy documents source integration", () => {
     expect(app).toContain('<Route path="/kb/klutch-policy-documents" component={KlutchPolicyDocuments} />');
     expect(app).toContain('<Route path="/reference-hub" component={ResourceIndex} />');
     expect(hub).toContain('referenceResources({');
-    expect(hub).toContain('href={item.href}');
+    expect(hub).toContain('href={match?.href ?? item.href}');
     expect(hub).toContain('aria-label="Document workspace location"');
     expect(hub).toContain('href="/doc-generator"');
     expect(hub).not.toContain('href="/kb/klutch-policy-documents"');

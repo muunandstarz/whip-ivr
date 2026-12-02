@@ -124,10 +124,11 @@ function SourceReferences({
   const ids = Array.from(new Set(sourceIds));
   return (
     <section
-      className="space-y-3 border-t border-border pt-4"
+      className="liability-source-details space-y-3 border-t border-border pt-4"
       aria-label="Supporting sources"
     >
-      <h4 className="text-sm font-semibold">Sources in this record</h4>
+      <details>
+      <summary className="cursor-pointer py-2 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Sources in this record ({ids.length}) · open authority &amp; excerpts</summary>
       {!ids.length && (
         <p className="text-sm">
           No supporting source is supplied for this entry. Verify authority
@@ -200,6 +201,7 @@ function SourceReferences({
           );
         })}
       </ul>
+      </details>
     </section>
   );
 }
@@ -415,7 +417,7 @@ export default function LiabilityLawReference({
   onStateChange,
 }: LiabilityLawReferenceProps) {
   const [mode, setMode] = useState<ReferenceMode>(initialMode);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(() => typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("q") || "");
   const [scenario, setScenario] = useState<ScenarioFilter>("all");
   const searchRef = useRef<HTMLInputElement>(null);
   const stateCode = state.trim().toUpperCase();
@@ -449,7 +451,10 @@ export default function LiabilityLawReference({
       window.removeEventListener("popstate", onPopState);
     };
   }, []);
+  const priorState = useRef(stateCode);
   useEffect(() => {
+    if (priorState.current === stateCode) return;
+    priorState.current = stateCode;
     setQuery("");
     setScenario("all");
   }, [stateCode]);
@@ -481,7 +486,7 @@ export default function LiabilityLawReference({
   return (
     <section
       aria-labelledby="liability-law-reference-title"
-      className="min-w-0 space-y-5 rounded-xl border border-border bg-card p-4 text-card-foreground [overflow-wrap:anywhere] sm:p-5"
+      className="liability-law-browser min-w-0 space-y-4 rounded-xl border border-border bg-card p-4 text-card-foreground [overflow-wrap:anywhere] sm:p-5"
     >
       <header className="space-y-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -501,8 +506,7 @@ export default function LiabilityLawReference({
           </span>
         </div>
         <p className="text-sm leading-6">
-          Existing coverage: MD, VA, FL, GA, IL, MA, PA, TX, NC and NJ only.
-          Coverage does not mean every issue is verified or complete.
+          Select the loss state, then browse its negligence rules or search traffic laws by topic. No scene, claim form or AI run is required.
         </p>
         <div className="max-w-md">
           <label
@@ -541,6 +545,13 @@ export default function LiabilityLawReference({
         </div>
       </header>
 
+      {negligenceAvailable && mode === "traffic" && <aside className="liability-primary-rule rounded-lg border border-border p-3" aria-label={`${jurisdiction.name} negligence framework summary`}>
+        <p className="text-xs font-medium">{jurisdiction.name} · selected negligence framework</p>
+        <p className="liability-negligence-kind mt-1 text-lg font-semibold">{NEGLIGENCE_KIND_LABELS[jurisdiction.negligence.kind] || jurisdiction.negligence.kind}</p>
+        <p className="mt-1 text-sm leading-6">{jurisdiction.negligence.thresholdSummary}</p>
+        <Button type="button" variant="link" className="mt-1 h-auto whitespace-normal px-0 text-sm" onClick={() => setMode("negligence")}>View full negligence rule, dates &amp; exceptions</Button>
+      </aside>}
+
       <div
         role="group"
         aria-label="Law reference view"
@@ -568,52 +579,7 @@ export default function LiabilityLawReference({
         </Button>
       </div>
 
-      {jurisdiction && (
-        <div className="space-y-3 border-b border-border pb-4">
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            <strong>
-              {jurisdiction.name} ({jurisdiction.state})
-            </strong>
-            <span
-              className={`rounded-md border border-border px-2 py-1 font-medium ${jurisdiction.status === "verified" ? "bg-muted text-foreground" : "border-2 border-dashed bg-background text-foreground"}`}
-            >
-              Record status: {RECORD_STATUS[jurisdiction.status]}
-            </span>
-            <span>
-              Record checked: <CheckedDate value={jurisdiction.checkedAt} />
-            </span>
-          </div>
-          <p className="text-sm leading-6">{SNAPSHOT_NOTE}</p>
-          {jurisdiction.status === "partial" && (
-            <p className="text-sm font-medium leading-6">
-              This record has partial coverage. A verified negligence rule or
-              traffic entry does not verify the whole record or resolve missing
-              authority. Each entry's status is separate from these record-level
-              gaps.
-            </p>
-          )}
-          {jurisdiction.gaps.length > 0 && (
-            <section
-              className="text-sm leading-6"
-              aria-label="Known reference gaps"
-            >
-              <h3 className="mb-1 font-semibold">
-                Known gaps — review before relying
-              </h3>
-              <ReferenceList items={jurisdiction.gaps} empty="" />
-            </section>
-          )}
-          {jurisdiction.cautions.length > 0 && (
-            <section
-              className="text-sm leading-6"
-              aria-label="Reference cautions"
-            >
-              <h3 className="mb-1 font-semibold">Cautions</h3>
-              <ReferenceList items={jurisdiction.cautions} empty="" />
-            </section>
-          )}
-        </div>
-      )}
+
 
       {!available && (
         <p
@@ -643,13 +609,14 @@ export default function LiabilityLawReference({
         )}
         {negligenceAvailable && (
           <article
-            className="space-y-4 rounded-lg border border-border p-4 text-sm leading-6"
+            className="liability-primary-rule space-y-4 rounded-lg border border-border p-4 text-sm leading-6"
             aria-label={`${jurisdiction.name} negligence reference`}
           >
-            <p className="font-medium">
-              Negligence status: {negligenceStatus(jurisdiction)}
-            </p>
-            <p className="whitespace-pre-wrap font-semibold">
+            <div className="flex flex-wrap gap-2 text-xs">
+              <span className="rounded-md border border-border bg-accent px-2 py-1 text-accent-foreground">{jurisdiction.name} · Negligence status: {negligenceStatus(jurisdiction)}</span>
+              <span className="rounded-md border border-border px-2 py-1">{RECORD_STATUS[jurisdiction.status]} · checked <CheckedDate value={jurisdiction.checkedAt} /></span>
+            </div>
+            <p className="liability-negligence-kind whitespace-pre-wrap text-xl font-semibold leading-7">
               {NEGLIGENCE_KIND_LABELS[jurisdiction.negligence.kind] || jurisdiction.negligence.kind || "Rule type not supplied"}
             </p>
             <dl className="grid gap-3 sm:grid-cols-2">
@@ -687,6 +654,7 @@ export default function LiabilityLawReference({
                 empty="No exceptions supplied in this record. Do not assume none apply."
               />
             </section>
+            <p className="text-xs font-medium">Selected-reference snapshot; reference only, not a determination. Review the dates and exceptions above before applying.</p>
             <SourceReferences
               jurisdiction={jurisdiction}
               sourceIds={jurisdiction.negligence.sourceIds}
@@ -836,6 +804,57 @@ export default function LiabilityLawReference({
           </>
         )}
       </section>
+
+      {jurisdiction && (
+        <details className="liability-record-cautions space-y-3 rounded-lg border border-border p-3">
+          <summary className="cursor-pointer font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Record dates, known gaps &amp; cautions</summary>
+          <div className="mt-3 space-y-3">
+          <p className="text-sm">Coverage does not mean every issue is verified or complete.</p>
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <strong>
+              {jurisdiction.name} ({jurisdiction.state})
+            </strong>
+            <span
+              className={`rounded-md border border-border px-2 py-1 font-medium ${jurisdiction.status === "verified" ? "bg-muted text-foreground" : "border-2 border-dashed bg-background text-foreground"}`}
+            >
+              Record status: {RECORD_STATUS[jurisdiction.status]}
+            </span>
+            <span>
+              Record checked: <CheckedDate value={jurisdiction.checkedAt} />
+            </span>
+          </div>
+          <p className="text-sm leading-6">{SNAPSHOT_NOTE}</p>
+          {jurisdiction.status === "partial" && (
+            <p className="text-sm font-medium leading-6">
+              This record has partial coverage. A verified negligence rule or
+              traffic entry does not verify the whole record or resolve missing
+              authority. Each entry's status is separate from these record-level
+              gaps.
+            </p>
+          )}
+          {jurisdiction.gaps.length > 0 && (
+            <section
+              className="text-sm leading-6"
+              aria-label="Known reference gaps"
+            >
+              <h3 className="mb-1 font-semibold">
+                Known gaps — review before relying
+              </h3>
+              <ReferenceList items={jurisdiction.gaps} empty="" />
+            </section>
+          )}
+          {jurisdiction.cautions.length > 0 && (
+            <section
+              className="text-sm leading-6"
+              aria-label="Reference cautions"
+            >
+              <h3 className="mb-1 font-semibold">Cautions</h3>
+              <ReferenceList items={jurisdiction.cautions} empty="" />
+            </section>
+          )}
+          </div>
+        </details>
+      )}
 
       <p role="note" className="border-t border-border pt-4 text-sm leading-6">
         <strong>Case-specific review:</strong> {APPLICATION_NOTE} This reference
