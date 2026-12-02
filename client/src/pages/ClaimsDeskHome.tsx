@@ -12,9 +12,10 @@ import { CLAIMS_PULSE_URL, softphoneStatus } from '@shared/claimsDeskNavigation'
 import type { ClaimsDeskCard, ClaimsDeskCardKey, ClaimsDeskSnapshotInput } from '@shared/claimsDeskMetrics';
 import '../claimsDesk.css';
 
-// Only confirmed external destinations belong here; never invent artifact hashes.
-export const CLAIMS_QUALITY_URL: string | null = null;
-export const CLAIMS_REPORTS_URL: string | null = null;
+// The owner supplied the main Pulse URL for both buttons on December 1, 2026.
+// Open that exact destination; do not invent section-specific artifact hashes.
+export const CLAIMS_QUALITY_URL: string = CLAIMS_PULSE_URL;
+export const CLAIMS_REPORTS_URL: string = CLAIMS_PULSE_URL;
 const CARD_KEYS: ClaimsDeskCardKey[] = ['answered', 'voicemails', 'overdue', 'no_note'];
 const cardTitles = { answered: 'Inbound answered', voicemails: 'Voicemails to return', overdue: 'Callbacks past 4 hr', no_note: 'Calls with no claim note' };
 const icons = { answered: Phone, voicemails: Inbox, overdue: CircleAlert, no_note: FileText };

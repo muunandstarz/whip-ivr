@@ -7,6 +7,12 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-claims-desk-pulse-links-20261201', publishedAt: Date.parse('2026-12-02T01:56:30Z'), source: 'release',
+    title: 'Claims Quality and Reports open Claims Pulse',
+    message: 'The Home header’s Claims Quality and Reports buttons now open the shared Claims Pulse page in a new tab. Use that page’s navigation to choose quality results or reports.',
+    actionLabel: 'Open Claims Desk', actionHref: '/my-dashboard',
+  },
+  {
     id: 'release-claims-desk-home-20261201', publishedAt: Date.parse('2026-12-02T01:19:30Z'), source: 'release',
     title: 'Claims Desk brings your tools and callback priorities together',
     message: 'Your new Home opens the records behind its call and callback counts. Intake Records now includes By handler and Callback history. Existing documents and operational workflows are unchanged; team announcements are on the right.',

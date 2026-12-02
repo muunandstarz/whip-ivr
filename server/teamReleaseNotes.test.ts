@@ -31,7 +31,7 @@ describe('team-facing published release catalogue', () => {
     expect(feed.items).toHaveLength(TEAM_RELEASE_NOTES.length);
     const text = feed.items.map(note => `${note.title} ${note.message}`).join('\n');
     expect(text).not.toMatch(/checkpoint|pnpm|vitest|typescript|DATABASE_URL|api.key|oauth|Gmail.*connected|sms.*live|migration|real data writes|Mailgun/i);
-    expect(feed.latest?.id).toBe('release-claims-desk-home-20261201');
+    expect(feed.latest?.id).toBe('release-claims-desk-pulse-links-20261201');
   });
   it('retires the month recap by time instead of changing previously published notes', () => {
     expect(buildTeamUpdates(TEAM_RELEASE_NOTES, [], new Date('2027-02-01T00:00:00Z')).items).toEqual([]);

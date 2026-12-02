@@ -154,14 +154,19 @@ describe('Claims Desk home actual rendered integration', () => {
     expect(deriveClaimsDeskSnapshot(fixture, recordsInput(), now, all).records.total).toBe(Number(buttons[1].textContent));
     expect(notes.textContent).not.toContain('Linked voicemail intakes:'); expect(notes.textContent).not.toContain('unmatched call history:');
   });
-  it('training progress links to Training and unknown quality/report URLs remain disabled', async () => {
+  it('training progress links to Training and all Claims Desk header links open the approved destination', async () => {
     await render();
     const training = Array.from(container.querySelectorAll<HTMLAnchorElement>('a')).find(a => a.textContent === '2 of 3 complete')!;
     expect(training.getAttribute('href')).toBe('/training');
-    expect(CLAIMS_QUALITY_URL).toBeNull(); expect(CLAIMS_REPORTS_URL).toBeNull();
-    expect(button('Claims Quality').disabled).toBe(true); expect(button('Reports').disabled).toBe(true);
-    const pulse = Array.from(container.querySelectorAll<HTMLAnchorElement>('a')).find(a => a.textContent?.includes('Claims Pulse'))!;
-    expect(pulse.target).toBe('_blank'); expect(pulse.rel).toBe('noopener noreferrer');
+    const approvedUrl = 'https://claude.ai/artifact/D4cSrZQwaMKCtiooyq8EQg';
+    expect(CLAIMS_QUALITY_URL).toBe(approvedUrl); expect(CLAIMS_REPORTS_URL).toBe(approvedUrl);
+    const headerLinks = Array.from(container.querySelectorAll<HTMLAnchorElement>('.cd-pulse-actions a'));
+    expect(headerLinks.map(a => a.textContent?.replace(/\s+/g, ' ').trim())).toEqual(['Claims Pulse', 'Claims Quality', 'Reports']);
+    for (const link of headerLinks) {
+      expect(link.href).toBe(approvedUrl);
+      expect(link.target).toBe('_blank');
+      expect(link.rel).toBe('noopener noreferrer');
+    }
     mocks.trainingError = new Error('offline'); await render(); expect(container.textContent).toContain('Progress unavailable'); expect(container.textContent).not.toContain('2 of 3 complete');
   });
   it('renders handler rate explicitly unavailable, not "No inbound calls" or attribution-derived 100%', async () => {
