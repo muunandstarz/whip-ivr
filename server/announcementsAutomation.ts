@@ -49,6 +49,19 @@ export type UpcomingBirthday = {
   dateLabel: string;
 };
 
+/** Leap-year validation permits Feb 29, but never impossible civil dates. */
+export function isValidBirthdayMonthDay(month: unknown, day: unknown): boolean {
+  if (typeof month !== 'number' || typeof day !== 'number' || !Number.isInteger(month) || !Number.isInteger(day)) return false;
+  if (month < 1 || month > 12 || day < 1) return false;
+  return day <= new Date(Date.UTC(2000, month, 0)).getUTCDate();
+}
+
+export function isBirthdayToday(preference: Omit<BirthdayPreference, 'name'> | undefined, now: Date): boolean {
+  if (!preference?.isOptedIn || !isValidBirthdayMonthDay(preference.birthMonth, preference.birthDay)) return false;
+  const today = dateParts(now);
+  return preference.birthMonth === today.month && preference.birthDay === today.day;
+}
+
 export function summarizeBirthdays(preferences: BirthdayPreference[], now: Date) {
   const today = dateParts(now);
   const todayBirthdays: string[] = [];
@@ -56,14 +69,19 @@ export function summarizeBirthdays(preferences: BirthdayPreference[], now: Date)
   const localToday = Date.UTC(today.year, today.month - 1, today.day);
 
   for (const preference of preferences) {
-    if (!preference.isOptedIn || !preference.name || !preference.birthMonth || !preference.birthDay) continue;
+    if (!preference.isOptedIn || !preference.name?.trim() || !isValidBirthdayMonthDay(preference.birthMonth, preference.birthDay)) continue;
     if (preference.birthMonth === today.month && preference.birthDay === today.day) {
       todayBirthdays.push(preference.name);
       continue;
     }
 
-    let nextBirthday = Date.UTC(today.year, preference.birthMonth - 1, preference.birthDay);
-    if (nextBirthday < localToday) nextBirthday = Date.UTC(today.year + 1, preference.birthMonth - 1, preference.birthDay);
+    // Search actual civil birthdays, skipping non-leap years for February 29.
+    let nextBirthday = Number.POSITIVE_INFINITY;
+    for (let year = today.year; year <= today.year + 8; year++) {
+      const candidate = new Date(Date.UTC(year, preference.birthMonth! - 1, preference.birthDay!));
+      if (candidate.getUTCMonth() + 1 !== preference.birthMonth || candidate.getUTCDate() !== preference.birthDay) continue;
+      if (candidate.getTime() >= localToday) { nextBirthday = candidate.getTime(); break; }
+    }
     const daysAway = Math.round((nextBirthday - localToday) / 86_400_000);
     if (daysAway >= 1 && daysAway <= 7) {
       upcoming.push({

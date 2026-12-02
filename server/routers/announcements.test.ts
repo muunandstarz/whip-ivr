@@ -109,12 +109,12 @@ describe('dashboard announcements', () => {
     const adminPreview = appRouter.createCaller(context('admin', previewHandlerId));
     const dashboard = await adminPreview.announcements.getDashboardMessage({ previewHandlerId });
     const preference = await adminPreview.announcements.getBirthdayPreference({ previewHandlerId });
-    expect(dashboard.viewer).toEqual({ name: 'Announcement Preview Handler', isHandlerPreview: true });
+    expect(dashboard.viewer).toMatchObject({ name: 'Announcement Preview Handler', isHandlerPreview: true, isBirthday: expect.any(Boolean) });
     expect(preference.viewer).toEqual({ name: 'Announcement Preview Handler', isHandlerPreview: true });
     expect(preference.preference).toMatchObject({ isOptedIn: true, birthMonth: 9, birthDay: 22 });
   });
 
-  it('merges the same safe release catalogue and a 20-day announcement for all dashboard viewers', async () => {
+  it('shares safe catalog releases but excludes ordinary 20-day announcements for all viewers', async () => {
     await conn.execute('UPDATE dashboard_announcements SET starts_at=?, ends_at=? WHERE id=?', [
       new Date(Date.now() - 20 * 24 * 60 * 60 * 1000),
       new Date(Date.now() - 18 * 24 * 60 * 60 * 1000), weeklyAnnouncementId,
@@ -124,19 +124,20 @@ describe('dashboard announcements', () => {
     const preview = await appRouter.createCaller(context('admin', previewHandlerId)).announcements.getDashboardMessage({ previewHandlerId });
     expect(handler.teamUpdates).toEqual(admin.teamUpdates);
     expect(preview.teamUpdates).toEqual(admin.teamUpdates);
-    expect(handler.teamUpdates.windowDays).toBe(30);
+    expect(handler.teamUpdates.windowDays).toBe(7);
+    expect(handler.teamUpdates.majorWindowDays).toBe(30);
     expect(handler.teamUpdates.items).toEqual(expect.arrayContaining([
-      expect.objectContaining({ id: `announcement:${weeklyAnnouncementId}`, title: 'Weekly recap test', source: 'announcement' }),
       expect.objectContaining({ id: 'release-metrocars-fields-20261201', actionHref: '/kb/metrocars-coi', source: 'release' }),
     ]));
+    expect(handler.teamUpdates.items.some(item => item.id === `announcement:${weeklyAnnouncementId}`)).toBe(false);
     expect(handler.weeklyUpdates.some(item => item.id === weeklyAnnouncementId)).toBe(false);
     expect(handler.teamUpdates.latest?.id).not.toBe(`announcement:${weeklyAnnouncementId}`);
     for (const item of handler.teamUpdates.items) {
-      expect(Object.keys(item).sort()).toEqual(['actionHref', 'actionLabel', 'id', 'message', 'publishedAt', 'source', 'title'].sort());
+      expect(Object.keys(item).sort()).toEqual(['actionHref', 'actionLabel', 'id', 'message', 'publishedAt', 'source', 'title', ...(item.importance ? ['importance'] : [])].sort());
     }
   });
 
-  it('removes an explicitly archived manual update from the monthly recap', async () => {
+  it('removes an explicitly archived manual update from the weekly recap', async () => {
     await appRouter.createCaller(context('admin')).announcements.archive({ id: weeklyAnnouncementId });
     const dashboard = await appRouter.createCaller(context('user')).announcements.getDashboardMessage();
     expect(dashboard.teamUpdates.items.some(item => item.id === `announcement:${weeklyAnnouncementId}`)).toBe(false);

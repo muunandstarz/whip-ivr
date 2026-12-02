@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest';
+import { COMPANY_HOLIDAYS_2026, companyDateKey, companyHolidaySummary, newHireWelcomes } from '../shared/companyCalendar';
+import { TIME_OFF_CALENDAR_ID, TIME_OFF_CALENDAR_URL, unavailableTimeOffCalendar } from '../shared/timeOffCalendar';
+
+describe('confirmed company calendar', () => {
+  it('contains only the eight supplied holidays and three early closures, never inferred federal dates', () => {
+    expect(COMPANY_HOLIDAYS_2026.filter(item => item.kind === 'holiday').map(item => item.date)).toEqual([
+      '2026-01-01', '2026-05-25', '2026-06-19', '2026-07-03', '2026-09-07', '2026-11-26', '2026-12-24', '2026-12-25',
+    ]);
+    expect(COMPANY_HOLIDAYS_2026.filter(item => item.kind === 'early_closure').map(item => item.date)).toEqual(['2026-07-02', '2026-11-25', '2026-12-31']);
+    for (const item of COMPANY_HOLIDAYS_2026) expect(Object.keys(item).sort()).toEqual(['date', 'kind', 'name']);
+  });
+  it('uses Eastern dates and includes today and day 14, but excludes past and day 15', () => {
+    expect(companyDateKey(new Date('2026-12-25T02:00:00Z'))).toBe('2026-12-24');
+    expect(companyHolidaySummary(new Date('2026-12-10T17:00:00Z')).upcoming.map(item => item.date)).toEqual(['2026-12-24']);
+    expect(companyHolidaySummary(new Date('2026-12-24T17:00:00Z')).upcoming.map(item => item.date)).toEqual(['2026-12-24', '2026-12-25', '2026-12-31']);
+    expect(companyHolidaySummary(new Date('2026-12-26T17:00:00Z')).upcoming.map(item => item.date)).toEqual(['2026-12-31']);
+  });
+  it('never rolls the confirmed 2026 schedule forward to 2027 or invents early-closure hours', () => {
+    const summary = companyHolidaySummary(new Date('2026-12-31T17:00:00Z'));
+    expect(summary.upcoming.map(item => item.date)).toEqual(['2026-12-31']);
+    expect(summary.earlyClosureNote).toContain('not been supplied');
+    expect(summary.sourceNote).toContain('No 2027');
+    expect(companyHolidaySummary(new Date('2027-01-01T17:00:00Z')).upcoming).toEqual([]);
+  });
+});
+
+describe('confirmed new hires', () => {
+  it('shows upcoming then exactly the first seven civil days of welcome, with no account identity or invented birthday', () => {
+    const upcoming = newHireWelcomes(new Date('2026-12-02T17:00:00Z'));
+    expect(upcoming).toEqual([
+      { name: 'Tanasia Brown', role: 'Injury Specialist', startDate: '2026-12-07', phase: 'upcoming' },
+      { name: 'Monique Scott', role: 'Sr PD/Appraisal Specialist', startDate: '2026-12-07', phase: 'upcoming' },
+    ]);
+    for (const date of ['2026-12-07', '2026-12-13']) expect(newHireWelcomes(new Date(`${date}T17:00:00Z`)).map(item => item.phase)).toEqual(['first_week', 'first_week']);
+    expect(newHireWelcomes(new Date('2026-12-14T17:00:00Z'))).toEqual([]);
+    expect(newHireWelcomes(new Date('2026-11-22T17:00:00Z'))).toEqual([]);
+    for (const item of upcoming) expect(Object.keys(item).sort()).toEqual(['name', 'phase', 'role', 'startDate']);
+  });
+});
+
+describe('unavailable read-only time-off calendar', () => {
+  it('links only the exact provided calendar and does not claim an empty schedule or expose private event data', () => {
+    const response = unavailableTimeOffCalendar();
+    expect(response.status).toBe('unavailable');
+    expect(response.calendarUrl).toBe(TIME_OFF_CALENDAR_URL);
+    expect(Buffer.from(new URL(response.calendarUrl).searchParams.get('cid')!, 'base64').toString()).toBe(TIME_OFF_CALENDAR_ID);
+    expect(response.message).toContain('does not mean nobody is away');
+    expect(Object.keys(response).sort()).toEqual(['calendarUrl', 'message', 'privacyNote', 'status']);
+    expect(JSON.stringify(response)).not.toMatch(/BEGIN:VEVENT|SUMMARY:|DESCRIPTION:|icsUrl|access_token|secret-/);
+  });
+});

@@ -16,7 +16,8 @@ import { getHandlerExtension } from "@shared/handlerExtensions";
 import { renderPipPaymentLetter } from "@/lib/pipPaymentLetter";
 import { renderPipEor, renderPipLog } from "@/lib/pipReviewDocuments";
 import { type PipCorrespondence, type PipDocumentInput } from "@/lib/pipDocumentModel";
-import PipMedicalAdvicePanel from "@/components/PipMedicalAdvicePanel";
+import { type MedicalEvidencePacket, type MedicalSourceCitation } from "@shared/medicalEvidence";
+import PipMedicalAdvicePanel, { type MedicalAdviceResult, type PipEditableEvidence } from "@/components/PipMedicalAdvicePanel";
 import { createMedicalRequestGate, mergePipUploadQueue, MEDICAL_UPLOAD_MAX_BYTES, PIP_UPLOAD_MAX_FILES } from "@/lib/medicalReviewWorkflow";
 import {
   defaultPipLimit, money, PIP_STATE_CONFIG, reviewPipBills,
@@ -26,7 +27,7 @@ import {
 type PdfKind = "payment" | "exhaustion" | "provider-eor" | "internal-eor" | "pip-log";
 type PdfPreview = { title: string; filename: string; url: string };
 
-type Props = { addLetterhead: (doc: jsPDF) => number; addFooter: (doc: jsPDF) => void };
+type Props = { onAdviceChange?: (advice: MedicalAdviceResult | null) => void; onEvidenceInvalidated?: () => void; advisoryOnly?: boolean; addLetterhead: (doc: jsPDF) => number; addFooter: (doc: jsPDF) => void };
 
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const safeName = (value: string) => value.replace(/[^a-z0-9]+/gi, "_").replace(/^_|_$/g, "") || "PIP";
@@ -40,12 +41,13 @@ function PdfOutput({ value, emptyText }: { value?: PdfPreview; emptyText: string
   return <div className="space-y-2"><div className="flex flex-wrap items-center justify-between gap-2"><span className="min-w-0 break-words text-sm font-medium">{value.title}</span><div className="flex shrink-0 gap-3 text-xs"><a href={value.url} target="_blank" rel="noreferrer" className="underline underline-offset-2">Open</a><a href={value.url} download={value.filename} className="underline underline-offset-2">Download</a></div></div><iframe key={value.url} title={value.title} src={value.url} className="h-[360px] w-full rounded border border-border bg-background sm:h-[520px]" /></div>;
 }
 
-export default function PipBillReviewWorkflow({ addLetterhead, addFooter }: Props) {
+export default function PipBillReviewWorkflow({ addLetterhead, addFooter, advisoryOnly = false, onEvidenceInvalidated, onAdviceChange }: Props) {
   const { user } = useAuth();
   const { impersonating } = useImpersonation();
   const { data: handlers } = trpc.handlers.list.useQuery();
   const fileInput = useRef<HTMLInputElement>(null);
   const [state, setState] = useState<PipState>("PA");
+  const [biJurisdiction, setBiJurisdiction] = useState("MD");
   const [claimNumber, setClaimNumber] = useState("");
   const [memberName, setMemberName] = useState("");
   const [dateOfLoss, setDateOfLoss] = useState("");
@@ -57,6 +59,11 @@ export default function PipBillReviewWorkflow({ addLetterhead, addFooter }: Prop
   const [files, setFiles] = useState<File[]>([]);
   const [extracting, setExtracting] = useState(false);
   const [extractionMessage, setExtractionMessage] = useState("");
+  const [intakeExclusions, setIntakeExclusions] = useState<string[]>([]);
+  const [demandEvidence, setDemandEvidence] = useState<MedicalEvidencePacket | undefined>();
+  const [extractedEvidence, setExtractedEvidence] = useState<Record<string, PipEditableEvidence>>({});
+  const [sourceRevision, setSourceRevision] = useState(0);
+  const invalidateSources = () => { onEvidenceInvalidated?.(); setDemandEvidence(undefined); setExtractedEvidence({}); setSourceRevision(value => value + 1); };
   const [lines, setLines] = useState<PipBillLine[]>([blankLine()]);
   const [result, setResult] = useState<PipReviewResult | null>(null);
   const [previews, setPreviews] = useState<Partial<Record<PdfKind, PdfPreview>>>({});
@@ -73,6 +80,8 @@ export default function PipBillReviewWorkflow({ addLetterhead, addFooter }: Prop
   const [outputError, setOutputError] = useState("");
   const filesRef = useRef(files);
   filesRef.current = files;
+
+  useEffect(() => { invalidateSources(); }, [claimNumber, memberName]);
 
   const config = PIP_STATE_CONFIG[state];
   const effectiveHandler = useMemo(() => {
@@ -96,7 +105,7 @@ export default function PipBillReviewWorkflow({ addLetterhead, addFooter }: Prop
     setOutputError("");
   };
   const invalidateReview = () => { setResult(null); setCorrespondence(current => ({ ...current, issued: false, issuedDate: "" })); clearPreviews(); };
-  useEffect(() => { invalidateReview(); }, [state, locality, pipLimit, pipUsed, dateOfLoss, emcStatus, cobStatus, claimNumber, memberName, effectiveHandler.name, effectiveHandler.email]);
+  useEffect(() => { invalidateReview(); onEvidenceInvalidated?.(); }, [state, locality, pipLimit, pipUsed, dateOfLoss, emcStatus, cobStatus, claimNumber, memberName, effectiveHandler.name, effectiveHandler.email]);
   useEffect(() => () => {
     extractionGate.current.invalidate();
     intakeGate.current.invalidate();
@@ -105,13 +114,16 @@ export default function PipBillReviewWorkflow({ addLetterhead, addFooter }: Prop
   }, []);
 
   useEffect(() => {
+    extractionGate.current.invalidate(); intakeGate.current.invalidate();
+    setExtracting(false); setAccepting(false); invalidateSources();
+    setFiles([]); filesRef.current = []; setLines([blankLine()]);
     const extension = getHandlerExtension(effectiveHandler.name);
     setCorrespondence(current => ({ ...current, handlerName: effectiveHandler.name, handlerTitle: effectiveHandler.title, handlerEmail: effectiveHandler.email, handlerPhone: `(855) 906-5949${extension ? ` ext. ${extension}` : ""}`, issued: false, issuedDate: "" }));
   }, [effectiveHandler.name, effectiveHandler.email]);
   const updateCorrespondence = (patch: Partial<PipCorrespondence>) => { clearPreviews(); setCorrespondence(current => ({ ...current, ...patch, ...("payees" in patch || "paymentAddress" in patch ? { issued: false, issuedDate: "" } : {}) })); };
 
-  const updateLine = (id: string, patch: Partial<PipBillLine>) => { setLines((current) => current.map((line) => line.id === id ? { ...line, ...patch } : line)); invalidateReview(); };
-  const removeLine = (id: string) => { setLines((current) => current.length === 1 ? [blankLine()] : current.filter((line) => line.id !== id)); invalidateReview(); };
+  const updateLine = (id: string, patch: Partial<PipBillLine>) => { onEvidenceInvalidated?.(); setLines((current) => current.map((line) => line.id === id ? { ...line, ...patch } : line)); invalidateReview(); };
+  const removeLine = (id: string) => { onEvidenceInvalidated?.(); setLines((current) => current.length === 1 ? [blankLine()] : current.filter((line) => line.id !== id)); invalidateReview(); };
   const addLine = () => {
     setLines(current => {
       const prior = current[current.length - 1];
@@ -121,8 +133,8 @@ export default function PipBillReviewWorkflow({ addLetterhead, addFooter }: Prop
   };
   const clearPacket = () => {
     extractionGate.current.invalidate(); intakeGate.current.invalidate();
-    setExtracting(false); setAccepting(false); setFiles([]); filesRef.current = [];
-    setLines([blankLine()]); invalidateReview(); setExtractionMessage(""); setExtractionError(false);
+    setExtracting(false); setAccepting(false); setIntakeExclusions([]); setFiles([]); filesRef.current = [];
+    setLines([blankLine()]); invalidateSources(); invalidateReview(); setExtractionMessage(""); setExtractionError(false);
   };
 
   const acceptFiles = async (incoming: FileList | File[]) => {
@@ -140,7 +152,7 @@ export default function PipBillReviewWorkflow({ addLetterhead, addFooter }: Prop
           for (const entry of Object.values(zip.files)) {
             if (entry.dir || entry.name.startsWith("__MACOSX/") || entry.name.includes("/\.")) continue;
             const lower = entry.name.toLowerCase();
-            if (!/\.(pdf|png|jpe?g)$/.test(lower)) continue;
+            if (!/\.(pdf|png|jpe?g)$/.test(lower)) { notices.push(`${entry.name} was not processed: unsupported ZIP member type. Convert supporting documents to PDF/PNG/JPG.`); continue; }
             if (supported.length + filesRef.current.length >= PIP_UPLOAD_MAX_FILES) { notices.push("ZIP intake stopped at the existing six-file packet limit. Add remaining sources in a separate packet."); break; }
             const type = lower.endsWith(".pdf") ? "application/pdf" : lower.endsWith(".png") ? "image/png" : "image/jpeg";
             supported.push(new File([await entry.async("blob")], entry.name.split("/").pop() || "bill", { type }));
@@ -155,9 +167,11 @@ export default function PipBillReviewWorkflow({ addLetterhead, addFooter }: Prop
     filesRef.current = merged.files;
     setFiles(merged.files);
     const warnings = [...notices, ...merged.notices];
+    const exclusions = warnings.filter(warning=>!warning.includes("already queued"));
+    if (exclusions.length) setIntakeExclusions(current=>[...current,...exclusions]);
     setExtractionError(warnings.length > 0);
     setExtractionMessage(`${merged.added ? `Added ${merged.added} source file${merged.added === 1 ? "" : "s"}. Ready to extract. Files are analyzed in memory and are not saved to document storage.` : "No new supported files were added."} ${warnings.join(" ")}`.trim());
-    if (merged.added) invalidateReview();
+    if (merged.added) { invalidateSources(); invalidateReview(); }
     intakeGate.current.finish(token); setAccepting(false);
   };
 
@@ -166,22 +180,34 @@ export default function PipBillReviewWorkflow({ addLetterhead, addFooter }: Prop
     const token = extractionGate.current.begin();
     if (token === null) return;
     setExtracting(true);
-    setExtractionError(false); invalidateReview();
+    setExtractionError(false); invalidateSources(); invalidateReview();
     setExtractionMessage(`Reading ${files.length} source file${files.length === 1 ? "" : "s"}… No bill lines are confirmed until the response is reviewed.`);
     try {
       const body = new FormData();
-      body.append("state", state);
+      body.append("state", advisoryOnly ? biJurisdiction : state);
+      body.append("mode", advisoryOnly ? "BI" : "PIP");
       files.forEach((file) => body.append("files", file));
       const response = await fetch("/api/pip-bill-review/extract", { method: "POST", body });
       const payload = await response.json().catch(() => ({})) as {
-        lines?: Array<Partial<PipBillLine>>;
+        lines?: Array<Partial<PipBillLine> & { source?: MedicalSourceCitation; revenueCode?: string; issues?: string[] }>;
+        demandEvidence?: MedicalEvidencePacket;
         warning?: string;
         error?: string;
       };
       if (!extractionGate.current.current(token)) return;
       if (!response.ok) throw new Error(payload.error || "Could not extract bill lines from this upload.");
-      const extracted = (payload.lines ?? []).map((line, index) => ({
-        id: `extracted-${index}-${crypto.randomUUID()}`,
+      const packetEvidence = payload.demandEvidence && intakeExclusions.length ? {
+        ...payload.demandEvidence,
+        coverage: [...payload.demandEvidence.coverage, {fileId:`excluded-${crypto.randomUUID()}`,fileName:"Submitted intake exclusions",totalPages:null,status:"unsupported" as const,issues:intakeExclusions}],
+        issues: [...payload.demandEvidence.issues,...intakeExclusions,"Some submitted sources were excluded at intake; demand evidence is incomplete. Clear and replace the complete packet to resolve."],
+      } : payload.demandEvidence;
+      setDemandEvidence(packetEvidence);
+      const lineEvidence: Record<string, PipEditableEvidence> = {};
+      const extracted = (payload.lines ?? []).map((line, index) => {
+        const id = `extracted-${index}-${crypto.randomUUID()}`;
+        if (line.source) lineEvidence[id] = { source: `${line.source.fileName} · original page ${line.source.page}`, quote: line.source.quote, revenueCode: line.revenueCode || "", citation: line.source, issues: line.issues };
+        return ({
+        id,
         provider: line.provider || "",
         providerType: "medical" as PipProviderType,
         dos: line.dos || "",
@@ -192,16 +218,18 @@ export default function PipBillReviewWorkflow({ addLetterhead, addFooter }: Prop
         units: Number(line.units) || 1,
         billed: Number(line.billed) || 0,
         dxPointer: "",
-      }));
+      }); });
+      setExtractedEvidence(lineEvidence); setSourceRevision(value => value + 1);
       if (!extracted.length) {
         const message = payload.warning || "No billed service lines were found. Add or correct bill lines below.";
         setExtractionMessage(message);
+        setLines([blankLine()]);
         toast.warning(message);
         return;
       }
       setLines(extracted);
-      setResult(reviewPipBills({ state, locality, pipLimit: asNumber(pipLimit), pipUsed: asNumber(pipUsed), dateOfLoss, emcStatus, cobStatus, lines: extracted }));
-      const message = `Extracted ${extracted.length} bill line${extracted.length === 1 ? "" : "s"}; a provisional PIP review is ready below. Review and correct every line before creating documents.${payload.warning ? ` Source warning: ${payload.warning}` : ""}`;
+      if (!advisoryOnly) setResult(reviewPipBills({ state, locality, pipLimit: asNumber(pipLimit), pipUsed: asNumber(pipUsed), dateOfLoss, emcStatus, cobStatus, lines: extracted }));
+      const message = `Extracted ${extracted.length} bill line${extracted.length === 1 ? "" : "s"}; ${advisoryOnly ? "source evidence is ready for explicit Claude BI advice" : "a provisional PIP review is ready below"}. Review and correct every line before use.${intakeExclusions.length ? " Submitted source exclusions remain unresolved; evidence coverage is incomplete." : ""}${payload.warning ? ` Source warning: ${payload.warning}` : ""}`;
       setExtractionMessage(message);
       toast.success(message);
     } catch (error) {
@@ -270,16 +298,16 @@ export default function PipBillReviewWorkflow({ addLetterhead, addFooter }: Prop
   useEffect(() => { if (result?.lines.length) void buildPackage(); }, [result]);
   const canGenerateExhaustion = Boolean(result?.lines.length && result.pipRemaining <= 0.01);
 
-  return <div className="min-w-0 space-y-5 text-foreground" aria-label="PIP bill review workflow">
-    <div className="rounded-lg border border-border bg-card p-4 text-card-foreground"><div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-lg font-semibold text-foreground">PIP Bill Review</h2><p className="mt-1 text-sm text-muted-foreground">Five-step bill review, editable before calculation and document output.</p></div><div className="rounded border bg-muted/30 px-3 py-2 text-xs text-muted-foreground"><span className="font-semibold text-foreground">Prepared by:</span> {effectiveHandler.name}{effectiveHandler.email ? ` · ${effectiveHandler.email}` : ""}</div></div></div>
-    <section className="rounded-lg border border-border bg-card p-4 text-card-foreground"><fieldset disabled={extracting} className="min-w-0"><div className="mb-3 flex items-center gap-2"><span className="flex h-6 w-6 items-center justify-center rounded-full bg-foreground text-xs font-bold text-background">1</span><h3 className="font-semibold">Claim setup</h3></div><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><div><Label htmlFor="pip-state">State</Label><Select value={state} onValueChange={(value) => setState(value as PipState)}><SelectTrigger id="pip-state"><SelectValue /></SelectTrigger><SelectContent>{(["PA", "MD", "FL", "MA"] as PipState[]).map((value) => <SelectItem key={value} value={value}>{PIP_STATE_CONFIG[value].name}</SelectItem>)}</SelectContent></Select></div><div><Label htmlFor="pip-claim">Claim number</Label><Input id="pip-claim" value={claimNumber} onChange={(event) => setClaimNumber(event.target.value)} placeholder="XXX-1234-123456-123456" /></div><div><Label htmlFor="pip-member">Member name</Label><Input id="pip-member" value={memberName} onChange={(event) => setMemberName(event.target.value)} placeholder="Last, First" /></div><div><Label htmlFor="pip-dol">Date of loss</Label><Input id="pip-dol" type="date" value={dateOfLoss} onChange={(event) => setDateOfLoss(event.target.value)} /></div><div><Label htmlFor="pip-limit">PIP limit</Label><Input id="pip-limit" inputMode="decimal" value={pipLimit} onChange={(event) => setPipLimit(event.target.value)} /></div><div><Label htmlFor="pip-used">PIP used to date</Label><Input id="pip-used" inputMode="decimal" value={pipUsed} onChange={(event) => setPipUsed(event.target.value)} /></div><div><Label htmlFor="pip-locality">Locality</Label><Select value={locality} onValueChange={setLocality}><SelectTrigger id="pip-locality"><SelectValue /></SelectTrigger><SelectContent>{config.localities.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent></Select></div>{state === "FL" && <div><Label htmlFor="pip-emc">EMC determination</Label><Select value={emcStatus} onValueChange={(value) => setEmcStatus(value as typeof emcStatus)}><SelectTrigger id="pip-emc"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="yes">Yes — full $10,000 PIP</SelectItem><SelectItem value="no">No — $2,500 limit</SelectItem><SelectItem value="unknown">Unknown / pending</SelectItem></SelectContent></Select></div>}{state === "MA" && <div><Label htmlFor="pip-cob">Health-insurance coordination</Label><Select value={cobStatus} onValueChange={(value) => setCobStatus(value as typeof cobStatus)}><SelectTrigger id="pip-cob"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">No health insurance — full PIP</SelectItem><SelectItem value="primary">Health insurance primary above $2,000</SelectItem></SelectContent></Select></div>}</div><p className="mt-3 border-l-2 border-muted-foreground/40 pl-3 text-xs leading-relaxed text-muted-foreground"><span className="font-semibold text-foreground">{config.name} · {config.statute}.</span> {config.notice}</p></fieldset></section>
+  return <div className="min-w-0 space-y-5 text-foreground" aria-label={advisoryOnly ? "Medical demand BI evidence workflow" : "PIP bill review workflow"}>
+    <div className="rounded-lg border border-border bg-card p-4 text-card-foreground"><div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-lg font-semibold text-foreground">{advisoryOnly ? "Medical Demand · BI Evidence Review" : "PIP Bill Review"}</h2><p className="mt-1 text-sm text-muted-foreground">{advisoryOnly ? "Full demand, bills, injuries, prior history, mechanism and treatment. Claude-only advisory review; no PIP caps or unsupported settlement valuation." : "Five-step bill review, editable before calculation and document output."}</p></div><div className="rounded border bg-muted/30 px-3 py-2 text-xs text-muted-foreground"><span className="font-semibold text-foreground">Prepared by:</span> {effectiveHandler.name}{effectiveHandler.email ? ` · ${effectiveHandler.email}` : ""}</div></div></div>
+    <section className="rounded-lg border border-border bg-card p-4 text-card-foreground"><fieldset disabled={extracting} className="min-w-0"><div className="mb-3 flex items-center gap-2"><span className="flex h-6 w-6 items-center justify-center rounded-full bg-foreground text-xs font-bold text-background">1</span><h3 className="font-semibold">Claim setup</h3></div><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{advisoryOnly ? <div><Label htmlFor="bi-jurisdiction">BI jurisdiction (state / territory)</Label><Input id="bi-jurisdiction" maxLength={60} value={biJurisdiction} onChange={event => { setBiJurisdiction(event.target.value); invalidateSources(); }} /></div> : <div><Label htmlFor="pip-state">State</Label><Select value={state} onValueChange={(value) => setState(value as PipState)}><SelectTrigger id="pip-state"><SelectValue /></SelectTrigger><SelectContent>{(["PA", "MD", "FL", "MA"] as PipState[]).map((value) => <SelectItem key={value} value={value}>{PIP_STATE_CONFIG[value].name}</SelectItem>)}</SelectContent></Select></div>}<div><Label htmlFor="pip-claim">Claim number</Label><Input id="pip-claim" value={claimNumber} onChange={(event) => setClaimNumber(event.target.value)} placeholder="XXX-1234-123456-123456" /></div><div><Label htmlFor="pip-member">Member name</Label><Input id="pip-member" value={memberName} onChange={(event) => setMemberName(event.target.value)} placeholder="Last, First" /></div><div><Label htmlFor="pip-dol">Date of loss</Label><Input id="pip-dol" type="date" value={dateOfLoss} onChange={(event) => setDateOfLoss(event.target.value)} /></div>{!advisoryOnly && <><div><Label htmlFor="pip-limit">PIP limit</Label><Input id="pip-limit" inputMode="decimal" value={pipLimit} onChange={(event) => setPipLimit(event.target.value)} /></div><div><Label htmlFor="pip-used">PIP used to date</Label><Input id="pip-used" inputMode="decimal" value={pipUsed} onChange={(event) => setPipUsed(event.target.value)} /></div></>}{!advisoryOnly && <div><Label htmlFor="pip-locality">Locality</Label><Select value={locality} onValueChange={setLocality}><SelectTrigger id="pip-locality"><SelectValue /></SelectTrigger><SelectContent>{config.localities.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent></Select></div>}{!advisoryOnly && state === "FL" && <div><Label htmlFor="pip-emc">EMC determination</Label><Select value={emcStatus} onValueChange={(value) => setEmcStatus(value as typeof emcStatus)}><SelectTrigger id="pip-emc"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="yes">Yes — full $10,000 PIP</SelectItem><SelectItem value="no">No — $2,500 limit</SelectItem><SelectItem value="unknown">Unknown / pending</SelectItem></SelectContent></Select></div>}{!advisoryOnly && state === "MA" && <div><Label htmlFor="pip-cob">Health-insurance coordination</Label><Select value={cobStatus} onValueChange={(value) => setCobStatus(value as typeof cobStatus)}><SelectTrigger id="pip-cob"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">No health insurance — full PIP</SelectItem><SelectItem value="primary">Health insurance primary above $2,000</SelectItem></SelectContent></Select></div>}</div>{!advisoryOnly && <p className="mt-3 border-l-2 border-muted-foreground/40 pl-3 text-xs leading-relaxed text-muted-foreground"><span className="font-semibold text-foreground">{config.name} · {config.statute}.</span> {config.notice}</p>}</fieldset></section>
     <section className="rounded-lg border border-border bg-card p-4 text-card-foreground" aria-busy={extracting || accepting}>
-      <h3 className="mb-3 font-semibold">2. Upload bills</h3>
+      <h3 className="mb-3 font-semibold">2. Upload the full demand, bills and medical records</h3>
       <input ref={fileInput} aria-label="PIP bill source files" className="hidden" type="file" accept=".pdf,.png,.jpg,.jpeg,.zip" multiple disabled={extracting || accepting} onChange={event => { if (event.target.files) void acceptFiles(event.target.files); event.target.value = ""; }} />
       <button type="button" disabled={extracting || accepting} onClick={() => fileInput.current?.click()} onDrop={event => { event.preventDefault(); void acceptFiles(event.dataTransfer.files); }} onDragOver={event => event.preventDefault()} className="w-full rounded-lg border border-dashed border-border bg-muted px-4 py-5 text-center text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60">
-        <Upload className="mx-auto h-5 w-5" aria-hidden="true" /><span className="mt-2 block text-sm font-semibold text-foreground">{accepting ? "Reading archive…" : "Choose or drop PIP bills"}</span><span className="mt-1 block text-sm">PDF, PNG, JPG, ZIP · Up to six source files · 50 MB per file</span><span className="mt-2 block text-sm">PDF text extraction is limited to the first 12 pages; scan fallback to the first 8. Split long packets and verify all bill lines manually.</span>
+        <Upload className="mx-auto h-5 w-5" aria-hidden="true" /><span className="mt-2 block text-sm font-semibold text-foreground">{accepting ? "Reading archive…" : "Choose or drop PIP bills"}</span><span className="mt-1 block text-sm">PDF, PNG, JPG, ZIP · Up to six source files · 50 MB per file · 100 MB total</span><span className="mt-2 block text-sm">Declared pages are attempted in bounded batches, including mixed text/scanned records. Explicit limits: 1,000 pages per source; 3,000 pages and 12 million extracted characters per combined packet. Coverage identifies unreadable, unsupported or unprocessed pages; no full-demand conclusion is implied. Claude bill advice: up to 1,000 lines and 50,000 characters of verified clinical chronology; larger context fails explicitly without subset advice.</span>
       </button>
-      {files.length > 0 && <ul className="mt-3 space-y-2">{files.map((file, index) => <li key={`${file.name}-${index}`} className="flex min-w-0 items-center gap-2 rounded border border-border bg-background px-3 py-2 text-sm text-foreground"><FileText className="h-4 w-4 shrink-0" aria-hidden="true" /><span className="min-w-0 flex-1 break-all">{file.name}</span><Button size="icon" variant="ghost" disabled={extracting || accepting} aria-label={`Remove ${file.name}`} onClick={() => { const next = files.filter((_, candidate) => candidate !== index); filesRef.current = next; setFiles(next); invalidateReview(); setExtractionMessage("Source removed. Extract the remaining packet or review manual lines."); }}><X className="h-4 w-4" aria-hidden="true" /></Button></li>)}</ul>}
+      {files.length > 0 && <ul className="mt-3 space-y-2">{files.map((file, index) => <li key={`${file.name}-${index}`} className="flex min-w-0 items-center gap-2 rounded border border-border bg-background px-3 py-2 text-sm text-foreground"><FileText className="h-4 w-4 shrink-0" aria-hidden="true" /><span className="min-w-0 flex-1 break-all">{file.name}</span><Button size="icon" variant="ghost" disabled={extracting || accepting} aria-label={`Remove ${file.name}`} onClick={() => { const next = files.filter((_, candidate) => candidate !== index); filesRef.current = next; setFiles(next); invalidateSources(); invalidateReview(); setExtractionMessage("Source removed. Extract the remaining packet or review manual lines."); }}><X className="h-4 w-4" aria-hidden="true" /></Button></li>)}</ul>}
       <div className="mt-3 flex flex-wrap gap-2"><Button onClick={extractBills} disabled={!files.length || extracting || accepting} variant="outline">{extracting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Upload className="h-4 w-4" aria-hidden="true" />}{extracting ? "Extracting bills…" : extractionError ? "Retry extraction" : "Extract uploaded bills"}</Button><Button onClick={clearPacket} variant="ghost">Clear packet and results</Button></div>
       {extractionMessage && <p role="status" aria-live="polite" className={`mt-3 rounded border px-3 py-2 text-sm leading-6 ${extractionError ? "border-destructive text-foreground" : "border-border bg-muted text-muted-foreground"}`}>{extractionMessage}</p>}
       <p className="mt-2 text-sm leading-6 text-muted-foreground">Extraction is a convenience. Review every editable line below before using an output. Clear discards the queued packet, editable lines and previews; claim setup is retained.</p>
@@ -287,12 +315,12 @@ export default function PipBillReviewWorkflow({ addLetterhead, addFooter }: Prop
     <section className="rounded-lg border border-border bg-card p-4 text-card-foreground">
       <h3 className="mb-3 font-semibold">3. Review editable bill lines</h3>
       <PipBillLineEditor lines={lines} disabled={extracting || accepting} onChange={updateLine} onRemove={removeLine} onAdd={addLine} />
-      <div className="mt-4"><Button onClick={runReview} disabled={extracting || accepting || !lines.some(line => line.cpt.trim() || line.billed > 0)}><CheckCircle className="h-4 w-4" aria-hidden="true" />Run PIP bill review</Button></div>
-      {!result && <p role="status" className="mt-3 text-sm leading-6 text-muted-foreground">{lines.some(line => line.cpt.trim() || line.billed > 0) ? "Run the review after any changes to refresh calculations and document availability." : "No bill lines reviewed yet. Extract a packet or enter a service code / billed amount."}</p>}
+      {!advisoryOnly && <div className="mt-4"><Button onClick={runReview} disabled={extracting || accepting || !lines.some(line => line.cpt.trim() || line.billed > 0)}><CheckCircle className="h-4 w-4" aria-hidden="true" />Run PIP bill review</Button></div>}
+      {!advisoryOnly && !result && <p role="status" className="mt-3 text-sm leading-6 text-muted-foreground">{lines.some(line => line.cpt.trim() || line.billed > 0) ? "Run the review after any changes to refresh calculations and document availability." : "No bill lines reviewed yet. Extract a packet or enter a service code / billed amount."}</p>}
     </section>
-    <PipCorrespondenceEditor value={correspondence} onChange={updateCorrespondence} />
-    <PipMedicalAdvicePanel input={{ state, locality, pipLimit: asNumber(pipLimit), pipUsed: asNumber(pipUsed), dateOfLoss, emcStatus, cobStatus, lines }} disabled={extracting || accepting} />
-    {result && <><section className="rounded-lg border border-border bg-card p-4 text-card-foreground"><div className="mb-3 flex items-center gap-2"><span className="flex h-6 w-6 items-center justify-center rounded-full bg-foreground text-xs font-bold text-background">4</span><h3 className="font-semibold">Bill review results</h3></div><div className="grid grid-cols-2 gap-2 sm:grid-cols-4"><div className="rounded border p-3"><p className="text-[11px] text-muted-foreground">Total billed</p><p className="font-semibold">{money(result.totalBilled)}</p></div><div className="rounded border p-3"><p className="text-[11px] text-muted-foreground">Total allowed</p><p className="font-semibold">{money(result.totalAllowed)}</p></div><div className="rounded border p-3"><p className="text-[11px] text-muted-foreground">Reduced / denied</p><p className="font-semibold">{money(result.totalReduced)}</p></div><div className="rounded border p-3"><p className="text-[11px] text-muted-foreground">PIP remaining</p><p className="font-semibold">{money(result.pipRemaining)}</p></div></div><div className="mt-4 overflow-x-auto rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" tabIndex={0} role="region" aria-label="PIP calculation details; scroll horizontally on small screens"><table className="min-w-[850px] w-full text-sm"><caption className="pb-2 text-left text-sm text-muted-foreground">Provisional line-by-line calculation. Edit the source lines above and rerun to update. Clinical/range advice is provided separately by Claude; this is not a payment ledger.</caption><thead className="border-b text-left text-muted-foreground"><tr><th className="pb-2">Provider</th><th className="pb-2">DOS</th><th className="pb-2">CPT</th><th className="pb-2 text-right">Billed</th><th className="pb-2 text-right">Schedule</th><th className="pb-2 text-right">Allowed</th><th className="pb-2">Status</th><th className="pb-2">Reason</th></tr></thead><tbody>{result.lines.map((line) => <tr key={line.id} className="border-b border-border/60 align-top"><td className="py-2 pr-2">{line.provider || "—"}</td><td className="py-2 pr-2">{line.dos || "—"}</td><td className="py-2 pr-2 font-mono">{line.cpt || "—"}</td><td className="py-2 pr-2 text-right">{money(line.billed)}</td><td className="py-2 pr-2 text-right">{line.scheduleCap === null ? "—" : money(line.scheduleCap)}</td><td className="py-2 pr-2 text-right font-medium">{money(line.allowed)}</td><td className="py-2 pr-2"><span className="rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase">{line.status}</span></td><td className="py-2 text-muted-foreground">{line.reason}</td></tr>)}</tbody></table></div>{result.flags.length > 0 && <div className="mt-4 space-y-2"><h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Flags and notices</h4>{result.flags.map((flag, index) => <div key={`${flag.title}-${index}`} className="flex gap-2 rounded border p-3"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" /><div><p className="text-xs font-semibold">{flag.title}</p><p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{flag.detail}</p></div></div>)}</div>}</section>
+    {!advisoryOnly && <PipCorrespondenceEditor value={correspondence} onChange={updateCorrespondence} />}
+    <PipMedicalAdvicePanel input={{ state, locality, pipLimit: asNumber(pipLimit), pipUsed: asNumber(pipUsed), dateOfLoss, emcStatus, cobStatus, lines }} mode={advisoryOnly ? "BI" : "PIP"} jurisdiction={advisoryOnly ? biJurisdiction : state} disabled={extracting || accepting} demandEvidence={demandEvidence} extractedEvidence={extractedEvidence} sourceContextKey={`${sourceRevision}:${effectiveHandler.name}:${effectiveHandler.email}:${claimNumber}:${memberName}`} onAdviceChange={onAdviceChange} />
+    {!advisoryOnly && result && <><section className="rounded-lg border border-border bg-card p-4 text-card-foreground"><div className="mb-3 flex items-center gap-2"><span className="flex h-6 w-6 items-center justify-center rounded-full bg-foreground text-xs font-bold text-background">4</span><h3 className="font-semibold">Bill review results</h3></div><div className="grid grid-cols-2 gap-2 sm:grid-cols-4"><div className="rounded border p-3"><p className="text-[11px] text-muted-foreground">Total billed</p><p className="font-semibold">{money(result.totalBilled)}</p></div><div className="rounded border p-3"><p className="text-[11px] text-muted-foreground">Total allowed</p><p className="font-semibold">{money(result.totalAllowed)}</p></div><div className="rounded border p-3"><p className="text-[11px] text-muted-foreground">Reduced / denied</p><p className="font-semibold">{money(result.totalReduced)}</p></div><div className="rounded border p-3"><p className="text-[11px] text-muted-foreground">PIP remaining</p><p className="font-semibold">{money(result.pipRemaining)}</p></div></div><div className="mt-4 overflow-x-auto rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" tabIndex={0} role="region" aria-label="PIP calculation details; scroll horizontally on small screens"><table className="min-w-[850px] w-full text-sm"><caption className="pb-2 text-left text-sm text-muted-foreground">Provisional line-by-line calculation. Edit the source lines above and rerun to update. Clinical/range advice is provided separately by Claude; this is not a payment ledger.</caption><thead className="border-b text-left text-muted-foreground"><tr><th className="pb-2">Provider</th><th className="pb-2">DOS</th><th className="pb-2">CPT</th><th className="pb-2 text-right">Billed</th><th className="pb-2 text-right">Schedule</th><th className="pb-2 text-right">Allowed</th><th className="pb-2">Status</th><th className="pb-2">Reason</th></tr></thead><tbody>{result.lines.map((line) => <tr key={line.id} className="border-b border-border/60 align-top"><td className="py-2 pr-2">{line.provider || "—"}</td><td className="py-2 pr-2">{line.dos || "—"}</td><td className="py-2 pr-2 font-mono">{line.cpt || "—"}</td><td className="py-2 pr-2 text-right">{money(line.billed)}</td><td className="py-2 pr-2 text-right">{line.scheduleCap === null ? "—" : money(line.scheduleCap)}</td><td className="py-2 pr-2 text-right font-medium">{money(line.allowed)}</td><td className="py-2 pr-2"><span className="rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase">{line.status}</span></td><td className="py-2 text-muted-foreground">{line.reason}</td></tr>)}</tbody></table></div>{result.flags.length > 0 && <div className="mt-4 space-y-2"><h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Flags and notices</h4>{result.flags.map((flag, index) => <div key={`${flag.title}-${index}`} className="flex gap-2 rounded border p-3"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" /><div><p className="text-xs font-semibold">{flag.title}</p><p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{flag.detail}</p></div></div>)}</div>}</section>
     <section className="rounded-lg border border-border bg-card p-4 text-card-foreground">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div><h3 className="font-semibold">5. PIP review package · all 3 documents</h3><p className="mt-1 text-sm text-muted-foreground">Payment letter + PIP Payment Log + detailed EOR. Every package contains all three.</p></div>

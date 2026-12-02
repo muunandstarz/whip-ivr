@@ -12,7 +12,10 @@ import {
   type MetricCall,
   type MetricIntake,
 } from "../../../server/claimsDeskMetrics";
-import { deriveCallPerformanceDashboard } from "../../../server/callPerformance";
+import {
+  deriveCallPerformanceDashboard,
+  deriveCallPerformanceRecords,
+} from "../../../server/callPerformance";
 import {
   CLAIMS_PULSE_URL,
   PERFORMANCE_ROSTER,
@@ -22,6 +25,9 @@ const mocks = vi.hoisted(() => ({
   user: { id: 41, role: "admin", handlerProfileId: null } as any,
   preview: null as { id: number; name: string } | null,
   performance: vi.fn(),
+  callRecords: vi.fn(),
+  callRecordsError: null as any,
+  callRecordsRefetch: vi.fn(),
   snapshot: vi.fn(),
   history: vi.fn(),
   caller: vi.fn(),
@@ -62,6 +68,7 @@ vi.mock("@/lib/trpc", () => ({
     useUtils: () => utils,
     calls: {
       performanceDashboard: { useQuery: mocks.performance },
+      performanceRecords: { useQuery: mocks.callRecords },
       list: { useQuery: mocks.history },
       callerHistory: { useQuery: mocks.caller },
     },
@@ -253,13 +260,22 @@ beforeEach(() => {
     mocks.recordsError =
     mocks.historyError =
       null;
+  mocks.callRecordsError = null;
   fixture = evidence();
+  mocks.callRecords.mockImplementation((input: any) => ({
+    data: deriveCallPerformanceRecords(fixture, input, now),
+    error: mocks.callRecordsError,
+    isFetching: false,
+    isLoading: false,
+    refetch: mocks.callRecordsRefetch,
+  }));
   mocks.performance.mockImplementation((input: any) => ({
     data: deriveCallPerformanceDashboard(
       fixture,
       input.period,
       input.month,
-      now
+      now,
+      input.year
     ),
     isLoading: false,
     isFetching: false,
@@ -500,12 +516,14 @@ describe("Call Performance rebuilt page, mock-only rendered integration", () => 
   it("drills demand cards into exact cohorts, paginates and resets offsets on selection", async () => {
     await render();
     await click(button("Voicemail received"));
-    expect(recordInput()).toEqual({
+    expect(recordInput()).toMatchObject({
       period: "month",
       month: "2026-12",
       selection: "voicemail_received",
       offset: 0,
       limit: 5,
+      receivedWithinHours: 48,
+      sort: "oldest",
     });
     expect(records()).toHaveLength(5);
     expect(records()[0].textContent).toContain("Stored voicemail");
@@ -537,7 +555,7 @@ describe("Call Performance rebuilt page, mock-only rendered integration", () => 
     });
     await click(aria("Refresh performance and evidence"));
     expect(mocks.performanceRefetch).toHaveBeenCalledTimes(1);
-    expect(mocks.summaryRefetch).toHaveBeenCalledTimes(1);
+    expect(mocks.summaryRefetch).toHaveBeenCalledTimes(2);
     expect(mocks.recordsRefetch).toHaveBeenCalledTimes(1);
   });
   it("opens exact time, weekday, outcome and assignment evidence rather than invented aggregate links", async () => {
@@ -574,38 +592,37 @@ describe("Call Performance rebuilt page, mock-only rendered integration", () => 
       offset: 0,
     });
   });
-  it("supports global and individual canonical answered drilldowns but never invents a team selection", async () => {
+  it("opens exact native overall/team/handler call cohorts and focuses their visible destination", async () => {
     await render();
     await click(button("Inbound answered"));
-    expect(recordInput()).toMatchObject({ selection: "answered" });
-    await select("Performance team", "Processors");
-    const card = Array.from(container.querySelectorAll("div")).find(
-      e =>
-        e.textContent?.startsWith("Inbound answered") &&
-        e.className.includes("p-4")
-    );
-    expect(card?.querySelector("button")).toBeNull();
-    await select("Performance handler", "Daryl Ochate");
-    await click(button("Inbound answered"));
-    expect(recordInput()).toMatchObject({
+    expect(mocks.callRecords.mock.calls.at(-1)![0]).toMatchObject({
       selection: "answered",
-      handlerId: 1,
+      team: "all",
+      handler: "all",
     });
-  });
-  it("matches MJ and Carlito display names to canonical handler IDs for exact drilldowns", async () => {
-    await render();
+    expect(document.activeElement?.getAttribute("aria-label")).toBe(
+      "Opened performance evidence"
+    );
+    expect(records()).toHaveLength(3);
+    await select("Performance team", "Processors");
+    await click(button("Inbound answered"));
+    expect(mocks.callRecords.mock.calls.at(-1)![0]).toMatchObject({
+      team: "Processors",
+      handler: "all",
+    });
+    expect(records()).toHaveLength(2);
     await select("Performance handler", "MJ Badua");
     await click(button("Inbound answered"));
-    expect(recordInput()).toMatchObject({
-      selection: "answered",
-      handlerId: 2,
+    expect(mocks.callRecords.mock.calls.at(-1)![0]).toMatchObject({
+      handler: "MJ Badua",
     });
-    await select("Performance handler", "Carlito Legarde");
-    await click(button("Inbound answered"));
-    expect(recordInput()).toMatchObject({
-      selection: "answered",
-      handlerId: 7,
+    expect(records()).toHaveLength(1);
+    await click(button("Recorded call volume"));
+    expect(mocks.callRecords.mock.calls.at(-1)![0]).toMatchObject({
+      selection: "calls",
+      handler: "MJ Badua",
     });
+    expect(records()).toHaveLength(2);
   });
   it("retains independent status/handler history filters, pagination, caller recordings and transcripts", async () => {
     await render();
@@ -770,7 +787,8 @@ describe("Canonical calendar performance extension, synthetic read-only fixtures
       expect(recordInput().year).toBe(
         ["today", "week"].includes(period) ? undefined : 2026
       );
-      expect(mocks.performance.mock.calls.at(-1)![1].enabled).toBe(false);
+      expect(mocks.performance.mock.calls.at(-1)![1].enabled).toBe(true);
+      expect(mocks.performance.mock.calls.at(-1)![0]).toMatchObject({ period });
       expect(
         container.querySelector(
           '[aria-label="Selected calendar period counts"]'
@@ -778,11 +796,11 @@ describe("Canonical calendar performance extension, synthetic read-only fixtures
       ).not.toBeNull();
       expect(
         container.querySelector('select[aria-label="Performance team"]')
-      ).toBeNull();
+      ).not.toBeNull();
     }
     await click(aria("Refresh performance and evidence"));
-    expect(mocks.performanceRefetch).not.toHaveBeenCalled();
-    expect(mocks.summaryRefetch).toHaveBeenCalledTimes(1);
+    expect(mocks.performanceRefetch).toHaveBeenCalledTimes(1);
+    expect(mocks.summaryRefetch).toHaveBeenCalledTimes(2);
     expect(mocks.recordsRefetch).toHaveBeenCalledTimes(1);
   });
   it("uses an explicit year with distinct future and missing retained-history states", async () => {
@@ -987,5 +1005,164 @@ describe("Canonical calendar performance extension, synthetic read-only fixtures
       "recommendations, not causal proof"
     );
     expect(container.textContent).toContain("Historical employee availability");
+  });
+});
+
+describe("Live failure and recent-callback regressions", () => {
+  it("defaults callback counts and exact evidence to 48h, with 24h, older, elapsed age and handler controls", async () => {
+    const old = {
+      ...fixture.intakes[0],
+      id: 990,
+      aircallCallId: "990",
+      createdAt: new Date("2026-04-01T15:00:00Z"),
+    };
+    fixture.intakes.push(old);
+    await render();
+    expect(
+      mocks.snapshot.mock.calls.some(
+        ([input]) =>
+          input.receivedWithinHours === 48 && input.limit === undefined
+      )
+    ).toBe(true);
+    await click(button("Intake records to return"));
+    expect(recordInput()).toMatchObject({
+      receivedWithinHours: 48,
+      selection: "intake_to_return",
+      sort: "oldest",
+    });
+    expect(
+      records().some(
+        row => row.getAttribute("data-record-key") === "intake:990"
+      )
+    ).toBe(false);
+    await select("Callback received window", "24");
+    expect(recordInput()).toMatchObject({ receivedWithinHours: 24 });
+    await select("Callback elapsed received age", "4_24h");
+    expect(recordInput()).toMatchObject({ receivedAgeBucket: "4_24h" });
+    await select("Callback handler", "1");
+    expect(recordInput()).toMatchObject({ handlerId: 1 });
+    await select("Callback received window", "older");
+    expect(recordInput()).toMatchObject({
+      receivedAgeBucket: "48h_plus",
+      handlerId: 1,
+    });
+    expect(recordInput()).not.toHaveProperty("receivedWithinHours");
+    expect(records()).toHaveLength(1);
+    expect(container.textContent).toContain(
+      "four-business-hour callback SLA is separate"
+    );
+  });
+  it("shows selected-period handler metrics immediately, not only inside a collapsed calendar panel", async () => {
+    mocks.user = { id: 7, role: "user", handlerProfileId: 2 };
+    await render();
+    const selected = container.querySelector(
+      '[aria-label="Selected calendar period counts"]'
+    )!;
+    expect(selected).not.toBeNull();
+    expect(selected.closest("details")?.open).toBe(true);
+    expect(selected.textContent).toContain("pickup rate unavailable");
+    expect(mocks.callRecords.mock.calls.at(-1)![1].enabled).toBe(false);
+  });
+  it("keeps loading distinct from empty for performance, exact records and preserved QA", async () => {
+    mocks.performance.mockReturnValue({
+      data: undefined,
+      isLoading: true,
+      isFetching: true,
+    });
+    mocks.snapshot.mockReturnValue({
+      data: undefined,
+      isLoading: true,
+      isFetching: true,
+    });
+    mocks.quality.mockReturnValue({ data: undefined, isLoading: true });
+    await render();
+    expect(container.textContent).toContain("Loading recorded performance");
+    expect(container.textContent).toContain("Loading callback demand");
+    expect(container.textContent).toContain("Loading preserved Call Quality");
+    expect(container.textContent).not.toContain(
+      "No visible call-quality records"
+    );
+    expect(container.textContent).not.toContain("No matching records");
+  });
+  it("shows honest missing-history state and zero exact retained matches without inventing rates", async () => {
+    fixture.calls = [];
+    fixture.intakes = [];
+    await render();
+    expect(container.textContent).toContain("Missing history");
+    await click(button("Recorded call volume"));
+    expect(
+      container.querySelector('[aria-label="Exact performance records"]')
+        ?.textContent
+    ).toContain("No records match");
+    expect(
+      container.querySelector('[aria-label="Exact performance records"]')
+        ?.textContent
+    ).not.toContain("Loading");
+  });
+  it("hides failed exact native cohort data and retries only its read", async () => {
+    await render();
+    await click(button("Recorded call volume"));
+    mocks.callRecordsError = new Error("Synthetic failure");
+    await render();
+    expect(container.textContent).toContain("Exact call cohort could not load");
+    expect(records()).toHaveLength(0);
+    await click(button("Retry call cohort"));
+    expect(mocks.callRecordsRefetch).toHaveBeenCalledOnce();
+  });
+  it("recovers a rendering exception locally and keeps preserved QA/history available without reload", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    mocks.performance.mockImplementationOnce(() => {
+      throw new Error("Synthetic render failure");
+    });
+    // React may retry a failed concurrent render; keep failure active until retry is chosen.
+    mocks.performance.mockImplementation(() => {
+      throw new Error("Synthetic render failure");
+    });
+    await render();
+    expect(container.textContent).toContain(
+      "Performance view could not render"
+    );
+    expect(container.querySelector("#preserved-call-quality")).not.toBeNull();
+    expect(container.querySelector("#call-history")).not.toBeNull();
+    mocks.performance.mockImplementation((input: any) => ({
+      data: deriveCallPerformanceDashboard(
+        fixture,
+        input.period,
+        input.month,
+        now,
+        input.year
+      ),
+      isLoading: false,
+      isFetching: false,
+      refetch: mocks.performanceRefetch,
+    }));
+    await click(button("Retry performance view"));
+    expect(container.textContent).toContain("Performance at a glance");
+    error.mockRestore();
+  });
+  it("resets native admin to handler to exit without retaining native call cohorts or receipt filters", async () => {
+    await render();
+    await click(button("Recorded call volume"));
+    await select("Callback received window", "older");
+    mocks.preview = { id: 2, name: "MJ Badua" };
+    await render();
+    expect(mocks.callRecords.mock.calls.at(-1)![1].enabled).toBe(false);
+    expect(mocks.performance.mock.calls.at(-1)![1].enabled).toBe(false);
+    expect(mocks.history.mock.calls.at(-1)![1].enabled).toBe(false);
+    expect(recordInput().handlerId).toBe(2);
+    expect(
+      container.querySelector('[aria-label="Callback handler"]')
+    ).toBeNull();
+    await click(button("Intake records to return"));
+    expect(recordInput()).toMatchObject({
+      handlerId: 2,
+      receivedWithinHours: 48,
+    });
+    mocks.preview = null;
+    await render();
+    expect(mocks.callRecords.mock.calls.at(-1)![1].enabled).toBe(false);
+    expect(mocks.performance.mock.calls.at(-1)![1].enabled).toBe(true);
+    expect(recordInput()).not.toHaveProperty("handlerId");
+    expect(recordInput()).not.toHaveProperty("receivedAgeBucket");
   });
 });

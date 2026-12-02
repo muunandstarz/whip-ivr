@@ -54,7 +54,8 @@ export default function ClaimsDeskSidebar({
   countLoading: boolean;
 }) {
   const [search, setSearch] = useState("");
-  const [documentsOpen, setDocumentsOpen] = useState(() => location === "/doc-generator" || location.includes("coi") || location === "/kb/klutch-policy-documents");
+  // Make certificates discoverable from Home, not only after opening a COI route.
+  const [documentsOpen, setDocumentsOpen] = useState(true);
   const { sdkReady, sdkError, callState } = useSoftphone();
   const status = softphoneStatus({ sdkReady, sdkError, callState });
   const submitSearch = (event: FormEvent) => {

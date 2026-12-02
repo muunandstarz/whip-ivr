@@ -47,7 +47,7 @@ const SLIDES = [
     iconColor: "text-orange-500",
     title: "The 4-Hour Callback Window",
     body: "Every new voicemail intake starts a 4-business-hour callback clock from the time the voicemail was received — not from when you log in. Records approaching or past that window are flagged on your dashboard.",
-    note: "Business hours are 8 AM – 6 PM. The clock pauses overnight and on weekends.",
+    note: "Business hours are Monday–Friday, 9 AM – 6 PM Eastern. The clock pauses overnight and on weekends. Company holidays are not automatically excluded from the callback clock.",
   },
   {
     icon: CheckCircle2,

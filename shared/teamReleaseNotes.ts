@@ -7,7 +7,38 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-recent-callbacks-20261202', publishedAt: Date.parse('2026-12-02T19:27:00Z'), source: 'release',
+    title: 'Home callbacks start with the latest 48 hours',
+    message: 'Home now starts with records received in the past 48 hours, with 24-hour, seven-day and explicit all-history options. Filter by elapsed time since receipt; leadership can also select a handler. Every count, highlight and chart opens its matching supporting records. The four-business-hour callback clock is unchanged and separately labeled.',
+    actionLabel: 'Review recent callbacks', actionHref: '/',
+  },
+  {
+    id: 'release-personal-call-performance-20261202', publishedAt: Date.parse('2026-12-02T19:26:00Z'), source: 'release',
+    title: 'Call Performance shows your records; leadership can compare teams',
+    message: 'Handler views use actual attributed records, including confirmed reporting aliases. Leadership can choose a team or individual across calendar periods and open the exact selected or comparison calls. Inbound answer shares and outbound volume stay separate. Missing ringing, queue-wait or away-time evidence is not guessed.',
+    actionLabel: 'Open Call Performance', actionHref: '/call-tracking',
+  },
+  {
+    id: 'release-team-calendar-20261202', publishedAt: Date.parse('2026-12-02T19:25:00Z'), source: 'release',
+    title: 'Company holidays, welcomes and birthday greetings',
+    message: 'Home shows supplied company holidays and early closures about two weeks ahead, separately from Planned Team Time Off. Welcome Tanasia Brown, Injury Specialist, and Monique Scott, Sr PD/Appraisal Specialist, joining December 7. Opted-in birthdays personalize the birthday greeting and team reminder. Planned absences remain unknown until the linked calendar is readable; an unavailable feed never means nobody is away.',
+    actionLabel: 'See team announcements', actionHref: '/my-dashboard',
+  },
+  {
+    id: 'release-full-demand-evidence-20261202', publishedAt: Date.parse('2026-12-02T19:24:00Z'), source: 'release',
+    title: 'Medical review retains whole-demand source coverage',
+    message: 'Supported bills and clinical records now retain original-page coverage, excerpts and missing-history warnings instead of silently stopping at the first pages. PIP payment calculations remain separate from BI evidence review. Claude advice is explicit and source-limited; unavailable Claude never produces a substitute-model result. Verify extracted lines, identity and clinical facts before using any draft.',
+    actionLabel: 'Open medical evidence review', actionHref: '/medical-bill-review',
+  },
+  {
+    id: 'release-cois-ask-visible-20261202', publishedAt: Date.parse('2026-12-02T19:20:00Z'), source: 'release',
+    title: 'COIs are visible under Document Generator; Ask is easier to reach',
+    message: 'Policy documents and certificates start expanded beneath Document Generator, with their existing access permissions unchanged. Ask Claims Desk remains below the sidebar logo and now has a direct mobile-header button without opening navigation. Questions still require an explicit Claude run; no records or messages are changed.',
+    actionLabel: 'Open certificate tools', actionHref: '/doc-generator',
+  },
+  {
     id: 'release-pip-three-document-package-20261202', publishedAt: Date.parse('2026-12-02T18:16:00Z'), source: 'release',
+    importance: 'major',
     title: 'PIP review creates the complete three-document package',
     message: 'Each successful PIP review creates a claim-wide payment letter, chronological PIP Payment Log and detailed provider-grouped EOR. Download all three in one ZIP or individually. Recipient, payees, review basis and sign-off are editable. Draft allocations, actual payment confirmation and benefit-limit reductions are clearly separated; clean black/gray PDFs keep the Whip logo in color.',
     actionLabel: 'Open PIP Bill Review', actionHref: '/pip-bill-review',
@@ -74,6 +105,7 @@ export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   },
   {
     id: 'release-claims-desk-home-20261201', publishedAt: Date.parse('2026-12-02T01:19:30Z'), source: 'release',
+    importance: 'major',
     title: 'Claims Desk brings your tools and callback priorities together',
     message: 'Your new Home opens the records behind its call and callback counts. Intake Records now includes By handler and Callback history. Existing documents and operational workflows are unchanged; team announcements are on the right.',
     actionLabel: 'Open Claims Desk', actionHref: '/my-dashboard',
@@ -93,7 +125,7 @@ export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
     id: 'release-team-updates-20261201', publishedAt: Date.parse('2026-12-01T23:27:25Z'), source: 'release',
     title: 'Dashboard updates now link directly to what changed',
-    message: 'Find recent improvements here, open the affected page, and expand the recap to review the past 30 days. The same team updates appear on everyone’s dashboard.',
+    message: 'Find recent improvements here and open the affected page. Routine updates remain in the weekly recap; major launches stay up to 30 days, with a 48-hour highlight for fresh updates. The same team updates appear on everyone’s dashboard.',
     actionLabel: 'View your dashboard', actionHref: '/my-dashboard',
   },
   {

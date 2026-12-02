@@ -6,52 +6,81 @@ import { trpc } from "@/lib/trpc";
 import { type PipReviewInput } from "@/lib/pipBillReviewRules";
 import { createMedicalRequestGate } from "@/lib/medicalReviewWorkflow";
 
-type Evidence = { source: string; quote: string; revenueCode: string };
+import { medicalEvidenceCoverageLabel, type MedicalEvidencePacket, type MedicalSourceCitation, type MedicalClinicalFact } from "@shared/medicalEvidence";
+export type PipEditableEvidence = { source: string; quote: string; revenueCode: string; citation?: MedicalSourceCitation; issues?: string[] };
+type Evidence = PipEditableEvidence;
+export type MedicalAdviceResult = {
+  modelId: string;
+  clinical?: { chronology: MedicalClinicalFact[]; priorInjuryStatus: string; sourceIncomplete: boolean; missingEvidence: string[] } | null;
+  summary: string;
+  lines: Array<{
+    lineId: string;
+    rangeStatus: "in_range" | "out_of_range" | "benchmark_unknown" | "insufficient_source";
+    lossRelation: "supported" | "questioned" | "insufficient_source";
+    basis: string;
+    recommendation: string;
+    uncertainty: string;
+    evidence: string[];
+    missingEvidence: string[];
+    citations?: MedicalSourceCitation[];
+  }>;
+};
 export default function PipMedicalAdvicePanel({
   input,
   disabled,
+  demandEvidence,
+  extractedEvidence = {},
+  sourceContextKey = "manual",
+  mode = "PIP",
+  jurisdiction,
+  onAdviceChange,
 }: {
   input: PipReviewInput;
   disabled: boolean;
+  demandEvidence?: MedicalEvidencePacket;
+  extractedEvidence?: Record<string, PipEditableEvidence>;
+  sourceContextKey?: string;
+  mode?: "PIP" | "BI";
+  jurisdiction?: string;
+  onAdviceChange?: (advice: MedicalAdviceResult | null) => void;
 }) {
   const [injury, setInjury] = useState("");
   const [mechanism, setMechanism] = useState("");
   const [facts, setFacts] = useState("");
-  const [evidence, setEvidence] = useState<Record<string, Evidence>>({});
-  const [result, setResult] = useState<{
-    modelId: string;
-    summary: string;
-    lines: Array<{
-      lineId: string;
-      rangeStatus: string;
-      lossRelation: string;
-      basis: string;
-      recommendation: string;
-      uncertainty: string;
-      evidence: string[];
-      missingEvidence: string[];
-    }>;
-  } | null>(null);
+  const [evidence, setEvidence] = useState<Record<string, Evidence>>(extractedEvidence);
+  useEffect(() => { setEvidence(extractedEvidence); setInjury(""); setMechanism(""); setFacts(""); }, [sourceContextKey]);
+  const [result, setResult] = useState<MedicalAdviceResult | null>(null);
+  const resultKey = useRef<string | null>(null);
+  const adviceCallback = useRef(onAdviceChange);
+  adviceCallback.current = onAdviceChange;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const gate = useRef(createMedicalRequestGate());
   const mutation = trpc.docgen.reviewPipWithClaude.useMutation();
-  const key = JSON.stringify({ input, injury, mechanism, facts, evidence });
+  const key = JSON.stringify({ input, injury, mechanism, facts, evidence, sourceContextKey, demandEvidence, mode, jurisdiction, disabled });
   const priorKey = useRef(key);
   const currentKey = useRef(key);
   currentKey.current = key;
   useEffect(() => {
     if (priorKey.current !== key) {
       gate.current.invalidate();
+      resultKey.current = null;
       setResult(null);
       setBusy(false);
       setError("");
       priorKey.current = key;
     }
   }, [key]);
-  useEffect(() => () => gate.current.invalidate(), []);
+  // Callback identity is not a review input: an inline consumer must not cause an effect loop.
+  useEffect(() => {
+    adviceCallback.current?.(!disabled && resultKey.current === key ? result : null);
+  }, [result, key, disabled]);
+  useEffect(() => () => {
+    gate.current.invalidate();
+    adviceCallback.current?.(null);
+  }, []);
   const validLines = input.lines.filter(
-    line => line.cpt.trim() || line.billed > 0
+    line => line.cpt.trim() || line.billed !== 0 || evidence[line.id]?.quote.trim()
   );
   const update = (id: string, patch: Partial<Evidence>) =>
     setEvidence(current => ({
@@ -59,19 +88,24 @@ export default function PipMedicalAdvicePanel({
       [id]: {
         ...(current[id] || { source: "", quote: "", revenueCode: "" }),
         ...patch,
+        ...(patch.quote !== undefined && current[id]?.citation ? { citation: { ...current[id].citation!, quote: patch.quote } } : {}),
       },
     }));
   const run = async () => {
-    if (disabled || !validLines.length) return;
+    if (disabled || (!validLines.length && !demandEvidence)) return;
     const token = gate.current.begin();
     if (token === null) return;
     const requestedKey = key;
     setBusy(true);
     setError("");
+    resultKey.current = null;
     setResult(null);
+    adviceCallback.current?.(null);
     try {
-      const response = await mutation.mutateAsync({
+      const request = {
         ...input,
+        mode,
+        ...(mode === "BI" ? { state: jurisdiction || input.state } : {}),
         lines: validLines,
         injuryDescription: injury,
         mechanism,
@@ -81,10 +115,15 @@ export default function PipMedicalAdvicePanel({
           source: evidence[line.id]?.source || "",
           quote: evidence[line.id]?.quote || "",
           revenueCode: evidence[line.id]?.revenueCode || "",
+          ...(evidence[line.id]?.citation ? { citation: evidence[line.id].citation } : {}),
         })),
-      });
-      if (gate.current.current(token) && currentKey.current === requestedKey)
+        ...(demandEvidence ? { demandEvidence } : {}),
+      };
+      const response = await mutation.mutateAsync(request);
+      if (gate.current.current(token) && currentKey.current === requestedKey) {
+        resultKey.current = requestedKey;
         setResult(response);
+      }
     } catch (cause) {
       if (gate.current.current(token) && currentKey.current === requestedKey)
         setError(
@@ -109,11 +148,17 @@ export default function PipMedicalAdvicePanel({
         Loss, injury and range advice · Claude
       </h3>
       <p className="mt-2 text-sm leading-6 text-muted-foreground">
-        On-demand source-grounded advice is separate from the validated PIP
-        calculation. No licensed fee database is connected; unsupported codes
+        {mode === "BI" ? "BI advisory evidence review is distinct from PIP: no benefit caps, PIP schedules, settlement valuations or automatic medical/legal determinations apply. " : "On-demand source-grounded advice is separate from the validated PIP calculation. "} No licensed fee database is connected; unsupported codes
         have an unknown benchmark. A reduction is not a clinical denial. Advice
         never authorizes payment or proves a prior payment.
       </p>
+      {demandEvidence && <details className="mt-3 rounded border p-3" open>
+        <summary className="cursor-pointer text-sm font-semibold">Demand evidence coverage · {medicalEvidenceCoverageLabel(demandEvidence)}</summary>
+        <p className="mt-2 text-sm text-muted-foreground">All available original pages below include injuries, prior history, mechanism and treatment—not just bills. Transcription can be wrong. Review identity, missing pages and quotes before requesting advice; extraction alone is not a clinical conclusion. Prior injuries and aggravation remain unknown unless supported by records.</p>
+        {demandEvidence.issues.map((issue,index)=><p key={index} className="mt-2 text-sm">{issue}</p>)}
+        {demandEvidence.coverage.map(source=><p key={source.fileId} className="mt-2 text-sm">{source.fileName}: {source.status} · {source.totalPages ?? "unknown"} pages. {source.issues.join(" ")}</p>)}
+        {demandEvidence.pages.map(page=><details key={`${page.fileId}-${page.page}`} className="mt-2 rounded border p-2"><summary className="cursor-pointer text-sm">{page.fileName} · original page {page.page} · {page.status}</summary><p className="text-sm">{page.issues.join(" ")}</p><pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words text-xs">{page.text || "No readable text; manual source review required."}</pre></details>)}
+      </details>}
       <fieldset disabled={busy || disabled} className="mt-4 min-w-0 space-y-3">
         <legend className="sr-only">Medical evidence for Claude review</legend>
         <div>
@@ -153,10 +198,10 @@ export default function PipMedicalAdvicePanel({
             Line-level evidence ({validLines.length} billed lines)
           </summary>
           <p className="my-2 text-sm text-muted-foreground">
-            The current extractor does not return per-line page citations or
-            revenue codes. Record verified source references here; no source
-            quote is invented. This evidence remains local until you request
-            Claude advice.
+            Extracted original file/page quotes and revenue codes populate automatically.
+            Review and correct them below; source excerpts must match the extracted page.
+            Manual entries are unverified handler evidence, not proof of complete demand coverage.
+            Evidence remains local until you explicitly request Claude advice.
           </p>
           {!validLines.length && (
             <p className="text-sm text-muted-foreground">
@@ -198,6 +243,7 @@ export default function PipMedicalAdvicePanel({
                   />
                 </div>
               </div>
+              {evidence[line.id]?.issues?.map((issue,index)=><p key={index} className="text-sm">Review needed: {issue}</p>)}
               <Label htmlFor={`pip-quote-${line.id}`}>
                 Verbatim bill / clinical source excerpt
               </Label>
@@ -218,7 +264,7 @@ export default function PipMedicalAdvicePanel({
         className="mt-4"
         variant="outline"
         disabled={
-          busy || disabled || !validLines.length || validLines.length > 100
+          busy || disabled || (!validLines.length && !demandEvidence) || validLines.length > 1000
         }
         onClick={run}
       >
@@ -228,9 +274,9 @@ export default function PipMedicalAdvicePanel({
             ? "Retry Claude medical advice"
             : "Request Claude medical advice"}
       </Button>
-      {validLines.length > 100 && (
+      {validLines.length > 1000 && (
         <p role="status" className="mt-2 text-sm">
-          Claude advice accepts up to 100 lines per review; split the evidence
+          Claude advice accepts up to 1000 lines per review in bounded batches; split the evidence
           review into smaller packets.
         </p>
       )}
@@ -250,6 +296,12 @@ export default function PipMedicalAdvicePanel({
       )}
       {result && (
         <div className="mt-4 space-y-3">
+          {result.clinical && <article className="space-y-2 rounded border p-3 text-sm">
+            <h4 className="font-semibold">Clinical chronology · clinician and handler review required</h4>
+            <p>Prior injury history: {result.clinical.priorInjuryStatus.replaceAll("_", " ")}. Source coverage: {result.clinical.sourceIncomplete ? "INCOMPLETE" : "all declared pages processed, verify extraction"}. Allegations are not documented objective findings; no automatic causal inference.</p>
+            {result.clinical.chronology.map(fact=><div key={fact.id} className="border-t pt-2"><p><strong>{fact.date || "Date unknown"} · {fact.category.replaceAll("_", " ")} · {fact.assertion} · {fact.priorStatus.replaceAll("_", " ")}</strong></p><p>{fact.description}</p>{fact.citations.map((citation,index)=><blockquote key={index} className="border-l pl-2">{citation.fileName} · original page {citation.page}: “{citation.quote}”</blockquote>)}</div>)}
+            {result.clinical.missingEvidence.map((item,index)=><p key={index}>Review needed: {item}</p>)}
+          </article>}
           <p className="text-sm font-semibold">
             Claude advice · {result.modelId} · Human review required
           </p>
@@ -280,6 +332,7 @@ export default function PipMedicalAdvicePanel({
                   ? row.evidence.join(" · ")
                   : "No verified source quote returned."}
               </p>
+              {row.citations?.map((citation,index)=><blockquote key={index} className="my-2 border-l-2 pl-2">{citation.fileName} · original page {citation.page}: “{citation.quote}”</blockquote>)}
               <p>
                 <strong>Evidence needed:</strong>{" "}
                 {row.missingEvidence.length

@@ -56,6 +56,10 @@ export type ClaimsDeskSnapshotInput = {
   timeWindow?: "business_hours" | "before_hours" | "after_hours" | "weekend";
   assignment?: "automatic" | "manual" | "unknown";
   waitBucket?: ClaimsDeskWaitBucket;
+  /** Elapsed receipt age, independent of the four Eastern business-hour SLA. */
+  receivedWithinHours?: number;
+  receivedAgeBucket?: "under_4h" | "4_24h" | "24_48h" | "48h_plus";
+  sort?: "oldest" | "newest";
   offset?: number;
   limit?: number;
 };

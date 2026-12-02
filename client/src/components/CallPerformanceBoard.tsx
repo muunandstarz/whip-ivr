@@ -76,7 +76,7 @@ export default function CallPerformanceBoard() {
 
   if (isLoading) return <Card><CardContent className="p-6 text-sm text-muted-foreground">Loading call performance…</CardContent></Card>;
   if (error) return <Card><CardContent className="p-6 text-sm"><p role="alert">Could not load call performance.</p><Button variant="outline" onClick={() => refetch()}>Retry</Button></CardContent></Card>;
-  if (!data || !matchingTotals) return null;
+  if (!data || !matchingTotals) return <Card><CardContent className="p-6 text-sm"><p role="status">Call performance is unavailable. No substitute counts are shown.</p><Button variant="outline" onClick={() => refetch()}>Retry performance</Button></CardContent></Card>;
   const comparisonReason = data.comparison.reason;
   return <section className="space-y-4" aria-label="Call performance">
     <div className="flex flex-col justify-between gap-3 xl:flex-row xl:items-end">

@@ -8,11 +8,24 @@ const clientSource = readFileSync(resolve(root, "client/src/pages/DocGenerator.t
 const routerSource = readFileSync(resolve(root, "server/routers/docgen.ts"), "utf8");
 const appSource = readFileSync(resolve(root, "client/src/App.tsx"), "utf8");
 const layoutSource = readFileSync(resolve(root, "client/src/components/WhipLayout.tsx"), "utf8");
+const medicalSource = readFileSync(resolve(root, "client/src/components/MedicalDemandReviewWorkflow.tsx"), "utf8");
+const pipSource = readFileSync(resolve(root, "client/src/components/PipBillReviewWorkflow.tsx"), "utf8");
+const adviceSource = readFileSync(resolve(root, "client/src/components/PipMedicalAdvicePanel.tsx"), "utf8");
+const medicalTabSource = clientSource.slice(clientSource.indexOf("function MedicalBillReviewTab()"), clientSource.indexOf("const KLUTCH_STATE_RULES"));
 
 describe("Medical Bill Review and total-loss subrogation demand", () => {
-  it("uploads medical documents through the supported signed document endpoint", () => {
+  it("keeps medical uploads ephemeral while retaining signed document uploads for other document tools", () => {
+    expect(medicalTabSource).toContain('<MedicalDemandReviewWorkflow addLetterhead={addWhipLetterhead} addFooter={addLetterFooter} />');
+    expect(medicalSource).toContain("<PipBillReviewWorkflow advisoryOnly");
+    expect(pipSource).toContain('fetch("/api/pip-bill-review/extract", { method: "POST", body })');
+    expect(pipSource).toContain('body.append("mode", advisoryOnly ? "BI" : "PIP")');
+    expect(pipSource).toContain('files.forEach((file) => body.append("files", file))');
+    expect(pipSource).toContain("Files are analyzed in memory and are not saved to document storage.");
+    for (const source of [medicalTabSource, medicalSource, pipSource]) {
+      expect(source).not.toContain("/api/upload/document");
+      expect(source).not.toContain("analyzeMedicalDemand");
+    }
     expect(clientSource).toContain('fetch("/api/upload/document", { method: "POST", body: fd })');
-    expect(clientSource).toContain("data.signedUrl || data.url");
     expect(clientSource).toContain("payload.signedUrl || payload.url");
     expect(clientSource).not.toContain('fetch("/api/upload", { method: "POST", body: fd })');
   });
@@ -23,11 +36,37 @@ describe("Medical Bill Review and total-loss subrogation demand", () => {
     expect(routerSource).toContain('name: "pip_document_parse"');
   });
 
-  it("provides a formatted medical response PDF and a PIP exhaustion handoff", () => {
-    expect(clientSource).toContain("const buildResponseLetterPdf");
-    expect(clientSource).toContain("Preview PDF");
-    expect(clientSource).toContain("Download PDF");
-    expect(clientSource).toContain("PIP bill review & exhaustion workflow");
+  it("retains explicit source-grounded Claude review in the shared medical workflow", () => {
+    expect(pipSource).toContain("<PipMedicalAdvicePanel");
+    expect(pipSource).toContain('mode={advisoryOnly ? "BI" : "PIP"}');
+    expect(pipSource).toContain("demandEvidence={demandEvidence}");
+    expect(adviceSource).toContain("trpc.docgen.reviewPipWithClaude.useMutation()");
+    expect(adviceSource).toContain("Request Claude medical advice");
+    expect(adviceSource).toContain("onClick={run}");
+    expect(adviceSource).toContain("await mutation.mutateAsync(request)");
+    expect(adviceSource).toContain("Evidence remains local until you explicitly request Claude advice.");
+    expect(routerSource).toContain("reviewPipWithClaude: protectedProcedure");
+    expect(routerSource).toContain('.input(medicalDemandReviewInputSchema)');
+    expect(routerSource).toContain('input.mode === "BI" ? reviewBiWithClaude(input) : reviewPipWithClaude({');
+  });
+
+  it("provides the editable formatted medical response PDF and preserves separate PIP exhaustion output", () => {
+    expect(medicalSource).toContain("Editable response letter draft");
+    expect(medicalSource).toContain("Preview PDF");
+    expect(medicalSource).toContain("Download PDF");
+    expect(medicalSource).toContain("addLetterhead?.(doc)");
+    expect(medicalSource).toContain("addFooter?.(doc)");
+    expect(medicalSource).toContain("doc.addPage()");
+    expect(medicalSource).toMatch(/doc\.save\(["']Whip_MedicalResponse[^"']*\.pdf["']\)/);
+    expect(medicalSource).toContain('title="Medical response letter PDF preview"');
+    expect(medicalSource).toContain("URL.revokeObjectURL");
+    expect(medicalSource).toContain("onEvidenceInvalidated=");
+    expect(clientSource).toContain("<MedicalBillReviewTab />");
+    expect(clientSource).toContain("payment letters and exhaustion notices");
+    expect(pipSource).toContain("renderPipPaymentLetter(input, kind === \"exhaustion\")");
+    expect(pipSource).toContain("result.pipRemaining <= 0.01");
+    expect(pipSource).toContain("PIP exhaustion letter");
+    expect(pipSource).toContain("Do not alter payment facts to enable an exhaustion notice.");
   });
 
   it("restores Medical/PIP in Reference Hub without adding sidebar shortcuts or deleting routes", () => {

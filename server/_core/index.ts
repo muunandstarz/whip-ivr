@@ -27,7 +27,8 @@ import {
 } from "../remoteOpsSlackEvents";
 import { storagePut } from "../storage";
 import { storageGetSignedUrl } from "../storage";
-import { extractPipBillLinesFromUpload } from "../pipBillExtraction";
+import { aggregateMedicalDemandUploads } from "../medicalDemandUploads";
+import { medicalUploadContextSchema } from "../medicalDemandInput";
 import { analyzeCarrierRebuttalUpload } from "../carrierRebuttalAnalysis";
 import { registerInsuranceDirectDvApi } from "../insuranceDirectDvApi";
 import { registerKlutchPolicyApi } from "../klutchPolicyApi";
@@ -144,9 +145,11 @@ async function startServer() {
         res.status(401).json({ error: "Sign in to extract PIP bill lines." });
         return;
       }
-      const state = String(req.body?.state ?? "").toUpperCase();
-      if (!(["PA", "MD", "FL", "MA"] as const).includes(state as "PA" | "MD" | "FL" | "MA")) {
-        res.status(400).json({ error: "Choose PA, MD, FL, or MA before extracting bills." });
+      const context = medicalUploadContextSchema.safeParse({
+        mode: req.body?.mode ?? "PIP", state: String(req.body?.state ?? "").trim().toUpperCase(),
+      });
+      if (!context.success) {
+        res.status(400).json({ error: "Choose PA, MD, FL, or MA for PIP, or enter a jurisdiction for BI evidence review." });
         return;
       }
       const files = (req.files as Express.Multer.File[] | undefined) ?? [];
@@ -154,17 +157,14 @@ async function startServer() {
         res.status(400).json({ error: "Add at least one bill or medical-record file." });
         return;
       }
-      const results = await Promise.all(files.map((file) => extractPipBillLinesFromUpload({
-        bytes: file.buffer,
-        fileName: file.originalname,
-        mimeType: file.mimetype,
-        state: state as "PA" | "MD" | "FL" | "MA",
-      })));
-      const lines = results.flatMap((result) => result.lines);
-      const warnings = results.map((result) => result.warning).filter(Boolean);
-      res.json({ lines, warning: warnings[0] ?? "" });
+      if (files.reduce((total, file) => total + file.size, 0) > 100 * 1024 * 1024) {
+        res.status(413).json({ error: "The complete demand upload may contain at most 100 MB across all files. Split larger packets into explicitly identified sources." });
+        return;
+      }
+      res.json(await aggregateMedicalDemandUploads(files, context.data.state));
     } catch (error) {
-      console.error("[PIP bill extraction]", error);
+      // Provider errors may contain clinical source text. Do not log raw errors.
+      console.error("[PIP bill extraction] Demand extraction failed; no complete result returned.");
       res.status(500).json({ error: "Could not extract bill lines. Add or correct bill lines manually." });
     }
   });

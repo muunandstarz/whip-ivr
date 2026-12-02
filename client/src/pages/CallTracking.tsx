@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import WhipLayout from "@/components/WhipLayout";
 import { trpc } from "@/lib/trpc";
+import CallPerformanceBoundary from "@/components/CallPerformanceBoundary";
 import CallPerformanceOverview from "@/components/CallPerformanceOverview";
 import ResourcePageFrame from "@/components/ResourcePageFrame";
 import { useAuth } from "@/_core/hooks/useAuth";
@@ -735,11 +736,13 @@ function ScopedCallTracking() {
           </>
         }
       >
-        <CallPerformanceOverview
-          leadership={leadership}
-          scopeHandlerId={scopeHandlerId}
-          onCaller={setSelectedPhone}
-        />
+        <CallPerformanceBoundary>
+          <CallPerformanceOverview
+            leadership={leadership}
+            scopeHandlerId={scopeHandlerId}
+            onCaller={setSelectedPhone}
+          />
+        </CallPerformanceBoundary>
 
         <Card
           className="border-border bg-card text-card-foreground"
@@ -785,7 +788,11 @@ function ScopedCallTracking() {
                 </Button>
               </div>
             )}
-            {!callQuality?.length ? (
+            {qualityQuery.error ? null : qualityQuery.isLoading ? (
+              <p role="status" className="p-5 text-sm text-muted-foreground">
+                Loading preserved Call Quality…
+              </p>
+            ) : !callQuality?.length ? (
               <p className="p-5 text-sm text-muted-foreground">
                 No visible call-quality records. Handler views show only
                 released records.

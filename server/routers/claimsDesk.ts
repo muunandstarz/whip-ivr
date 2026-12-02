@@ -77,6 +77,9 @@ export const claimsDeskSnapshotInputSchema = z
         "unknown",
       ])
       .optional(),
+    receivedWithinHours: z.number().int().positive().max(8760).optional(),
+    receivedAgeBucket: z.enum(["under_4h", "4_24h", "24_48h", "48h_plus"]).optional(),
+    sort: z.enum(["oldest", "newest"]).optional(),
     offset: z.number().int().nonnegative().default(0),
     limit: z.number().int().min(1).max(100).default(5),
   })

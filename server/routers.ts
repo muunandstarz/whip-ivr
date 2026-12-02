@@ -20,7 +20,7 @@ import { trainingRouter } from "./routers/training";
 import { createClaimsDeskAskRouter } from "./routers/claimsDeskAsk";
 import { auditedClaimsDeskAskDependencies } from "./claimsDeskAskReferences";
 import { lossIntakeProcessorsRouter } from "./routers/lossIntakeProcessors";
-import { getCallPerformanceDashboard } from "./callPerformance";
+import { callsRouter } from "./routers/calls";
 import { rentalHandoffRouter } from "./routers/rentalHandoff";
 import { AGENT_EXTENSIONS, getHandlerExtension } from "./aircallExtensions";
 import { createHeartbeatJob, deleteHeartbeatJob, listHeartbeatJobs } from "./_core/heartbeat";
@@ -251,64 +251,7 @@ export const appRouter = router({
   }),
 
   // ─── Call History ──────────────────────────────────────────────────────
-  calls: router({
-    list: protectedProcedure
-      .input(
-        z.object({
-          status: z.string().optional(),
-          agentName: z.string().optional(),
-          claimsRosterOnly: z.boolean().optional(),
-          limit: z.number().min(1).max(200).default(100),
-          offset: z.number().min(0).default(0),
-        })
-      )
-      .query(async ({ input }) => {
-        return getCallHistory(input);
-      }),
-
-    analytics: protectedProcedure.query(async () => {
-      return getCallHistoryAnalytics();
-    }),
-
-    fullAnalytics: protectedProcedure.query(async () => {
-      return getFullCallAnalytics();
-    }),
-
-    performanceDashboard: protectedProcedure
-      .input(z.object({
-        period: z.enum(["30d", "90d", "all", "month"]).default("90d"),
-        month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional(),
-      }))
-      .query(async ({ input }) => {
-        return getCallPerformanceDashboard(input.period, input.month);
-      }),
-
-    callerHistory: protectedProcedure
-      .input(z.object({ phone: z.string() }))
-      .query(async ({ input }) => {
-        return getCallerHistory(input.phone);
-      }),
-
-    extensionCalls: protectedProcedure
-      .input(
-        z.object({
-          view: z.enum(["answered", "pending_callback"]).default("pending_callback"),
-          handlerId: z.number().optional(),
-          limit: z.number().min(1).max(200).default(50),
-          offset: z.number().min(0).default(0),
-          dateFrom: z.date().optional(),
-        })
-      )
-      .query(async ({ input }) => {
-        return getExtensionCalls(input);
-      }),
-
-    missedBreakdown: protectedProcedure
-      .input(z.object({ yearMonth: z.string() }))
-      .query(async ({ input }) => {
-        return getMissedCallBreakdown(input.yearMonth);
-      }),
-  }),
+  calls: callsRouter,
 
   // ─── QA Scores ─────────────────────────────────────────────────────────
   qa: router({

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   BarChart3,
   ChevronDown,
@@ -10,6 +10,9 @@ import {
 } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
+import type { CallPerformanceRecordsInput } from "../../../server/callPerformance";
+import type { inferRouterInputs } from "@trpc/server";
+import type { AppRouter } from "../../../server/routers";
 import CanonicalPerformancePeriod from "./CanonicalPerformancePeriod";
 import type {
   ClaimsDeskSnapshot,
@@ -117,17 +120,55 @@ function ScopedPerformanceOverview({
     title: "Unanswered inbound calls",
   });
   const [offset, setOffset] = useState(0);
+  const [callbackWindow, setCallbackWindow] = useState("48");
+  const [callbackAge, setCallbackAge] = useState("all");
+  const [callbackHandler, setCallbackHandler] = useState("all");
+  const [callbackDrilldown, setCallbackDrilldown] = useState(false);
+  const demandFilters = useMemo<ClaimsDeskSnapshotInput>(
+    () => ({
+      ...(callbackWindow === "older"
+        ? { receivedAgeBucket: "48h_plus" as const }
+        : { receivedWithinHours: Number(callbackWindow) }),
+      ...(callbackAge !== "all" && callbackWindow !== "older"
+        ? {
+            receivedAgeBucket:
+              callbackAge as ClaimsDeskSnapshotInput["receivedAgeBucket"],
+          }
+        : {}),
+      ...(leadership && callbackHandler !== "all"
+        ? { handlerId: Number(callbackHandler) }
+        : scopeHandlerId
+          ? { handlerId: scopeHandlerId }
+          : {}),
+      sort: "oldest",
+    }),
+    [callbackWindow, callbackAge, callbackHandler, leadership, scopeHandlerId]
+  );
+  const [callDrilldown, setCallDrilldown] = useState<
+    (CallPerformanceRecordsInput & { title: string }) | null
+  >(null);
+  const recordsDestination = useRef<HTMLDivElement>(null);
+  const [drilldownVersion, setDrilldownVersion] = useState(0);
+  useEffect(() => {
+    if (!drilldownVersion) return;
+    recordsDestination.current?.scrollIntoView?.({
+      behavior: "smooth",
+      block: "start",
+    });
+    recordsDestination.current?.focus({ preventScroll: true });
+  }, [drilldownVersion]);
   const legacyPeriod = isLegacyPerformancePeriod(period);
   const input = useMemo(
     () => ({
-      period: isLegacyPerformancePeriod(period) ? period : ("month" as const),
+      period,
+      ...(performanceUsesYear(period) && period !== "month" ? { year } : {}),
       ...(period === "month" ? { month } : {}),
     }),
-    [period, month]
+    [period, month, year]
   );
   // This legacy endpoint is not handler-scoped. Never run or render it in preview/native handler view.
   const performance = trpc.calls.performanceDashboard.useQuery(input, {
-    enabled: leadership && legacyPeriod,
+    enabled: leadership,
     staleTime: 60_000,
     refetchInterval: 30_000,
     refetchIntervalInBackground: false,
@@ -149,9 +190,26 @@ function ScopedPerformanceOverview({
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
   });
+  const demandQuery = trpc.claimsDesk.snapshot.useQuery(
+    { ...summaryInput, ...demandFilters },
+    {
+      enabled: canSnapshot,
+      staleTime: 30_000,
+      refetchInterval: 30_000,
+      refetchIntervalInBackground: false,
+      refetchOnWindowFocus: true,
+    }
+  );
+  const demandSnapshot = demandQuery.error ? undefined : demandQuery.data;
   const recordsInput = useMemo(
-    () => ({ ...summaryInput, ...drilldown.filter, offset, limit: 5 }),
-    [summaryInput, drilldown, offset]
+    () => ({
+      ...summaryInput,
+      ...drilldown.filter,
+      ...(callbackDrilldown ? demandFilters : {}),
+      offset,
+      limit: 5,
+    }),
+    [summaryInput, drilldown, offset, callbackDrilldown, demandFilters]
   );
   const records = trpc.claimsDesk.snapshot.useQuery(recordsInput, {
     enabled: canSnapshot,
@@ -160,10 +218,7 @@ function ScopedPerformanceOverview({
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
   });
-  const data =
-    !performance.error && leadership && legacyPeriod
-      ? performance.data
-      : undefined;
+  const data = !performance.error && leadership ? performance.data : undefined;
   const snapshot = !summary.error && canSnapshot ? summary.data : undefined;
   const scope = data ? scopedPerformance(data, team, handler) : null;
   const trend = data ? scopedMonthlyTrend(data, team, handler) : [];
@@ -186,10 +241,52 @@ function ScopedPerformanceOverview({
     .sort()
     .reverse();
   const choose = (filter: ClaimsDeskSnapshotInput, title: string) => {
+    setCallDrilldown(null);
+    setCallbackDrilldown(false);
     setDrilldown({ filter, title });
     setOffset(0);
+    setDrilldownVersion(value => value + 1);
   };
+  const chooseDemand = (filter: ClaimsDeskSnapshotInput, title: string) => {
+    choose(filter, title);
+    setCallbackDrilldown(true);
+  };
+  const chooseCalls = (
+    selection: CallPerformanceRecordsInput["selection"],
+    title: string,
+    cohort: CallPerformanceRecordsInput["cohort"] = "selected",
+    chosenHandler = handler
+  ) => {
+    setCallDrilldown({
+      ...input,
+      team,
+      handler: chosenHandler,
+      selection,
+      cohort,
+      title,
+    });
+    setOffset(0);
+    setDrilldownVersion(value => value + 1);
+  };
+  const callRecordsInput = useMemo(() => {
+    const { title: _title, ...filter } = callDrilldown ?? {
+      ...input,
+      selection: "calls" as const,
+      title: "",
+    };
+    return {
+      ...filter,
+      team: filter.team as inferRouterInputs<AppRouter>["calls"]["performanceRecords"]["team"],
+      offset, limit: 5,
+    };
+  }, [callDrilldown, input, offset]);
+  const callRecords = trpc.calls.performanceRecords.useQuery(callRecordsInput, {
+    enabled: leadership && !!callDrilldown,
+    staleTime: 30_000,
+  });
   const resetPeriod = () => {
+    setCallbackDrilldown(false);
+    setCallDrilldown(null);
     setOffset(0);
     setDrilldown({
       filter: { selection: "inbound_missed" },
@@ -204,20 +301,32 @@ function ScopedPerformanceOverview({
     selection: ClaimsDeskSnapshotInput["selection"],
     title: string
   ) =>
-    canSnapshot && exactScope
+    leadership
       ? () =>
-          choose(
-            {
-              selection,
-              ...(handlerRow ? { handlerId: handlerRow.handlerId } : {}),
-            },
+          chooseCalls(
+            selection === "answered"
+              ? "answered"
+              : selection === "business_inbound"
+                ? "business_inbound"
+                : "unanswered",
             title
           )
-      : undefined;
+      : canSnapshot && exactScope
+        ? () =>
+            choose(
+              {
+                selection,
+                ...(handlerRow ? { handlerId: handlerRow.handlerId } : {}),
+              },
+              title
+            )
+        : undefined;
   const refresh = () => {
-    if (leadership && legacyPeriod) void performance.refetch();
+    if (leadership) void performance.refetch();
+    if (leadership && callDrilldown) void callRecords.refetch();
     if (canSnapshot) {
       void summary.refetch();
+      void demandQuery.refetch();
       void records.refetch();
     }
   };
@@ -231,7 +340,7 @@ function ScopedPerformanceOverview({
       : null;
   const maxVolume = Math.max(1, ...trend.map(row => row.total));
   const lastReadRefresh = Math.max(
-    leadership && legacyPeriod ? (performance.dataUpdatedAt ?? 0) : 0,
+    leadership ? (performance.dataUpdatedAt ?? 0) : 0,
     canSnapshot ? (summary.dataUpdatedAt ?? 0) : 0
   );
 
@@ -275,8 +384,6 @@ function ScopedPerformanceOverview({
               value={period}
               onChange={event => {
                 setPeriod(event.target.value as PerformancePeriod);
-                setTeam("all");
-                setHandler("all");
                 resetPeriod();
               }}
             >
@@ -380,6 +487,8 @@ function ScopedPerformanceOverview({
                   onChange={event => {
                     setTeam(event.target.value);
                     setHandler("all");
+                    setCallDrilldown(null);
+                    setOffset(0);
                   }}
                 >
                   <option value="all">All captured calls</option>
@@ -396,7 +505,11 @@ function ScopedPerformanceOverview({
                   aria-label="Performance handler"
                   value={handler}
                   className={fieldClass}
-                  onChange={event => setHandler(event.target.value)}
+                  onChange={event => {
+                    setHandler(event.target.value);
+                    setCallDrilldown(null);
+                    setOffset(0);
+                  }}
                 >
                   <option value="all">All handlers</option>
                   {data.agents
@@ -473,7 +586,10 @@ function ScopedPerformanceOverview({
       </div>
 
       {canSnapshot && snapshot && (
-        <details open={!legacyPeriod} className={`${performancePanel} p-4`}>
+        <details
+          open={!legacyPeriod || !leadership}
+          className={`${performancePanel} p-4`}
+        >
           <summary
             className={`${performanceFocus} cursor-pointer text-sm font-semibold`}
           >
@@ -482,7 +598,7 @@ function ScopedPerformanceOverview({
           <div className="mt-4">
             <CanonicalPerformancePeriod
               snapshot={snapshot}
-              showSelected={!legacyPeriod}
+              showSelected={!legacyPeriod || !leadership}
               onChoose={choose}
               onPeriod={selection => {
                 if (selection.period)
@@ -492,8 +608,6 @@ function ScopedPerformanceOverview({
                   setMonth(selection.month);
                   setYear(Number(selection.month.slice(0, 4)));
                 }
-                setTeam("all");
-                setHandler("all");
                 resetPeriod();
               }}
             />
@@ -502,7 +616,6 @@ function ScopedPerformanceOverview({
       )}
 
       {leadership &&
-        legacyPeriod &&
         (performance.isLoading ? (
           <p role="status" className={`${performancePanel} p-4 text-sm`}>
             Loading recorded performance…
@@ -530,6 +643,9 @@ function ScopedPerformanceOverview({
                 value={number(totals?.total)}
                 detail={`${number(totals?.inbound)} inbound · ${number(totals?.outbound)} outbound. Full selected-period counts; outbound is never in an inbound rate.`}
                 icon={PhoneIncoming}
+                onClick={() =>
+                  chooseCalls("calls", `${scopeName} · recorded call volume`)
+                }
               />
               <Metric
                 title="Inbound answered"
@@ -564,14 +680,10 @@ function ScopedPerformanceOverview({
                 }
                 detail={`${number(totals?.businessHoursAnswered)} inbound answered / ${number(totals?.businessHoursReceived)} received in business hours.${overall ? "" : " Attribution only; no offered-call denominator."}`}
                 icon={Users}
-                onClick={
-                  overall
-                    ? openMetric(
-                        "business_inbound",
-                        "Business-hours inbound calls"
-                      )
-                    : undefined
-                }
+                onClick={openMetric(
+                  "business_inbound",
+                  `${scopeName} · business-hours inbound calls`
+                )}
               />
             </div>
             {overall && totals && (
@@ -635,8 +747,8 @@ function ScopedPerformanceOverview({
             {!overall && (
               <p className="text-xs leading-5 text-muted-foreground">
                 Team/handler metrics are recorded ownership, not calls actually
-                offered. Team record drilldown is unavailable; select an
-                individual handler or use the attributed evidence below.
+                offered. Count cards open the exact selected call cohort,
+                including team scope.
               </p>
             )}
             <section
@@ -654,8 +766,20 @@ function ScopedPerformanceOverview({
               {data.comparison.available ? (
                 <>
                   <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                    <div className="rounded-lg bg-accent p-3 text-accent-foreground">
-                      <p className="text-xs">Current comparison window</p>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        chooseCalls(
+                          "calls",
+                          `${scopeName} · current equal-time calls`,
+                          "comparison_current"
+                        )
+                      }
+                      className={`${performanceFocus} rounded-lg bg-accent p-3 text-left text-accent-foreground`}
+                    >
+                      <p className="text-xs">
+                        Current comparison window · view records
+                      </p>
                       <p className="mt-1 text-2xl font-semibold tabular-nums">
                         {number(totals?.comparisonCurrentTotal)}
                       </p>
@@ -664,8 +788,18 @@ function ScopedPerformanceOverview({
                         {performanceDateLabel(data.comparison.currentEnd)}{" "}
                         (exclusive)
                       </p>
-                    </div>
-                    <div className="rounded-lg bg-muted p-3 text-muted-foreground">
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        chooseCalls(
+                          "calls",
+                          `${scopeName} · prior equal-time calls`,
+                          "comparison_previous"
+                        )
+                      }
+                      className={`${performanceFocus} rounded-lg bg-muted p-3 text-left text-muted-foreground`}
+                    >
                       <p className="text-xs">
                         {data.previousPeriodLabel} · equal elapsed time
                       </p>
@@ -677,7 +811,7 @@ function ScopedPerformanceOverview({
                         {performanceDateLabel(data.comparison.previousEnd)}{" "}
                         (exclusive)
                       </p>
-                    </div>
+                    </button>
                     <div className="rounded-lg border border-border p-3">
                       <p className="text-xs text-muted-foreground">
                         Recorded volume movement
@@ -727,6 +861,15 @@ function ScopedPerformanceOverview({
                       onClick={() => {
                         setTeam("Processors");
                         setHandler(row.agent);
+                        setCallDrilldown({
+                          ...input,
+                          team: "Processors",
+                          handler: row.agent,
+                          selection: "calls",
+                          title: `${row.agent} · recorded calls`,
+                        });
+                        setOffset(0);
+                        setDrilldownVersion(value => value + 1);
                       }}
                     >
                       <p className="font-semibold">{row.agent}</p>
@@ -776,6 +919,15 @@ function ScopedPerformanceOverview({
                         setMonth(row.month);
                         setYear(Number(row.month.slice(0, 4)));
                         resetPeriod();
+                        setCallDrilldown({
+                          period: "month",
+                          month: row.month,
+                          team,
+                          handler,
+                          selection: "calls",
+                          title: `${scopeName} · ${performanceMonthLabel(row.month)} recorded calls`,
+                        });
+                        setDrilldownVersion(value => value + 1);
                       }}
                     >
                       <span className="text-xs font-medium">
@@ -839,6 +991,8 @@ function ScopedPerformanceOverview({
                     onClick={() => {
                       setTeam("all");
                       setHandler("all");
+                      setCallDrilldown(null);
+                      setOffset(0);
                     }}
                   >
                     Reset to all captured calls
@@ -855,6 +1009,15 @@ function ScopedPerformanceOverview({
                     onClick={() => {
                       setTeam(row.name);
                       setHandler("all");
+                      setCallDrilldown({
+                        ...input,
+                        team: row.name,
+                        handler: "all",
+                        selection: "calls",
+                        title: `${row.name} · recorded calls`,
+                      });
+                      setOffset(0);
+                      setDrilldownVersion(value => value + 1);
                     }}
                   >
                     <h4 className="font-semibold">{row.name}</h4>
@@ -932,6 +1095,15 @@ function ScopedPerformanceOverview({
                             onClick={() => {
                               setTeam(row.team);
                               setHandler(row.agent);
+                              setCallDrilldown({
+                                ...input,
+                                team: row.team,
+                                handler: row.agent,
+                                selection: "calls",
+                                title: `${row.agent} · recorded calls`,
+                              });
+                              setOffset(0);
+                              setDrilldownVersion(value => value + 1);
                             }}
                           >
                             {row.agent}
@@ -941,7 +1113,19 @@ function ScopedPerformanceOverview({
                           </span>
                         </td>
                         <td className="px-4 py-3 tabular-nums">
-                          {number(row.total)}
+                          <button
+                            className={`${performanceFocus} min-h-8 underline underline-offset-4`}
+                            onClick={() =>
+                              chooseCalls(
+                                "calls",
+                                `${row.agent} · recorded calls`,
+                                "selected",
+                                row.agent
+                              )
+                            }
+                          >
+                            {number(row.total)}
+                          </button>
                         </td>
                         <td className="whitespace-nowrap px-4 py-3 tabular-nums">
                           {number(row.inbound)} / {number(row.outbound)}
@@ -998,6 +1182,11 @@ function ScopedPerformanceOverview({
           </>
         ))}
 
+      {canSnapshot && summary.isLoading && (
+        <p role="status" className={`${performancePanel} p-4 text-sm`}>
+          Loading your selected-period performance…
+        </p>
+      )}
       {!leadership && !scopeHandlerId && (
         <p role="alert" className={`${performancePanel} p-4 text-sm`}>
           Your account has no linked handler profile. Private performance
@@ -1041,26 +1230,95 @@ function ScopedPerformanceOverview({
           <div>
             <h3 className="font-semibold">
               Voicemail & callback demand ·{" "}
-              {leadership ? "all captured records" : "your private records"}
+              {callbackWindow === "older"
+                ? "older backlog · 48h+"
+                : `received within ${callbackWindow}h`}{" "}
+              · {leadership ? "selected handler scope" : "your private records"}
             </h3>
             <p className="mt-1 text-xs leading-5 text-muted-foreground">
-              Demand uses the selected period independently of the team/handler
-              trend filter above. Open backlog is current across all dates; it
-              is not a monthly historical snapshot.
+              Recent callbacks default to records received in the last 48
+              elapsed hours. The four-business-hour callback SLA is separate
+              from elapsed receipt age. Received-demand counts also use the
+              selected reporting period; open backlog uses the explicit
+              receipt-age cohort. Older backlog is preserved separately, never
+              counted as recent demand.
             </p>
           </div>
-          {summary.error ? (
+          <div
+            className="grid gap-3 sm:grid-cols-3"
+            aria-label="Callback receipt-age and handler filters"
+          >
+            <label className="space-y-1 text-xs">
+              Received cohort
+              <select
+                aria-label="Callback received window"
+                className={fieldClass}
+                value={callbackWindow}
+                onChange={event => {
+                  setCallbackWindow(event.target.value);
+                  setCallbackAge("all");
+                  setOffset(0);
+                }}
+              >
+                <option value="48">Recent · within 48 hours</option>
+                <option value="24">Recent · within 24 hours</option>
+                <option value="older">Older backlog · 48h or more</option>
+              </select>
+            </label>
+            <label className="space-y-1 text-xs">
+              Elapsed time since received (not SLA)
+              <select
+                aria-label="Callback elapsed received age"
+                className={fieldClass}
+                disabled={callbackWindow === "older"}
+                value={callbackAge}
+                onChange={event => {
+                  setCallbackAge(event.target.value);
+                  setOffset(0);
+                }}
+              >
+                <option value="all">All ages in cohort</option>
+                <option value="under_4h">Under 4 elapsed hours</option>
+                <option value="4_24h">4–under 24 elapsed hours</option>
+                {callbackWindow === "48" && (
+                  <option value="24_48h">24–under 48 elapsed hours</option>
+                )}
+              </select>
+            </label>
+            {leadership && (
+              <label className="space-y-1 text-xs">
+                Callback handler
+                <select
+                  aria-label="Callback handler"
+                  className={fieldClass}
+                  value={callbackHandler}
+                  onChange={event => {
+                    setCallbackHandler(event.target.value);
+                    setOffset(0);
+                  }}
+                >
+                  <option value="all">All handlers · callback cohort</option>
+                  {snapshot?.handlerMetrics.map(row => (
+                    <option key={row.handlerId} value={row.handlerId}>
+                      {row.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
+          {demandQuery.error ? (
             <div className={`${performancePanel} p-4`} role="alert">
               <p>Demand evidence could not load. No stale counts are shown.</p>
               <Button
                 className="mt-2"
                 variant="outline"
-                onClick={() => summary.refetch()}
+                onClick={() => demandQuery.refetch()}
               >
                 Retry demand
               </Button>
             </div>
-          ) : !snapshot ? (
+          ) : !demandSnapshot ? (
             <p role="status" className={`${performancePanel} p-4 text-sm`}>
               Loading callback demand…
             </p>
@@ -1069,11 +1327,13 @@ function ScopedPerformanceOverview({
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 <Metric
                   title="Voicemail received"
-                  value={number(snapshot.reconciliation.voicemailReceived)}
+                  value={number(
+                    demandSnapshot.reconciliation.voicemailReceived
+                  )}
                   detail="Distinct voicemail demand received in the selected period, reconciling call history and intake evidence."
                   icon={Voicemail}
                   onClick={() =>
-                    choose(
+                    chooseDemand(
                       { selection: "voicemail_received" },
                       "Voicemail received · selected period"
                     )
@@ -1081,35 +1341,35 @@ function ScopedPerformanceOverview({
                 />
                 <Metric
                   title="Intake records to return"
-                  value={number(snapshot.intakeToReturn)}
-                  detail="Current open intake backlog, all dates. Not interchangeable with a count of missed calls."
+                  value={number(demandSnapshot.intakeToReturn)}
+                  detail="Open intake backlog in the explicit received-age cohort. Not interchangeable with a count of missed calls."
                   icon={PhoneIncoming}
                   onClick={() =>
-                    choose(
+                    chooseDemand(
                       { selection: "intake_to_return" },
-                      "Intake records to return · current, all dates"
+                      "Intake records to return · selected received-age cohort"
                     )
                   }
                 />
                 <Metric
                   title="Overdue callbacks"
-                  value={number(snapshot.cards.overdue.count)}
-                  detail="Current backlog waiting at least 4 business hours. Historical backlog comparisons are unavailable."
+                  value={number(demandSnapshot.cards.overdue.count)}
+                  detail="Within the selected received-age cohort, waiting at least 4 Eastern business hours. This is not four elapsed hours; historical backlog comparisons are unavailable."
                   icon={PhoneMissed}
                   onClick={() =>
-                    choose(
+                    chooseDemand(
                       { selection: "overdue" },
-                      "Overdue callbacks · current backlog"
+                      "Overdue callbacks · selected received-age cohort"
                     )
                   }
                 />
                 <Metric
                   title="Local note missing"
-                  value={number(snapshot.cards.no_note.count)}
+                  value={number(demandSnapshot.cards.no_note.count)}
                   detail="Current records missing a local intake note. Snapsheet note presence is unverified, not assumed missing."
                   icon={Users}
                   onClick={() =>
-                    choose(
+                    chooseDemand(
                       { selection: "no_note" },
                       "Current records missing a local note"
                     )
@@ -1140,21 +1400,22 @@ function ScopedPerformanceOverview({
                       variant="outline"
                       size="sm"
                       onClick={() =>
-                        choose(
+                        chooseDemand(
                           { selection: "inbound_missed" },
                           "All unanswered inbound calls"
                         )
                       }
                     >
-                      All unanswered: {number(snapshot.missedBreakdown?.total)}
+                      All unanswered:{" "}
+                      {number(demandSnapshot.missedBreakdown?.total)}
                     </Button>
-                    {snapshot.missedBreakdown?.byTimeWindow.map(row => (
+                    {demandSnapshot.missedBreakdown?.byTimeWindow.map(row => (
                       <Button
                         key={row.timeWindow}
                         variant="outline"
                         size="sm"
                         onClick={() =>
-                          choose(
+                          chooseDemand(
                             {
                               selection: "inbound_missed",
                               timeWindow: row.timeWindow,
@@ -1171,13 +1432,13 @@ function ScopedPerformanceOverview({
                     By received hour · 24-hour Eastern clock
                   </p>
                   <div className="grid grid-cols-4 gap-2 sm:grid-cols-6 lg:grid-cols-12">
-                    {snapshot.missedBreakdown?.byHour.map(row => (
+                    {demandSnapshot.missedBreakdown?.byHour.map(row => (
                       <button
                         key={row.hour}
                         className={`${performanceFocus} rounded-md border border-border p-2 text-xs hover:bg-accent hover:text-accent-foreground`}
                         aria-label={`${row.hour}:00 Eastern, ${row.missed} unanswered calls`}
                         onClick={() =>
-                          choose(
+                          chooseDemand(
                             { selection: "inbound_missed", hour: row.hour },
                             `Unanswered · ${row.hour}:00 Eastern`
                           )
@@ -1191,13 +1452,13 @@ function ScopedPerformanceOverview({
                     ))}
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    {snapshot.missedBreakdown?.byDayOfWeek.map(row => (
+                    {demandSnapshot.missedBreakdown?.byDayOfWeek.map(row => (
                       <Button
                         key={row.dayOfWeek}
                         variant="outline"
                         size="sm"
                         onClick={() =>
-                          choose(
+                          chooseDemand(
                             {
                               selection: "inbound_missed",
                               dayOfWeek: row.dayOfWeek,
@@ -1211,13 +1472,13 @@ function ScopedPerformanceOverview({
                     ))}
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    {snapshot.missedBreakdown?.byStatus.map(row => (
+                    {demandSnapshot.missedBreakdown?.byStatus.map(row => (
                       <Button
                         key={row.status}
                         variant="outline"
                         size="sm"
                         onClick={() =>
-                          choose(
+                          chooseDemand(
                             {
                               selection: "inbound_missed",
                               callStatus: row.status,
@@ -1273,14 +1534,14 @@ function ScopedPerformanceOverview({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
-                      {snapshot.handlerMetrics.map(row => (
+                      {demandSnapshot.handlerMetrics.map(row => (
                         <tr key={row.handlerId}>
                           <td className="px-3 py-3">{row.name}</td>
                           <td className="px-3 py-3">
                             <button
                               className={`${performanceFocus} min-h-8 min-w-8 underline underline-offset-4`}
                               onClick={() =>
-                                choose(
+                                chooseDemand(
                                   row.answeredSelection,
                                   `${row.name} · attributed inbound answered`
                                 )
@@ -1293,7 +1554,7 @@ function ScopedPerformanceOverview({
                             <button
                               className={`${performanceFocus} min-h-8 min-w-8 underline underline-offset-4`}
                               onClick={() =>
-                                choose(
+                                chooseDemand(
                                   {
                                     selection: "inbound_missed",
                                     handlerId: row.handlerId,
@@ -1309,7 +1570,7 @@ function ScopedPerformanceOverview({
                             <button
                               className={`${performanceFocus} min-h-8 min-w-8 underline underline-offset-4`}
                               onClick={() =>
-                                choose(
+                                chooseDemand(
                                   row.backlogSelection,
                                   `${row.name} · current records to return`
                                 )
@@ -1324,7 +1585,7 @@ function ScopedPerformanceOverview({
                                 <button
                                   className={`${performanceFocus} min-h-8 min-w-8 underline underline-offset-4`}
                                   onClick={() =>
-                                    choose(
+                                    chooseDemand(
                                       { ...row.backlogSelection, assignment },
                                       `${row.name} · ${assignment} records to return`
                                     )
@@ -1343,28 +1604,82 @@ function ScopedPerformanceOverview({
               </details>
             </>
           )}
-          {records.error ? (
-            <div className={`${performancePanel} p-4`} role="alert">
-              <p>Exact records could not load. Stale records are hidden.</p>
-              <Button
-                variant="outline"
-                className="mt-2"
-                onClick={() => records.refetch()}
-              >
-                Retry records
-              </Button>
-            </div>
-          ) : (
-            <PerformanceRecords
-              records={records.data?.records}
-              filter={recordsInput}
-              title={drilldown.title}
-              loading={records.isFetching}
-              onPage={setOffset}
-              onCaller={leadership ? onCaller : undefined}
-            />
-          )}
+          <div
+            id="performance-evidence"
+            ref={recordsDestination}
+            tabIndex={-1}
+            className={`scroll-mt-6 ${performanceFocus}`}
+            aria-label="Opened performance evidence"
+            role="region"
+            aria-live="polite"
+          >
+            {leadership && callDrilldown ? (
+              callRecords.error ? (
+                <div className={`${performancePanel} p-4`} role="alert">
+                  <p>
+                    Exact call cohort could not load. Stale records are hidden.
+                  </p>
+                  <Button
+                    variant="outline"
+                    onClick={() => callRecords.refetch()}
+                  >
+                    Retry call cohort
+                  </Button>
+                </div>
+              ) : (
+                <PerformanceRecords
+                  records={callRecords.data}
+                  filter={callRecordsInput}
+                  title={callDrilldown.title}
+                  loading={callRecords.isFetching}
+                  onPage={setOffset}
+                  onCaller={onCaller}
+                />
+              )
+            ) : records.error ? (
+              <div className={`${performancePanel} p-4`} role="alert">
+                <p>Exact records could not load. Stale records are hidden.</p>
+                <Button
+                  variant="outline"
+                  className="mt-2"
+                  onClick={() => records.refetch()}
+                >
+                  Retry records
+                </Button>
+              </div>
+            ) : (
+              <PerformanceRecords
+                records={records.data?.records}
+                filter={recordsInput}
+                title={drilldown.title}
+                loading={records.isFetching}
+                onPage={setOffset}
+                onCaller={leadership ? onCaller : undefined}
+              />
+            )}
+          </div>
         </section>
+      )}
+      {leadership && !canSnapshot && callDrilldown && (
+        <div
+          ref={recordsDestination}
+          tabIndex={-1}
+          className={`scroll-mt-6 ${performanceFocus}`}
+          aria-label="Opened performance evidence"
+          role="region"
+        >
+          <PerformanceRecords
+            records={callRecords.error ? undefined : callRecords.data}
+            filter={callRecordsInput}
+            title={callDrilldown.title}
+            loading={callRecords.isFetching}
+            onPage={setOffset}
+            onCaller={onCaller}
+          />
+          {callRecords.error && (
+            <p role="alert">Exact call cohort could not load.</p>
+          )}
+        </div>
       )}
       <section
         className={`${performancePanel} p-4`}
@@ -1395,7 +1710,7 @@ function PerformanceRecords({
   onCaller,
 }: {
   records?: ClaimsDeskSnapshot["records"];
-  filter: ClaimsDeskSnapshotInput;
+  filter: ClaimsDeskSnapshotInput | CallPerformanceRecordsInput;
   title: string;
   loading: boolean;
   onPage: (offset: number) => void;
@@ -1414,7 +1729,7 @@ function PerformanceRecords({
       <div className="p-4">
         <h4 className="font-semibold">{title}</h4>
         <p className="mt-1 text-xs leading-5 text-muted-foreground">
-          Exact canonical records counted · received times in Eastern ·{" "}
+          Exact counted records · received times in Eastern ·{" "}
           {records ? `${rows.length} shown of ${number(total)}` : "Loading…"}
         </p>
         <p
@@ -1472,6 +1787,16 @@ function PerformanceRecords({
                   <time dateTime={new Date(row.receivedAt).toISOString()}>
                     {performanceDateLabel(row.receivedAt)}
                   </time>
+                  <p className="mt-1 text-muted-foreground">
+                    {Math.max(
+                      0,
+                      Math.floor(
+                        (Date.now() - new Date(row.receivedAt).getTime()) /
+                          3_600_000
+                      )
+                    )}
+                    h elapsed since receipt
+                  </p>
                   <p className="mt-1 text-muted-foreground">
                     {row.receivedTimeWindow?.replaceAll("_", " ") ??
                       "Time-window classification unavailable"}
@@ -1557,7 +1882,9 @@ function PerformanceRecords({
         <span className="text-xs text-muted-foreground">
           {total
             ? `${offset + 1}–${offset + rows.length} of ${number(total)}`
-            : "No matching records"}
+            : loading || !records
+              ? "Loading record count…"
+              : "No matching records"}
         </span>
         <div className="flex gap-2">
           <Button

@@ -156,7 +156,11 @@ export function deriveClaimsDeskPerformance(
         scope.kind === "all"
           ? metricPercent(businessAnswered, business.length)
           : null,
-      ...(overrides.selection ? { selection: overrides.selection } : {}),
+      ...(overrides.selection ? { selection: {
+        ...overrides.selection,
+        ...(input.receivedWithinHours !== undefined ? { receivedWithinHours: input.receivedWithinHours } : {}),
+        ...(input.receivedAgeBucket ? { receivedAgeBucket: input.receivedAgeBucket } : {}),
+      } } : {}),
     };
   };
   const priorLabel = (period: ClaimsDeskPeriod) => {
@@ -190,7 +194,9 @@ export function deriveClaimsDeskPerformance(
             { label: priorLabel(period) }
           )
         : null;
-    let reason = boundaries.reason;
+    let reason = input.receivedWithinHours !== undefined || input.receivedAgeBucket
+      ? "Historical comparison unavailable for a restricted received-age cohort; select all received history to compare equal elapsed periods"
+      : boundaries.reason;
     if (
       !reason &&
       (current.status === "future" || previous?.status === "future")

@@ -4,9 +4,11 @@ import { z } from 'zod';
 import { dashboardAnnouncementAutomation, dashboardAnnouncements, handlers, userBirthdayPreferences, users, type User } from '../../drizzle/schema.js';
 import { getDb } from '../db.js';
 import { adminProcedure, protectedProcedure, router } from '../_core/trpc.js';
-import { featureAnnouncementWindow, dailyMessage, summarizeBirthdays } from '../announcementsAutomation.js';
+import { featureAnnouncementWindow, dailyMessage, summarizeBirthdays, isBirthdayToday, isValidBirthdayMonthDay } from '../announcementsAutomation.js';
 import { TEAM_RELEASE_NOTES } from '../../shared/teamReleaseNotes.js';
 import { buildTeamUpdates, safeDashboardUpdateHref } from '../../shared/teamUpdates.js';
+import { companyHolidaySummary, newHireWelcomes } from '../../shared/companyCalendar.js';
+import { unavailableTimeOffCalendar } from '../../shared/timeOffCalendar.js';
 
 const dashboardViewerInput = z.object({
   /** Keeps React Query's cache separate when an admin changes Handler View. */
@@ -14,7 +16,7 @@ const dashboardViewerInput = z.object({
 }).optional();
 
 type AnnouncementViewer = {
-  userId: number;
+  userId: number | null;
   name: string;
   isHandlerPreview: boolean;
 };
@@ -34,12 +36,14 @@ async function resolveAnnouncementViewer(user: User): Promise<AnnouncementViewer
     .from(handlers).where(eq(handlers.id, user.handlerProfileId)).limit(1);
   const handlerName = handler[0]?.name?.trim() || 'handler';
   const handlerEmail = handler[0]?.email?.trim().toLowerCase();
-  if (!handlerEmail) return { userId: user.id, name: handlerName, isHandlerPreview: true };
+  if (!handlerEmail) return { userId: null, name: handlerName, isHandlerPreview: true };
   const linkedUser = await db.select({ id: users.id, name: users.name }).from(users)
-    .where(sql`LOWER(${users.email}) = ${handlerEmail}`).limit(1);
+    .where(sql`LOWER(${users.email}) = ${handlerEmail}`).limit(2);
+  // Never identify a birthday by name or fall back to the admin in preview.
+  const linked = linkedUser.length === 1 ? linkedUser[0] : null;
   return {
-    userId: linkedUser[0]?.id ?? user.id,
-    name: linkedUser[0]?.name?.trim() || handlerName,
+    userId: linked?.id ?? null,
+    name: linked?.name?.trim() || handlerName,
     isHandlerPreview: true,
   };
 }
@@ -70,33 +74,35 @@ export const announcementsRouter = router({
     if (!db) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Database unavailable' });
     const viewer = await resolveAnnouncementViewer(ctx.user);
     const now = new Date();
+    const weeklyStart = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
     const active = await db.select().from(dashboardAnnouncements).where(and(
       eq(dashboardAnnouncements.isActive, true),
       or(isNull(dashboardAnnouncements.startsAt), lte(dashboardAnnouncements.startsAt, now)),
       or(isNull(dashboardAnnouncements.endsAt), gte(dashboardAnnouncements.endsAt, now)),
+      or(
+        eq(dashboardAnnouncements.isAutomated, true),
+        gte(dashboardAnnouncements.startsAt, weeklyStart),
+        and(isNull(dashboardAnnouncements.startsAt), gte(dashboardAnnouncements.createdAt, weeklyStart)),
+      ),
     )).orderBy(desc(dashboardAnnouncements.updatedAt), desc(dashboardAnnouncements.id));
-    // Expiry limits the headline, not the rolling-month product recap. An
+    // Expiry limits the headline, not the rolling-week product recap. An
     // explicit archive still removes an announcement from both views.
-    const monthlyStart = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-    const weeklyStart = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-    const monthlyUpdates = await db.select().from(dashboardAnnouncements).where(and(
+    const weeklyUpdates = await db.select().from(dashboardAnnouncements).where(and(
       eq(dashboardAnnouncements.isActive, true),
       eq(dashboardAnnouncements.kind, 'feature'),
       or(
         and(
-          gte(dashboardAnnouncements.startsAt, monthlyStart),
+          gte(dashboardAnnouncements.startsAt, weeklyStart),
           lte(dashboardAnnouncements.startsAt, now),
         ),
         and(
           isNull(dashboardAnnouncements.startsAt),
-          gte(dashboardAnnouncements.createdAt, monthlyStart),
+          gte(dashboardAnnouncements.createdAt, weeklyStart),
           lte(dashboardAnnouncements.createdAt, now),
         ),
       ),
     )).orderBy(desc(dashboardAnnouncements.startsAt), desc(dashboardAnnouncements.id));
-    // Retain the legacy seven-day raw announcement subset for existing clients.
-    const weeklyUpdates = monthlyUpdates.filter((item) => (item.startsAt ?? item.createdAt) >= weeklyStart);
-    const teamUpdates = buildTeamUpdates(TEAM_RELEASE_NOTES, monthlyUpdates, now);
+    const teamUpdates = buildTeamUpdates(TEAM_RELEASE_NOTES, weeklyUpdates, now);
     // New-feature messages take precedence over the automated daily message. A manual
     // non-feature message is next; the persisted daily entry is the final fallback.
     const announcement = active.find((item) => item.kind === 'feature')
@@ -104,6 +110,7 @@ export const announcementsRouter = router({
       ?? active[0]
       ?? null;
     const preferences = await db.select({
+      userId: userBirthdayPreferences.userId,
       name: users.name,
       birthMonth: userBirthdayPreferences.birthMonth,
       birthDay: userBirthdayPreferences.birthDay,
@@ -119,7 +126,14 @@ export const announcementsRouter = router({
       fallback: { title: 'Good morning, team', message: dailyMessage(now) },
       birthdayNames: birthdays.todayBirthdays,
       upcomingBirthdays: birthdays.upcomingBirthdays,
-      viewer: { name: viewer.name, isHandlerPreview: viewer.isHandlerPreview },
+      companyHolidays: companyHolidaySummary(now),
+      plannedTimeOff: unavailableTimeOffCalendar(),
+      newHireWelcomes: newHireWelcomes(now),
+      viewer: {
+        name: viewer.name,
+        isHandlerPreview: viewer.isHandlerPreview,
+        isBirthday: viewer.userId !== null && isBirthdayToday(preferences.find(item => item.userId === viewer.userId), now),
+      },
     };
   }),
 
@@ -127,7 +141,7 @@ export const announcementsRouter = router({
     const db = await getDb();
     if (!db) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Database unavailable' });
     const viewer = await resolveAnnouncementViewer(ctx.user);
-    const rows = await db.select().from(userBirthdayPreferences).where(eq(userBirthdayPreferences.userId, viewer.userId)).limit(1);
+    const rows = viewer.userId === null ? [] : await db.select().from(userBirthdayPreferences).where(eq(userBirthdayPreferences.userId, viewer.userId)).limit(1);
     return { preference: rows[0] ?? null, viewer: { name: viewer.name, isHandlerPreview: viewer.isHandlerPreview } };
   }),
 
@@ -136,10 +150,13 @@ export const announcementsRouter = router({
     birthMonth: z.number().int().min(1).max(12).nullable().optional(),
     birthDay: z.number().int().min(1).max(31).nullable().optional(),
   })).mutation(async ({ ctx, input }) => {
+    if (ctx.req.headers['x-impersonate-handler-id'] || (ctx.user.role === 'admin' && ctx.user.handlerProfileId)) {
+      throw new TRPCError({ code: 'FORBIDDEN', message: 'Exit Handler View to change birthday preferences.' });
+    }
     const db = await getDb();
     if (!db) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Database unavailable' });
-    if (input.isOptedIn && (!input.birthMonth || !input.birthDay)) {
-      throw new TRPCError({ code: 'BAD_REQUEST', message: 'Month and day are required when birthday recognition is enabled.' });
+    if ((input.birthMonth != null || input.birthDay != null || input.isOptedIn) && !isValidBirthdayMonthDay(input.birthMonth, input.birthDay)) {
+      throw new TRPCError({ code: 'BAD_REQUEST', message: 'Enter a valid birthday month and day (February 29 is allowed).' });
     }
     const values = {
       birthMonth: input.isOptedIn ? input.birthMonth ?? null : null,
@@ -177,8 +194,9 @@ export const announcementsRouter = router({
     // keeps a newly published feature visible in the same request everywhere.
     const immediateStart = new Date(now.getTime() - 1_000);
     const featureWindow = input.kind === 'feature' ? featureAnnouncementWindow(input.startsAt ?? immediateStart) : null;
-    const startsAt = featureWindow?.startsAt ?? input.startsAt ?? null;
-    const endsAt = featureWindow?.endsAt ?? input.endsAt ?? null;
+    const startsAt = featureWindow?.startsAt ?? input.startsAt ?? immediateStart;
+    const routineEnd = new Date(startsAt.getTime() + 7 * 24 * 60 * 60 * 1000);
+    const endsAt = featureWindow?.endsAt ?? (input.endsAt && input.endsAt < routineEnd ? input.endsAt : routineEnd);
     if (startsAt && endsAt && startsAt > endsAt) {
       throw new TRPCError({ code: 'BAD_REQUEST', message: 'End date must be after the start date.' });
     }

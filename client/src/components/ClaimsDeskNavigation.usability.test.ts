@@ -45,15 +45,16 @@ describe("Document tools nested in actual Claims Desk navigation", () => {
     expect(nav.querySelector('a[href="/reference-hub"]')).not.toBeNull();
     await click(calculator); expect(f.closed).toHaveBeenCalledOnce();
   });
-  it("opens and closes the document subtree without nested anchors and keeps Training reachable", async () => {
+  it("shows certificates from Home by default, can collapse them, and keeps Training reachable", async () => {
     await render(sidebar());
     const toggle = container.querySelector<HTMLButtonElement>('[aria-controls="claims-desk-document-tools"]')!;
-    expect(toggle.getAttribute("aria-expanded")).toBe("false"); await click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     for (const href of ["/kb/klutch-policy-documents", "/kb/acord-coi", "/kb/metrocars-coi", "/kb/metrocars-coi-original"]) expect(container.querySelector(`#claims-desk-document-tools a[href="${href}"]`)).not.toBeNull();
     expect(container.querySelector("a a, a button")).toBeNull(); expect(container.querySelector('a[href="/training"]')).not.toBeNull();
     await click(container.querySelector('a[href="/kb/acord-coi"]')); expect(f.closed).toHaveBeenCalledOnce();
     await click(toggle); expect(container.querySelector("#claims-desk-document-tools")).toBeNull();
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    await click(toggle); expect(container.querySelector('a[href="/kb/acord-coi"]')).not.toBeNull();
   });
   it("preserves advisory Klutch access and locked Liability forms for handler preview", async () => {
     f.preview = { id: 7 }; f.path = "/doc-generator"; f.native = false; await render(sidebar());

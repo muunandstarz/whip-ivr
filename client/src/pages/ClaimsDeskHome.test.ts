@@ -30,7 +30,7 @@ vi.mock('recharts', async () => {
     CartesianGrid: () => null, XAxis: () => null, YAxis: () => null, Tooltip: () => null, ReferenceLine: () => null,
   };
 });
-import ClaimsDeskHome, { CLAIMS_QUALITY_URL, CLAIMS_REPORTS_URL } from './ClaimsDeskHome';
+import ClaimsDeskHome, { CLAIMS_QUALITY_URL, CLAIMS_REPORTS_URL, deskScopeMatches } from './ClaimsDeskHome';
 const now = new Date('2026-12-08T18:00:00Z');
 const all: ClaimsDeskScope = { kind: 'all', handlerId: null, handlerName: null, sourceHandlerIds: [] };
 const handler: ClaimsDeskScope = { kind: 'handler', handlerId: 7, handlerName: 'Actual Fixture Handler', sourceHandlerIds: [7] };
@@ -52,12 +52,13 @@ function evidence(): ClaimsDeskEvidence {
 let fixture: ClaimsDeskEvidence;
 let root: Root;
 let container: HTMLDivElement;
-async function render() { await act(async () => root.render(React.createElement(ClaimsDeskHome))); }
+async function render(allHistory = true) { await act(async () => root.render(React.createElement(ClaimsDeskHome))); if (allHistory && container.querySelector<HTMLSelectElement>('#desk-received')?.value === '48') await changeSelect('#desk-received', 'all'); }
 async function click(element: HTMLElement) { await act(async () => element.click()); }
 function button(text: string) { return Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(b => b.textContent?.includes(text))!; }
 function aria(label: string) { return Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(b => b.getAttribute('aria-label') === label)!; }
 function recordsInput(): ClaimsDeskSnapshotInput { return mocks.snapshot.mock.calls.filter(c => c[0].limit !== undefined).at(-1)![0]; }
 function summaryInput(): ClaimsDeskSnapshotInput { return mocks.snapshot.mock.calls.filter(c => c[0].limit === undefined).at(-1)![0]; }
+async function changeSelect(selector: string, value: string) { await act(async () => { const select = container.querySelector<HTMLSelectElement>(selector)!; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, value); select.dispatchEvent(new Event('change', { bubbles: true })); }); }
 async function changePeriod(period: string) { await act(async () => { const select = container.querySelector<HTMLSelectElement>('#desk-period')!; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, period); select.dispatchEvent(new Event('change', { bubbles: true })); }); }
 const rows = () => Array.from(container.querySelectorAll<HTMLTableRowElement>('tbody tr[data-record-key]'));
 beforeEach(() => {
@@ -75,11 +76,122 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals(); });
 describe('Claims Desk home actual rendered integration', () => {
+  it('defaults to received past 48 hours and opens real matching records with visible focus, title and count', async () => {
+    const scroll = vi.fn();
+    const previousScroll = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = scroll;
+    try {
+      await render(false);
+      expect(recordsInput()).toMatchObject({ receivedWithinHours: 48, sort: 'oldest', selection: 'overdue' });
+      expect(summaryInput()).toMatchObject({ receivedWithinHours: 48 });
+      expect(container.querySelector('[data-metric="overdue"] strong')?.textContent).toBe('6');
+      expect(container.querySelector('.cd-showing')?.textContent).toBe('Showing 5 of 6');
+      expect(rows().map(row => row.dataset.recordKey)).toEqual(['intake:1', 'intake:2', 'intake:3', 'intake:4', 'intake:5']);
+      expect(rows()[0].textContent).toContain('ago · elapsed');
+      expect(rows()[0].textContent).toContain('business wait');
+      await click(container.querySelector<HTMLButtonElement>('[data-metric="overdue"]')!);
+      const target = container.querySelector<HTMLElement>('[aria-label="Selected metric supporting records"]')!;
+      expect(document.activeElement).toBe(target);
+      expect(scroll).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' });
+      expect(target.textContent).toContain('Supporting records opened:');
+      expect(target.textContent).toContain('received past 48 hours');
+      expect(target.textContent).toContain('6 matching records');
+      expect(rows()[0].querySelector('a')?.getAttribute('href')).toBe('/intake/1');
+      await changeSelect('#desk-received', '24');
+      expect(summaryInput().receivedWithinHours).toBe(24);
+      expect(recordsInput().receivedWithinHours).toBe(24);
+      await changeSelect('#desk-received', '168');
+      expect(recordsInput().receivedWithinHours).toBe(168);
+      await changeSelect('#desk-received', 'all');
+      expect(recordsInput()).not.toHaveProperty('receivedWithinHours');
+      expect(container.querySelector('[data-metric="overdue"] strong')?.textContent).toBe('12');
+    } finally { HTMLElement.prototype.scrollIntoView = previousScroll; }
+  });
+  it('every card, accessible chart cohort and header drill focuses the exact record table', async () => {
+    await render(false);
+    const selectors = ['[data-metric="answered"]', '[data-metric="voicemails"]', '[data-metric="overdue"]', '[data-metric="no_note"]', '[aria-label="2026-12-08: 6 answered calls"]'];
+    for (const selector of selectors) {
+      await click(container.querySelector<HTMLButtonElement>(selector)!);
+      const target = container.querySelector<HTMLElement>('[aria-label="Selected metric supporting records"]')!;
+      expect(document.activeElement).toBe(target);
+      const exact = deriveClaimsDeskSnapshot(fixture, recordsInput(), now, all);
+      expect(target.textContent).toContain(`${exact.records.total} matching records.`);
+      expect(recordsInput().receivedWithinHours).toBe(48);
+    }
+    await click(button('callbacks are past'));
+    expect(recordsInput()).toMatchObject({ receivedWithinHours: 48, selection: 'overdue' });
+  });
+  it('retains handler/received-age/sort cohorts on pagination and never exposes the admin selector to handlers', async () => {
+    await render(false);
+    await changeSelect('#desk-handler', '7');
+    await changeSelect('#desk-age', '24_48h');
+    await changeSelect('#desk-sort', 'newest');
+    expect(recordsInput()).toMatchObject({ handlerId: 7, receivedWithinHours: 48, receivedAgeBucket: '24_48h', sort: 'newest', offset: 0 });
+    expect(summaryInput()).toMatchObject({ handlerId: 7, receivedWithinHours: 48, receivedAgeBucket: '24_48h' });
+    await click(aria('Next records'));
+    expect(recordsInput()).toMatchObject({ handlerId: 7, receivedAgeBucket: '24_48h', offset: 5 });
+    mocks.user = { id: 42, role: 'user', name: 'Handler', handlerProfileId: 7 }; await render(false);
+    expect(container.querySelector('#desk-handler')).toBeNull();
+    expect(recordsInput().handlerId).toBe(7);
+  });
+  it('does not display a previous all-team or other-handler response while own/preview scope is pending', async () => {
+    mocks.preview = { id: 7, name: handler.handlerName! };
+    mocks.snapshot.mockImplementation(() => ({ data: deriveClaimsDeskSnapshot(fixture, {}, now, all), isFetching: true, refetch: mocks.recordRefetch }));
+    await render(false);
+    expect(container.querySelector('[data-metric="overdue"] strong')?.textContent).toBe('Loading…');
+    expect(rows()).toHaveLength(0);
+    expect(deskScopeMatches(all, 7, true)).toBe(false);
+    expect(deskScopeMatches(handler, 8, true)).toBe(false);
+    expect(deskScopeMatches(handler, 7, false)).toBe(false);
+  });
+  it('uses only the server own-viewer birthday flag and retains normal greeting otherwise', async () => {
+    mocks.announcement.mockReturnValue({ data: { viewer: { name: 'Birthday Handler', isBirthday: true } }, refetch: mocks.announcementRefetch });
+    await render(false);
+    expect(container.querySelector('h1')?.textContent).toBe('Happy birthday, Birthday');
+    mocks.preview = { id: 7, name: 'Preview Handler' };
+    mocks.announcement.mockReturnValue({ data: { viewer: { name: 'Preview Handler', isBirthday: false } }, refetch: mocks.announcementRefetch });
+    await render(false);
+    expect(container.querySelector('h1')?.textContent).toBe('Good afternoon, Preview');
+  });
+  it('refreshes mutable callback evidence without fabricated rows, dropped dispositions or stale counts', async () => {
+    await render(false);
+    expect(container.querySelector('[data-metric="overdue"] strong')?.textContent).toBe('6');
+    const returned = fixture.intakes.find(record => record.id === 1)!;
+    // A real telephone attempt changes current return state; keep the exact
+    // source disposition rather than treating an email or status as a call.
+    fixture.callbacks.push({ id: 100, intakeId: returned.id, calledAt: new Date('2026-12-08T17:00:00Z'), disposition: 'no_answer', handlerName: handler.handlerName });
+    mocks.recordRefetch.mockImplementation(async () => undefined);
+    await click(aria('Refresh metrics'));
+    await render(false);
+    expect(mocks.recordRefetch).toHaveBeenCalled();
+    expect(mocks.summaryRefetch).toHaveBeenCalled();
+    expect(container.querySelector('[data-metric="overdue"] strong')?.textContent).toBe('5');
+    expect(container.querySelector('.cd-showing')?.textContent).toBe('Showing 5 of 5');
+    expect(rows().some(row => row.dataset.recordKey === 'intake:1')).toBe(false);
+    expect(fixture.callbacks[0].disposition).toBe('no_answer');
+    await click(aria('Chart rate 2026-12-07'));
+    expect(rows().some(row => row.dataset.recordKey === 'intake:1')).toBe(true);
+    expect(rows().find(row => row.dataset.recordKey === 'intake:1')?.textContent).toContain('Returned');
+  });
+  it('opens the exact retained call record, not a broad caller search, and hides it on a scope change', async () => {
+    await render(false);
+    await click(container.querySelector<HTMLButtonElement>('[data-metric="answered"]')!);
+    const open = container.querySelector<HTMLButtonElement>('[aria-label="Open call 13"]')!;
+    expect(open).not.toBeNull();
+    await click(open);
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Retained call 13');
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Exact captured record');
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Real fixture call evidence');
+    mocks.preview = { id: 7, name: handler.handlerName! };
+    mocks.snapshot.mockImplementation(() => ({ data: undefined, isFetching: true, refetch: mocks.recordRefetch }));
+    await render(false);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
   it('keeps the two snapshot query meanings and defaults exact overdue records oldest first', async () => {
     await render();
-    expect(recordsInput()).toEqual({ period: 'month', selection: 'overdue', offset: 0, limit: 5 });
-    expect(summaryInput()).toEqual({ period: 'month' });
-    expect(mocks.snapshot.mock.calls).toHaveLength(2);
+    expect(recordsInput()).toEqual({ period: 'all', selection: 'overdue', offset: 0, limit: 5, sort: 'oldest' });
+    expect(summaryInput()).toEqual({ period: 'all' });
+    expect(mocks.snapshot.mock.calls.length).toBeGreaterThanOrEqual(2);
     expect(container.querySelector('[data-metric="overdue"]')?.getAttribute('aria-pressed')).toBe('true');
     expect(container.querySelector('.cd-showing')?.textContent).toBe('Showing 5 of 12');
     expect(rows().map(row => row.dataset.recordKey)).toEqual(['intake:7', 'intake:8', 'intake:9', 'intake:10', 'intake:11']);
@@ -100,7 +212,7 @@ describe('Claims Desk home actual rendered integration', () => {
   it('pages forward and backward within the exact card cohort while retaining the period', async () => {
     await render(); await changePeriod('30d'); await click(container.querySelector<HTMLButtonElement>('[data-metric="voicemails"]')!);
     await click(aria('Next records'));
-    expect(recordsInput()).toEqual({ period: '30d', selection: 'voicemails', offset: 5, limit: 5 });
+    expect(recordsInput()).toEqual({ period: '30d', selection: 'voicemails', offset: 5, limit: 5, sort: 'oldest' });
     expect(rows().map(row => row.dataset.recordKey)).toEqual(['intake:12', 'intake:1', 'intake:2', 'intake:3', 'intake:4']);
     await click(aria('Next records'));
     expect(rows()).toHaveLength(2); expect(aria('Next records').disabled).toBe(true);
@@ -110,7 +222,7 @@ describe('Claims Desk home actual rendered integration', () => {
   it('today header counts use today without replacing selected-period summary and preserve it on paging', async () => {
     await render(); await changePeriod('all');
     await click(button('% of inbound calls were answered today'));
-    expect(recordsInput()).toEqual({ period: 'today', selection: 'inbound', offset: 0, limit: 5 });
+    expect(recordsInput()).toEqual({ period: 'today', selection: 'inbound', offset: 0, limit: 5, sort: 'oldest' });
     expect(summaryInput()).toEqual({ period: 'all' }); expect(container.querySelector('.cd-showing')?.textContent).toBe('Showing 5 of 6');
     await click(aria('Next records')); expect(recordsInput()).toMatchObject({ period: 'today', selection: 'inbound', offset: 5 });
     await click(button('6 answered')); expect(recordsInput()).toMatchObject({ period: 'today', selection: 'answered', offset: 0 });
@@ -119,12 +231,12 @@ describe('Claims Desk home actual rendered integration', () => {
   it('chart segments and accessible chart numbers retain exact day/week on pagination', async () => {
     await render(); await changePeriod('today');
     await click(aria('Chart missed 2026-12-07'));
-    expect(recordsInput()).toEqual({ period: 'today', selection: 'inbound_missed', day: '2026-12-07', offset: 0, limit: 5 });
+    expect(recordsInput()).toEqual({ period: 'today', selection: 'inbound_missed', day: '2026-12-07', offset: 0, limit: 5, sort: 'oldest' });
     expect(container.querySelector('.cd-showing')?.textContent).toBe('Showing 5 of 6');
     await click(aria('Next records')); expect(recordsInput()).toMatchObject({ day: '2026-12-07', offset: 5 });
     await click(aria('2026-12-08: 6 answered calls')); expect(recordsInput()).toMatchObject({ day: '2026-12-08', selection: 'answered', offset: 0 });
     await click(aria('Chart rate 2026-12-07'));
-    expect(recordsInput()).toEqual({ period: 'today', selection: 'callbacks', week: '2026-12-07', offset: 0, limit: 5 });
+    expect(recordsInput()).toEqual({ period: 'today', selection: 'callbacks', week: '2026-12-07', offset: 0, limit: 5, sort: 'oldest' });
     expect(container.querySelector('.cd-showing')?.textContent).toBe('Showing 5 of 7');
     await click(aria('Next records')); expect(recordsInput()).toMatchObject({ week: '2026-12-07', offset: 5 });
     const callbackLinks = container.querySelector('.cd-callback-links')!;
@@ -134,8 +246,8 @@ describe('Claims Desk home actual rendered integration', () => {
   });
   it('opens only the real oldest overdue row, labels it clearly, and can return to the entire backlog', async () => {
     await render(); await click(aria('Next records')); await click(button('the oldest has waited'));
-    expect(recordsInput()).toEqual({ period: 'month', selection: 'overdue', offset: 0, limit: 1 });
-    expect(container.querySelector('.cd-records h2')?.textContent).toBe('Oldest overdue callback · earliest received');
+    expect(recordsInput()).toEqual({ period: 'all', selection: 'overdue', offset: 0, limit: 1, sort: 'oldest' });
+    expect(container.querySelector('.cd-records h2')?.textContent).toBe('Oldest overdue callback · earliest received · all received history · includes older backlog');
     expect(rows().map(r => r.dataset.recordKey)).toEqual(['intake:7']);
     expect(container.querySelector('.cd-showing')?.textContent).toBe('Showing 1 of 1'); expect(aria('Next records').disabled).toBe(true);
     await click(button('View all overdue callbacks')); expect(recordsInput()).toMatchObject({ limit: 5, offset: 0 });
@@ -187,14 +299,14 @@ describe('Claims Desk home actual rendered integration', () => {
     expect(mocks.recordRefetch).toHaveBeenCalledTimes(1); expect(mocks.summaryRefetch).toHaveBeenCalledTimes(1);
     await click(aria('Next records')); expect(recordsInput().offset).toBe(5);
     mocks.preview = null; await render();
-    expect(recordsInput()).toEqual({ period: 'month', selection: 'inbound_missed', day: '2026-12-07', offset: 0, limit: 5 });
-    expect(summaryInput()).toEqual({ period: 'month' });
+    expect(recordsInput()).toEqual({ period: 'all', selection: 'inbound_missed', day: '2026-12-07', offset: 0, limit: 5, sort: 'oldest' });
+    expect(summaryInput()).toEqual({ period: 'all' });
     expect(mocks.recordRefetch).toHaveBeenCalledTimes(2); expect(mocks.summaryRefetch).toHaveBeenCalledTimes(2);
     expect(mocks.trainingRefetch).toHaveBeenCalledTimes(2); expect(mocks.announcementRefetch).toHaveBeenCalledTimes(2);
   });
   it('own handler identity participates in both snapshot keys and survives paginated selection', async () => {
     mocks.user = { id: 42, role: 'user', name: 'Handler', handlerProfileId: 7 }; await render();
-    expect(summaryInput()).toEqual({ period: 'month', handlerId: 7 });
+    expect(summaryInput()).toEqual({ period: 'all', handlerId: 7 });
     await click(aria('Next records')); expect(recordsInput()).toMatchObject({ handlerId: 7, offset: 5, selection: 'overdue' });
     expect(mocks.training).toHaveBeenLastCalledWith({ previewHandlerId: null }, expect.anything());
   });
@@ -213,7 +325,7 @@ describe('Claims Desk home actual rendered integration', () => {
   it('fails visibly on summary or record errors, does not expose stale counts, and retains refresh behavior', async () => {
     await render(); mocks.summaryError = new Error('offline'); await render();
     expect(container.querySelector('.cd-greeting p')?.textContent).toContain('Live metrics are unavailable');
-    expect(container.querySelector('[data-metric="overdue"] strong')?.textContent).toBe('—');
+    expect(container.querySelector('[data-metric="overdue"] strong')?.textContent).toBe('Unavailable');
     mocks.recordError = new Error('offline'); await render(); expect(container.textContent).toContain('Records could not load'); expect(rows()).toHaveLength(0);
     await click(aria('Refresh metrics')); expect(mocks.recordRefetch).toHaveBeenCalled(); expect(mocks.summaryRefetch).toHaveBeenCalled();
   });

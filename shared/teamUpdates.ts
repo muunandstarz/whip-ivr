@@ -7,6 +7,8 @@ export interface TeamUpdate {
   /** Publication time in Unix milliseconds, not the last edit time. */
   publishedAt: number;
   source: 'release' | 'announcement';
+  /** Only code-owned catalog releases can opt into the longer major window. */
+  importance?: 'routine' | 'major';
 }
 
 /** Structural subset of DashboardAnnouncement; no database/runtime dependency. */
@@ -24,7 +26,8 @@ export interface TeamUpdateAnnouncement {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const WINDOW_DAYS = 30;
+const WINDOW_DAYS = 7;
+const MAJOR_WINDOW_DAYS = 30;
 const HEADLINE_MS = 48 * 60 * 60 * 1000;
 const UNSAFE_URL_CHARACTERS = /[\\\u0000-\u001f\u007f-\u009f]/;
 
@@ -59,24 +62,23 @@ function compareText(left: string, right: string): number {
 type UpdateCandidate = { item: TeamUpdate; headlineEligible: boolean };
 
 /**
- * A rolling month of published product updates. Expiry only affects the fresh
- * 48-hour headline; archiving (isActive=false) removes a manual update entirely.
- * Stable IDs and tie-breakers make the output independent of database ordering.
+ * A rolling week of routine updates, or 30 days for explicit major catalog
+ * releases. Expiry only affects the fresh 48-hour headline; archiving removes a
+ * manual update entirely. Stable IDs/tie-breakers ignore database ordering.
  */
 export function buildTeamUpdates(
   releases: readonly TeamUpdate[],
   announcements: readonly TeamUpdateAnnouncement[],
   now: Date,
-): { items: TeamUpdate[]; latest: TeamUpdate | null; windowDays: 30 } {
+): { items: TeamUpdate[]; latest: TeamUpdate | null; windowDays: 7; majorWindowDays: 30 } {
   const nowMs = now.getTime();
-  const monthStart = nowMs - WINDOW_DAYS * DAY_MS;
   const headlineStart = nowMs - HEADLINE_MS;
   const candidates: UpdateCandidate[] = [];
-  const isPublishedThisMonth = (publishedAt: number) => Number.isFinite(publishedAt)
-    && publishedAt >= monthStart && publishedAt <= nowMs;
+  const isPublishedInWindow = (publishedAt: number, days = WINDOW_DAYS) => Number.isFinite(publishedAt)
+    && publishedAt >= nowMs - days * DAY_MS && publishedAt <= nowMs;
 
   for (const release of releases) {
-    if (!isPublishedThisMonth(release.publishedAt)) continue;
+    if (!isPublishedInWindow(release.publishedAt, release.importance === 'major' ? MAJOR_WINDOW_DAYS : WINDOW_DAYS)) continue;
     const actionHref = safeDashboardUpdateHref(release.actionHref);
     candidates.push({
       item: {
@@ -91,7 +93,7 @@ export function buildTeamUpdates(
   for (const announcement of announcements) {
     if (!announcement.isActive || announcement.kind !== 'feature') continue;
     const publishedAt = (announcement.startsAt ?? announcement.createdAt).getTime();
-    if (!isPublishedThisMonth(publishedAt)) continue;
+    if (!isPublishedInWindow(publishedAt)) continue;
     const actionHref = safeDashboardUpdateHref(announcement.actionHref);
     candidates.push({
       item: {
@@ -115,6 +117,7 @@ export function buildTeamUpdates(
     || compareText(left.item.message, right.item.message)
     || compareText(left.item.actionHref ?? '', right.item.actionHref ?? '')
     || compareText(left.item.actionLabel ?? '', right.item.actionLabel ?? '')
+    || compareText(left.item.importance ?? '', right.item.importance ?? '')
     // Identical duplicate rows must not resurrect an expired headline.
     || Number(left.headlineEligible) - Number(right.headlineEligible));
 
@@ -127,5 +130,5 @@ export function buildTeamUpdates(
     items.push(candidate.item);
     if (!latest && candidate.headlineEligible) latest = candidate.item;
   }
-  return { items, latest, windowDays: WINDOW_DAYS };
+  return { items, latest, windowDays: WINDOW_DAYS, majorWindowDays: MAJOR_WINDOW_DAYS };
 }

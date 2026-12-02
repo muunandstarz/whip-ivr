@@ -98,26 +98,26 @@ describe('safeDashboardUpdateHref', () => {
 });
 
 describe('buildTeamUpdates', () => {
-  it('returns an empty 30-day recap when nothing is published', () => {
-    expect(buildTeamUpdates([], [], NOW)).toEqual({ items: [], latest: null, windowDays: 30 });
+  it('returns an empty weekly recap when nothing is published', () => {
+    expect(buildTeamUpdates([], [], NOW)).toEqual({ items: [], latest: null, windowDays: 7, majorWindowDays: 30 });
   });
 
-  it('includes both rolling-30-day endpoints and excludes just-old and future releases', () => {
+  it('includes both rolling-seven-day routine endpoints and excludes just-old and future releases', () => {
     const result = buildTeamUpdates([
       release('at-now'),
-      release('at-30-days', ago(30 * DAY_MS).getTime()),
-      release('too-old', ago(30 * DAY_MS + 1).getTime()),
+      release('at-7-days', ago(7 * DAY_MS).getTime()),
+      release('too-old', ago(7 * DAY_MS + 1).getTime()),
       release('future', NOW.getTime() + 1),
     ], [], NOW);
-    expect(ids(result.items)).toEqual(['at-now', 'at-30-days']);
+    expect(ids(result.items)).toEqual(['at-now', 'at-7-days']);
     expect(result.latest?.id).toBe('at-now');
   });
 
-  it('applies the same inclusive 30-day window to manual feature starts', () => {
+  it('applies the same inclusive seven-day window to manual feature starts', () => {
     const result = buildTeamUpdates([], [
       announcement(1, { startsAt: NOW }),
-      announcement(2, { startsAt: ago(30 * DAY_MS), endsAt: ago(28 * DAY_MS) }),
-      announcement(3, { startsAt: ago(30 * DAY_MS + 1) }),
+      announcement(2, { startsAt: ago(7 * DAY_MS), endsAt: ago(5 * DAY_MS) }),
+      announcement(3, { startsAt: ago(7 * DAY_MS + 1) }),
       announcement(4, { startsAt: ago(-1) }),
     ], NOW);
     expect(ids(result.items)).toEqual(['announcement:1', 'announcement:2']);
@@ -126,14 +126,32 @@ describe('buildTeamUpdates', () => {
   it('uses createdAt only when startsAt is absent, including its boundaries and future exclusion', () => {
     const result = buildTeamUpdates([], [
       announcement(1, { startsAt: null, createdAt: NOW }),
-      announcement(2, { startsAt: null, createdAt: ago(30 * DAY_MS) }),
-      announcement(3, { startsAt: null, createdAt: ago(30 * DAY_MS + 1) }),
+      announcement(2, { startsAt: null, createdAt: ago(7 * DAY_MS) }),
+      announcement(3, { startsAt: null, createdAt: ago(7 * DAY_MS + 1) }),
       announcement(4, { startsAt: null, createdAt: ago(-1) }),
       announcement(5, { startsAt: ago(-DAY_MS), createdAt: ago(HOUR_MS) }),
       announcement(6, { startsAt: ago(31 * DAY_MS), createdAt: ago(HOUR_MS) }),
     ], NOW);
     expect(ids(result.items)).toEqual(['announcement:1', 'announcement:2']);
     expect(result.items[0].publishedAt).toBe(NOW.getTime());
+  });
+
+  it('retains explicit major catalog launches for 30 days, defaults routine to 7, and excludes future/expired majors', () => {
+    const result = buildTeamUpdates([
+      release('routine-default-old', ago(8 * DAY_MS).getTime()),
+      release('routine-explicit-boundary', ago(7 * DAY_MS).getTime(), { importance: 'routine' }),
+      release('major-boundary', ago(30 * DAY_MS).getTime(), { importance: 'major' }),
+      release('major-expired', ago(30 * DAY_MS + 1).getTime(), { importance: 'major' }),
+      release('major-future', NOW.getTime() + 1, { importance: 'major' }),
+    ], [], NOW);
+    expect(ids(result.items)).toEqual(['routine-explicit-boundary', 'major-boundary']);
+    expect(result.latest).toBeNull();
+    expect(result).toMatchObject({ windowDays: 7, majorWindowDays: 30 });
+  });
+
+  it('does not accept a major retention override from a manual announcement row', () => {
+    const manual = { ...announcement(99, { startsAt: ago(20 * DAY_MS) }), importance: 'major' };
+    expect(buildTeamUpdates([], [manual], NOW).items).toEqual([]);
   });
 
   it('keeps exactly 48-hour-old releases as headlines, but not one millisecond older', () => {
@@ -152,12 +170,12 @@ describe('buildTeamUpdates', () => {
     expect(buildTeamUpdates([], [older], NOW).latest).toBeNull();
   });
 
-  it('retains expired manual announcements for the month, not the headline', () => {
+  it('retains expired manual announcements for the week, not the headline', () => {
     const result = buildTeamUpdates([], [
       announcement(1, { startsAt: ago(HOUR_MS), endsAt: ago(1) }),
       announcement(2, { startsAt: ago(20 * DAY_MS), endsAt: ago(18 * DAY_MS) }),
     ], NOW);
-    expect(ids(result.items)).toEqual(['announcement:1', 'announcement:2']);
+    expect(ids(result.items)).toEqual(['announcement:1']);
     expect(result.latest).toBeNull();
   });
 
@@ -182,7 +200,7 @@ describe('buildTeamUpdates', () => {
     const visible = announcement(1, { endsAt: ago(1) });
     expect(buildTeamUpdates([], [visible], NOW).items).toHaveLength(1);
     expect(buildTeamUpdates([], [{ ...visible, isActive: false }], NOW)).toEqual({
-      items: [], latest: null, windowDays: 30,
+      items: [], latest: null, windowDays: 7, majorWindowDays: 30,
     });
     const recentArchived = announcement(2, { isActive: false });
     expect(buildTeamUpdates([], [recentArchived], NOW).items).toEqual([]);
@@ -201,7 +219,7 @@ describe('buildTeamUpdates', () => {
 
   it('merges manual features and catalogue releases, newest first with stable source IDs', () => {
     const result = buildTeamUpdates([
-      release('release:older', ago(20 * DAY_MS).getTime()),
+      release('release:older', ago(20 * DAY_MS).getTime(), { importance: 'major' }),
       release('release:newer', ago(2 * HOUR_MS).getTime()),
     ], [announcement(42), announcement(7, { startsAt: ago(4 * DAY_MS) })], NOW);
     expect(ids(result.items)).toEqual(['announcement:42', 'release:newer', 'announcement:7', 'release:older']);
@@ -216,7 +234,7 @@ describe('buildTeamUpdates', () => {
     });
   });
 
-  it('selects the newest eligible headline even when the newest monthly item has expired', () => {
+  it('selects the newest eligible headline even when the newest weekly item has expired', () => {
     const result = buildTeamUpdates([release('release:fresh', ago(2 * HOUR_MS).getTime())], [
       announcement(1, { endsAt: ago(1) }),
     ], NOW);
@@ -262,6 +280,13 @@ describe('buildTeamUpdates', () => {
     expect(buildTeamUpdates([...releases].reverse(), announcements, NOW)).toEqual(result);
   });
 
+  it('resolves duplicate release IDs with different importance independently of input order', () => {
+    const releases = [release('duplicate', NOW.getTime(), { importance: 'major' }), release('duplicate', NOW.getTime(), { importance: 'routine' })];
+    const expected = buildTeamUpdates(releases, [], NOW);
+    expect(buildTeamUpdates([...releases].reverse(), [], NOW)).toEqual(expected);
+    expect(expected.items).toHaveLength(1);
+  });
+
   it('does not let an identical duplicate resurrect an expired manual headline', () => {
     const duplicates = [announcement(1), announcement(1, { endsAt: ago(1) })];
     const result = buildTeamUpdates([], duplicates, NOW);
@@ -294,7 +319,7 @@ describe('buildTeamUpdates', () => {
       release('invalid', Number.NaN),
       release('infinite', Number.POSITIVE_INFINITY),
     ], [announcement(1, { startsAt: new Date('invalid') })], NOW);
-    expect(result).toEqual({ items: [], latest: null, windowDays: 30 });
+    expect(result).toEqual({ items: [], latest: null, windowDays: 7, majorWindowDays: 30 });
   });
 
   it('does not mutate caller-owned arrays, entries, actions, or timestamps', () => {

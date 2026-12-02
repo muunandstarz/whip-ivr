@@ -429,7 +429,7 @@ export default function WhipLayout({
         />
       )}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex items-center gap-3 border-b bg-background px-4 py-3 lg:hidden">
+        <header className="sticky top-0 z-30 flex flex-wrap items-center gap-2 border-b bg-background px-3 py-2 lg:hidden">
           <button
             ref={menuRef}
             type="button"
@@ -451,8 +451,9 @@ export default function WhipLayout({
               Claims Desk
             </span>
           </div>
+          <AskClaimsDesk compact triggerClassName="ml-auto w-auto shrink-0 justify-center px-3" />
           {isAdmin && isImpersonating && (
-            <span className="ml-auto rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900">
+            <span className="w-full rounded-md bg-amber-100 px-2 py-1 text-xs text-amber-900">
               Viewing as {impersonating!.name}
             </span>
           )}

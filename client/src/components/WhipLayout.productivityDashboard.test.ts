@@ -20,9 +20,19 @@ const fixture = vi.hoisted(() => ({
   sdkReady: false,
   sdkError: null as string | null,
   callState: "idle" as any,
+  location: "/",
+  user: { id: 123, role: "admin", handlerProfileId: null } as { id: number; role: string; handlerProfileId: number | null } | null,
+  impersonating: null as { id: number } | null,
+  certificateQuery: vi.fn(),
 }));
 vi.mock("@/contexts/SoftphoneContext", () => ({ useSoftphone: () => fixture }));
+vi.mock("@/_core/hooks/useAuth", () => ({ useAuth: () => ({ user: fixture.user }) }));
+vi.mock("@/contexts/ImpersonationContext", () => ({
+  useImpersonation: () => ({ impersonating: fixture.impersonating, isImpersonating: !!fixture.impersonating }),
+}));
+vi.mock("@/lib/trpc", () => ({ trpc: { kb: { certificateAccess: { useQuery: fixture.certificateQuery } } } }));
 vi.mock("wouter", () => ({
+  useLocation: () => [fixture.location, vi.fn()],
   Link: ({ href, children, ...props }: any) =>
     React.createElement("a", { href, ...props }, children),
 }));
@@ -39,9 +49,13 @@ const defaultProps = {
   countLoading: false,
 };
 function sidebar(props: Partial<typeof defaultProps> = {}) {
+  const resolved = { ...defaultProps, ...props };
+  fixture.location = resolved.location;
+  if (fixture.user) fixture.user.role = resolved.admin ? "admin" : "user";
+  fixture.impersonating = resolved.isImpersonating ? { id: 7 } : null;
   const node = document.createElement("div");
   node.innerHTML = renderToStaticMarkup(
-    React.createElement(ClaimsDeskSidebar, { ...defaultProps, ...props })
+    React.createElement(ClaimsDeskSidebar, resolved)
   );
   return node;
 }
@@ -50,8 +64,20 @@ beforeEach(() => {
     sdkReady: false,
     sdkError: null,
     callState: "idle",
+    location: "/",
+    user: { id: 123, role: "admin", handlerProfileId: null },
+    impersonating: null,
   });
   vi.clearAllMocks();
+  fixture.certificateQuery.mockReset().mockImplementation(() => ({
+    data: {
+      viewerId: fixture.user?.id,
+      effectiveHandlerId: fixture.impersonating?.id ?? fixture.user?.handlerProfileId ?? null,
+      isImpersonating: !!fixture.impersonating,
+      canUseOriginalMetroCarsCoi: true,
+    },
+    isError: false,
+  }));
 });
 describe("Claims Desk sidebar navigation", () => {
   it.each([
@@ -90,6 +116,9 @@ describe("Claims Desk sidebar navigation", () => {
         "/intake?return=1",
         "/call-tracking",
         "/doc-generator",
+        "/kb/klutch-policy-documents",
+        "/kb/acord-coi",
+        ...(admin && !isImpersonating ? ["/kb/metrocars-coi", "/kb/metrocars-coi-original"] : []),
         "/pro-rata",
         "/reference-hub",
         "/training",
@@ -123,13 +152,43 @@ describe("Claims Desk sidebar navigation", () => {
       "/callback-log",
       "/mailroom",
       "/mail-bot",
-      "/kb/acord-coi",
       "/rental-handoff",
       "/claims-workspace",
       "/kb/glossary",
     ])
       expect(content).not.toContain(`href="${path}`);
     expect(content).not.toContain("Submit ticket");
+  });
+  it.each([[true, false, 3], [true, true, 1], [false, false, 1]] as const)(
+    "expands nested documents without broadening certificate permissions for admin=%s preview=%s",
+    (admin, isImpersonating, allowedCount) => {
+      const node = sidebar({ admin, isImpersonating });
+      expect(node.querySelector('[aria-controls="claims-desk-document-tools"]')?.getAttribute("aria-expanded")).toBe("true");
+      const documents = node.querySelector("#claims-desk-document-tools")!;
+      expect(documents.querySelector('a[href="/kb/klutch-policy-documents"]')).not.toBeNull();
+      const certificates = documents.querySelector('nav[aria-label="Certificates of insurance"]')!;
+      expect(certificates.querySelectorAll("a")).toHaveLength(allowedCount);
+      expect(certificates.querySelectorAll('button[disabled][aria-disabled="true"]')).toHaveLength(3 - allowedCount);
+      expect(certificates.querySelector('a[href="/kb/acord-coi"]')).not.toBeNull();
+      expect(fixture.certificateQuery).toHaveBeenCalledWith(
+        { previewHandlerId: isImpersonating ? 7 : null },
+        { enabled: true, retry: false, staleTime: 0 }
+      );
+      expect(node.querySelector("a a, a button")).toBeNull();
+    }
+  );
+  it.each([
+    { data: undefined, isError: false },
+    { data: { viewerId: 999, effectiveHandlerId: null, isImpersonating: false, canUseOriginalMetroCarsCoi: true }, isError: false },
+    { data: { viewerId: 123, effectiveHandlerId: 2, isImpersonating: false, canUseOriginalMetroCarsCoi: true }, isError: false },
+    { data: { viewerId: 123, effectiveHandlerId: null, isImpersonating: true, canUseOriginalMetroCarsCoi: true }, isError: false },
+    { data: { viewerId: 123, effectiveHandlerId: null, isImpersonating: false, canUseOriginalMetroCarsCoi: true }, isError: true },
+  ])("fails closed on unavailable, stale or failed native-certificate capabilities (%j)", access => {
+    fixture.certificateQuery.mockReturnValue(access);
+    const node = sidebar();
+    expect(node.querySelector('a[href="/kb/metrocars-coi-original"]')).toBeNull();
+    expect(node.querySelector('a[href="/kb/metrocars-coi"]')).not.toBeNull();
+    expect(node.querySelector('nav[aria-label="Certificates of insurance"] button[disabled]')?.textContent).toContain("Native MetroCars COI");
   });
   it("shows a named count, including zero, but never a fake count during loading or failure", () => {
     expect(

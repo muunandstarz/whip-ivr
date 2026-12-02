@@ -33,6 +33,8 @@ vi.mock('@/lib/trpc', () => ({ trpc: {
   },
 } }));
 import ClaimsDeskAnnouncements from './ClaimsDeskAnnouncements';
+import { companyHolidaySummary, newHireWelcomes } from '@shared/companyCalendar';
+import { unavailableTimeOffCalendar } from '@shared/timeOffCalendar';
 const now = new Date('2026-12-08T18:00:00Z');
 function announcement(id: number, changes: Partial<DashboardAnnouncement> = {}): DashboardAnnouncement {
   return { id, title: `Fixture announcement ${id}`, message: `Genuine queried fixture message ${id}`, kind: 'feature', category: 'whats_new', actionHref: '/intake?view=by-handler', actionLabel: 'Open intake', isActive: true, isAutomated: false, automatedForDate: null, startsAt: new Date('2026-12-07T18:00:00Z'), endsAt: new Date('2026-12-09T18:00:00Z'), createdAt: new Date('2026-12-07T18:00:00Z'), updatedAt: new Date('2026-12-07T18:00:00Z'), createdByUserId: 41, ...changes };
@@ -58,7 +60,7 @@ async function fill(label: string, value: string) {
 }
 async function submit() { await act(async () => container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))); }
 function rebuildFeed() {
-  feed = { activeAnnouncements: list.filter(a => a.isActive && !a.isAutomated && (!a.startsAt || a.startsAt <= now) && (!a.endsAt || a.endsAt >= now)), teamUpdates: buildTeamUpdates(releases, list, now), birthdayNames: [], upcomingBirthdays: [], fallback: { message: null }, viewer: { name: 'Fixture Admin', isHandlerPreview: false } };
+  feed = { activeAnnouncements: list.filter(a => a.isActive && !a.isAutomated && (!a.startsAt || a.startsAt <= now) && (!a.endsAt || a.endsAt >= now)), teamUpdates: buildTeamUpdates(releases, list, now), birthdayNames: [], upcomingBirthdays: [], fallback: { message: null }, companyHolidays: companyHolidaySummary(now), plannedTimeOff: unavailableTimeOffCalendar(), newHireWelcomes: newHireWelcomes(now), viewer: { name: 'Fixture Admin', isHandlerPreview: false, isBirthday: false } };
 }
 beforeEach(() => {
   vi.clearAllMocks(); vi.stubGlobal('React', React); vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -73,9 +75,9 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals(); });
 describe('Claims Desk announcements actual rendered native integration', () => {
-  it('renders five real categories with genuine 48h highlight and 30-day recap; release notes stay read-only', async () => {
+  it('renders separated calendar sections with genuine 48h highlight and weekly recap; release notes stay read-only', async () => {
     await render();
-    expect(Array.from(container.querySelectorAll('.cd-announcement-section')).map(s => s.getAttribute('aria-label'))).toEqual(['What’s new', 'Birthdays', 'U.S. holidays and time off', 'New hire welcomes', 'Team MVP']);
+    expect(Array.from(container.querySelectorAll('.cd-announcement-section')).map(s => s.getAttribute('aria-label'))).toEqual(['What’s new', 'Birthdays', 'Company Holidays', 'Planned Team Time Off', 'New hire welcomes', 'Team MVP']);
     const release = container.querySelector('[data-team-update="release:fixture"]')!;
     expect(release.textContent).toContain('New · 48 hr highlight'); expect(release.querySelector('button')).toBeNull();
     expect(container.querySelector('[data-team-update="announcement:2"]')?.textContent).toContain('Expired recap manual entry');
@@ -139,7 +141,7 @@ describe('Claims Desk announcements actual rendered native integration', () => {
   });
   it('preserves genuine opt-in birthdays and month/day-only preferences without a birth year', async () => {
     mocks.user = { id: 42, role: 'user' }; feed.birthdayNames = ['Queried birthday teammate']; feed.upcomingBirthdays = [{ name: 'Queried upcoming teammate', dateLabel: 'Dec 9', daysAway: 1 }];
-    await render(); expect(container.textContent).toContain('Happy birthday, Queried birthday teammate!'); expect(container.textContent).toContain('Queried upcoming teammate · Dec 9 · tomorrow');
+    await render(); expect(container.textContent).toContain('Remember to wish Queried birthday teammate happy birthday · today'); expect(container.textContent).toContain('Remember to wish Queried upcoming teammate happy birthday · Dec 9 · tomorrow');
     await click(button('Share your birthday (optional)'));
     expect(container.querySelector('[role="dialog"]')?.textContent).toContain('no birth year is collected');
     await click(container.querySelector<HTMLInputElement>('input[type="checkbox"]')!); await fill('Month', '12'); await fill('Day', '8'); await submit();
@@ -159,6 +161,48 @@ describe('Claims Desk announcements actual rendered native integration', () => {
     expect(container.textContent).toContain('Recap editing is unavailable'); expect(container.querySelector('[data-team-update="announcement:2"] button')).toBeNull();
     expect(container.querySelector('[data-team-update="announcement:2"]')?.textContent).toContain('Expired recap manual entry');
     expect(mocks.archive).not.toHaveBeenCalled();
+  });
+  it('separates confirmed holidays from unknown live coverage and uses only the exact read-only calendar link', async () => {
+    feed.companyHolidays = companyHolidaySummary(new Date('2026-12-24T17:00:00Z'));
+    await render();
+    const holidays = container.querySelector('[aria-label="Company Holidays"]')!;
+    const timeOff = container.querySelector('[aria-label="Planned Team Time Off"]')!;
+    expect(holidays.textContent).toContain('Christmas Eve');
+    expect(holidays.textContent).toContain('Full 2026 company schedule');
+    expect(holidays.textContent).toContain('Early closure · time not supplied');
+    expect(holidays.textContent).toContain('No 2027 schedule has been supplied');
+    expect(timeOff.textContent).toContain('does not mean nobody is away');
+    expect(timeOff.textContent).toContain('name, date and OOO');
+    expect(timeOff.textContent).not.toContain('Christmas');
+    expect(timeOff.querySelector('a')?.getAttribute('href')).toBe(unavailableTimeOffCalendar().calendarUrl);
+    expect(timeOff.querySelector('a')?.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(timeOff.querySelector('button')).toBeNull();
+  });
+  it('renders supplied new-hire welcomes without fabricated IDs, birthdays or edit controls', async () => {
+    await render();
+    const welcomes = container.querySelector('[aria-label="New hire welcomes"]')!;
+    expect(welcomes.textContent).toContain('Welcome, Tanasia Brown!');
+    expect(welcomes.textContent).toContain('Injury Specialist · Started Dec 7, 2026');
+    expect(welcomes.textContent).toContain('Welcome, Monique Scott!');
+    expect(welcomes.textContent).toContain('Sr PD/Appraisal Specialist');
+    expect(welcomes.querySelector('.cd-announcement-actions')).toBeNull();
+    expect(welcomes.textContent).not.toContain('birthday');
+    feed.newHireWelcomes = newHireWelcomes(new Date('2026-12-02T17:00:00Z')); await render();
+    expect(container.textContent).toContain('Joining soon: Tanasia Brown');
+    expect(container.textContent).toContain('Starts Dec 7, 2026');
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
+  it('labels the default weekly window and explicitly major 30-day launches', async () => {
+    releases[0].importance = 'major'; rebuildFeed(); await render();
+    expect(container.textContent).toContain('Weekly updates · Major launches stay 30 days');
+    expect(container.querySelector('[data-team-update="release:fixture"]')?.textContent).toContain('Major launch · 30 days');
+  });
+  it('does not show stale calendar facts or birthday names when the protected feed fails', async () => {
+    feed.birthdayNames = ['Stale Private Name']; mocks.feedError = new Error('No feed'); await render();
+    expect(container.textContent).not.toContain('Stale Private Name');
+    expect(container.textContent).not.toContain('Tanasia Brown');
+    expect(container.textContent).not.toContain('Christmas Eve');
+    expect(container.querySelector('[aria-label="Planned Team Time Off"]')?.textContent).toContain('Coverage is unknown');
   });
   it('query failure shows retry rather than made-up announcements', async () => {
     mocks.feedError = new Error('No public feed'); await render(); expect(container.textContent).toContain('Announcements could not load'); expect(container.querySelectorAll('[data-team-update]')).toHaveLength(0);

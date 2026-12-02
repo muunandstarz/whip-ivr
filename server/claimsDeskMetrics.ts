@@ -412,6 +412,21 @@ export function canonicalClaimsDeskName(name: string | null | undefined) {
 function nameKey(name: string | null | undefined) {
   return canonicalClaimsDeskName(name).toLowerCase();
 }
+/** SQL collection must admit the same exact, configured aliases as normalization.
+ * Do not derive fuzzy/first-name matches or merge shared Aircall identities. */
+export function claimsDeskHandlerNames(roster: MetricHandler[]) {
+  return Array.from(new Set(roster.flatMap(handler => {
+    const canonical = canonicalClaimsDeskName(handler.name);
+    const aliases = canonical === "Mary Joy Badua"
+      ? ["Mary Joy Badua", "MJ Badua"]
+      : canonical === "Carlito Legarde Jr"
+        ? ["Carlito Legarde Jr", "Carlito Legarde"]
+        : canonical === "Giovanni Cabrera"
+          ? ["Giovanni Cabrera", "Geovanni Cabrera"]
+          : [canonical];
+    return [handler.name, ...aliases];
+  })));
+}
 export function reportingHandlers(roster: MetricHandler[]) {
   const groups = new Map<string, MetricHandler[]>();
   for (const h of roster) {
@@ -510,7 +525,7 @@ export async function collectClaimsDeskEvidence(
         })
         .from(handlers);
       const own = roster.filter(h => scope.sourceHandlerIds.includes(h.id));
-      const names = own.map(h => h.name);
+      const names = claimsDeskHandlerNames(own);
       const intakeScope =
         scope.kind === "all"
           ? undefined
@@ -672,8 +687,11 @@ export function normalizeClaimsDeskEvidence(
       : undefined) ??
     (c.handlerId !== null ? byId.get(c.handlerId) : undefined);
   const intakeIdentity = (i: MetricIntake) =>
-    (i.handlerId !== null ? byId.get(i.handlerId) : undefined) ??
-    byName.get(nameKey(i.handlerName));
+    // Existing reassignment saves handlerName without updating the legacy ID.
+    // An exact configured name/confirmed alias is the current assignment; a
+    // missing or unrecognized name falls back to the explicit profile ID.
+    byName.get(nameKey(i.handlerName)) ??
+    (i.handlerId !== null ? byId.get(i.handlerId) : undefined);
   const calls = new Map<string, MetricCall>();
   for (const c of [...evidence.calls].sort((a, b) => a.id - b.id)) {
     const key = c.aircallCallId || `local:${c.id}`;
@@ -941,7 +959,19 @@ export function deriveClaimsDeskSnapshot(
   scope: ClaimsDeskScope
 ): ClaimsDeskSnapshot {
   const normalized = normalizeClaimsDeskEvidence(evidence, now);
-  const { records, groups } = normalized;
+  const { groups } = normalized;
+  const records = normalized.records.filter(record => {
+    const ageHours = (now.getTime() - record.receivedAt.getTime()) / HOUR;
+    if (ageHours < 0) return false;
+    if (input.receivedWithinHours !== undefined && ageHours > input.receivedWithinHours) return false;
+    switch (input.receivedAgeBucket) {
+      case "under_4h": return ageHours < 4;
+      case "4_24h": return ageHours >= 4 && ageHours < 24;
+      case "24_48h": return ageHours >= 24 && ageHours < 48;
+      case "48h_plus": return ageHours >= 48;
+      default: return true;
+    }
+  });
   const period = claimsDeskPeriod(input, now);
   const todayDay = easternDay(now);
   const todayStart = easternDate(todayDay);
@@ -991,7 +1021,8 @@ export function deriveClaimsDeskSnapshot(
         );
         return { day, count: select(key, start, end).length };
       });
-      const historical = key === "answered";
+      const restrictedReceipt = input.receivedWithinHours !== undefined || !!input.receivedAgeBucket;
+      const historical = key === "answered" && !restrictedReceipt;
       const previous = historical
         ? select(key, priorDayStart, priorDayEnd).length
         : null;
@@ -1051,7 +1082,9 @@ export function deriveClaimsDeskSnapshot(
           ? previous! > 0
             ? null
             : "Not enough data yet"
-          : "Historical backlog/note state is not retained; comparison unavailable",
+          : key === "answered" && restrictedReceipt
+            ? "Historical comparison unavailable for this received-age cohort"
+            : "Historical backlog/note state is not retained; comparison unavailable",
       };
       return [
         key,
@@ -1177,9 +1210,10 @@ export function deriveClaimsDeskSnapshot(
       return claimsDeskReceivedTimeWindow(r.receivedAt) === input.timeWindow;
     })
     .sort((a, b) =>
-      selection === "overdue" ||
-      selection === "intake_to_return" ||
-      selection === "voicemails"
+      input.sort === "oldest" || (input.sort !== "newest" && (
+        selection === "overdue" ||
+        selection === "intake_to_return" ||
+        selection === "voicemails"))
         ? a.receivedAt.getTime() - b.receivedAt.getTime() ||
           a.key.localeCompare(b.key)
         : b.receivedAt.getTime() - a.receivedAt.getTime() ||
@@ -1311,7 +1345,7 @@ export function deriveClaimsDeskSnapshot(
     {
       code: "assignment_audit_incomplete",
       message:
-        "Automatic means routingMethod corroborated by callSource, or an explicit assignment label; bare default IVR metadata is unknown. Routing evidence cannot prove later manual reassignment, because no assignment audit is retained.",
+        "Automatic means routingMethod corroborated by callSource, or an explicit assignment label; bare default IVR metadata is unknown. An exact configured handler name is the current intake assignment when the legacy ID is stale. Routing evidence cannot prove later manual reassignment, because no assignment audit is retained.",
     },
     {
       code: "voicemail_reconciliation",
@@ -1361,6 +1395,11 @@ export function deriveClaimsDeskSnapshot(
     limitations.push({
       code: "invalid_callback_timestamps",
       message: `${normalized.invalidCallbacks} callback timestamps were invalid, future-dated or before receipt and were excluded.`,
+    });
+  if (input.receivedWithinHours !== undefined || input.receivedAgeBucket)
+    limitations.push({
+      code: "recent_receipt_cohort",
+      message: `All displayed counts and supporting records use the selected elapsed received-age cohort${input.receivedWithinHours ? ` (received within ${input.receivedWithinHours} hours)` : ""}. This is separate from the four Eastern business-hour callback SLA. Older backlog is not deleted; select all received history to inspect it. Historical comparisons use this same restricted cohort and may be unavailable.`,
     });
   return {
     now,

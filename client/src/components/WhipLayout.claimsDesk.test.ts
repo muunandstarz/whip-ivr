@@ -266,6 +266,10 @@ describe("Claims Desk layout preserved controls", () => {
     expect(
       node.querySelector('button[aria-label="Close navigation"]')
     ).not.toBeNull();
+    const mobileAsk = node.querySelector('header button[aria-label="Ask Claims Desk"]');
+    expect(mobileAsk).not.toBeNull();
+    expect(mobileAsk?.textContent).toBe("Ask");
+    expect(node.querySelector('aside button[aria-label="Ask Claims Desk"]')?.textContent).toBe("Ask Claims Desk");
   });
   it("preserves selecting and exiting preview without invoking logout or softphone", async () => {
     const holder = document.createElement("div");
