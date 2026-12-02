@@ -1,12 +1,45 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
-import { ChevronDown, ChevronRight, ExternalLink, MapPin, Phone, Truck, Shield, BookOpen, Copy, Check, Wrench, Building2, ClipboardCheck, LocateFixed, Map, Navigation, Search, ShieldCheck, X, Mail } from "lucide-react";
+import {
+  ChevronRight,
+  ExternalLink,
+  MapPin,
+  Phone,
+  Truck,
+  Shield,
+  BookOpen,
+  Copy,
+  Check,
+  Wrench,
+  Building2,
+  ClipboardCheck,
+  LocateFixed,
+  Map,
+  Navigation,
+  Search,
+  ShieldCheck,
+  X,
+  Mail,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import WhipLayout from "@/components/WhipLayout";
+import ResourcePageFrame from "@/components/ResourcePageFrame";
 import { MapView } from "@/components/Map";
-import { directionsUrl, findTotalReconFallback, rankTotalReconShops, TOTAL_RECON_PITCH, TOTAL_RECON_SHOPS, type GeoPoint, type RankedTotalReconShop } from "@/lib/totalRecon";
+import {
+  directionsUrl,
+  findTotalReconFallback,
+  rankTotalReconShops,
+  TOTAL_RECON_PITCH,
+  TOTAL_RECON_SHOPS,
+  type GeoPoint,
+  type RankedTotalReconShop,
+} from "@/lib/totalRecon";
+import {
+  copyDirectoryText,
+  matchesDirectoryQuery,
+} from "./MarketsAndPolicy.helpers";
 import { toast } from "sonner";
 
 // ── Data ─────────────────────────────────────────────────────────────────────
@@ -120,70 +153,221 @@ const TOS_SECTIONS: { num: number; title: string; body: string }[] = [
   { num: 41, title: "41. Contact Information", body: "14670 Southlawn Lane Rockville, MD 20850 Telephone: 855-861-9401 Email: join@drivewhip.com" },
 ];
 
-// ── Sub-components ────────────────────────────────────────────────────────────
+// ── Page-local components ─────────────────────────────────────────────────────
 
-function MarketCard({ m }: { m: typeof MARKET_DIRECTORY[0] }) {
-  const [open, setOpen] = useState(false);
+const focusClass =
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2";
+
+function SearchField({
+  id,
+  label,
+  hint,
+  value,
+  onChange,
+  count,
+  total,
+}: {
+  id: string;
+  label: string;
+  hint: string;
+  value: string;
+  onChange: (value: string) => void;
+  count: number;
+  total: number;
+}) {
   return (
-    <div className="border border-border rounded-xl overflow-hidden">
-      <button onClick={() => setOpen(!open)} className="w-full flex items-start justify-between p-4 text-left hover:bg-muted/30 transition-colors">
-        <div>
-          <p className="text-xs font-mono uppercase tracking-widest mb-1" style={{ color: m.color }}>{m.state}</p>
-          <p className="font-bold text-base">{m.city}</p>
-          <p className="text-xs text-muted-foreground mt-0.5">{m.address}</p>
+    <div className="rounded-xl border border-border bg-card p-4 text-card-foreground">
+      <label htmlFor={id} className="text-sm font-semibold">
+        {label}
+      </label>
+      <div className="mt-2 flex items-center gap-2">
+        <div className="relative min-w-0 flex-1">
+          <Search
+            aria-hidden="true"
+            className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground"
+          />
+          <Input
+            id={id}
+            type="search"
+            value={value}
+            onChange={event => onChange(event.target.value)}
+            placeholder={hint}
+            aria-describedby={`${id}-count`}
+            className="h-10 pl-9"
+          />
         </div>
-        <div className="flex items-center gap-1 mt-1 shrink-0">
-          <span className="text-xs text-primary">{open ? "Collapse" : "Click to expand →"}</span>
-          {open ? <ChevronDown className="h-4 w-4 text-muted-foreground" /> : <ChevronRight className="h-4 w-4 text-muted-foreground" />}
-        </div>
-      </button>
-      {open && (
-        <div className="border-t border-border px-4 py-4 bg-muted/10 space-y-3 text-sm">
+        {value && (
+          <Button
+            variant="outline"
+            onClick={() => onChange("")}
+            aria-label={`Clear ${label.toLowerCase()}`}
+            className="h-10 shrink-0"
+          >
+            <X aria-hidden="true" className="h-4 w-4" />
+            <span className="hidden sm:inline">Clear</span>
+          </Button>
+        )}
+      </div>
+      <p
+        id={`${id}-count`}
+        role="status"
+        className="mt-2 text-xs text-muted-foreground"
+      >
+        {count} of {total} entries
+        {value.trim() ? ` matching “${value.trim()}”` : ""}
+      </p>
+    </div>
+  );
+}
+
+function EmptyResults({
+  query,
+  onClear,
+}: {
+  query: string;
+  onClear: () => void;
+}) {
+  return (
+    <div className="rounded-xl border border-dashed border-border bg-card p-5 text-card-foreground">
+      <p className="font-medium">No entries match “{query.trim()}”.</p>
+      <p className="mt-1 text-sm text-muted-foreground">
+        Try fewer words, a city, state, contact, or policy term.
+      </p>
+      <Button variant="outline" onClick={onClear} className="mt-3">
+        Clear search
+      </Button>
+    </div>
+  );
+}
+
+function CopyButton({
+  text,
+  label = "Copy text",
+  visibleLabel = "Copy",
+}: {
+  text: string;
+  label?: string;
+  visibleLabel?: string;
+}) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    setCopied(false);
+  }, [text]);
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      aria-label={label}
+      onClick={async () => {
+        const success = await copyDirectoryText(text);
+        setCopied(success);
+        if (success) toast.success("Copied");
+        else
+          toast.error("Could not copy. Select the text and copy it manually.");
+      }}
+    >
+      {copied ? (
+        <Check aria-hidden="true" className="h-4 w-4" />
+      ) : (
+        <Copy aria-hidden="true" className="h-4 w-4" />
+      )}
+      <span>{copied ? "Copied" : visibleLabel}</span>
+    </Button>
+  );
+}
+
+function MarketCard({ m }: { m: (typeof MARKET_DIRECTORY)[0] }) {
+  return (
+    <div className="overflow-hidden rounded-xl border border-border bg-card text-card-foreground">
+      <details className="group">
+        <summary
+          className={`flex cursor-pointer list-none items-start justify-between gap-3 p-4 hover:bg-accent hover:text-accent-foreground ${focusClass}`}
+        >
+          <div className="min-w-0">
+            <p className="mb-1 text-xs font-medium tracking-wide text-muted-foreground">
+              {m.state}
+            </p>
+            <h3 className="text-base font-semibold">{m.city}</h3>
+            <p className="mt-1 text-sm leading-5 text-muted-foreground">
+              {m.address}
+            </p>
+          </div>
+          <ChevronRight
+            aria-hidden="true"
+            className="mt-1 h-4 w-4 shrink-0 text-muted-foreground group-open:rotate-90"
+          />
+        </summary>
+        <div className="space-y-3 border-t border-border p-4 text-sm">
+          <CopyButton text={m.address} label={`Copy ${m.city} address`} />
           {m.towing && (
             <div className="flex gap-3">
-              <Truck className="h-4 w-4 text-muted-foreground shrink-0 mt-0.5" />
-              <div>
-                <p className="text-xs text-muted-foreground uppercase tracking-wide mb-0.5">Towing</p>
+              <Truck
+                aria-hidden="true"
+                className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"
+              />
+              <div className="min-w-0 break-words">
+                <p className="mb-1 text-xs font-medium text-muted-foreground">
+                  Towing
+                </p>
                 <p className="font-medium">{m.towing}</p>
-                {m.towingPOC && <p className="text-xs text-muted-foreground">POC: {m.towingPOC}</p>}
-                {m.towingBackup && <p className="text-xs text-muted-foreground">{m.towingBackup}</p>}
+                {m.towingPOC && <p>POC: {m.towingPOC}</p>}
+                {m.towingBackup && <p>{m.towingBackup}</p>}
               </div>
             </div>
           )}
           {m.onSite && (
             <div className="flex gap-3">
-              <Building2 className="h-4 w-4 text-muted-foreground shrink-0 mt-0.5" />
+              <Building2
+                aria-hidden="true"
+                className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"
+              />
               <div>
-                <p className="text-xs text-muted-foreground uppercase tracking-wide mb-0.5">On-Site</p>
-                <p className="font-medium">{m.onSite}</p>
+                <p className="mb-1 text-xs font-medium text-muted-foreground">
+                  On-Site
+                </p>
+                <p>{m.onSite}</p>
               </div>
             </div>
           )}
           {m.claimsImpound && (
             <div className="flex gap-3">
-              <Shield className="h-4 w-4 text-muted-foreground shrink-0 mt-0.5" />
+              <Shield
+                aria-hidden="true"
+                className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"
+              />
               <div>
-                <p className="text-xs text-muted-foreground uppercase tracking-wide mb-0.5">Claims / Impound</p>
-                <p className="font-medium">{m.claimsImpound}</p>
+                <p className="mb-1 text-xs font-medium text-muted-foreground">
+                  Claims / Impound
+                </p>
+                <p>{m.claimsImpound}</p>
               </div>
             </div>
           )}
           {!m.towing && !m.onSite && !m.claimsImpound && (
-            <p className="text-xs text-muted-foreground italic">Contact data pending — update via Settings.</p>
+            <p className="text-sm text-muted-foreground">
+              Contact data pending — update via Settings.
+            </p>
           )}
         </div>
-      )}
+      </details>
     </div>
   );
 }
 
 function TotalReconRepairGuide() {
-  const mapRef = useRef<any>(null);
-  const markersRef = useRef<any[]>([]);
+  const mapRef = useRef<google.maps.Map | null>(null);
+  const markersRef = useRef<google.maps.marker.AdvancedMarkerElement[]>([]);
+  const requestRef = useRef(0);
+  const lookupTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [claimantAddress, setClaimantAddress] = useState("");
   const [origin, setOrigin] = useState<GeoPoint | null>(null);
-  const [rankedShops, setRankedShops] = useState<RankedTotalReconShop[] | null>(null);
-  const [status, setStatus] = useState("Enter a complete address, ZIP code, or a local city to find the closest Total Recon facility.");
+  const [rankedShops, setRankedShops] = useState<RankedTotalReconShop[] | null>(
+    null
+  );
+  const [status, setStatus] = useState(
+    "Enter a complete address, ZIP code, or a local city to find the closest Total Recon facility."
+  );
   const [isSearching, setIsSearching] = useState(false);
   const [mapReady, setMapReady] = useState(false);
   const [emailForm, setEmailForm] = useState({
@@ -196,75 +380,143 @@ function TotalReconRepairGuide() {
     coverageConfirmedOnDecPage: false,
   });
   const [emailCopied, setEmailCopied] = useState(false);
+  useEffect(
+    () => () => {
+      requestRef.current += 1;
+      if (lookupTimeoutRef.current) clearTimeout(lookupTimeoutRef.current);
+      markersRef.current.forEach(marker => {
+        marker.map = null;
+      });
+    },
+    []
+  );
 
   const clearMarkers = () => {
-    markersRef.current.forEach((marker) => { marker.map = null; });
+    markersRef.current.forEach(marker => {
+      marker.map = null;
+    });
     markersRef.current = [];
   };
 
   const updateMap = (nextOrigin: GeoPoint | null) => {
     const map = mapRef.current;
     const maps = window.google?.maps;
-    const AdvancedMarker = (maps as any)?.marker?.AdvancedMarkerElement;
+    const AdvancedMarker = maps?.marker?.AdvancedMarkerElement;
     if (!map || !maps || !AdvancedMarker) return;
 
     clearMarkers();
     const bounds = new maps.LatLngBounds();
-    TOTAL_RECON_SHOPS.forEach((shop) => {
-      markersRef.current.push(new AdvancedMarker({ map, position: { lat: shop.lat, lng: shop.lng }, title: shop.name }));
+    TOTAL_RECON_SHOPS.forEach(shop => {
+      markersRef.current.push(
+        new AdvancedMarker({
+          map,
+          position: { lat: shop.lat, lng: shop.lng },
+          title: shop.name,
+        })
+      );
       bounds.extend({ lat: shop.lat, lng: shop.lng });
     });
     if (nextOrigin) {
-      markersRef.current.push(new AdvancedMarker({ map, position: { lat: nextOrigin.lat, lng: nextOrigin.lng }, title: `Claimant — ${nextOrigin.label}` }));
+      markersRef.current.push(
+        new AdvancedMarker({
+          map,
+          position: { lat: nextOrigin.lat, lng: nextOrigin.lng },
+          title: `Claimant — ${nextOrigin.label}`,
+        })
+      );
       bounds.extend({ lat: nextOrigin.lat, lng: nextOrigin.lng });
     }
     map.fitBounds(bounds, 56);
   };
 
-  const showRecommendation = (nextOrigin: GeoPoint, source: "Google Maps" | "local coverage lookup") => {
+  const showRecommendation = (
+    nextOrigin: GeoPoint,
+    source: "Google Maps" | "local coverage lookup"
+  ) => {
     setOrigin(nextOrigin);
     setRankedShops(rankTotalReconShops(nextOrigin));
-    setStatus(`${source} found ${nextOrigin.label}. Distances are straight-line estimates; open Directions for the driving route.`);
+    setStatus(
+      `${source === "Google Maps" ? "Google Maps found" : "Local lookup matched an approximate ZIP/city location:"} ${nextOrigin.label}. Distances are straight-line estimates; open Directions for the driving route.`
+    );
     updateMap(nextOrigin);
+  };
+
+  const invalidateLookup = () => {
+    requestRef.current += 1;
+    if (lookupTimeoutRef.current) clearTimeout(lookupTimeoutRef.current);
+    lookupTimeoutRef.current = null;
+    setIsSearching(false);
+    setOrigin(null);
+    setRankedShops(null);
+    updateMap(null);
   };
 
   const findNearestShop = () => {
     const query = claimantAddress.trim();
+    invalidateLookup();
     if (!query) {
-      setStatus("Enter the claimant address, ZIP code, or local city before searching.");
+      setStatus(
+        "Enter the claimant address, ZIP code, or local city before searching."
+      );
       return;
     }
-    setIsSearching(true);
-    const fallback = () => {
-      const location = findTotalReconFallback(query);
-      if (location) showRecommendation(location, "local coverage lookup");
-      else setStatus("We could not match that location locally. Try a complete Maryland/DC/NoVA address or ZIP after the map finishes loading.");
+    const request = requestRef.current;
+    let finished = false;
+    const current = () => request === requestRef.current && !finished;
+    const finish = () => {
+      finished = true;
+      if (lookupTimeoutRef.current) clearTimeout(lookupTimeoutRef.current);
+      lookupTimeoutRef.current = null;
       setIsSearching(false);
     };
-
+    setIsSearching(true);
+    setStatus("Looking up the claimant location…");
+    const fallback = () => {
+      if (!current()) return;
+      const location = findTotalReconFallback(query);
+      if (location) showRecommendation(location, "local coverage lookup");
+      else
+        setStatus(
+          "We could not match that location. Try a complete Maryland/DC/NoVA address or a local ZIP or city. Both shop contacts remain available below."
+        );
+      finish();
+    };
     const maps = window.google?.maps;
     if (!maps?.Geocoder) {
       fallback();
       return;
     }
-
-    new maps.Geocoder().geocode({ address: query }, (results, responseStatus) => {
-      if (responseStatus === "OK" && results?.[0]) {
-        const location = results[0].geometry.location;
-        showRecommendation({ lat: location.lat(), lng: location.lng(), label: results[0].formatted_address }, "Google Maps");
-        setIsSearching(false);
-        return;
-      }
+    lookupTimeoutRef.current = setTimeout(fallback, 10000);
+    try {
+      new maps.Geocoder().geocode(
+        { address: query },
+        (results, responseStatus) => {
+          if (!current()) return;
+          if (responseStatus === "OK" && results?.[0]) {
+            const location = results[0].geometry.location;
+            showRecommendation(
+              {
+                lat: location.lat(),
+                lng: location.lng(),
+                label: results[0].formatted_address,
+              },
+              "Google Maps"
+            );
+            finish();
+          } else fallback();
+        }
+      );
+    } catch {
       fallback();
-    });
+    }
   };
 
   const clearFinder = () => {
+    invalidateLookup();
     setClaimantAddress("");
-    setOrigin(null);
-    setRankedShops(null);
-    setStatus("Enter a complete address, ZIP code, or a local city to find the closest Total Recon facility.");
-    updateMap(null);
+    setStatus(
+      "Enter a complete address, ZIP code, or a local city to find the closest Total Recon facility."
+    );
   };
 
   const nearestShop = rankedShops?.[0] ?? null;
@@ -277,21 +529,26 @@ ${emailForm.locationDetails.trim()}`
 
 ${nearestShop.name}
 ${nearestShop.address}
-Phone: ${nearestShop.phone}${origin ? `
-Approximately ${nearestShop.distanceMiles.toFixed(1)} miles from the address provided.` : ""}`
+Phone: ${nearestShop.phone}${
+          origin
+            ? `
+Approximately ${nearestShop.distanceMiles.toFixed(1)} miles from the address provided.`
+            : ""
+        }`
       : "If you would like to use Total Recon, please reply or call us so we can confirm the location that works best for you.";
   const contextIntro = {
     discussion: `Thank you for speaking with us about repair options for your ${emailForm.vehicle || "vehicle"}${emailForm.claimNumber ? ` under claim ${emailForm.claimNumber}` : ""}. As discussed, Total Recon is a Maryland repair option we can help coordinate if you choose to use them.`,
     referral: `We have referred your ${emailForm.vehicle || "vehicle"}${emailForm.claimNumber ? ` under claim ${emailForm.claimNumber}` : ""} to Total Recon for repair coordination.`,
     voicemail: `We tried to reach you and left a voicemail about repair options for your ${emailForm.vehicle || "vehicle"}${emailForm.claimNumber ? ` under claim ${emailForm.claimNumber}` : ""}. We are sending the Total Recon information here for your convenience.`,
   }[emailForm.messageContext];
-  const repairTimeline = emailForm.messageContext === "referral"
-    ? "Total Recon will reach out within 24–48 hours to discuss next steps and confirm any appointment or drop-off details."
-    : "If you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.";
+  const repairTimeline =
+    emailForm.messageContext === "referral"
+      ? "Total Recon will reach out within 24–48 hours to discuss next steps and confirm any appointment or drop-off details."
+      : "If you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.";
   const rentalDetails = emailForm.rentalNeeded
-    ? (emailForm.coverageConfirmedOnDecPage
+    ? emailForm.coverageConfirmedOnDecPage
       ? "You told us that you need a rental while your vehicle is being repaired. We confirmed comprehensive and collision coverage on the dec page and will coordinate available rental options with the repair schedule."
-      : "You told us that you need a rental while your vehicle is being repaired. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.")
+      : "You told us that you need a rental while your vehicle is being repaired. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options."
     : "If you need a rental while your vehicle is being repaired, please let us know. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.";
   const claimantEmail = `Subject: Total Recon repair follow-up${emailForm.claimNumber ? ` — Claim ${emailForm.claimNumber}` : ""}
 
@@ -311,314 +568,1012 @@ Sincerely,
 Whip Claims Management
 (855) 906-5949 | claims@drivewhip.com`;
 
-  return <div className="space-y-5">
-    <div className="rounded-xl border border-orange-200 bg-gradient-to-br from-orange-50 via-white to-amber-50 p-5 shadow-sm">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2"><Wrench className="h-5 w-5 text-[#ff6221]" /><h2 className="text-lg font-bold">Using Our Shops — Claimant Pitch</h2></div>
-        <Badge className="border-0 bg-[#ff6221] text-white">Use this script</Badge>
-      </div>
-      <div className="mt-4 rounded-lg border-l-4 border-[#ff6221] bg-white/90 p-4 text-sm leading-6 text-foreground shadow-sm whitespace-pre-line">“{TOTAL_RECON_PITCH}”</div>
-      <div className="mt-4 grid gap-3 lg:grid-cols-2">
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50/80 p-4">
-          <div className="flex items-center gap-2 text-sm font-semibold text-emerald-800"><ShieldCheck className="h-4 w-4" />Benefits to lead with</div>
-          <ul className="mt-2 space-y-1 text-sm leading-5 text-emerald-900"><li>• Certified partner familiar with Whip’s process</li><li>• Easy drop-off with no back-and-forth coordination</li><li>• Faster repair turnaround</li><li>• Loaner available when eligible</li></ul>
-        </div>
-        <div className="rounded-lg border border-amber-200 bg-amber-50/80 p-4">
-          <div className="flex items-center gap-2 text-sm font-semibold text-amber-900"><ClipboardCheck className="h-4 w-4" />Loaner eligibility — verify first</div>
-          <ul className="mt-2 space-y-1 text-sm leading-5 text-amber-950"><li>• Active personal auto insurance is required</li><li>• Policy must include comprehensive <strong>and</strong> collision</li><li>• Confirm coverage with the adjuster before scheduling</li><li>• Do not promise a loaner until eligibility is verified</li></ul>
-        </div>
-      </div>
-    </div>
+  useEffect(() => {
+    setEmailCopied(false);
+  }, [claimantEmail]);
 
-    <div className="grid gap-5 xl:grid-cols-[minmax(0,1.1fr)_minmax(360px,.9fr)]">
-      <div className="rounded-xl border bg-card p-5 shadow-sm">
-        <div className="flex items-start gap-3"><div className="rounded-lg bg-primary/10 p-2 text-primary"><Search className="h-5 w-5" /></div><div><h2 className="font-bold">Find nearest Total Recon shop</h2><p className="mt-1 text-sm text-muted-foreground">Search the claimant address to compare the Laurel and Rockville facilities.</p></div></div>
-        <div className="mt-4 flex flex-col gap-2 sm:flex-row">
-          <Input aria-label="Claimant address" value={claimantAddress} onChange={(event) => setClaimantAddress(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") findNearestShop(); }} placeholder="e.g. 123 Main St, Rockville, MD 20850" className="h-10" />
-          <Button onClick={findNearestShop} disabled={isSearching} className="h-10 shrink-0 bg-[#ff6221] hover:bg-[#e5541a]">{isSearching ? "Looking up…" : "Find nearest"}<LocateFixed className="ml-2 h-4 w-4" /></Button>
-          {(claimantAddress || rankedShops) && <Button variant="outline" onClick={clearFinder} className="h-10 shrink-0"><X className="mr-1.5 h-4 w-4" />Clear</Button>}
-        </div>
-        <p className="mt-2 text-xs text-muted-foreground" aria-live="polite">{status}</p>
-
-        <div className="mt-5 space-y-3">
-          {(rankedShops ?? TOTAL_RECON_SHOPS).map((shop, index) => {
-            const recommended = rankedShops ? index === 0 : false;
-            const distanceMiles = rankedShops ? rankedShops[index]?.distanceMiles ?? null : null;
-            const travelUrl = origin ? directionsUrl(origin, shop) : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(shop.address)}`;
-            return <div key={shop.id} className={`rounded-xl border p-4 transition-colors ${recommended ? "border-[#ff6221] bg-orange-50/70 ring-1 ring-[#ff6221]/20" : "border-border bg-background"}`}>
-              <div className="flex items-start justify-between gap-3"><div><div className="flex flex-wrap items-center gap-2"><p className="font-semibold">{shop.name}</p>{recommended && <Badge className="border-0 bg-[#ff6221] text-white">Recommended</Badge>}</div><p className="mt-1 text-sm text-muted-foreground">{shop.address}</p></div>{distanceMiles !== null && <p className="rounded-md bg-white px-2 py-1 text-sm font-semibold text-primary shadow-sm">{distanceMiles.toFixed(1)} mi</p>}</div>
-              <div className="mt-3 grid gap-1 text-xs text-muted-foreground sm:grid-cols-3"><span>{shop.hours}</span><span>{shop.phone}</span><span>{shop.contact}</span></div>
-              <div className="mt-3 flex flex-wrap gap-2"><Button asChild size="sm" variant={recommended ? "default" : "outline"} className={recommended ? "bg-[#ff6221] hover:bg-[#e5541a]" : ""}><a href={travelUrl} target="_blank" rel="noreferrer"><Navigation className="mr-1.5 h-3.5 w-3.5" />Directions</a></Button><Button size="sm" variant="ghost" onClick={() => navigator.clipboard.writeText(shop.address).then(() => toast.success("Shop address copied"))}><Copy className="mr-1.5 h-3.5 w-3.5" />Copy address</Button></div>
-            </div>;
-          })}
-        </div>
-      </div>
-
-      <div className="overflow-hidden rounded-xl border bg-card shadow-sm">
-        <div className="flex items-center justify-between border-b px-4 py-3"><div className="flex items-center gap-2"><Map className="h-4 w-4 text-primary" /><h2 className="text-sm font-semibold">Maryland repair map</h2></div><span className="text-xs text-muted-foreground">Laurel · Rockville</span></div>
-        <div className="relative h-[340px] overflow-hidden bg-slate-100">
-          <MapView className="h-[340px]" initialCenter={{ lat: 39.087, lng: -77.015 }} initialZoom={9} onMapReady={(map) => { mapRef.current = map; setMapReady(true); updateMap(origin); }} />
-          {!mapReady && <div className="absolute inset-0 overflow-hidden bg-gradient-to-br from-sky-50 via-slate-50 to-emerald-50 p-5">
-            <div className="absolute left-[9%] top-0 h-full w-14 -rotate-12 border-x-4 border-dashed border-white/80 bg-slate-400/35" />
-            <div className="absolute left-0 top-[58%] h-12 w-full rotate-6 border-y-4 border-dashed border-white/80 bg-slate-400/35" />
-            <div className="relative flex h-full flex-col justify-between">
-              <div className="self-end rounded-full bg-white/85 px-3 py-1 text-xs font-medium text-slate-600 shadow-sm">Interactive map loading</div>
-              <div className="grid gap-3 sm:grid-cols-2"><div className="rounded-xl border border-[#ff6221]/30 bg-white/95 p-3 shadow-sm"><div className="flex items-center gap-2"><span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#ff6221] text-xs font-bold text-white">1</span><p className="text-sm font-semibold">Laurel</p></div><p className="mt-1 text-xs text-slate-600">3521 Whiskey Bottom Rd</p></div><div className="rounded-xl border border-blue-300 bg-white/95 p-3 shadow-sm"><div className="flex items-center gap-2"><span className="flex h-6 w-6 items-center justify-center rounded-full bg-blue-600 text-xs font-bold text-white">2</span><p className="text-sm font-semibold">Rockville</p></div><p className="mt-1 text-xs text-slate-600">627 Southlawn Lane</p></div></div>
-              <p className="rounded-lg bg-white/85 px-3 py-2 text-xs text-slate-600 shadow-sm">The address finder above remains available with local ZIP/city coverage while the interactive map initializes.</p>
-            </div>
-          </div>}
-        </div>
-      </div>
-    </div>
-
-    <div className="rounded-xl border bg-card p-5 shadow-sm">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div><div className="flex items-center gap-2"><Mail className="h-5 w-5 text-primary" /><h2 className="text-lg font-bold">Total Recon repair follow-up</h2></div><p className="mt-1 text-sm text-muted-foreground">Choose the contact context, add or paste location details when needed, then copy a claimant-ready message.</p></div>
-        <Badge variant="outline">Internal template</Badge>
-      </div>
-      <div className="mt-4 grid gap-3 md:grid-cols-3">
-        <Input aria-label="Claimant name" value={emailForm.claimantName} onChange={(event) => setEmailForm((current) => ({ ...current, claimantName: event.target.value }))} placeholder="Claimant name" />
-        <Input aria-label="Claim number" value={emailForm.claimNumber} onChange={(event) => setEmailForm((current) => ({ ...current, claimNumber: event.target.value }))} placeholder="Claim number" />
-        <Input aria-label="Vehicle" value={emailForm.vehicle} onChange={(event) => setEmailForm((current) => ({ ...current, vehicle: event.target.value }))} placeholder="Vehicle (year/make/model)" />
-      </div>
-      <div className="mt-3 grid gap-3 md:grid-cols-[minmax(0,.8fr)_minmax(0,1.2fr)]">
-        <label className="grid gap-1.5 text-sm font-medium">Message context
-          <select aria-label="Total Recon message context" value={emailForm.messageContext} onChange={(event) => setEmailForm((current) => ({ ...current, messageContext: event.target.value as "discussion" | "referral" | "voicemail" }))} className="h-10 rounded-md border border-input bg-background px-3 text-sm font-normal shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <option value="discussion">Discussed Total Recon as an option</option>
-            <option value="referral">Referred to Total Recon</option>
-            <option value="voicemail">Left voicemail / follow-up</option>
-          </select>
-        </label>
-        <label className="grid gap-1.5 text-sm font-medium">Location or appointment details to include <span className="font-normal text-muted-foreground">(optional — paste or type)</span>
-          <textarea aria-label="Total Recon location details" value={emailForm.locationDetails} onChange={(event) => setEmailForm((current) => ({ ...current, locationDetails: event.target.value }))} placeholder="e.g. Total Recon Rockville&#10;627 Southlawn Lane, Rockville, MD 20850&#10;(301) 762-2195&#10;Appointment: Tuesday at 10:00 AM" className="min-h-24 resize-y rounded-md border border-input bg-background p-3 text-sm font-normal shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring" />
-        </label>
-      </div>
-      <div className="mt-3 flex flex-wrap gap-4 text-sm">
-        <label className="flex items-center gap-2"><input type="checkbox" checked={emailForm.rentalNeeded} onChange={(event) => setEmailForm((current) => ({ ...current, rentalNeeded: event.target.checked, coverageConfirmedOnDecPage: event.target.checked ? current.coverageConfirmedOnDecPage : false }))} />Claimant needs a rental</label>
-        <label className="flex items-center gap-2"><input type="checkbox" checked={emailForm.coverageConfirmedOnDecPage} disabled={!emailForm.rentalNeeded} onChange={(event) => setEmailForm((current) => ({ ...current, coverageConfirmedOnDecPage: event.target.checked }))} />Confirmed comprehensive and collision coverage on dec page</label>
-      </div>
-      <textarea readOnly value={claimantEmail} className="mt-4 min-h-[300px] w-full rounded-lg border bg-muted/20 p-3 font-mono text-xs leading-5 text-foreground" aria-label="Total Recon claimant email preview" />
-      <div className="mt-3 flex flex-wrap gap-2"><Button variant="outline" onClick={() => navigator.clipboard.writeText(claimantEmail).then(() => { setEmailCopied(true); toast.success("Claimant message copied"); window.setTimeout(() => setEmailCopied(false), 2000); })}>{emailCopied ? <Check className="mr-1.5 h-4 w-4" /> : <Copy className="mr-1.5 h-4 w-4" />}{emailCopied ? "Copied" : "Copy message"}</Button><Button variant="ghost" onClick={() => { setEmailForm({ claimantName: "", claimNumber: "", vehicle: "", messageContext: "discussion", locationDetails: "", rentalNeeded: false, coverageConfirmedOnDecPage: false }); setEmailCopied(false); }}>Clear template</Button></div>
-    </div>
-
-    <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4">
-      <p className="text-sm font-semibold text-slate-900">Scheduling & claim-file safeguards</p>
-      <div className="mt-2 grid gap-3 text-sm text-slate-700 md:grid-cols-2"><ul className="space-y-1.5"><li>• Add the full VIN and damage photo before requesting an appointment.</li><li>• Note whether the vehicle is on a lot or the driver needs a drop-off appointment.</li><li>• Tag the glass team in Slack for glass repairs; coordinate with Sebastian/Rafael before scheduling.</li></ul><ul className="space-y-1.5"><li>• Document Total Recon as the repair facility on Maryland claims in Snapsheet.</li><li>• Use the Total Recon <strong>final invoice</strong>, not the estimate, for subrogation demands.</li><li>• Total Recon is Tesla-capable; reference that when responding to labor-rate disputes.</li></ul></div>
-    </div>
-  </div>;
-}
-
-function CopyButton({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
   return (
-    <button onClick={() => { navigator.clipboard.writeText(text).then(() => { setCopied(true); toast("Copied"); setTimeout(() => setCopied(false), 2000); }); }} className="ml-1 text-muted-foreground hover:text-primary transition-colors shrink-0">
-      {copied ? <Check className="h-3.5 w-3.5 text-green-500" /> : <Copy className="h-3.5 w-3.5" />}
-    </button>
+    <div className="space-y-5">
+      <div className="rounded-xl border border-border bg-card p-4 text-card-foreground shadow-sm sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Wrench className="h-5 w-5 text-primary" />
+            <h2 className="text-lg font-bold">
+              Using Our Shops — Claimant Pitch
+            </h2>
+          </div>
+          <Badge className="border-border bg-accent text-accent-foreground">
+            Use this script
+          </Badge>
+        </div>
+        <div className="mt-4 rounded-lg border border-border bg-muted p-4 text-sm leading-6 text-foreground whitespace-pre-line">
+          “{TOTAL_RECON_PITCH}”
+        </div>
+        <div className="mt-4 grid gap-3 lg:grid-cols-2">
+          <div className="rounded-lg border border-border bg-accent p-4 text-accent-foreground">
+            <div className="flex items-center gap-2 text-sm font-semibold text-accent-foreground">
+              <ShieldCheck className="h-4 w-4" />
+              Benefits to lead with
+            </div>
+            <ul className="mt-2 space-y-1 text-sm leading-5 text-accent-foreground">
+              <li>• Certified partner familiar with Whip’s process</li>
+              <li>• Easy drop-off with no back-and-forth coordination</li>
+              <li>• Faster repair turnaround</li>
+              <li>• Loaner available when eligible</li>
+            </ul>
+          </div>
+          <div className="rounded-lg border border-border bg-muted p-4 text-foreground">
+            <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
+              <ClipboardCheck className="h-4 w-4" />
+              Loaner eligibility — verify first
+            </div>
+            <ul className="mt-2 space-y-1 text-sm leading-5 text-foreground">
+              <li>• Active personal auto insurance is required</li>
+              <li>
+                • Policy must include comprehensive <strong>and</strong>{" "}
+                collision
+              </li>
+              <li>• Confirm coverage with the adjuster before scheduling</li>
+              <li>• Do not promise a loaner until eligibility is verified</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,.9fr)]">
+        <div className="min-w-0 rounded-xl border border-border bg-card p-4 text-card-foreground shadow-sm sm:p-5">
+          <div className="flex items-start gap-3">
+            <div className="rounded-lg bg-primary/10 p-2 text-primary">
+              <Search className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="font-bold">Find nearest Total Recon shop</h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Search the claimant address to compare the Laurel and Rockville
+                facilities.
+              </p>
+            </div>
+          </div>
+          <label htmlFor="claimant-address" className="mt-4 block text-sm font-medium">Claimant address, ZIP code, or city</label>
+          <form
+            onSubmit={event => {
+              event.preventDefault();
+              findNearestShop();
+            }}
+            className="mt-4 flex flex-col gap-2 sm:flex-row"
+          >
+            <Input
+              id="claimant-address"
+              aria-describedby="finder-status"
+              aria-label="Claimant address"
+              value={claimantAddress}
+              onChange={event => {
+                setClaimantAddress(event.target.value);
+                invalidateLookup();
+                setStatus(
+                  "Location changed. Select Find nearest to refresh the recommendation."
+                );
+              }}
+              placeholder="e.g. 123 Main St, Rockville, MD 20850"
+              className="h-10"
+            />
+            <Button
+              type="submit"
+              disabled={isSearching}
+              className="h-10 shrink-0"
+            >
+              {isSearching ? "Looking up…" : "Find nearest"}
+              <LocateFixed className="ml-2 h-4 w-4" />
+            </Button>
+            {(claimantAddress || rankedShops) && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={clearFinder}
+                className="h-10 shrink-0"
+              >
+                <X className="mr-1.5 h-4 w-4" />
+                Clear
+              </Button>
+            )}
+          </form>
+          <p
+            id="finder-status"
+            className="mt-2 text-sm leading-5 text-muted-foreground"
+            role="status"
+            aria-live="polite"
+          >
+            {status}
+          </p>
+
+          <div className="mt-5 space-y-3">
+            {(rankedShops ?? TOTAL_RECON_SHOPS).map((shop, index) => {
+              const recommended = rankedShops ? index === 0 : false;
+              const distanceMiles = rankedShops
+                ? (rankedShops[index]?.distanceMiles ?? null)
+                : null;
+              const travelUrl = origin
+                ? directionsUrl(origin, shop)
+                : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(shop.address)}`;
+              return (
+                <div
+                  key={shop.id}
+                  data-shop={shop.id}
+                  className={`rounded-xl border p-4 transition-colors ${recommended ? "border-primary bg-accent text-accent-foreground ring-1 ring-primary/20" : "border-border bg-card text-card-foreground"}`}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="font-semibold">{shop.name}</p>
+                        {recommended && (
+                          <Badge className="border-border bg-accent text-accent-foreground">
+                            Nearest estimate
+                          </Badge>
+                        )}
+                      </div>
+                      <p className="mt-1 text-sm text-muted-foreground">
+                        {shop.address}
+                      </p>
+                    </div>
+                    {distanceMiles !== null && (
+                      <p className="shrink-0 rounded-md border border-border bg-card px-2 py-1 text-sm font-semibold text-card-foreground">
+                        {distanceMiles.toFixed(1)} mi
+                      </p>
+                    )}
+                  </div>
+                  <div className="mt-3 grid gap-1 text-xs text-muted-foreground sm:grid-cols-3">
+                    <span>{shop.hours}</span>
+                    <a
+                      href={`tel:${shop.phone.replace(/\D/g, "")}`}
+                      className={`rounded-sm font-medium text-primary underline underline-offset-4 ${focusClass}`}
+                      aria-label={`Call ${shop.name}`}
+                    >
+                      {shop.phone}
+                    </a>
+                    <span>{shop.contact}</span>
+                  </div>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Button
+                      asChild
+                      size="sm"
+                      variant={recommended ? "default" : "outline"}
+                    >
+                      <a
+                        href={travelUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        aria-label={`Directions to ${shop.name} (opens new tab)`}
+                      >
+                        <Navigation aria-hidden="true" className="h-4 w-4" />
+                        Directions
+                      </a>
+                    </Button>
+                    <CopyButton
+                      text={shop.address}
+                      label={`Copy ${shop.name} address`}
+                      visibleLabel="Copy address"
+                    />
+                    <CopyButton
+                      text={`${shop.name}\n${shop.address}\nPhone: ${shop.phone}\n${shop.hours}\nContact: ${shop.contact}`}
+                      label={`Copy ${shop.name} contact details`}
+                      visibleLabel="Copy contact"
+                    />
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        setEmailForm(current => ({
+                          ...current,
+                          locationDetails: `${shop.name}\n${shop.address}\nPhone: ${shop.phone}`,
+                        }))
+                      }
+                      aria-label={`Use ${shop.name} in template`}
+                    >
+                      Use in template
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="min-w-0 overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-sm">
+          <div className="flex items-center justify-between border-b px-4 py-3">
+            <div className="flex items-center gap-2">
+              <Map className="h-4 w-4 text-primary" />
+              <h2 className="text-sm font-semibold">Maryland repair map</h2>
+            </div>
+            <span className="text-xs text-muted-foreground">
+              Laurel · Rockville
+            </span>
+          </div>
+          <div className="relative h-[340px] overflow-hidden bg-muted">
+            <MapView
+              className="h-[340px]"
+              initialCenter={{ lat: 39.087, lng: -77.015 }}
+              initialZoom={9}
+              onMapReady={map => {
+                mapRef.current = map;
+                setMapReady(true);
+                updateMap(origin);
+              }}
+            />
+            {!mapReady && (
+              <div className="absolute inset-0 flex flex-col justify-center gap-3 bg-muted p-5 text-foreground">
+                <MapPin aria-hidden="true" className="h-6 w-6 text-primary" />
+                <p className="text-sm font-semibold">
+                  Interactive map not ready
+                </p>
+                <p className="text-sm leading-6 text-muted-foreground">
+                  The address finder remains available with local ZIP/city
+                  coverage. Shop addresses, phone numbers, and Directions links
+                  are available without the map.
+                </p>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="min-w-0 rounded-xl border border-border bg-card p-4 text-card-foreground shadow-sm sm:p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <Mail className="h-5 w-5 text-primary" />
+              <h2 className="text-lg font-bold">
+                Total Recon repair follow-up
+              </h2>
+            </div>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Choose the contact context, add or paste location details when
+              needed, then copy a claimant-ready message.
+            </p>
+          </div>
+          <Badge variant="outline">Internal template</Badge>
+        </div>
+        <div className="mt-4 grid gap-3 md:grid-cols-3">
+          <label className="grid gap-1.5 text-sm font-medium">
+            Claimant name
+            <Input
+              aria-label="Claimant name"
+              value={emailForm.claimantName}
+              onChange={event =>
+                setEmailForm(current => ({
+                  ...current,
+                  claimantName: event.target.value,
+                }))
+              }
+              placeholder="Claimant name"
+            />
+          </label>
+          <label className="grid gap-1.5 text-sm font-medium">
+            Claim number
+            <Input
+              aria-label="Claim number"
+              value={emailForm.claimNumber}
+              onChange={event =>
+                setEmailForm(current => ({
+                  ...current,
+                  claimNumber: event.target.value,
+                }))
+              }
+              placeholder="Claim number"
+            />
+          </label>
+          <label className="grid gap-1.5 text-sm font-medium">
+            Vehicle
+            <Input
+              aria-label="Vehicle"
+              value={emailForm.vehicle}
+              onChange={event =>
+                setEmailForm(current => ({
+                  ...current,
+                  vehicle: event.target.value,
+                }))
+              }
+              placeholder="Vehicle (year/make/model)"
+            />
+          </label>
+        </div>
+        <div className="mt-3 grid gap-3 md:grid-cols-[minmax(0,.8fr)_minmax(0,1.2fr)]">
+          <label className="grid gap-1.5 text-sm font-medium">
+            Message context
+            <select
+              aria-label="Total Recon message context"
+              value={emailForm.messageContext}
+              onChange={event =>
+                setEmailForm(current => ({
+                  ...current,
+                  messageContext: event.target.value as
+                    | "discussion"
+                    | "referral"
+                    | "voicemail",
+                }))
+              }
+              className="h-10 w-full min-w-0 rounded-md border border-input bg-background text-foreground px-3 text-sm font-normal shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <option value="discussion">
+                Discussed Total Recon as an option
+              </option>
+              <option value="referral">Referred to Total Recon</option>
+              <option value="voicemail">Left voicemail / follow-up</option>
+            </select>
+          </label>
+          <label className="grid gap-1.5 text-sm font-medium">
+            Location or appointment details to include{" "}
+            <span className="font-normal text-muted-foreground">
+              (optional — paste or type)
+            </span>
+            <textarea
+              aria-label="Total Recon location details"
+              value={emailForm.locationDetails}
+              onChange={event =>
+                setEmailForm(current => ({
+                  ...current,
+                  locationDetails: event.target.value,
+                }))
+              }
+              placeholder="e.g. Total Recon Rockville&#10;627 Southlawn Lane, Rockville, MD 20850&#10;(301) 762-2195&#10;Appointment: Tuesday at 10:00 AM"
+              className="min-h-24 w-full min-w-0 resize-y rounded-md border border-input bg-background p-3 text-sm font-normal shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+          </label>
+        </div>
+        <div className="mt-3 flex flex-wrap gap-4 text-sm">
+          <label className="flex min-h-10 items-center gap-2">
+            <input
+              className="h-4 w-4 shrink-0 accent-primary focus-visible:ring-2 focus-visible:ring-ring"
+              type="checkbox"
+              checked={emailForm.rentalNeeded}
+              onChange={event =>
+                setEmailForm(current => ({
+                  ...current,
+                  rentalNeeded: event.target.checked,
+                  coverageConfirmedOnDecPage: event.target.checked
+                    ? current.coverageConfirmedOnDecPage
+                    : false,
+                }))
+              }
+            />
+            Claimant needs a rental
+          </label>
+          <label className="flex min-h-10 items-center gap-2">
+            <input
+              className="h-4 w-4 shrink-0 accent-primary focus-visible:ring-2 focus-visible:ring-ring"
+              type="checkbox"
+              checked={emailForm.coverageConfirmedOnDecPage}
+              disabled={!emailForm.rentalNeeded}
+              onChange={event =>
+                setEmailForm(current => ({
+                  ...current,
+                  coverageConfirmedOnDecPage: event.target.checked,
+                }))
+              }
+            />
+            Confirmed comprehensive and collision coverage on dec page
+          </label>
+        </div>
+        <textarea
+          readOnly
+          value={claimantEmail}
+          className="mt-4 min-h-[360px] w-full rounded-lg border border-border bg-muted p-3 text-sm leading-6 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          aria-label="Total Recon claimant email preview"
+        />
+        <p className="mt-2 text-xs text-muted-foreground">
+          {emailForm.locationDetails.trim()
+            ? "Using your custom location details. Search changes will not overwrite them."
+            : nearestShop
+              ? "Using the nearest estimate above. Choose Use in template to keep a specific location, or type custom details."
+              : "No location selected. The message asks the claimant to confirm a location."}{" "}
+          Copy only — this page does not send email or schedule repairs.
+        </p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button
+            variant="outline"
+            onClick={async () => {
+              const success = await copyDirectoryText(claimantEmail);
+              setEmailCopied(success);
+              if (success) toast.success("Claimant message copied");
+              else
+                toast.error(
+                  "Could not copy. Select the email preview and copy it manually."
+                );
+            }}
+          >
+            {emailCopied ? (
+              <Check aria-hidden="true" className="h-4 w-4" />
+            ) : (
+              <Copy aria-hidden="true" className="h-4 w-4" />
+            )}
+            {emailCopied ? "Copied" : "Copy message"}
+          </Button>
+          <Button
+            variant="ghost"
+            onClick={() => {
+              setEmailForm({
+                claimantName: "",
+                claimNumber: "",
+                vehicle: "",
+                messageContext: "discussion",
+                locationDetails: "",
+                rentalNeeded: false,
+                coverageConfirmedOnDecPage: false,
+              });
+              setEmailCopied(false);
+            }}
+          >
+            Clear template
+          </Button>
+        </div>
+      </div>
+
+      <div className="rounded-xl border border-border bg-card p-4 text-card-foreground">
+        <p className="text-sm font-semibold text-card-foreground">
+          Scheduling & claim-file safeguards
+        </p>
+        <div className="mt-2 grid gap-3 text-sm text-card-foreground md:grid-cols-2">
+          <ul className="space-y-1.5">
+            <li>
+              • Add the full VIN and damage photo before requesting an
+              appointment.
+            </li>
+            <li>
+              • Note whether the vehicle is on a lot or the driver needs a
+              drop-off appointment.
+            </li>
+            <li>
+              • Tag the glass team in Slack for glass repairs; coordinate with
+              Sebastian/Rafael before scheduling.
+            </li>
+          </ul>
+          <ul className="space-y-1.5">
+            <li>
+              • Document Total Recon as the repair facility on Maryland claims
+              in Snapsheet.
+            </li>
+            <li>
+              • Use the Total Recon <strong>final invoice</strong>, not the
+              estimate, for subrogation demands.
+            </li>
+            <li>
+              • Total Recon is Tesla-capable; reference that when responding to
+              labor-rate disputes.
+            </li>
+          </ul>
+        </div>
+      </div>
+    </div>
   );
 }
 
 // ── Main Component ────────────────────────────────────────────────────────────
 
 type Tab = "directory" | "repair" | "tow" | "coverage" | "tos" | "glossary";
+const TABS: { id: Tab; label: string; description: string }[] = [
+  {
+    id: "directory",
+    label: "Market Directory",
+    description:
+      "Addresses, local contacts, and towing information for Whip markets.",
+  },
+  {
+    id: "repair",
+    label: "Total Recon",
+    description:
+      "Repair Shops & Total Recon: compare shops, check contacts, and prepare a claimant follow-up.",
+  },
+  {
+    id: "tow",
+    label: "Tow Partners",
+    description:
+      "Primary tow partners by market. Contact directly for dispatch — do not use third-party dispatch services without authorization.",
+  },
+  {
+    id: "coverage",
+    label: "Coverage by Market",
+    description:
+      "Find saved policy prefixes, coverage by period, and market-specific notes.",
+  },
+  {
+    id: "tos",
+    label: "Terms of Service",
+    description:
+      "Key provisions from the Drivewhip Member Agreement relevant to claims handling.",
+  },
+  {
+    id: "glossary",
+    label: "Glossary",
+    description: "Search claims terminology and definitions.",
+  },
+];
 
 export default function MarketsAndPolicy() {
   const [location] = useLocation();
-  const [activeTab, setActiveTab] = useState<Tab>(() => location === "/kb/total-recon" ? "repair" : "directory");
+  const [activeTab, setActiveTab] = useState<Tab>(() =>
+    location === "/kb/total-recon" ? "repair" : "directory"
+  );
+  const [repairVisited, setRepairVisited] = useState(
+    location === "/kb/total-recon"
+  );
   const [search, setSearch] = useState("");
   const [glossarySearch, setGlossarySearch] = useState("");
   const [tosSearch, setTosSearch] = useState("");
+  const [coverageSearch, setCoverageSearch] = useState("");
+  const [towSearch, setTowSearch] = useState("");
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   const filteredDirectory = MARKET_DIRECTORY.filter(m =>
-    !search || m.city.toLowerCase().includes(search.toLowerCase()) || m.state.toLowerCase().includes(search.toLowerCase())
+    matchesDirectoryQuery(search, [
+      m.city,
+      m.state,
+      m.address,
+      m.towing,
+      m.towingPOC,
+      m.towingBackup,
+      m.claimsImpound,
+      m.onSite,
+      COVERAGE_MARKETS.find(coverage => coverage.name.toUpperCase() === m.state)
+        ?.abbr ?? "",
+    ])
   );
   const filteredGlossary = GLOSSARY_TERMS.filter(t =>
-    !glossarySearch || t.term.toLowerCase().includes(glossarySearch.toLowerCase()) || t.def.toLowerCase().includes(glossarySearch.toLowerCase())
+    matchesDirectoryQuery(glossarySearch, [t.term, t.def])
   );
   const filteredTos = TOS_SECTIONS.filter(s =>
-    !tosSearch || s.title.toLowerCase().includes(tosSearch.toLowerCase()) || s.body.toLowerCase().includes(tosSearch.toLowerCase())
+    matchesDirectoryQuery(tosSearch, [s.title, s.body])
+  );
+  const filteredCoverage = COVERAGE_MARKETS.filter(m =>
+    matchesDirectoryQuery(coverageSearch, [
+      m.abbr,
+      m.name,
+      m.city,
+      m.polPrefix,
+      m.negligence,
+      m.notes,
+      ...Object.values(m.coverage),
+    ])
+  );
+  const filteredTow = TOW_PARTNERS.filter(t =>
+    matchesDirectoryQuery(towSearch, Object.values(t))
   );
 
+  const chooseTab = (tab: Tab) => {
+    setActiveTab(tab);
+    if (tab === "repair") setRepairVisited(true);
+  };
   useEffect(() => {
-    if (location === "/kb/total-recon") setActiveTab("repair");
+    if (location === "/kb/total-recon") {
+      setActiveTab("repair");
+      setRepairVisited(true);
+    }
   }, [location]);
 
-  const TABS: { id: Tab; label: string }[] = [
-    { id: "directory", label: "Market Directory" },
-    { id: "repair", label: "Repair Shops & Total Recon" },
-    { id: "tow", label: "Tow Partners" },
-    { id: "coverage", label: "Coverage by Market" },
-    { id: "tos", label: "Terms of Service" },
-    { id: "glossary", label: "Glossary" },
-  ];
+  const selectedTab = TABS.find(tab => tab.id === activeTab)!;
+  const openCoverage = (state: string) => {
+    setCoverageSearch(state);
+    chooseTab("coverage");
+    tabRefs.current[TABS.findIndex(tab => tab.id === "coverage")]?.focus();
+  };
 
   return (
     <WhipLayout>
-      <div className="mx-auto w-full max-w-[1440px] space-y-5 px-3 py-5 sm:px-4 sm:py-6 lg:px-5 xl:px-6">
-
-        {/* Header */}
-        <div>
-          <h1 className="text-2xl font-bold mb-1">Market and Policy Directory</h1>
-          <p className="text-muted-foreground text-sm">Whip operates across {MARKET_DIRECTORY.length} markets. Click any market card to expand full details, contacts, and local partners.</p>
+      <ResourcePageFrame
+        title="Market and Policy Directory"
+        description={`Whip operates across ${MARKET_DIRECTORY.length} markets. Find local contacts, review saved policy references, or prepare a Total Recon repair follow-up.`}
+        icon={BookOpen}
+        className="px-3 sm:px-4 lg:px-5 xl:px-6"
+      >
+        <div className="grid gap-3 md:grid-cols-2">
+          <section
+            aria-label="Headquarters"
+            className="min-w-0 space-y-1 rounded-xl border border-border bg-card p-4 text-card-foreground shadow-sm"
+          >
+            <p className="text-xs font-semibold tracking-wide text-muted-foreground">
+              Headquarters
+            </p>
+            <p className="text-base font-semibold">DriveWhip</p>
+            <p className="text-sm text-muted-foreground">
+              14670 Southlawn Ln, Rockville, MD 20850
+            </p>
+            <a
+              href="tel:8553831281"
+              className={`inline-flex min-h-9 items-center gap-2 rounded-sm text-sm font-medium text-primary underline underline-offset-4 ${focusClass}`}
+            >
+              <Phone aria-hidden="true" className="h-4 w-4" />
+              (855) 383-1281
+            </a>
+            <div>
+              <a
+                href="https://drivewhip.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`inline-flex min-h-9 items-center gap-1 rounded-sm text-sm text-primary underline underline-offset-4 ${focusClass}`}
+              >
+                drivewhip.com
+                <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" />
+                <span className="sr-only"> (opens new tab)</span>
+              </a>
+            </div>
+          </section>
+          <section
+            aria-label="Whip Claims Management contacts"
+            className="min-w-0 space-y-1 rounded-xl border border-border bg-card p-4 text-card-foreground shadow-sm"
+          >
+            <p className="text-xs font-semibold tracking-wide text-muted-foreground">
+              Whip Claims Management
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Formerly Assurant Claims Management
+            </p>
+            <p className="text-sm text-muted-foreground">
+              P.O. Box 10622, Rockville, MD 20849-0622
+            </p>
+            <a
+              href="mailto:claims@whipclaimsmanagement.com"
+              className={`inline-block min-h-9 break-all rounded-sm py-2 text-sm text-primary underline underline-offset-4 ${focusClass}`}
+            >
+              claims@whipclaimsmanagement.com
+            </a>
+            <p className="text-sm">
+              <a
+                href="tel:8559065949"
+                className={`inline-block min-h-9 rounded-sm py-2 text-primary underline underline-offset-4 ${focusClass}`}
+              >
+                (855) 906-5949
+              </a>
+              <span className="text-muted-foreground">
+                {" "}
+                · Fax: 877-890-0531
+              </span>
+            </p>
+          </section>
         </div>
 
-        {/* HQ / Claims Management header cards */}
-        <div className="grid md:grid-cols-2 gap-4">
-          <div className="border-l-4 border-[#ff6221] rounded-r-xl bg-card p-4 space-y-1 shadow-sm">
-            <p className="text-xs font-mono uppercase tracking-widest text-[#ff6221]">Headquarters</p>
-            <p className="font-bold text-base">DriveWhip</p>
-            <p className="text-sm text-muted-foreground">14670 Southlawn Ln, Rockville, MD 20850</p>
-            <a href="tel:8553831281" className="text-sm text-[#ff6221] hover:underline block">(855) 383-1281</a>
-            <a href="https://drivewhip.com" target="_blank" rel="noopener noreferrer" className="text-sm text-[#ff6221] hover:underline">drivewhip.com</a>
-          </div>
-          <div className="border-l-4 border-[#1565c0] rounded-r-xl bg-card p-4 space-y-1 shadow-sm">
-            <p className="text-xs font-mono uppercase tracking-widest text-[#1565c0]">Whip Claims Management</p>
-            <p className="text-xs text-muted-foreground italic">Formerly Assurant Claims Management</p>
-            <p className="text-sm text-muted-foreground">P.O. Box 10622, Rockville, MD 20849-0622</p>
-            <a href="mailto:claims@whipclaimsmanagement.com" className="text-sm text-[#1565c0] hover:underline block">claims@whipclaimsmanagement.com</a>
-            <p className="text-sm text-muted-foreground">(855) 906-5949 · Fax: 877-890-0531</p>
-          </div>
-        </div>
-
-        {/* Tab bar */}
-        <div className="flex gap-0 border-b border-border overflow-x-auto">
-          {TABS.map(tab => (
-            <button key={tab.id} onClick={() => setActiveTab(tab.id)}
-              className={`px-4 py-2.5 text-sm font-medium whitespace-nowrap transition-colors border-b-2 -mb-px ${activeTab === tab.id ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
+        <div
+          role="tablist"
+          aria-label="Market and policy sections"
+          className="grid grid-cols-2 gap-1.5 rounded-xl border border-border bg-card p-2 text-card-foreground sm:grid-cols-3 xl:grid-cols-6"
+        >
+          {TABS.map((tab, index) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              id={`market-tab-${tab.id}`}
+              aria-controls="market-panel"
+              aria-selected={activeTab === tab.id}
+              tabIndex={activeTab === tab.id ? 0 : -1}
+              ref={node => {
+                tabRefs.current[index] = node;
+              }}
+              onClick={() => chooseTab(tab.id)}
+              onKeyDown={event => {
+                let next = index;
+                if (event.key === "ArrowRight")
+                  next = (index + 1) % TABS.length;
+                else if (event.key === "ArrowLeft")
+                  next = (index + TABS.length - 1) % TABS.length;
+                else if (event.key === "Home") next = 0;
+                else if (event.key === "End") next = TABS.length - 1;
+                else return;
+                event.preventDefault();
+                chooseTab(TABS[next].id);
+                tabRefs.current[next]?.focus();
+              }}
+              className={`min-h-11 rounded-lg border px-2 py-2 text-sm font-medium ${focusClass} ${activeTab === tab.id ? "border-primary bg-accent text-accent-foreground" : "border-transparent text-muted-foreground hover:bg-muted hover:text-foreground"}`}
+            >
               {tab.label}
             </button>
           ))}
         </div>
 
-        {/* Market Directory */}
-        {activeTab === "directory" && (
-          <div className="space-y-4">
-            <Input placeholder="Search markets..." value={search} onChange={e => setSearch(e.target.value)} className="max-w-sm" />
-            <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {filteredDirectory.map(m => <MarketCard key={`${m.state}-${m.city}`} m={m} />)}
+        <section
+          id="market-panel"
+          role="tabpanel"
+          aria-labelledby={`market-tab-${activeTab}`}
+          tabIndex={0}
+          className={`min-w-0 space-y-4 rounded-xl ${focusClass}`}
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-semibold">{selectedTab.label}</h2>
+              <p className="mt-1 text-sm leading-6 text-muted-foreground">
+                {selectedTab.description}
+              </p>
             </div>
+            {activeTab === "tos" && (
+              <a
+                href="https://www.drivewhip.com/terms-of-service/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`inline-flex min-h-10 items-center gap-1 rounded-sm text-sm text-primary underline underline-offset-4 ${focusClass}`}
+              >
+                View Full ToS
+                <ExternalLink aria-hidden="true" className="h-4 w-4" />
+                <span className="sr-only"> (opens new tab)</span>
+              </a>
+            )}
           </div>
-        )}
 
-        {/* Repair Shops */}
-        {activeTab === "repair" && (
-          <div className="space-y-6">
-            <TotalReconRepairGuide />
-          </div>
-        )}
-
-        {/* Tow Partners */}
-        {activeTab === "tow" && (
-          <div className="space-y-3">
-            <p className="text-sm text-muted-foreground">Primary tow partners by market. Contact directly for dispatch — do not use third-party dispatch services without authorization.</p>
-            {TOW_PARTNERS.map(t => (
-              <div key={t.name} className="border border-border rounded-xl p-4 space-y-2">
-                <div className="flex items-start justify-between gap-4">
-                  <div>
-                    <p className="font-semibold text-sm">{t.name}</p>
-                    <p className="text-xs text-muted-foreground">{t.market}</p>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <div className="flex items-center gap-1 justify-end">
-                      <p className="text-sm font-medium text-primary">{t.phone}</p>
-                      <CopyButton text={t.phone} />
+          {activeTab === "directory" && (
+            <div className="space-y-4">
+              <SearchField
+                id="market-search"
+                label="Search markets"
+                hint="City, state, address, or contact"
+                value={search}
+                onChange={setSearch}
+                count={filteredDirectory.length}
+                total={MARKET_DIRECTORY.length}
+              />
+              {filteredDirectory.length ? (
+                <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+                  {filteredDirectory.map(m => (
+                    <div
+                      key={`${m.state}-${m.city}`}
+                      className="min-w-0 space-y-2"
+                    >
+                      <MarketCard m={m} />
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => openCoverage(m.state)}
+                        aria-label={`View ${m.city} market coverage`}
+                      >
+                        View market coverage
+                        <ChevronRight aria-hidden="true" className="h-4 w-4" />
+                      </Button>
                     </div>
-                    <p className="text-xs text-muted-foreground">POC: {t.contact}</p>
-                  </div>
+                  ))}
                 </div>
-                <p className="text-xs text-muted-foreground border-t border-border/50 pt-2">{t.notes}</p>
-              </div>
-            ))}
-          </div>
-        )}
+              ) : (
+                <EmptyResults query={search} onClear={() => setSearch("")} />
+              )}
+            </div>
+          )}
 
-        {/* Coverage by Market */}
-        {activeTab === "coverage" && (
-          <div className="space-y-2">
-            {COVERAGE_MARKETS.map(m => (
-              <div key={m.abbr} className="border border-border rounded-xl overflow-hidden">
-                <details className="group">
-                  <summary className="flex items-center justify-between px-4 py-3 cursor-pointer hover:bg-muted/30 transition-colors list-none">
-                    <div className="flex items-center gap-3">
-                      <span className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center text-sm font-bold text-primary">{m.abbr}</span>
-                      <div>
-                        <p className="font-semibold text-sm">{m.name} — {m.city}</p>
-                        <p className="text-xs text-muted-foreground">{m.negligence}</p>
-                      </div>
+          {repairVisited && (
+            <div hidden={activeTab !== "repair"}>
+              <TotalReconRepairGuide />
+            </div>
+          )}
+
+          {activeTab === "tow" && (
+            <div className="space-y-3">
+              <SearchField
+                id="tow-search"
+                label="Search tow partners"
+                hint="Market, partner, contact, or dispatch detail"
+                value={towSearch}
+                onChange={setTowSearch}
+                count={filteredTow.length}
+                total={TOW_PARTNERS.length}
+              />
+              {filteredTow.map(t => (
+                <article
+                  key={t.name}
+                  className="space-y-3 rounded-xl border border-border bg-card p-4 text-card-foreground"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <h3 className="font-semibold">{t.name}</h3>
+                      <p className="mt-1 text-sm text-muted-foreground">
+                        {t.market}
+                      </p>
                     </div>
-                    <ChevronRight className="h-4 w-4 text-muted-foreground group-open:rotate-90 transition-transform" />
-                  </summary>
-                  <div className="px-4 pb-4 pt-2 border-t border-border/50 space-y-3">
-                    <div className="grid grid-cols-2 gap-3 text-sm">
-                      <div><p className="text-xs text-muted-foreground uppercase tracking-wide mb-0.5">Policy Prefix</p><p className="font-mono text-xs">{m.polPrefix}</p></div>
-                      <div><p className="text-xs text-muted-foreground uppercase tracking-wide mb-0.5">Negligence Standard</p><p className="text-xs">{m.negligence}</p></div>
+                    <CopyButton
+                      text={t.phone}
+                      label={`Copy ${t.name} dispatch details`}
+                    />
+                  </div>
+                  <dl className="grid gap-2 text-sm sm:grid-cols-2">
+                    <div>
+                      <dt className="text-xs text-muted-foreground">
+                        Dispatch
+                      </dt>
+                      <dd className="mt-1 break-words font-medium">
+                        {t.phone}
+                      </dd>
                     </div>
                     <div>
-                      <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">Coverage by Period</p>
-                      <div className="space-y-1">
-                        <div className="flex gap-3 text-xs"><span className="w-16 text-muted-foreground shrink-0">Period 1</span><span>{m.coverage.p1}</span></div>
-                        <div className="flex gap-3 text-xs"><span className="w-16 text-muted-foreground shrink-0">P2 / P3</span><span>{m.coverage.p2p3}</span></div>
-                        <div className="flex gap-3 text-xs"><span className="w-16 text-muted-foreground shrink-0">UM/UIM</span><span>{m.coverage.um}</span></div>
-                        <div className="flex gap-3 text-xs"><span className="w-16 text-muted-foreground shrink-0">PIP</span><span>{m.coverage.pip}</span></div>
-                      </div>
+                      <dt className="text-xs text-muted-foreground">
+                        Point of contact
+                      </dt>
+                      <dd className="mt-1">{t.contact}</dd>
                     </div>
-                    <p className="text-xs text-muted-foreground border-t border-border/50 pt-2">{m.notes}</p>
-                  </div>
-                </details>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* Terms of Service */}
-        {activeTab === "tos" && (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <p className="text-sm text-muted-foreground">Key provisions from the Drivewhip Member Agreement relevant to claims handling.</p>
-              <a href="https://www.drivewhip.com/terms-of-service/" target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 text-xs text-primary hover:underline">
-                View Full ToS <ExternalLink className="h-3 w-3" />
-              </a>
+                  </dl>
+                  <p className="border-t border-border pt-3 text-sm leading-6 text-muted-foreground">
+                    {t.notes}
+                  </p>
+                </article>
+              ))}
+              {!filteredTow.length && (
+                <EmptyResults
+                  query={towSearch}
+                  onClear={() => setTowSearch("")}
+                />
+              )}
             </div>
-            <Input placeholder="Search ToS sections..." value={tosSearch} onChange={e => setTosSearch(e.target.value)} className="max-w-sm" />
-            <div className="space-y-2">
-              {filteredTos.map(s => (
-                <div key={s.title} className="border border-border rounded-xl overflow-hidden">
-                  <details className="group">
-                    <summary className="flex items-center justify-between px-4 py-3 cursor-pointer hover:bg-muted/30 transition-colors list-none">
-                      <span className="font-medium text-sm">{s.title}</span>
-                      <div className="flex items-center gap-2">
-                        <CopyButton text={s.body} />
-                        <ChevronRight className="h-4 w-4 text-muted-foreground group-open:rotate-90 transition-transform" />
+          )}
+
+          {activeTab === "coverage" && (
+            <div className="space-y-3">
+              <SearchField
+                id="coverage-search"
+                label="Search coverage"
+                hint="State, policy prefix, period, or coverage term"
+                value={coverageSearch}
+                onChange={setCoverageSearch}
+                count={filteredCoverage.length}
+                total={COVERAGE_MARKETS.length}
+              />
+              {filteredCoverage.map(m => (
+                <div
+                  key={m.abbr}
+                  className="overflow-hidden rounded-xl border border-border bg-card text-card-foreground"
+                >
+                  <details
+                    className="group"
+                    open={coverageSearch.trim() ? true : undefined}
+                  >
+                    <summary
+                      className={`flex cursor-pointer list-none items-center justify-between gap-3 p-4 hover:bg-accent hover:text-accent-foreground ${focusClass}`}
+                    >
+                      <div className="flex min-w-0 items-start gap-3">
+                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-accent text-sm font-bold text-accent-foreground">
+                          {m.abbr}
+                        </span>
+                        <div className="min-w-0">
+                          <h3 className="text-sm font-semibold">
+                            {m.name} — {m.city}
+                          </h3>
+                          <p className="mt-1 text-sm text-muted-foreground">
+                            {m.negligence}
+                          </p>
+                        </div>
                       </div>
+                      <ChevronRight
+                        aria-hidden="true"
+                        className="h-4 w-4 shrink-0 text-muted-foreground group-open:rotate-90"
+                      />
                     </summary>
-                    <div className="px-4 pb-4 pt-2 border-t border-border/50 text-sm text-muted-foreground leading-relaxed">{s.body}</div>
+                    <div className="space-y-4 border-t border-border p-4">
+                      <dl className="grid gap-3 text-sm sm:grid-cols-2">
+                        <div>
+                          <dt className="text-xs text-muted-foreground">
+                            Policy Prefix
+                          </dt>
+                          <dd className="mt-1 font-mono">{m.polPrefix}</dd>
+                        </div>
+                        <div>
+                          <dt className="text-xs text-muted-foreground">
+                            Negligence Standard
+                          </dt>
+                          <dd className="mt-1">{m.negligence}</dd>
+                        </div>
+                      </dl>
+                      <div>
+                        <p className="mb-2 text-sm font-semibold">
+                          Coverage by Period
+                        </p>
+                        <dl className="space-y-2 text-sm">
+                          {[
+                            ["Period 1", m.coverage.p1],
+                            ["P2 / P3", m.coverage.p2p3],
+                            ["UM/UIM", m.coverage.um],
+                            ["PIP", m.coverage.pip],
+                          ].map(([term, value]) => (
+                            <div
+                              key={term}
+                              className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-3"
+                            >
+                              <dt className="text-muted-foreground">{term}</dt>
+                              <dd className="break-words leading-6">{value}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      </div>
+                      <p className="border-t border-border pt-3 text-sm leading-6 text-muted-foreground">
+                        {m.notes}
+                      </p>
+                    </div>
                   </details>
                 </div>
               ))}
-              {filteredTos.length === 0 && <p className="text-sm text-muted-foreground text-center py-8">No sections match "{tosSearch}"</p>}
+              {!filteredCoverage.length && (
+                <EmptyResults
+                  query={coverageSearch}
+                  onClear={() => setCoverageSearch("")}
+                />
+              )}
             </div>
-          </div>
-        )}
+          )}
 
-        {/* Glossary */}
-        {activeTab === "glossary" && (
-          <div className="space-y-4">
-            <Input placeholder="Search glossary..." value={glossarySearch} onChange={e => setGlossarySearch(e.target.value)} className="max-w-sm" />
-            <div className="space-y-2">
-              {filteredGlossary.map(t => (
-                <div key={t.term} className="border border-border rounded-xl px-4 py-3 flex items-start justify-between gap-4">
-                  <div>
-                    <p className="font-semibold text-sm mb-0.5">{t.term}</p>
-                    <p className="text-sm text-muted-foreground">{t.def}</p>
-                  </div>
-                  <CopyButton text={`${t.term}: ${t.def}`} />
+          {activeTab === "tos" && (
+            <div className="space-y-3">
+              <SearchField
+                id="tos-search"
+                label="Search Terms of Service"
+                hint="Section title, number, or wording"
+                value={tosSearch}
+                onChange={setTosSearch}
+                count={filteredTos.length}
+                total={TOS_SECTIONS.length}
+              />
+              {filteredTos.map(s => (
+                <div
+                  key={s.title}
+                  className="overflow-hidden rounded-xl border border-border bg-card text-card-foreground"
+                >
+                  <details
+                    className="group"
+                    open={tosSearch.trim() ? true : undefined}
+                  >
+                    <summary
+                      className={`flex cursor-pointer list-none items-start justify-between gap-3 p-4 hover:bg-accent hover:text-accent-foreground ${focusClass}`}
+                    >
+                      <h3 className="text-sm font-semibold">{s.title}</h3>
+                      <ChevronRight
+                        aria-hidden="true"
+                        className="h-4 w-4 shrink-0 text-muted-foreground group-open:rotate-90"
+                      />
+                    </summary>
+                    <div className="space-y-3 border-t border-border p-4">
+                      <CopyButton text={s.body} label={`Copy ${s.title}`} />
+                      <p className="max-w-prose whitespace-pre-wrap break-words text-sm leading-7">
+                        {s.body}
+                      </p>
+                    </div>
+                  </details>
                 </div>
               ))}
-              {filteredGlossary.length === 0 && <p className="text-sm text-muted-foreground text-center py-8">No terms match "{glossarySearch}"</p>}
+              {!filteredTos.length && (
+                <EmptyResults
+                  query={tosSearch}
+                  onClear={() => setTosSearch("")}
+                />
+              )}
             </div>
-          </div>
-        )}
+          )}
 
-      </div>
+          {activeTab === "glossary" && (
+            <div className="space-y-3">
+              <SearchField
+                id="glossary-search"
+                label="Search glossary"
+                hint="Term, abbreviation, or definition"
+                value={glossarySearch}
+                onChange={setGlossarySearch}
+                count={filteredGlossary.length}
+                total={GLOSSARY_TERMS.length}
+              />
+              {filteredGlossary.map(t => (
+                <article
+                  key={t.term}
+                  className="rounded-xl border border-border bg-card p-4 text-card-foreground"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <h3 className="text-sm font-semibold">{t.term}</h3>
+                    <CopyButton
+                      text={`${t.term}: ${t.def}`}
+                      label={`Copy ${t.term}`}
+                    />
+                  </div>
+                  <p className="mt-2 max-w-prose text-sm leading-6 text-muted-foreground">
+                    {t.def}
+                  </p>
+                </article>
+              ))}
+              {!filteredGlossary.length && (
+                <EmptyResults
+                  query={glossarySearch}
+                  onClear={() => setGlossarySearch("")}
+                />
+              )}
+            </div>
+          )}
+        </section>
+      </ResourcePageFrame>
     </WhipLayout>
   );
 }

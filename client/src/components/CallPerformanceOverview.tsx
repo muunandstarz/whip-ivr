@@ -1,0 +1,1314 @@
+import { useMemo, useState } from "react";
+import {
+  BarChart3,
+  ChevronDown,
+  PhoneIncoming,
+  PhoneMissed,
+  RefreshCw,
+  Users,
+  Voicemail,
+} from "lucide-react";
+import { trpc } from "@/lib/trpc";
+import { Button } from "@/components/ui/button";
+import type {
+  ClaimsDeskSnapshot,
+  ClaimsDeskSnapshotInput,
+} from "@shared/claimsDeskMetrics";
+import {
+  easternPerformanceMonth,
+  performanceChange,
+  performanceDateLabel,
+  performanceFocus,
+  performanceHandlerName,
+  performanceMonthLabel,
+  performancePanel,
+  performanceRate,
+  scopedMonthlyTrend,
+  scopedPerformance,
+  snapshotPeriod,
+  type PerformancePeriod,
+} from "./callPerformancePresentation";
+
+const number = (value: number | null | undefined) =>
+  value == null ? "—" : value.toLocaleString();
+const fieldClass = `min-h-10 w-full min-w-0 rounded-md border border-border bg-background px-3 text-sm text-foreground ${performanceFocus}`;
+type Props = {
+  leadership: boolean;
+  scopeHandlerId?: number;
+  onCaller?: (phone: string) => void;
+};
+type Drilldown = { filter: ClaimsDeskSnapshotInput; title: string };
+
+function Metric({
+  title,
+  value,
+  detail,
+  onClick,
+  icon: Icon,
+}: {
+  title: string;
+  value: string;
+  detail: string;
+  onClick?: () => void;
+  icon: typeof PhoneIncoming;
+}) {
+  const content = (
+    <>
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-sm font-medium">{title}</span>
+        <Icon
+          className="h-4 w-4 shrink-0 text-muted-foreground"
+          aria-hidden="true"
+        />
+      </div>
+      <p className="mt-2 text-3xl font-semibold tabular-nums tracking-tight">
+        {value}
+      </p>
+      <p className="mt-2 text-xs leading-5 text-muted-foreground">{detail}</p>
+      {onClick && (
+        <span className="mt-2 block text-xs font-medium underline underline-offset-4">
+          View counted records
+        </span>
+      )}
+    </>
+  );
+  return onClick ? (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`${performancePanel} ${performanceFocus} w-full p-4 text-left hover:bg-accent hover:text-accent-foreground`}
+    >
+      {content}
+    </button>
+  ) : (
+    <div className={`${performancePanel} p-4`}>{content}</div>
+  );
+}
+
+export default function CallPerformanceOverview(props: Props) {
+  return (
+    <ScopedPerformanceOverview
+      key={`${props.leadership ? "leadership" : "handler"}:${props.scopeHandlerId ?? "unlinked"}`}
+      {...props}
+    />
+  );
+}
+
+function ScopedPerformanceOverview({
+  leadership,
+  scopeHandlerId,
+  onCaller,
+}: Props) {
+  const [period, setPeriod] = useState<PerformancePeriod>("month");
+  const [month, setMonth] = useState(easternPerformanceMonth);
+  const [team, setTeam] = useState("all");
+  const [handler, setHandler] = useState("all");
+  const [drilldown, setDrilldown] = useState<Drilldown>({
+    filter: { selection: "inbound_missed" },
+    title: "Unanswered inbound calls",
+  });
+  const [offset, setOffset] = useState(0);
+  const input = useMemo(
+    () => ({ period, ...(period === "month" ? { month } : {}) }),
+    [period, month]
+  );
+  // This legacy endpoint is not handler-scoped. Never run or render it in preview/native handler view.
+  const performance = trpc.calls.performanceDashboard.useQuery(input, {
+    enabled: leadership,
+    staleTime: 60_000,
+  });
+  const canonicalPeriod = snapshotPeriod(period, month);
+  const summaryInput = useMemo<ClaimsDeskSnapshotInput>(
+    () => ({
+      ...(canonicalPeriod ?? { period: "month", month }),
+      ...(scopeHandlerId ? { handlerId: scopeHandlerId } : {}),
+    }),
+    [period, month, scopeHandlerId]
+  );
+  const canSnapshot = !!canonicalPeriod && (leadership || !!scopeHandlerId);
+  const summary = trpc.claimsDesk.snapshot.useQuery(summaryInput, {
+    enabled: canSnapshot,
+    staleTime: 30_000,
+  });
+  const recordsInput = useMemo(
+    () => ({ ...summaryInput, ...drilldown.filter, offset, limit: 5 }),
+    [summaryInput, drilldown, offset]
+  );
+  const records = trpc.claimsDesk.snapshot.useQuery(recordsInput, {
+    enabled: canSnapshot,
+    staleTime: 30_000,
+  });
+  const data = !performance.error && leadership ? performance.data : undefined;
+  const snapshot = !summary.error && canSnapshot ? summary.data : undefined;
+  const scope = data ? scopedPerformance(data, team, handler) : null;
+  const trend = data ? scopedMonthlyTrend(data, team, handler) : [];
+  const overall = team === "all" && handler === "all";
+  const scopeName =
+    handler !== "all"
+      ? handler
+      : team !== "all"
+        ? team
+        : leadership
+          ? "All captured calls"
+          : "Your recorded attribution";
+  const months = Array.from(
+    new Set([
+      easternPerformanceMonth(),
+      month,
+      ...(data?.availableMonths ?? []),
+    ])
+  )
+    .sort()
+    .reverse();
+  const choose = (filter: ClaimsDeskSnapshotInput, title: string) => {
+    setDrilldown({ filter, title });
+    setOffset(0);
+  };
+  const resetPeriod = () => {
+    setOffset(0);
+    setDrilldown({
+      filter: { selection: "inbound_missed" },
+      title: "Unanswered inbound calls",
+    });
+  };
+  const handlerRow = snapshot?.handlerMetrics.find(
+    row => performanceHandlerName(row.name) === handler
+  );
+  const exactScope = overall || (handler !== "all" && !!handlerRow);
+  const openMetric = (
+    selection: ClaimsDeskSnapshotInput["selection"],
+    title: string
+  ) =>
+    canSnapshot && exactScope
+      ? () =>
+          choose(
+            {
+              selection,
+              ...(handlerRow ? { handlerId: handlerRow.handlerId } : {}),
+            },
+            title
+          )
+      : undefined;
+  const refresh = () => {
+    if (leadership) void performance.refetch();
+    if (canSnapshot) {
+      void summary.refetch();
+      void records.refetch();
+    }
+  };
+  const attributedAnswered = snapshot?.cards.answered.count;
+  const attributedUnanswered = snapshot?.missedBreakdown?.total;
+  const totals = scope?.totals;
+  // Overall inbound denominator only. Never derive an individual/team pickup rate.
+  const overallUnansweredRate =
+    overall && totals && totals.inbound > 0
+      ? Math.round((totals.nonAnsweredInbound / totals.inbound) * 1000) / 10
+      : null;
+  const maxVolume = Math.max(1, ...trend.map(row => row.total));
+
+  return (
+    <section
+      className="min-w-0 space-y-4"
+      aria-label="Call performance overview"
+    >
+      <div className={`${performancePanel} p-4`}>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="flex items-center gap-2 text-base font-semibold">
+              <BarChart3 className="h-4 w-4 text-primary" aria-hidden="true" />
+              Performance at a glance
+            </h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Read the counts, compare equal time, then open the evidence.
+            </p>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={refresh}
+            disabled={
+              performance.isFetching || summary.isFetching || records.isFetching
+            }
+            aria-label="Refresh performance and evidence"
+          >
+            <RefreshCw className="mr-2 h-4 w-4" aria-hidden="true" />
+            Refresh
+          </Button>
+        </div>
+        <div className="mt-4 grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <label className="min-w-0 space-y-1">
+            <span className="text-xs font-medium text-muted-foreground">
+              Reporting period
+            </span>
+            <select
+              aria-label="Performance period"
+              className={fieldClass}
+              value={period}
+              onChange={event => {
+                setPeriod(event.target.value as PerformancePeriod);
+                resetPeriod();
+              }}
+            >
+              <option value="month">Calendar month</option>
+              <option value="30d">Last 30 days</option>
+              {leadership && <option value="90d">Last 90 days</option>}
+              <option value="all">Since tracking began</option>
+            </select>
+          </label>
+          {period === "month" && (
+            <label className="min-w-0 space-y-1">
+              <span className="text-xs font-medium text-muted-foreground">
+                Eastern calendar month
+              </span>
+              {leadership ? (
+                <select
+                  aria-label="Performance month"
+                  value={month}
+                  className={fieldClass}
+                  onChange={event => {
+                    setMonth(event.target.value);
+                    resetPeriod();
+                  }}
+                >
+                  {months.map(value => (
+                    <option key={value} value={value}>
+                      {performanceMonthLabel(value)}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  aria-label="Performance month"
+                  type="month"
+                  className={fieldClass}
+                  value={month}
+                  onChange={event => {
+                    if (event.target.value) {
+                      setMonth(event.target.value);
+                      resetPeriod();
+                    }
+                  }}
+                />
+              )}
+            </label>
+          )}
+          {leadership && data && (
+            <>
+              <label className="min-w-0 space-y-1">
+                <span className="text-xs font-medium text-muted-foreground">
+                  Performance team
+                </span>
+                <select
+                  aria-label="Performance team"
+                  value={team}
+                  className={fieldClass}
+                  onChange={event => {
+                    setTeam(event.target.value);
+                    setHandler("all");
+                  }}
+                >
+                  <option value="all">All captured calls</option>
+                  {data.teams.map(row => (
+                    <option key={row.name}>{row.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="min-w-0 space-y-1">
+                <span className="text-xs font-medium text-muted-foreground">
+                  Performance handler
+                </span>
+                <select
+                  aria-label="Performance handler"
+                  value={handler}
+                  className={fieldClass}
+                  onChange={event => setHandler(event.target.value)}
+                >
+                  <option value="all">All handlers</option>
+                  {data.agents
+                    .filter(row => team === "all" || row.team === team)
+                    .map(row => (
+                      <option key={row.agent}>{row.agent}</option>
+                    ))}
+                </select>
+              </label>
+            </>
+          )}
+        </div>
+        <p className="mt-3 text-sm font-medium">
+          {scopeName}
+          {data
+            ? ` · ${data.periodLabel}`
+            : snapshot
+              ? ` · ${snapshot.period.label}`
+              : ""}
+        </p>
+        <p className="mt-1 text-xs leading-5 text-muted-foreground">
+          Eastern reporting time · Mon–Fri, 9am–6pm business hours (DST-aware).
+          Locally captured history, not certified Aircall reconciliation.{" "}
+          {data
+            ? `Snapshot: ${performanceDateLabel(data.generatedAt)}.`
+            : snapshot
+              ? `Snapshot: ${performanceDateLabel(snapshot.now)}.`
+              : ""}
+        </p>
+        {!leadership && (
+          <p className="mt-2 rounded-md border border-border bg-muted p-3 text-sm text-muted-foreground">
+            Private handler view: only your server-scoped records. Team
+            comparisons and unscoped caller history are not loaded.
+            Offered/ringing denominators are unavailable; attributed counts are
+            not pickup rates.
+          </p>
+        )}
+      </div>
+
+      {leadership &&
+        (performance.isLoading ? (
+          <p role="status" className={`${performancePanel} p-4 text-sm`}>
+            Loading recorded performance…
+          </p>
+        ) : performance.error ? (
+          <div className={`${performancePanel} p-4`} role="alert">
+            <p>Call performance could not load. No stale counts are shown.</p>
+            <Button
+              variant="outline"
+              className="mt-2"
+              onClick={() => performance.refetch()}
+            >
+              Retry performance
+            </Button>
+          </div>
+        ) : !data ? (
+          <p className={`${performancePanel} p-4 text-sm`}>
+            Performance is unavailable.
+          </p>
+        ) : (
+          <>
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <Metric
+                title="Recorded call volume"
+                value={number(totals?.total)}
+                detail={`${number(totals?.inbound)} inbound · ${number(totals?.outbound)} outbound. Full selected-period counts; outbound is never in an inbound rate.`}
+                icon={PhoneIncoming}
+              />
+              <Metric
+                title="Inbound answered"
+                value={number(totals?.answered)}
+                detail={
+                  overall
+                    ? `${performanceRate(totals?.answerRate)} = inbound answered / ${number(totals?.inbound)} inbound received.`
+                    : "Attributed inbound answered volume. Handler/team pickup rate unavailable: actual offers and ringing attempts are not stored."
+                }
+                icon={PhoneIncoming}
+                onClick={openMetric(
+                  "answered",
+                  `${scopeName} · inbound answered`
+                )}
+              />
+              <Metric
+                title="Inbound unanswered"
+                value={number(totals?.nonAnsweredInbound)}
+                detail={`${overall ? `${performanceRate(overallUnansweredRate)} = unanswered / ${number(totals?.inbound)} inbound received. ` : "Attributed volume; pickup rate unavailable. "}${number(totals?.missed)} missed without voicemail · ${number(totals?.voicemail)} voicemail · ${number(totals ? totals.nonAnsweredInbound - totals.missed - totals.voicemail : null)} other outcomes.`}
+                icon={PhoneMissed}
+                onClick={openMetric(
+                  "inbound_missed",
+                  `${scopeName} · inbound unanswered`
+                )}
+              />
+              <Metric
+                title="Business-hours answer rate"
+                value={
+                  overall
+                    ? performanceRate(totals?.businessHoursAnswerRate)
+                    : "Unavailable"
+                }
+                detail={`${number(totals?.businessHoursAnswered)} inbound answered / ${number(totals?.businessHoursReceived)} received in business hours.${overall ? "" : " Attribution only; no offered-call denominator."}`}
+                icon={Users}
+                onClick={
+                  overall
+                    ? openMetric(
+                        "business_inbound",
+                        "Business-hours inbound calls"
+                      )
+                    : undefined
+                }
+              />
+            </div>
+            {!canSnapshot && (
+              <p className="text-xs leading-5 text-muted-foreground">
+                90-day volume and trends remain available. Exact record and
+                callback-demand drilldowns do not support 90 days; choose a
+                calendar month, 30 days, or all history. No substitute window is
+                used.
+              </p>
+            )}
+            {!overall && (
+              <p className="text-xs leading-5 text-muted-foreground">
+                Team/handler metrics are recorded ownership, not calls actually
+                offered. Team record drilldown is unavailable; select an
+                individual handler or use the attributed evidence below.
+              </p>
+            )}
+            <section
+              className={`${performancePanel} p-4`}
+              aria-label="Equal elapsed progress"
+            >
+              <h3 className="font-semibold">
+                Equal-time progress · {scopeName}
+              </h3>
+              <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                Movement in recorded data, not evidence that a workflow or
+                person caused the change. Full period counts above are separate
+                from the comparison cohort.
+              </p>
+              {data.comparison.available ? (
+                <>
+                  <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                    <div className="rounded-lg bg-accent p-3 text-accent-foreground">
+                      <p className="text-xs">Current comparison window</p>
+                      <p className="mt-1 text-2xl font-semibold tabular-nums">
+                        {number(totals?.comparisonCurrentTotal)}
+                      </p>
+                      <p className="mt-1 text-xs leading-5">
+                        {performanceDateLabel(data.comparison.currentStart)} →{" "}
+                        {performanceDateLabel(data.comparison.currentEnd)}{" "}
+                        (exclusive)
+                      </p>
+                    </div>
+                    <div className="rounded-lg bg-muted p-3 text-muted-foreground">
+                      <p className="text-xs">
+                        {data.previousPeriodLabel} · equal elapsed time
+                      </p>
+                      <p className="mt-1 text-2xl font-semibold tabular-nums text-foreground">
+                        {number(totals?.previousTotal)}
+                      </p>
+                      <p className="mt-1 text-xs leading-5">
+                        {performanceDateLabel(data.comparison.previousStart)} →{" "}
+                        {performanceDateLabel(data.comparison.previousEnd)}{" "}
+                        (exclusive)
+                      </p>
+                    </div>
+                    <div className="rounded-lg border border-border p-3">
+                      <p className="text-xs text-muted-foreground">
+                        Recorded volume movement
+                      </p>
+                      <p className="mt-1 text-xl font-semibold tabular-nums">
+                        {performanceChange(totals?.volumeChange ?? null)}
+                      </p>
+                      <p className="mt-2 text-xs leading-5 text-muted-foreground">
+                        {overall
+                          ? `Inbound rate: ${performanceRate(data.comparison.current?.answerRate)} vs ${performanceRate(data.comparison.previous?.answerRate)} · ${performanceChange(data.comparison.answerRateChange, " pp")}.`
+                          : "Handler/team answer-rate comparison unavailable."}
+                      </p>
+                    </div>
+                  </div>
+                  <p className="mt-3 text-xs text-muted-foreground">
+                    Month windows start in Eastern time and are clamped to the
+                    shorter month. pp = percentage points.
+                  </p>
+                </>
+              ) : (
+                <p className="mt-3 rounded-lg bg-muted p-3 text-sm text-muted-foreground">
+                  {data.comparison.reason ?? "Comparison unavailable"}. Current
+                  counts remain visible. Current-month days 1–3 do not show a
+                  premature month comparison.
+                </p>
+              )}
+            </section>
+            <section
+              className={`${performancePanel} p-4`}
+              aria-label="Processor focus"
+            >
+              <div className="flex flex-wrap justify-between gap-2">
+                <h3 className="font-semibold">Processor focus · Daryl & MJ</h3>
+                <span className="text-xs text-muted-foreground">
+                  Selected period · recorded attribution, not pickup rate
+                </span>
+              </div>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                {data.agents
+                  .filter(row => row.team === "Processors")
+                  .map(row => (
+                    <button
+                      type="button"
+                      key={row.agent}
+                      className={`${performanceFocus} rounded-lg border border-border bg-accent p-3 text-left text-accent-foreground hover:border-primary`}
+                      aria-label={`Focus ${row.agent}`}
+                      onClick={() => {
+                        setTeam("Processors");
+                        setHandler(row.agent);
+                      }}
+                    >
+                      <p className="font-semibold">{row.agent}</p>
+                      <p className="mt-2 text-2xl font-semibold tabular-nums">
+                        {number(row.total)}{" "}
+                        <span className="text-xs font-normal">calls</span>
+                      </p>
+                      <p className="mt-1 text-xs leading-5">
+                        {number(row.inbound)} inbound · {number(row.outbound)}{" "}
+                        outbound · {number(row.answered)} inbound answered
+                      </p>
+                      <p className="mt-2 text-xs">
+                        Equal-time volume:{" "}
+                        {row.totalChange == null
+                          ? (data.comparison.reason ?? "Unavailable")
+                          : performanceChange(row.totalChange)}
+                      </p>
+                      <p className="mt-2 text-xs underline underline-offset-4">
+                        Open handler trend
+                      </p>
+                    </button>
+                  ))}
+              </div>
+            </section>
+            <section
+              className={`${performancePanel} p-4`}
+              aria-label="Monthly recorded trends"
+            >
+              <h3 className="font-semibold">Monthly history · {scopeName}</h3>
+              <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                All captured history, not just the selected window. Current
+                month is partial through the snapshot; months with no captured
+                calls are absent, not assumed zero. Select a month to inspect
+                it.
+              </p>
+              <div className="mt-3 max-h-80 space-y-2 overflow-y-auto pr-1">
+                {trend.length ? (
+                  [...trend].reverse().map(row => (
+                    <button
+                      key={row.month}
+                      type="button"
+                      className={`${performanceFocus} grid w-full grid-cols-[6.5rem_1fr] gap-2 rounded-lg border border-border p-3 text-left hover:bg-accent hover:text-accent-foreground sm:grid-cols-[6.5rem_1fr_6rem]`}
+                      aria-label={`Inspect ${performanceMonthLabel(row.month)}: ${row.total} calls`}
+                      aria-pressed={period === "month" && month === row.month}
+                      onClick={() => {
+                        setPeriod("month");
+                        setMonth(row.month);
+                        resetPeriod();
+                      }}
+                    >
+                      <span className="text-xs font-medium">
+                        {performanceMonthLabel(row.month)}
+                        {row.month ===
+                          easternPerformanceMonth(
+                            new Date(data.generatedAt)
+                          ) && (
+                          <span className="block text-muted-foreground">
+                            Partial month
+                          </span>
+                        )}
+                      </span>
+                      <span>
+                        <span className="block text-xs tabular-nums">
+                          {number(row.total)} calls · {number(row.inbound)} in /{" "}
+                          {number(row.outbound)} out
+                        </span>
+                        <span
+                          className="mt-1.5 block h-2 overflow-hidden rounded-full bg-muted"
+                          aria-hidden="true"
+                        >
+                          <span
+                            className="block h-full rounded-full bg-primary"
+                            style={{
+                              width: `${(row.total / maxVolume) * 100}%`,
+                            }}
+                          />
+                        </span>
+                        <span className="mt-1 block text-xs text-muted-foreground">
+                          {number(row.answered)} inbound answered ·{" "}
+                          {number(row.nonAnsweredInbound)} unanswered
+                        </span>
+                      </span>
+                      <span className="col-start-2 text-xs sm:col-start-auto">
+                        {overall
+                          ? performanceRate(row.answerRate)
+                          : "Rate unavailable"}
+                      </span>
+                    </button>
+                  ))
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    No captured monthly history.
+                  </p>
+                )}
+              </div>
+            </section>
+            <section
+              className="space-y-3"
+              aria-label="All five reporting teams"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-semibold">
+                  Team segmentation · full 13-person roster
+                </h3>
+                {!overall && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setTeam("all");
+                      setHandler("all");
+                    }}
+                  >
+                    Reset to all captured calls
+                  </Button>
+                )}
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                {data.teams.map(row => (
+                  <button
+                    type="button"
+                    key={row.name}
+                    aria-pressed={team === row.name}
+                    className={`${performancePanel} ${performanceFocus} p-4 text-left hover:bg-accent hover:text-accent-foreground ${team === row.name ? "ring-2 ring-primary" : ""}`}
+                    onClick={() => {
+                      setTeam(row.name);
+                      setHandler("all");
+                    }}
+                  >
+                    <h4 className="font-semibold">{row.name}</h4>
+                    <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                      {row.members.join(" · ")}
+                    </p>
+                    <p className="mt-3 text-xl font-semibold tabular-nums">
+                      {number(row.total)}{" "}
+                      <span className="text-xs font-normal">calls</span>
+                    </p>
+                    <p className="mt-1 text-xs">
+                      {number(row.inbound)} in · {number(row.outbound)} out ·{" "}
+                      {number(row.answered)} inbound answered
+                    </p>
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      {row.volumeChange == null
+                        ? (data.comparison.reason ?? "Comparison unavailable")
+                        : `${performanceChange(row.volumeChange)} vs equal-time prior`}
+                    </p>
+                    <p className="mt-2 text-xs">
+                      Answered / offered: Unavailable
+                    </p>
+                  </button>
+                ))}
+              </div>
+            </section>
+            <section
+              className={`${performancePanel} overflow-hidden`}
+              aria-label="Individual handler performance"
+            >
+              <div className="p-4">
+                <h3 className="font-semibold">
+                  Individual handlers · {scopeName}
+                </h3>
+                <p className="mt-1 text-xs leading-5 text-muted-foreground">
+                  All roster members are preserved, including zero captured
+                  volume. Select a name for monthly attributed trends. Average
+                  duration is the mean of all recorded call durations, not
+                  measured talk/handling time.
+                </p>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <caption className="sr-only">
+                    Selected-period attributed handler volume. Answered/offered
+                    rates unavailable.
+                  </caption>
+                  <thead className="border-y border-border bg-muted text-xs text-muted-foreground">
+                    <tr>
+                      {[
+                        "Handler / team",
+                        "Calls",
+                        "In / out",
+                        "Inbound answered",
+                        "Answered / offered",
+                        "Avg recorded duration",
+                        "Equal-time volume change",
+                      ].map(label => (
+                        <th
+                          key={label}
+                          scope="col"
+                          className="px-4 py-3 font-medium"
+                        >
+                          {label}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {scope?.agents.map(row => (
+                      <tr key={row.agent}>
+                        <td className="px-4 py-3">
+                          <button
+                            className={`${performanceFocus} text-left font-medium underline underline-offset-4`}
+                            onClick={() => {
+                              setTeam(row.team);
+                              setHandler(row.agent);
+                            }}
+                          >
+                            {row.agent}
+                          </button>
+                          <span className="mt-1 block text-xs text-muted-foreground">
+                            {row.team}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 tabular-nums">
+                          {number(row.total)}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3 tabular-nums">
+                          {number(row.inbound)} / {number(row.outbound)}
+                        </td>
+                        <td className="px-4 py-3 tabular-nums">
+                          {number(row.answered)}
+                        </td>
+                        <td className="px-4 py-3 text-xs">Unavailable</td>
+                        <td className="px-4 py-3 tabular-nums">
+                          {row.total
+                            ? `${number(row.averageDurationSeconds)}s`
+                            : "—"}
+                        </td>
+                        <td className="px-4 py-3 text-xs">
+                          {row.totalChange == null
+                            ? (data.comparison.reason ?? "Unavailable")
+                            : performanceChange(row.totalChange)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+            <details className={`${performancePanel} p-4`}>
+              <summary
+                className={`${performanceFocus} cursor-pointer text-sm font-semibold`}
+              >
+                Coverage, reconciliation & metric definitions
+              </summary>
+              <div className="mt-3 space-y-3 text-xs leading-6 text-muted-foreground">
+                <p>
+                  Overall inbound reconciles:{" "}
+                  {number(data.reconciliation.namedRoster.inbound)} named roster
+                  + {number(data.unassigned.inbound)} unassigned +{" "}
+                  {number(data.other.inbound)} other captured agents ={" "}
+                  {number(data.totals.inbound)} received. Other departments are
+                  retained in overall totals, not added to the named roster.
+                </p>
+                <p>
+                  Answered reconciles:{" "}
+                  {number(data.reconciliation.namedRoster.answered)} named +{" "}
+                  {number(data.unassigned.answered)} unassigned +{" "}
+                  {number(data.other.answered)} other ={" "}
+                  {number(data.totals.answered)}. Duplicate call rows collapsed:{" "}
+                  {number(data.reconciliation.duplicateCallsCollapsed)}.
+                </p>
+                <p>{data.methodology}</p>
+                {data.limitations.map(item => (
+                  <p key={item.code}>{item.message}</p>
+                ))}
+              </div>
+            </details>
+          </>
+        ))}
+
+      {!leadership && !scopeHandlerId && (
+        <p role="alert" className={`${performancePanel} p-4 text-sm`}>
+          Your account has no linked handler profile. Private performance
+          records are unavailable; no unscoped data is loaded.
+        </p>
+      )}
+      {!leadership && snapshot && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Metric
+            title="Attributed inbound answered"
+            value={number(attributedAnswered)}
+            detail="Your recorded ownership only. Actual offered/ringing calls and your pickup rate are unavailable."
+            icon={PhoneIncoming}
+            onClick={() =>
+              choose(
+                { selection: "answered" },
+                "Your attributed inbound answered calls"
+              )
+            }
+          />
+          <Metric
+            title="Attributed inbound unanswered"
+            value={number(attributedUnanswered)}
+            detail="Unanswered calls attributed to your records, not proof that these rang for you."
+            icon={PhoneMissed}
+            onClick={() =>
+              choose(
+                { selection: "inbound_missed" },
+                "Your attributed unanswered inbound calls"
+              )
+            }
+          />
+        </div>
+      )}
+
+      {canSnapshot && (
+        <section
+          className="space-y-3"
+          aria-label="Callback demand and unanswered evidence"
+        >
+          <div>
+            <h3 className="font-semibold">
+              Voicemail & callback demand ·{" "}
+              {leadership ? "all captured records" : "your private records"}
+            </h3>
+            <p className="mt-1 text-xs leading-5 text-muted-foreground">
+              Demand uses the selected period independently of the team/handler
+              trend filter above. Open backlog is current across all dates; it
+              is not a monthly historical snapshot.
+            </p>
+          </div>
+          {summary.error ? (
+            <div className={`${performancePanel} p-4`} role="alert">
+              <p>Demand evidence could not load. No stale counts are shown.</p>
+              <Button
+                className="mt-2"
+                variant="outline"
+                onClick={() => summary.refetch()}
+              >
+                Retry demand
+              </Button>
+            </div>
+          ) : !snapshot ? (
+            <p role="status" className={`${performancePanel} p-4 text-sm`}>
+              Loading callback demand…
+            </p>
+          ) : (
+            <>
+              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <Metric
+                  title="Voicemail received"
+                  value={number(snapshot.reconciliation.voicemailReceived)}
+                  detail="Distinct voicemail demand received in the selected period, reconciling call history and intake evidence."
+                  icon={Voicemail}
+                  onClick={() =>
+                    choose(
+                      { selection: "voicemail_received" },
+                      "Voicemail received · selected period"
+                    )
+                  }
+                />
+                <Metric
+                  title="Intake records to return"
+                  value={number(snapshot.intakeToReturn)}
+                  detail="Current open intake backlog, all dates. Not interchangeable with a count of missed calls."
+                  icon={PhoneIncoming}
+                  onClick={() =>
+                    choose(
+                      { selection: "intake_to_return" },
+                      "Intake records to return · current, all dates"
+                    )
+                  }
+                />
+                <Metric
+                  title="Overdue callbacks"
+                  value={number(snapshot.cards.overdue.count)}
+                  detail="Current backlog waiting at least 4 business hours. Historical backlog comparisons are unavailable."
+                  icon={PhoneMissed}
+                  onClick={() =>
+                    choose(
+                      { selection: "overdue" },
+                      "Overdue callbacks · current backlog"
+                    )
+                  }
+                />
+                <Metric
+                  title="Local note missing"
+                  value={number(snapshot.cards.no_note.count)}
+                  detail="Current records missing a local intake note. Snapsheet note presence is unverified, not assumed missing."
+                  icon={Users}
+                  onClick={() =>
+                    choose(
+                      { selection: "no_note" },
+                      "Current records missing a local note"
+                    )
+                  }
+                />
+              </div>
+              <details className={`${performancePanel} p-4`}>
+                <summary
+                  className={`${performanceFocus} cursor-pointer text-sm font-semibold`}
+                >
+                  Unanswered demand by time and outcome{" "}
+                  <ChevronDown
+                    className="ml-1 inline h-4 w-4"
+                    aria-hidden="true"
+                  />
+                </summary>
+                <div className="mt-3 space-y-3">
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() =>
+                        choose(
+                          { selection: "inbound_missed" },
+                          "All unanswered inbound calls"
+                        )
+                      }
+                    >
+                      All unanswered: {number(snapshot.missedBreakdown?.total)}
+                    </Button>
+                    {snapshot.missedBreakdown?.byTimeWindow.map(row => (
+                      <Button
+                        key={row.timeWindow}
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          choose(
+                            {
+                              selection: "inbound_missed",
+                              timeWindow: row.timeWindow,
+                            },
+                            `Unanswered · ${row.label}`
+                          )
+                        }
+                      >
+                        {row.label}: {number(row.missed)}
+                      </Button>
+                    ))}
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    By received hour · 24-hour Eastern clock
+                  </p>
+                  <div className="grid grid-cols-4 gap-2 sm:grid-cols-6 lg:grid-cols-12">
+                    {snapshot.missedBreakdown?.byHour.map(row => (
+                      <button
+                        key={row.hour}
+                        className={`${performanceFocus} rounded-md border border-border p-2 text-xs hover:bg-accent hover:text-accent-foreground`}
+                        aria-label={`${row.hour}:00 Eastern, ${row.missed} unanswered calls`}
+                        onClick={() =>
+                          choose(
+                            { selection: "inbound_missed", hour: row.hour },
+                            `Unanswered · ${row.hour}:00 Eastern`
+                          )
+                        }
+                      >
+                        {row.hour}:00
+                        <span className="mt-1 block font-semibold tabular-nums">
+                          {number(row.missed)}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {snapshot.missedBreakdown?.byDayOfWeek.map(row => (
+                      <Button
+                        key={row.dayOfWeek}
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          choose(
+                            {
+                              selection: "inbound_missed",
+                              dayOfWeek: row.dayOfWeek,
+                            },
+                            `Unanswered · ${row.label}`
+                          )
+                        }
+                      >
+                        {row.label}: {number(row.missed)}
+                      </Button>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {snapshot.missedBreakdown?.byStatus.map(row => (
+                      <Button
+                        key={row.status}
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          choose(
+                            {
+                              selection: "inbound_missed",
+                              callStatus: row.status,
+                            },
+                            `Unanswered · ${row.status}`
+                          )
+                        }
+                      >
+                        {row.status.replaceAll("_", " ")}: {number(row.missed)}
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+              </details>
+              <details className={`${performancePanel} overflow-hidden p-4`}>
+                <summary
+                  className={`${performanceFocus} cursor-pointer text-sm font-semibold`}
+                >
+                  Handler attribution & assignment evidence
+                </summary>
+                <p className="mt-3 text-xs leading-5 text-muted-foreground">
+                  No individual pickup rate is inferred. Automatic assignment
+                  requires routing evidence; manual requires explicit
+                  assignment; unknown is not assigned a cause. Giovanni/Geovanni
+                  Cabrera is one reporting identity; D'emily/Demily remain
+                  separate pending confirmation.
+                </p>
+                <div className="mt-3 overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="border-y border-border bg-muted text-xs text-muted-foreground">
+                      <tr>
+                        {[
+                          "Handler",
+                          "Inbound answered",
+                          "Attributed unanswered",
+                          "To return",
+                          "Automatic",
+                          "Manual",
+                          "Unknown",
+                        ].map(label => (
+                          <th key={label} className="px-3 py-2 font-medium">
+                            {label}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {snapshot.handlerMetrics.map(row => (
+                        <tr key={row.handlerId}>
+                          <td className="px-3 py-3">{row.name}</td>
+                          <td className="px-3 py-3">
+                            <button
+                              className={`${performanceFocus} min-h-8 min-w-8 underline underline-offset-4`}
+                              onClick={() =>
+                                choose(
+                                  row.answeredSelection,
+                                  `${row.name} · attributed inbound answered`
+                                )
+                              }
+                            >
+                              {number(row.inboundAnswered)}
+                            </button>
+                          </td>
+                          <td className="px-3 py-3">
+                            <button
+                              className={`${performanceFocus} min-h-8 min-w-8 underline underline-offset-4`}
+                              onClick={() =>
+                                choose(
+                                  {
+                                    selection: "inbound_missed",
+                                    handlerId: row.handlerId,
+                                  },
+                                  `${row.name} · attributed unanswered`
+                                )
+                              }
+                            >
+                              {number(row.inboundUnanswered)}
+                            </button>
+                          </td>
+                          <td className="px-3 py-3">
+                            <button
+                              className={`${performanceFocus} min-h-8 min-w-8 underline underline-offset-4`}
+                              onClick={() =>
+                                choose(
+                                  row.backlogSelection,
+                                  `${row.name} · current records to return`
+                                )
+                              }
+                            >
+                              {number(row.backlog.total)}
+                            </button>
+                          </td>
+                          {(["automatic", "manual", "unknown"] as const).map(
+                            assignment => (
+                              <td key={assignment} className="px-3 py-3">
+                                <button
+                                  className={`${performanceFocus} min-h-8 min-w-8 underline underline-offset-4`}
+                                  onClick={() =>
+                                    choose(
+                                      { ...row.backlogSelection, assignment },
+                                      `${row.name} · ${assignment} records to return`
+                                    )
+                                  }
+                                >
+                                  {number(row.backlog[assignment])}
+                                </button>
+                              </td>
+                            )
+                          )}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </details>
+            </>
+          )}
+          {records.error ? (
+            <div className={`${performancePanel} p-4`} role="alert">
+              <p>Exact records could not load. Stale records are hidden.</p>
+              <Button
+                variant="outline"
+                className="mt-2"
+                onClick={() => records.refetch()}
+              >
+                Retry records
+              </Button>
+            </div>
+          ) : (
+            <PerformanceRecords
+              records={records.data?.records}
+              title={drilldown.title}
+              loading={records.isFetching}
+              onPage={setOffset}
+              onCaller={leadership ? onCaller : undefined}
+            />
+          )}
+        </section>
+      )}
+    </section>
+  );
+}
+
+function PerformanceRecords({
+  records,
+  title,
+  loading,
+  onPage,
+  onCaller,
+}: {
+  records?: ClaimsDeskSnapshot["records"];
+  title: string;
+  loading: boolean;
+  onPage: (offset: number) => void;
+  onCaller?: (phone: string) => void;
+}) {
+  const rows = records?.rows ?? [];
+  const offset = records?.offset ?? 0;
+  const limit = records?.limit ?? 5;
+  const total = records?.total ?? 0;
+  return (
+    <section
+      className={`${performancePanel} overflow-hidden`}
+      aria-label="Exact performance records"
+      aria-busy={loading}
+    >
+      <div className="p-4">
+        <h4 className="font-semibold">{title}</h4>
+        <p className="mt-1 text-xs leading-5 text-muted-foreground">
+          Exact canonical records counted · received times in Eastern ·{" "}
+          {records ? `${rows.length} shown of ${number(total)}` : "Loading…"}
+        </p>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-left text-sm">
+          <thead className="border-y border-border bg-muted text-xs text-muted-foreground">
+            <tr>
+              {[
+                "Received",
+                "Caller / category",
+                "Stored summary",
+                "Callback / waiting",
+                "Handler",
+              ].map(label => (
+                <th scope="col" key={label} className="px-4 py-3 font-medium">
+                  {label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {rows.map(row => (
+              <tr key={row.key} data-record-key={row.key}>
+                <td className="whitespace-nowrap px-4 py-3 text-xs">
+                  <time dateTime={new Date(row.receivedAt).toISOString()}>
+                    {performanceDateLabel(row.receivedAt)}
+                  </time>
+                </td>
+                <td className="px-4 py-3">
+                  {row.intakeId ? (
+                    <a
+                      className={`${performanceFocus} underline underline-offset-4`}
+                      href={`/intake/${row.intakeId}`}
+                    >
+                      {row.callerName ||
+                        row.callerOrg ||
+                        row.callerPhone ||
+                        "Unknown caller"}
+                    </a>
+                  ) : onCaller && row.callerPhone ? (
+                    <button
+                      className={`${performanceFocus} text-left underline underline-offset-4`}
+                      onClick={() => onCaller(row.callerPhone!)}
+                    >
+                      {row.callerName || row.callerPhone}
+                    </button>
+                  ) : (
+                    <span>
+                      {row.callerName ||
+                        row.callerOrg ||
+                        row.callerPhone ||
+                        "Unknown caller"}
+                    </span>
+                  )}
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {row.category.replaceAll("_", " ")}
+                  </p>
+                </td>
+                <td className="min-w-48 px-4 py-3 text-xs leading-5">
+                  {row.summary || "No stored summary available."}
+                  {records?.selection === "no_note" && (
+                    <p className="mt-1 text-muted-foreground">
+                      Local note missing · Snapsheet unverified
+                    </p>
+                  )}
+                </td>
+                <td className="px-4 py-3 text-xs leading-5">
+                  {row.slaState.replaceAll("_", " ")}
+                  <p className="text-muted-foreground">
+                    {row.waitingBusinessMinutes == null
+                      ? "Wait unavailable"
+                      : `${Math.floor(row.waitingBusinessMinutes / 60)}h ${Math.floor(row.waitingBusinessMinutes % 60)}m business time`}
+                  </p>
+                </td>
+                <td className="px-4 py-3 text-xs">
+                  {row.handlerName || "Unassigned"}
+                </td>
+              </tr>
+            ))}
+            {!rows.length && (
+              <tr>
+                <td
+                  colSpan={5}
+                  className="p-6 text-center text-sm text-muted-foreground"
+                >
+                  {loading || !records
+                    ? "Loading exact records…"
+                    : "No records match this metric and scope."}
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border p-3">
+        <span className="text-xs text-muted-foreground">
+          {total
+            ? `${offset + 1}–${offset + rows.length} of ${number(total)}`
+            : "No matching records"}
+        </span>
+        <div className="flex gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            aria-label="Previous performance records"
+            disabled={!records || loading || offset === 0}
+            onClick={() => onPage(Math.max(0, offset - limit))}
+          >
+            Previous
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            aria-label="Next performance records"
+            disabled={!records || loading || offset + rows.length >= total}
+            onClick={() => onPage(offset + limit)}
+          >
+            Next
+          </Button>
+        </div>
+      </div>
+    </section>
+  );
+}

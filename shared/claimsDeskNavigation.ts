@@ -122,13 +122,6 @@ export type ReferenceResource = {
 // Mailroom and Mail Bot stay indefinitely paused, even if old feature flags exist.
 const REFERENCE_RESOURCES: readonly ReferenceResource[] = [
   {
-    href: "/kb/klutch-policy-documents",
-    label: "Klutch Policy Documents",
-    description: "Existing policy documents and declarations workspace.",
-    icon: "document",
-    group: "Knowledge & policies",
-  },
-  {
     href: "/kb/markets",
     label: "Market and Policy Directory",
     description: "Market contacts and policy reference information.",
@@ -184,23 +177,6 @@ const REFERENCE_RESOURCES: readonly ReferenceResource[] = [
     label: "Analytics",
     description: "Existing intake analysis and reporting.",
     icon: "performance",
-    group: "Administration",
-    adminOnly: true,
-  },
-  {
-    href: "/reports",
-    label: "Reports",
-    description: "Existing reports and exports.",
-    icon: "performance",
-    group: "Administration",
-    adminOnly: true,
-  },
-  {
-    href: "/ivr-setup",
-    label: "IVR Setup",
-    description:
-      "Existing IVR configuration reference; call handling is unchanged.",
-    icon: "settings",
     group: "Administration",
     adminOnly: true,
   },

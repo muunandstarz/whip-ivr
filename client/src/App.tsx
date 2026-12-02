@@ -7,7 +7,6 @@ import { ThemeProvider } from "./contexts/ThemeContext";
 import { ImpersonationProvider } from "./contexts/ImpersonationContext";
 import { SoftphoneProvider } from "./contexts/SoftphoneContext";
 import FloatingSoftphone from "./components/FloatingSoftphone";
-import FloatingClaimsWorkspace from "./components/FloatingClaimsWorkspace";
 import Dashboard from "./pages/Dashboard";
 import IntakeRecords from "./pages/IntakeRecords";
 import IntakeDetail from "./pages/IntakeDetail";
@@ -75,6 +74,10 @@ function DocumentGeneratorRoute() {
   return <DocGenerator />;
 }
 
+function SettingsRoute() {
+  return <Settings />;
+}
+
 function RentalHandoffRoute() {
   return <RentalHandoffPwa><RentalHandoff /></RentalHandoffPwa>;
 }
@@ -125,7 +128,7 @@ function Router() {
       <Route path="/claims-workspace" component={ClaimsWorkspace} />
       <Route path="/tickets" component={Tickets} />
       <Route path="/users" component={UserManagement} />
-      <Route path="/settings" component={Settings} />
+      <Route path="/settings" component={SettingsRoute} />
       <Route path="/callback-log" component={CallbackHistoryWorkspaceRoute} />
       <Route path="/training" component={Training} />
       <Route path="/reference-hub" component={ResourceIndex} />
@@ -173,7 +176,6 @@ function AppInner() {
           once here and never destroyed. */}
       <div style={{ display: rentalWorkspace ? "none" : "contents" }} aria-hidden={rentalWorkspace || undefined}>
         <FloatingSoftphone />
-        <FloatingClaimsWorkspace />
       </div>
     </>
   );

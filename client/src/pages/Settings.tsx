@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useSearch } from "wouter";
 import { trpc } from "@/lib/trpc";
 import WhipLayout from "@/components/WhipLayout";
 import DashboardAnnouncementCard from "@/components/DashboardAnnouncementCard";
@@ -65,21 +66,31 @@ const IVR_STEPS = [
 ];
 
 function CopyCode({ value }: { value: string }) {
-  const copy = () => {
-    navigator.clipboard.writeText(value);
-    toast.success("Copied to clipboard");
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+      toast.success("Copied to clipboard");
+    } catch {
+      toast.error("Could not copy. Select and copy the endpoint manually.");
+    }
   };
   return (
     <div className="flex items-center gap-2 bg-muted rounded-lg px-3 py-2 mt-1">
       <code className="text-xs flex-1 break-all font-mono text-foreground">{value}</code>
-      <button onClick={copy} className="text-muted-foreground hover:text-foreground flex-shrink-0">
+      <button type="button" aria-label="Copy endpoint" onClick={copy} className="rounded p-1 text-muted-foreground hover:text-foreground flex-shrink-0 focus-visible:ring-2 focus-visible:ring-ring">
         <Copy className="w-3.5 h-3.5" />
       </button>
     </div>
   );
 }
 
-export default function Settings() {
+export function settingsInitialTab(tab: string | null | undefined) {
+  return ["scripts", "ivr", "features", "team-updates"].includes(tab ?? "") ? tab! : "scripts";
+}
+
+export default function Settings({ initialTab }: { initialTab?: string } = {}) {
+  const search = useSearch();
+  const targetTab = settingsInitialTab(initialTab ?? new URLSearchParams(search).get("tab"));
   const { data: trpcUser } = trpc.auth.me.useQuery();
   const { isImpersonating } = useImpersonation();
   const isAdmin = trpcUser?.role === "admin" && !isImpersonating;
@@ -151,7 +162,7 @@ export default function Settings() {
           </div>
         </div>
 
-        <Tabs defaultValue={new URLSearchParams(window.location.search).get("tab") === "team-updates" ? "team-updates" : "scripts"}>
+        <Tabs key={targetTab} defaultValue={targetTab}>
           <TabsList className="mb-4 grid h-auto w-full grid-cols-2 gap-1 sm:grid-cols-4">
             <TabsTrigger value="scripts">Call Scripts</TabsTrigger>
             <TabsTrigger value="ivr">IVR Setup</TabsTrigger>
@@ -300,7 +311,7 @@ export default function Settings() {
                 </CardDescription>
               </CardHeader>
               <CardContent>
-                <CopyCode value={`${baseUrl}/api/aircall-webhook`} />
+                <CopyCode value={`${baseUrl}/api/aircall/webhook`} />
               </CardContent>
             </Card>
 

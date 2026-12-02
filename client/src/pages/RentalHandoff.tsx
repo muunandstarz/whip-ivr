@@ -5,9 +5,6 @@ import {
   FileText,
   LayoutList,
   Settings2,
-  Moon,
-  Sun,
-  Menu,
   LogOut,
   Plus,
   Search,
@@ -18,8 +15,17 @@ import {
   Mail,
 } from "lucide-react";
 import { trpc } from "@/lib/trpc";
+import WhipLayout from "@/components/WhipLayout";
+import ResourcePageFrame from "@/components/ResourcePageFrame";
+import {
+  groupHandoffIssues,
+  rentalSteps,
+  rentalWorkspaceStyles,
+  schedulingIssues,
+  type HandoffIssue,
+} from "./RentalHandoff.ui";
 import { getLoginUrl } from "@/const";
-import { useTheme } from "@/contexts/ThemeContext";
+import { useTheme, type Theme } from "@/contexts/ThemeContext";
 import { createReceiptRequestKey } from "@/lib/receiptBrowser";
 import {
   emptyRentalDraft,
@@ -62,13 +68,6 @@ import "@/components/rental/rental.css";
 
 type View = "Rentals" | "Vehicles" | "Documents" | "Settings";
 const RENTAL_LOGO = "/manus-storage/metrocars-leasing-original_0b89b3d7.webp";
-const stepNames = [
-  "Details",
-  "Vehicle & pickup",
-  "Protection",
-  "Signatures",
-  "Packet",
-];
 export default function RentalHandoff() {
   const [, navigate] = useLocation();
   const [, params] = useRoute<{ id: string }>("/rental-handoff/:id");
@@ -81,14 +80,14 @@ export default function RentalHandoff() {
   const refreshInventory = trpc.rentalHandoff.refreshInventory.useMutation();
   const signOut = trpc.rentalHandoff.signOut.useMutation();
   const { theme, setTheme } = useTheme();
-  const [view, setView] = useState<View>(() => params?.id === "admin" ? "Settings" : "Rentals");
-  const [mobileNav, setMobileNav] = useState(false);
+  const [view, setView] = useState<View>(() =>
+    params?.id === "admin" ? "Settings" : "Rentals"
+  );
   const [newRental, setNewRental] = useState(false);
   const [error, setError] = useState("");
   const data = session.data as RentalSession | undefined;
   const move = (next: View) => {
     setView(next);
-    setMobileNav(false);
     setNewRental(false);
     navigate("/rental-handoff");
   };
@@ -101,108 +100,43 @@ export default function RentalHandoff() {
       setError(errorMessage(e));
     }
   };
-  return (
-    <div className={`rental-app ${theme === "dark" ? "r-dark" : ""}`}>
-      <aside className={`r-sidebar ${mobileNav ? "r-mobile-open" : ""}`}>
-        <a
-          className="r-wordmark"
-          href="/rental-handoff"
-          onClick={e => {
-            e.preventDefault();
-            move("Rentals");
-          }}
-        >
-          <img src={RENTAL_LOGO} alt="MetroCars Leasing" />
-        </a>
-        <p className="r-nav-label">RENTAL OPERATIONS</p>
-        <nav aria-label="Rental navigation">
-          {(
-            [
-              ["Rentals", LayoutList],
-              ["Vehicles", Car],
-              ["Documents", FileText],
-              ...(data?.actor?.role === "admin"
-                ? [["Settings", Settings2]]
-                : []),
-            ] as [View, typeof Car][]
-          ).map(([name, Icon]) => (
-            <button
-              type="button"
-              key={name}
-              className={view === name ? "r-nav-active" : ""}
-              onClick={() => move(name)}
-            >
-              <Icon size={19} />
-              {name}
-            </button>
-          ))}
-        </nav>
-        <div className="r-sidebar-bottom">
-          <div className="r-sidebar-note">
-            <ShieldCheck size={18} />
-            <p>
-              Secure rental records
-              <br />
-              <span>Metrocars Leasing Corp.</span>
-            </p>
-          </div>
-          {data?.actor && (
-            <div className="r-user">
-              <span className="r-avatar">
-                {data.actor.name.slice(0, 1).toUpperCase()}
-              </span>
-              <div>
-                <strong>{data.actor.name}</strong>
-                <small>
-                  {data.actor.role === "shop"
-                    ? "Shop staff"
-                    : data.actor.role === "admin"
-                      ? "Administrator"
-                      : "Claims team"}
-                </small>
-              </div>
-            </div>
-          )}
-        </div>
-      </aside>
-      <div className="r-workspace">
-        <header className="r-topbar">
-          <a className="r-dashboard-back" href="/">
-            <ArrowLeft size={17} aria-hidden="true" />
-            <span>Back to IVR Dashboard</span>
-          </a>
-          <button
-            type="button"
-            className="r-icon-button r-menu"
-            aria-label="Toggle rental navigation"
-            aria-expanded={mobileNav}
-            onClick={() => setMobileNav(!mobileNav)}
-          >
-            <Menu size={21} />
-          </button>
-          <a
-            className="r-mobile-brand"
-            href="/rental-handoff"
-            onClick={e => {
-              e.preventDefault();
-              move("Rentals");
-            }}
-          >
-            <img src={RENTAL_LOGO} alt="MetroCars Leasing" />
-          </a>
-          <span className="r-topbar-label">
-            Rental operations{" "}
-            <span>/ {id || newRental ? "Handoff" : view}</span>
-          </span>
-          <div className="r-actions">
-            <button
-              type="button"
-              className="r-icon-button"
-              aria-label={theme === "dark" ? "Use light mode" : "Use dark mode"}
-              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-            >
-              {theme === "dark" ? <Sun size={19} /> : <Moon size={19} />}
-            </button>
+  const title =
+    session.isLoading || !data?.actor
+      ? "Rental operations"
+      : id || newRental
+        ? "Rental handoff"
+        : view === "Vehicles"
+          ? "Rental vehicles"
+          : view === "Documents"
+            ? "Rental documents"
+            : view === "Settings" && data.actor.role === "admin"
+              ? "Rental settings"
+              : "Rentals";
+  const workspace = (
+    <div className="rental-app rental-resource">
+      <style>{rentalWorkspaceStyles}</style>
+      <ResourcePageFrame
+        title={title}
+        description="Schedule, prepare and review each rental handoff. Saved packets, evidence and delivery history stay with the rental."
+        icon={Car}
+        backHref="/"
+        backLabel="Back to IVR Dashboard"
+        className="rental-frame"
+        actions={
+          <>
+            <label className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+              Theme
+              <select
+                className="min-h-11 rounded-md border border-border bg-card px-2 text-card-foreground"
+                aria-label="Rental workspace theme"
+                value={theme}
+                onChange={event => setTheme(event.target.value as Theme)}
+              >
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
+                <option value="high-contrast">High contrast</option>
+              </select>
+            </label>
             {data?.actor?.role === "shop" && (
               <button
                 type="button"
@@ -214,12 +148,89 @@ export default function RentalHandoff() {
                 <LogOut size={19} />
               </button>
             )}
+          </>
+        }
+      >
+        <div className="r-topbar">
+          <div className="rental-toolbar-brand">
+            <img src={RENTAL_LOGO} alt="MetroCars Leasing" />
+            {data?.actor && (
+              <p>
+                <strong>{data.actor.name}</strong> ·{" "}
+                {data.actor.role === "shop"
+                  ? "Shop staff"
+                  : data.actor.role === "admin"
+                    ? "Administrator"
+                    : "Claims team"}
+              </p>
+            )}
           </div>
-        </header>
-        <main className="r-main">
+          {data?.actor && (
+            <nav className="rental-local-nav" aria-label="Rental navigation">
+              {(
+                [
+                  ["Rentals", LayoutList],
+                  ["Vehicles", Car],
+                  ["Documents", FileText],
+                  ...(data.actor.role === "admin"
+                    ? [["Settings", Settings2]]
+                    : []),
+                ] as [View, typeof Car][]
+              ).map(([name, Icon]) => (
+                <button
+                  type="button"
+                  key={name}
+                  className={view === name ? "r-nav-active" : ""}
+                  aria-pressed={view === name}
+                  onClick={() => move(name)}
+                >
+                  <Icon size={18} aria-hidden="true" />
+                  {name}
+                </button>
+              ))}
+            </nav>
+          )}
+        </div>
+        <div className="r-main">
           <ErrorNotice message={error} />
           {data?.actor && <SharedSenderStatus session={data} />}
-          {data?.actor && data.inventorySource?.enabled && <div className="r-launch-note" role="status"><div><strong>FLEET sheet · read-only inventory</strong><p>{data.inventorySource.pending ? "Initial inventory refresh pending." : `${data.inventorySource.available} source Available vehicles · last successful refresh ${data.inventorySource.updatedAt ? dateDisplay(data.inventorySource.updatedAt) : "not yet checked"}.`} Blank LOCATION remains UNASSIGNED until staff selects a pickup location.</p>{data.inventorySource.error && <p>{data.inventorySource.error}</p>}{data.actor.role === "admin" && <button type="button" className="r-button" disabled={refreshInventory.isPending} onClick={async () => { setError(""); try { await refreshInventory.mutateAsync(); await session.refetch(); } catch(e) { setError(errorMessage(e)); } }}>{refreshInventory.isPending ? "Refreshing…" : "Refresh fleet inventory"}</button>}</div></div>}
+          {data?.actor && data.inventorySource?.enabled && (
+            <div className="r-launch-note" role="status">
+              <div>
+                <strong>FLEET sheet · read-only inventory</strong>
+                <p>
+                  {data.inventorySource.pending
+                    ? "Initial inventory refresh pending."
+                    : `${data.inventorySource.available} source Available vehicles · last successful refresh ${data.inventorySource.updatedAt ? dateDisplay(data.inventorySource.updatedAt) : "not yet checked"}.`}{" "}
+                  Blank LOCATION remains UNASSIGNED until staff selects a pickup
+                  location.
+                </p>
+                {data.inventorySource.error && (
+                  <p>{data.inventorySource.error}</p>
+                )}
+                {data.actor.role === "admin" && (
+                  <button
+                    type="button"
+                    className="r-button"
+                    disabled={refreshInventory.isPending}
+                    onClick={async () => {
+                      setError("");
+                      try {
+                        await refreshInventory.mutateAsync();
+                        await session.refetch();
+                      } catch (e) {
+                        setError(errorMessage(e));
+                      }
+                    }}
+                  >
+                    {refreshInventory.isPending
+                      ? "Refreshing…"
+                      : "Refresh fleet inventory"}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
           {session.isLoading ? (
             <div className="r-loading" role="status">
               Loading secure rental session…
@@ -275,14 +286,22 @@ export default function RentalHandoff() {
               onOpen={rentalId => navigate(`/rental-handoff/${rentalId}`)}
             />
           )}
-        </main>
+        </div>
         <footer className="r-legal">
           Metrocars Leasing Corp. · Private rental operations
         </footer>
-      </div>
+      </ResourcePageFrame>
     </div>
   );
+  // Invited shops use the existing rental-only session, not platform OAuth.
+  // Claims/admin get the single Claims Desk shell; no second rental sidebar.
+  return data?.actor && data.actor.role !== "shop" ? (
+    <WhipLayout>{workspace}</WhipLayout>
+  ) : (
+    workspace
+  );
 }
+
 function SharedSenderStatus({ session }: { session: RentalSession }) {
   const ready = session.sender
     ? session.sender.configured === true && session.sender.connected
@@ -353,11 +372,11 @@ function ShopLogin({
           <div className="r-login-brand">
             <img src={RENTAL_LOGO} alt="MetroCars Leasing" />
           </div>
-          <h1>
+          <h2>
             {token
               ? "Activate your shop account"
               : "Welcome to rental operations"}
-          </h1>
+          </h2>
           <p>Secure access for the people handling each handoff.</p>
         </div>
       </div>
@@ -467,7 +486,7 @@ function RentalList({
       <div className="r-page-heading">
         <div>
           <p className="r-eyebrow">RENTAL OPERATIONS</p>
-          <h1>{documents ? "Rental documents" : "Rentals"}</h1>
+          <h2>{documents ? "Rental documents" : "Rentals"}</h2>
           <p>
             {documents
               ? "Find a rental to view, print, download or resend its saved packets."
@@ -504,6 +523,18 @@ function RentalList({
             onChange={e => setSearch(e.target.value)}
           />
         </div>
+        {(search || status) && (
+          <button
+            type="button"
+            className="r-text-button"
+            onClick={() => {
+              setSearch("");
+              setStatus("");
+            }}
+          >
+            Clear search & filters
+          </button>
+        )}
         <div className="r-filters" aria-label="Rental status filter">
           {["", "Scheduled", "Out", "Returned", "Closed"].map(value => (
             <button
@@ -559,7 +590,10 @@ function RentalList({
                     </div>
                   </div>
                   <div>
-                    <strong>{v?.isDemo ? "DEMO ONLY · " : ""}{v?.ymm || "Vehicle not assigned"}</strong>
+                    <strong>
+                      {v?.isDemo ? "DEMO ONLY · " : ""}
+                      {v?.ymm || "Vehicle not assigned"}
+                    </strong>
                     <span>
                       Rental VIN …{v?.vin.slice(-6) || "—"} · {v?.plate || "—"}
                     </span>
@@ -608,8 +642,11 @@ function Fleet({
       <div className="r-page-heading">
         <div>
           <p className="r-eyebrow">LIVE INVENTORY</p>
-          <h1>Rental vehicles</h1>
-          <p>Accessible locations and the shared UNASSIGNED pool. Sheet pickups require a fresh Available check.</p>
+          <h2>Rental vehicles</h2>
+          <p>
+            Accessible locations and the shared UNASSIGNED pool. Sheet pickups
+            require a fresh Available check.
+          </p>
         </div>
         {session.actor?.role === "admin" && (
           <button
@@ -639,10 +676,29 @@ function Fleet({
               <span
                 className={`r-status ${v.status === "Out" ? "r-status-out" : "r-status-returned"}`}
               >
-                {v.isDemo ? "DEMO ONLY" : v.assigned && v.status !== "Out" ? "Reserved" : v.status}
+                {v.isDemo
+                  ? "DEMO ONLY"
+                  : v.assigned && v.status !== "Out"
+                    ? "Reserved"
+                    : v.status}
               </span>
-              {v.isDemo && <p className="r-guidance">Fictional app-only vehicle. Drafts allowed; final pickup and packet email disabled.</p>}
-              {v.source === "sheet" && <p className="r-guidance">Sheet linked · {v.sourceStatus}{v.sourceLocationIssue ? " · Unknown source location — staff review" : ""}{v.pickupEligible === false ? " · Not cleared for new pickup" : ""}</p>}
+              {v.isDemo && (
+                <p className="r-guidance">
+                  Fictional app-only vehicle. Drafts allowed; final pickup and
+                  packet email disabled.
+                </p>
+              )}
+              {v.source === "sheet" && (
+                <p className="r-guidance">
+                  Sheet linked · {v.sourceStatus}
+                  {v.sourceLocationIssue
+                    ? " · Unknown source location — staff review"
+                    : ""}
+                  {v.pickupEligible === false
+                    ? " · Not cleared for new pickup"
+                    : ""}
+                </p>
+              )}
               <dl>
                 <dt>Location</dt>
                 <dd>
@@ -679,9 +735,9 @@ function NewRental({
   onCancel: () => void;
 }) {
   const [draft, setDraft] = useState(emptyRentalDraft);
-  const [vehicleMode, setVehicleMode] = useState<"inventory" | "manual" | "later">(
-    "later"
-  );
+  const [vehicleMode, setVehicleMode] = useState<
+    "inventory" | "manual" | "later"
+  >("later");
   const [manualVehicle, setManualVehicle] = useState<ManualRentalVehicle>({
     ymm: "",
     vin: "",
@@ -700,18 +756,43 @@ function NewRental({
       : vehicleMode === "later" || draft.vehicleId > 0;
   const ready =
     !!draft.renterName.trim() && draft.locationId > 0 && vehicleReady;
+  const prerequisites = schedulingIssues(draft, vehicleMode, manualVehicle);
   return (
     <>
       <HandoffHeading draft={draft} session={session} />
-      <Stepper step={1} onChange={() => {}} disabled />
+      <Stepper step={1} onChange={() => {}} initialOnly />
       <div className="r-two-column">
-        <div>
+        <div id="rental-step-content">
           <p className="r-guidance">
-            New setup is not yet saved. Enter renter name and location, then select
-            Schedule & continue. The rental vehicle can be assigned at pickup.
-            All subsequent changes autosave.
+            New setup is not yet saved. Enter renter name and location, then
+            select Schedule & continue. The rental vehicle can be assigned at
+            pickup. All subsequent changes autosave.
           </p>
           <ErrorNotice message={error} />
+          <div
+            id="rental-scheduling-prerequisites"
+            className="rental-requirements"
+            role="status"
+            aria-live="polite"
+          >
+            <strong>
+              {prerequisites.length
+                ? "Before you can schedule"
+                : "Ready to schedule"}
+            </strong>
+            {prerequisites.length ? (
+              <ul>
+                {prerequisites.map(item => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            ) : (
+              <p>
+                The rental vehicle can still be assigned at pickup. Scheduling
+                does not complete a handoff or email a packet.
+              </p>
+            )}
+          </div>
           <Details
             draft={draft}
             update={next => setDraft(next)}
@@ -733,7 +814,9 @@ function NewRental({
         />
       </div>
       <div className="r-sticky-footer">
-        <span className="r-save-status">Not scheduled yet</span>
+        <span className="r-save-status rental-schedule-status">
+          Not scheduled yet
+        </span>
         <div className="r-actions">
           <button type="button" className="r-button" onClick={onCancel}>
             Cancel
@@ -742,6 +825,7 @@ function NewRental({
             type="button"
             className="r-button r-primary"
             disabled={!ready || create.isPending}
+            aria-describedby="rental-scheduling-prerequisites"
             onClick={async () => {
               setError("");
               try {
@@ -797,7 +881,10 @@ function ExistingRental({
       record={record.data as RentalRecord}
       session={session}
       refresh={() => record.refetch()}
-      onAssigned={async () => { await record.refetch(); setEditorEpoch(value => value + 1); }}
+      onAssigned={async () => {
+        await record.refetch();
+        setEditorEpoch(value => value + 1);
+      }}
       onHome={onHome}
     />
   );
@@ -836,21 +923,33 @@ function RentalEditor({
     },
   });
   const [step, setStep] = useState(
-    !locked && (session.actor?.role === "shop" || !record.draft.vehicleId) ? 2 : locked ? 5 : 1
+    !locked && (session.actor?.role === "shop" || !record.draft.vehicleId)
+      ? 2
+      : locked
+        ? 5
+        : 1
   );
   const [returning, setReturning] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [navigating, setNavigating] = useState(false);
+  const navigationLock = useRef(false);
+  const stepHeading = useRef<HTMLHeadingElement>(null);
+  const [focusEpoch, setFocusEpoch] = useState(0);
   const [reason, setReason] = useState("");
   const [localAssetCutoff, setLocalAssetCutoff] = useState(0);
   const requestId = useRef<string | null>(null);
   const d = autosave.draft;
-  const demoVehicle = session.vehicles.find(v => v.id === d.vehicleId)?.isDemo === true;
-  const returnTimeState = useRef(hasExplicitReturnTime(
-    record.draft,
-    session.locations.find(l => l.id === record.draft.locationId)?.timezone || "America/New_York"
-  ));
+  const demoVehicle =
+    session.vehicles.find(v => v.id === d.vehicleId)?.isDemo === true;
+  const returnTimeState = useRef(
+    hasExplicitReturnTime(
+      record.draft,
+      session.locations.find(l => l.id === record.draft.locationId)?.timezone ||
+        "America/New_York"
+    )
+  );
   const assetCutoff = Math.max(
     localAssetCutoff,
     0,
@@ -865,10 +964,23 @@ function RentalEditor({
         )
       )
   );
-  const vehicleAssetCutoff = Math.max(0, ...record.audit.filter(event => event.action === "vehicle.assign").map(event => Number((event.detail as { assetCutoffId?: number })?.assetCutoffId || 0)));
+  const vehicleAssetCutoff = Math.max(
+    0,
+    ...record.audit
+      .filter(event => event.action === "vehicle.assign")
+      .map(event =>
+        Number((event.detail as { assetCutoffId?: number })?.assetCutoffId || 0)
+      )
+  );
   const currentAssets = record.assets.filter(
     asset =>
-      !(asset.id <= vehicleAssetCutoff && ([...PICKUP_EVIDENCE_KINDS, "extra"] as readonly string[]).includes(asset.kind)) && !(
+      !(
+        asset.id <= vehicleAssetCutoff &&
+        ([...PICKUP_EVIDENCE_KINDS, "extra"] as readonly string[]).includes(
+          asset.kind
+        )
+      ) &&
+      !(
         (asset.kind.endsWith("Signature") ||
           ["signedPayment", "coverageConfirmation"].includes(asset.kind)) &&
         asset.id <= assetCutoff
@@ -882,6 +994,14 @@ function RentalEditor({
       "America/New_York",
     session.settings.forceInkForRenter || false
   );
+  const issueGroups = groupHandoffIssues(missing);
+  const currentIssues =
+    issueGroups.find(group => group.step === step)?.issues || [];
+  useEffect(() => {
+    if (!focusEpoch) return;
+    stepHeading.current?.focus({ preventScroll: true });
+    stepHeading.current?.scrollIntoView?.({ block: "start", behavior: "auto" });
+  }, [step, focusEpoch]);
   const change = (next: RentalDraft) => {
     requestId.current = null;
     const materiallyChanged = Object.keys(next).some(
@@ -932,7 +1052,7 @@ function RentalEditor({
   const props = {
     draft: d,
     update: change,
-    disabled: locked || busy,
+    disabled: locked || busy || navigating,
     locations: session.locations,
     vehicles: session.vehicles,
     assets: currentAssets,
@@ -941,14 +1061,23 @@ function RentalEditor({
     returnTimeState,
   };
   const move = async (target: number) => {
-    if (target === step) return;
+    if (navigationLock.current || busy || target < 1 || target > 5) return;
+    if (target === step) {
+      setFocusEpoch(value => value + 1);
+      return;
+    }
+    navigationLock.current = true;
+    setNavigating(true);
     setError("");
     try {
       if (!locked) await autosave.flush();
       setStep(target);
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      setFocusEpoch(value => value + 1);
     } catch (e) {
       setError(errorMessage(e));
+    } finally {
+      navigationLock.current = false;
+      setNavigating(false);
     }
   };
   const done = async () => {
@@ -1007,10 +1136,27 @@ function RentalEditor({
           Back to rentals
         </button>
       </div>
-      <Stepper step={step} onChange={target => void move(target)} />
+      <Stepper
+        step={step}
+        onChange={target => void move(target)}
+        disabled={busy || navigating}
+        issues={locked ? undefined : missing}
+        locked={locked}
+      />
       <ErrorNotice message={error} />
       <ErrorNotice message={autosave.error} />
-      {demoVehicle && <div className="r-launch-note" role="status"><div><strong>DEMO ONLY — fictional vehicle</strong><p>This draft can be used for a walkthrough. Final pickup completion and all packet email are disabled; this is not real vehicle identification.</p></div></div>}
+      {demoVehicle && (
+        <div className="r-launch-note" role="status">
+          <div>
+            <strong>DEMO ONLY — fictional vehicle</strong>
+            <p>
+              This draft can be used for a walkthrough. Final pickup completion
+              and all packet email are disabled; this is not real vehicle
+              identification.
+            </p>
+          </div>
+        </div>
+      )}
       {autosave.state === "conflict" && (
         <div className="r-actions">
           <p>
@@ -1060,25 +1206,88 @@ function RentalEditor({
         </div>
       )}
       <div className="r-two-column">
-        <div className="r-form-stack">
+        <div
+          id="rental-step-content"
+          className="r-form-stack"
+          aria-busy={navigating}
+        >
+          <h2 ref={stepHeading} tabIndex={-1} className="rental-step-heading">
+            Step {step} of 5 · {rentalSteps[step - 1]}
+          </h2>
+          {!locked && step < 5 && (
+            <div className="rental-requirements">
+              {currentIssues.length ? (
+                <details key={step}>
+                  <summary>
+                    {currentIssues.length}{" "}
+                    {currentIssues.length === 1 ? "item needs" : "items need"}{" "}
+                    attention before handoff completion
+                  </summary>
+                  {step === 1 && session.actor?.role === "shop" && (
+                    <p>
+                      Details are read-only for shop staff. Ask Claims to
+                      correct these items.
+                    </p>
+                  )}
+                  <ul>
+                    {currentIssues.map(item => (
+                      <li key={item.message}>{item.message}</li>
+                    ))}
+                  </ul>
+                </details>
+              ) : (
+                <p>
+                  No missing requirements in this step. All steps and launch
+                  checks are verified again before completion.
+                </p>
+              )}
+              <button
+                type="button"
+                className="r-text-button"
+                disabled={busy || navigating}
+                onClick={() => void move(5)}
+              >
+                Review all handoff requirements
+              </button>
+            </div>
+          )}
           {step === 1 && (
             <>
-            <Details
-              {...props}
-              disabled={locked || busy || session.actor?.role === "shop"}
-              supportAssets={record.assets}
-              uploadSupport={uploadSupport}
-              supportDisabled={
-                busy || ["Returned", "Closed"].includes(record.status)
-              }
-            />
-            <AppointmentReminders id={record.id} actor={session.actor!} beforeSave={() => locked ? Promise.resolve() : autosave.flush()} />
+              <Details
+                {...props}
+                disabled={
+                  locked || busy || navigating || session.actor?.role === "shop"
+                }
+                supportAssets={record.assets}
+                uploadSupport={uploadSupport}
+                supportDisabled={
+                  busy || ["Returned", "Closed"].includes(record.status)
+                }
+              />
+              <AppointmentReminders
+                id={record.id}
+                actor={session.actor!}
+                beforeSave={() =>
+                  locked ? Promise.resolve() : autosave.flush()
+                }
+              />
             </>
           )}
-          {step === 2 && <>
-            {!d.vehicleId && !locked && <PickupVehicleAssignment id={record.id} locationId={d.locationId} vehicles={session.vehicles} disabled={busy} beforeAssign={() => autosave.flush()} onAssigned={onAssigned} />}
-            <Pickup {...props} />
-          </>}
+          {step === 2 && (
+            <>
+              {!d.vehicleId && !locked && (
+                <PickupVehicleAssignment
+                  id={record.id}
+                  locationId={d.locationId}
+                  vehicles={session.vehicles}
+                  disabled={busy}
+                  beforeAssign={() => autosave.flush()}
+                  onAssigned={onAssigned}
+                />
+              )}
+              <Pickup {...props} />
+            </>
+          )}
           {step === 3 && <Protection {...props} />}
           {step === 4 && <Signatures {...props} />}
           {step === 5 && (
@@ -1095,19 +1304,52 @@ function RentalEditor({
                 ) : (
                   <>
                     {missing.length ? (
-                      <ul className="r-missing">
-                        {missing.map((item, i) => (
-                          <li key={i}>
-                            <button
-                              type="button"
-                              onClick={() => void move(item.step)}
+                      <div id="rental-packet-requirements">
+                        <p>
+                          {missing.length} required items remain. Select an item
+                          to open its step.
+                        </p>
+                        {issueGroups
+                          .filter(group => group.issues.length)
+                          .map(group => (
+                            <section
+                              key={group.step}
+                              className="rental-readiness-group"
+                              aria-label={`${group.name} requirements`}
                             >
-                              Step {item.step} · {item.message}
-                              <ArrowRight size={14} />
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
+                              <h3>
+                                Step {group.step} · {group.name} (
+                                {group.issues.length})
+                              </h3>
+                              {group.step === 1 &&
+                                session.actor?.role === "shop" && (
+                                  <p>
+                                    Ask Claims to correct these read-only
+                                    details.
+                                  </p>
+                                )}
+                              <ul className="r-missing">
+                                {group.issues.map(item => (
+                                  <li key={item.message}>
+                                    <button
+                                      type="button"
+                                      disabled={busy || navigating}
+                                      onClick={() => void move(group.step)}
+                                    >
+                                      <span>
+                                        Step {group.step} · {item.message}
+                                      </span>
+                                      <ArrowRight
+                                        size={14}
+                                        aria-hidden="true"
+                                      />
+                                    </button>
+                                  </li>
+                                ))}
+                              </ul>
+                            </section>
+                          ))}
+                      </div>
                     ) : (
                       <p className="r-success">
                         Required handoff fields and evidence are ready.
@@ -1128,8 +1370,10 @@ function RentalEditor({
                     <button
                       type="button"
                       className="r-button r-primary"
+                      aria-describedby="rental-completion-guidance"
                       disabled={
                         busy ||
+                        navigating ||
                         demoVehicle ||
                         !!missing.length ||
                         !!session.launchGaps.length ||
@@ -1142,7 +1386,15 @@ function RentalEditor({
                         ? "Issuing packet…"
                         : "Complete handoff & email packet"}
                     </button>
-                    <p className="r-guidance">
+                    <p id="rental-completion-guidance" className="r-guidance">
+                      {missing.length > 0 &&
+                        "Complete the required items listed above. "}
+                      {session.launchGaps.length > 0 &&
+                        "Administrator launch requirements must also be resolved. "}
+                      {demoVehicle &&
+                        "Demo vehicles cannot be released or emailed. "}
+                      {["conflict", "error"].includes(autosave.state) &&
+                        "Resolve the draft save issue before completing. "}
                       Completion saves and locks the signed packet, generates
                       the printable PDF and attempts actual email delivery. A
                       failed email does not unlock or regenerate the packet.
@@ -1224,25 +1476,36 @@ function RentalEditor({
         />
       </div>
       <div className="r-sticky-footer">
-        <span
-          className={`r-save-status ${autosave.state === "error" || autosave.state === "conflict" ? "r-save-error" : ""}`}
-          role="status"
-        >
-          {locked
-            ? "Signed packet locked"
-            : {
-                saved: "All changes saved",
-                unsaved: "Unsaved changes…",
-                saving: "Saving changes…",
-                error: "Save failed — retry needed",
-                conflict: "Save conflict — reload needed",
-              }[autosave.state]}
-        </span>
+        <div className="rental-footer-context">
+          <span
+            className={`r-save-status ${autosave.state === "error" || autosave.state === "conflict" ? "r-save-error" : ""}`}
+            role="status"
+          >
+            {locked
+              ? "Signed packet locked"
+              : {
+                  saved: "All changes saved",
+                  unsaved: "Unsaved changes…",
+                  saving: "Saving changes…",
+                  error: "Save failed — retry needed",
+                  conflict: "Save conflict — reload needed",
+                }[autosave.state]}
+          </span>
+          {!locked && (
+            <span className="text-xs text-muted-foreground">
+              {navigating
+                ? "Saving before changing steps…"
+                : missing.length
+                  ? `${missing.length} handoff requirements remain`
+                  : "Handoff requirements ready"}
+            </span>
+          )}
+        </div>
         <div className="r-actions">
           <button
             type="button"
             className="r-button"
-            disabled={step === 1 || busy}
+            disabled={step === 1 || busy || navigating}
             onClick={() => void move(step - 1)}
           >
             <ArrowLeft size={16} />
@@ -1254,12 +1517,13 @@ function RentalEditor({
               className="r-button r-primary"
               disabled={
                 busy ||
+                navigating ||
                 autosave.state === "conflict" ||
                 autosave.state === "error"
               }
               onClick={() => void move(step + 1)}
             >
-              Continue
+              Continue to {rentalSteps[step]}
               <ArrowRight size={16} />
             </button>
           )}
@@ -1279,13 +1543,17 @@ function HandoffHeading({
   return (
     <div className="r-page-heading r-handoff-heading">
       <div>
-        <h1>Rental handoff</h1>
+        <h2>Rental handoff</h2>
         <p className="r-handoff-context">
           <strong>{draft.renterName || "New rental"}</strong>
           {" | "}Claim {draft.claimNumber || "not entered"}
           {" | "}
           {location?.name || "Choose pickup location"}
-          {" | "}Pickup {rentalDateDisplay(draft.scheduledPickup, location?.timezone || "America/New_York")}
+          {" | "}Pickup{" "}
+          {rentalDateDisplay(
+            draft.scheduledPickup,
+            location?.timezone || "America/New_York"
+          )}
         </p>
       </div>
     </div>
@@ -1295,45 +1563,73 @@ function Stepper({
   step,
   onChange,
   disabled = false,
+  initialOnly = false,
+  issues,
+  locked = false,
 }: {
   step: number;
   onChange: (step: number) => void;
   disabled?: boolean;
+  initialOnly?: boolean;
+  issues?: HandoffIssue[];
+  locked?: boolean;
 }) {
+  const groups = groupHandoffIssues(issues || []);
   return (
-    <div className="r-stepper">
-      <div className="r-mobile-progress">
+    <nav
+      className="r-stepper"
+      aria-label="Rental handoff steps"
+      aria-busy={disabled}
+    >
+      <div className="r-mobile-progress" aria-live="polite" aria-atomic="true">
         <span>
-          Step {step} of 5 • {stepNames[step - 1]}
+          Step {step} of 5 • {rentalSteps[step - 1]}
         </span>
-        <progress max={5} value={step} aria-label="Rental handoff progress" />
       </div>
       <ol>
-        {stepNames.map((name, i) => (
-          <li
-            key={name}
-            className={
-              i + 1 < step
-                ? "r-step-done"
-                : i + 1 === step
-                  ? "r-step-current"
-                  : ""
-            }
-          >
-            <button
-              type="button"
-              aria-current={i + 1 === step ? "step" : undefined}
-              aria-label={`Step ${i + 1} · ${name}`}
-              disabled={disabled && i > 0}
-              onClick={() => onChange(i + 1)}
-            >
-              <span>{i + 1 < step ? <CheckCircle2 size={18} /> : i + 1}</span>
-              {name}
-            </button>
-          </li>
-        ))}
+        {rentalSteps.map((name, i) => {
+          const count = i < 4 ? groups[i].issues.length : issues?.length || 0;
+          const status = initialOnly
+            ? i === 0
+              ? "Start here"
+              : "Schedule first"
+            : locked
+              ? "View saved record"
+              : issues === undefined
+                ? "Open step"
+                : i === 4
+                  ? "Review & issue"
+                  : count
+                    ? `${count} to resolve`
+                    : "Requirements ready";
+          return (
+            <li key={name} className={i + 1 === step ? "r-step-current" : ""}>
+              <button
+                type="button"
+                aria-current={i + 1 === step ? "step" : undefined}
+                aria-label={`Step ${i + 1} · ${name} · ${status}`}
+                aria-controls="rental-step-content"
+                disabled={disabled || (initialOnly && i > 0)}
+                onClick={() => onChange(i + 1)}
+              >
+                <span aria-hidden="true">{i + 1}</span>
+                <span className="rental-step-copy">
+                  {name}
+                  <small>{status}</small>
+                </span>
+              </button>
+            </li>
+          );
+        })}
       </ol>
-    </div>
+      <p className="rental-step-hint">
+        {initialOnly
+          ? "Schedule the rental to unlock the remaining steps."
+          : locked
+            ? "Read-only signed record. Saved PDF and return actions are in Packet."
+            : "You can move between steps. Requirements remain pending until resolved; Continue does not issue or email a packet."}
+      </p>
+    </nav>
   );
 }
 function PacketHistory({

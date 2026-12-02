@@ -24,7 +24,7 @@ describe("Total Recon repair workspace", () => {
   });
 
   it("opens the direct route on the repair tab and renders the claimant pitch and finder", () => {
-    expect(source).toContain('location === "/kb/total-recon" ? "repair" : "directory"');
+    expect(source).toMatch(/location === "\/kb\/total-recon"\s*\? "repair"\s*: "directory"/);
     expect(source).toContain('<TotalReconRepairGuide />');
     expect(source).toContain('Find nearest Total Recon shop');
     expect(source).toContain('Scheduling & claim-file safeguards');
@@ -40,13 +40,15 @@ describe("Total Recon repair workspace", () => {
     expect(source).toContain('Discussed Total Recon as an option');
     expect(source).toContain('Referred to Total Recon');
     expect(source).toContain('Left voicemail / follow-up');
-    expect(source).toContain('Location or appointment details to include');
+    expect(source).toMatch(/Location or appointment details to include/);
     expect(source).not.toContain('We have accepted liability for the damage');
   });
 
-  it("uses the expanded responsive content width rather than the former narrow padded shell", () => {
-    expect(source).toContain('max-w-[1440px]');
-    expect(source).toContain('px-3 py-5 sm:px-4 sm:py-6 lg:px-5 xl:px-6');
+  it("uses the shared responsive resource frame inside the existing Whip shell", () => {
+    expect(source).toContain('import ResourcePageFrame from "@/components/ResourcePageFrame"');
+    expect(source).toContain('<ResourcePageFrame');
+    expect(source).toContain('px-3 sm:px-4 lg:px-5 xl:px-6');
+    expect(source.match(/<WhipLayout>/g)).toHaveLength(1);
     expect(source).not.toContain('max-w-5xl mx-auto p-6 space-y-6');
   });
 

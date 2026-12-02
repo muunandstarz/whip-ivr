@@ -3,6 +3,7 @@ import { Link } from "wouter";
 import {
   BarChart3,
   BookOpen,
+  ChevronDown,
   ExternalLink,
   FileText,
   GraduationCap,
@@ -12,6 +13,7 @@ import {
   Search,
 } from "lucide-react";
 import { useSoftphone } from "@/contexts/SoftphoneContext";
+import DocumentWorkspaceNavigation from "@/components/DocumentWorkspaceNavigation";
 import {
   CLAIMS_PULSE_URL,
   claimsDeskGroups,
@@ -50,6 +52,7 @@ export default function ClaimsDeskSidebar({
   countLoading: boolean;
 }) {
   const [search, setSearch] = useState("");
+  const [documentsOpen, setDocumentsOpen] = useState(() => location === "/doc-generator" || location.includes("coi") || location === "/kb/klutch-policy-documents");
   const { sdkReady, sdkError, callState } = useSoftphone();
   const status = softphoneStatus({ sdkReady, sdkError, callState });
   const submitSearch = (event: FormEvent) => {
@@ -116,11 +119,11 @@ export default function ClaimsDeskSidebar({
           aria-current={
             navItemActive(location, "/softphone") ? "page" : undefined
           }
-          className={`flex min-h-[76px] w-full items-center justify-between gap-2 rounded-xl bg-emerald-700 px-4 py-4 text-white hover:bg-emerald-800 ${focusClass}`}
+          className={`flex min-h-12 w-full items-center justify-between gap-2 rounded-xl border border-teal-400/40 bg-gradient-to-r from-teal-800 to-indigo-800 px-3 py-2 text-white hover:from-teal-700 hover:to-indigo-700 ${focusClass}`}
         >
-          <span className="flex items-center gap-3">
-            <Phone className="h-6 w-6 shrink-0" aria-hidden="true" />
-            <span className="text-base font-medium">Softphone</span>
+          <span className="flex items-center gap-2">
+            <span className="rounded-lg bg-white/10 p-1.5"><Phone className="h-4 w-4 shrink-0" aria-hidden="true" /></span>
+            <span className="text-sm font-medium">Softphone</span>
           </span>
           <span
             role="status"
@@ -147,12 +150,13 @@ export default function ClaimsDeskSidebar({
                 const Icon = icons[item.icon];
                 const active = navItemActive(location, item.href);
                 return (
+                  <div key={item.href}>
+                  <div className="flex items-center gap-1">
                   <Link
-                    key={item.href}
                     href={item.href}
                     onClick={onNavigate}
                     aria-current={active ? "page" : undefined}
-                    className={`flex min-h-10 items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium ${focusClass} ${active ? "bg-white/15 text-white" : "text-slate-200 hover:bg-white/10 hover:text-white"}`}
+                    className={`flex min-h-10 flex-1 items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium ${focusClass} ${active ? "bg-white/15 text-white" : "text-slate-200 hover:bg-white/10 hover:text-white"}`}
                   >
                     <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
                     <span className="flex-1">{item.label}</span>
@@ -182,6 +186,10 @@ export default function ClaimsDeskSidebar({
                       </span>
                     )}
                   </Link>
+                  {item.icon === "document" && <button type="button" aria-label="Show policy documents and certificates" aria-expanded={documentsOpen} aria-controls="claims-desk-document-tools" onClick={() => setDocumentsOpen(open => !open)} className={`rounded-lg p-2 text-slate-200 hover:bg-white/10 ${focusClass}`}><ChevronDown className={`h-4 w-4 ${documentsOpen ? "rotate-180" : ""}`} aria-hidden="true" /></button>}
+                  </div>
+                  {item.icon === "document" && documentsOpen && <div id="claims-desk-document-tools" className="py-2"><DocumentWorkspaceNavigation sidebar onNavigate={onNavigate} /></div>}
+                  </div>
                 );
               })}
             </div>

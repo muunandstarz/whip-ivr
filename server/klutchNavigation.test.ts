@@ -13,7 +13,7 @@ describe("Klutch coverage navigation", () => {
     expect(source).not.toContain('case "dec-page-klutch":');
   });
 
-  it("keeps the dedicated Klutch route under Reference Hub rather than a direct sidebar or Document Generator tab", () => {
+  it("keeps the dedicated Klutch renderer while nesting discovery under Document Generator", () => {
     expect(source).not.toContain('{ id: "klutch-policy-documents", label: "Klutch Policy Documents", icon: FileText }');
     expect(source).not.toContain('case "klutch-policy-documents": return <iframe');
     expect(source).toContain('navigate("/kb/klutch-policy-documents")');
@@ -25,9 +25,8 @@ describe("Klutch coverage navigation", () => {
       const items = claimsDeskGroups(admin, isImpersonating).flatMap(group => group.items);
       expect(items.map(item => item.href)).not.toContain("/kb/klutch-policy-documents");
       expect(items).toContainEqual({ href: "/reference-hub", label: "Reference Hub", icon: "reference" });
-      expect(referenceResources({ authenticated: true, admin, isImpersonating })).toContainEqual(
-        expect.objectContaining({ href: "/kb/klutch-policy-documents", label: "Klutch Policy Documents", group: "Knowledge & policies" })
-      );
+      expect(referenceResources({ authenticated: true, admin, isImpersonating }).map(item => item.href)).not.toContain("/kb/klutch-policy-documents");
+      expect(source).toContain("DocumentWorkspaceNavigation");
     }
   });
 

@@ -27,7 +27,7 @@ export function certificatePermissions(viewer: {
 }
 
 /** All certificates stay together; a restricted item is never an active anchor. */
-export default function CertificateNavigation({ sidebar = false }: { sidebar?: boolean }) {
+export default function CertificateNavigation({ sidebar = false, stacked = false, onNavigate }: { sidebar?: boolean; stacked?: boolean; onNavigate?: () => void }) {
   const [location] = useLocation();
   const { user } = useAuth();
   const { impersonating, isImpersonating } = useImpersonation();
@@ -45,7 +45,7 @@ export default function CertificateNavigation({ sidebar = false }: { sidebar?: b
   if (!user) return null;
   return (
     <nav aria-label="Certificates of insurance" data-coi-navigation={sidebar ? "sidebar" : "workspace"}
-      className={sidebar ? "my-1 space-y-0.5 rounded-lg border border-white/10 p-1" : "grid gap-2 sm:grid-cols-3"}>
+      className={sidebar ? "my-1 space-y-0.5 rounded-lg border border-white/10 p-1" : stacked ? "grid min-w-0 gap-2" : "grid gap-2 sm:grid-cols-3"}>
       {COI_WORKSPACES.map(item => {
         const allowed = permissions[item.access];
         // Exact comparison matters: the original route starts with the primary route.
@@ -55,10 +55,10 @@ export default function CertificateNavigation({ sidebar = false }: { sidebar?: b
           : `flex min-h-12 w-full items-center gap-2 rounded-md border px-3 py-2 text-left text-sm ${!allowed ? "border-border bg-muted/30 text-muted-foreground cursor-not-allowed" : active ? "border-foreground/40 bg-accent text-accent-foreground" : "border-border bg-card text-card-foreground hover:bg-accent hover:text-accent-foreground"}`;
         const content = <>
           {allowed ? <FileText className="h-4 w-4 shrink-0" aria-hidden="true" /> : <LockKeyhole className="h-4 w-4 shrink-0" aria-hidden="true" />}
-          <span className="min-w-0"><span className="block leading-4">{item.label}</span><span className={`mt-0.5 block text-[10px] leading-4 ${sidebar ? "opacity-70" : "text-muted-foreground"}`}>{item.audience}</span>{item.note && <span className={`mt-0.5 block text-[10px] font-medium leading-4 ${sidebar ? "text-red-400" : "text-red-600"}`}>{item.note}</span>}</span>
+          <span className="min-w-0 break-words"><span className="block leading-4">{item.label}</span><span className={`mt-0.5 block text-[10px] leading-4 ${sidebar ? "opacity-70" : "text-muted-foreground"}`}>{item.audience}</span>{item.note && <span className={`mt-0.5 block text-[10px] font-medium leading-4 ${sidebar ? "text-red-400" : "text-red-600"}`}>{item.note}</span>}</span>
         </>;
         return allowed
-          ? <Link key={item.href} href={item.href} aria-current={active ? "page" : undefined} className={className}>{content}</Link>
+          ? <Link key={item.href} href={item.href} onClick={onNavigate} aria-current={active ? "page" : undefined} className={className}>{content}</Link>
           : <button key={item.href} type="button" disabled aria-disabled="true" title={`Available to ${item.audience}`} className={className}>{content}</button>;
       })}
     </nav>

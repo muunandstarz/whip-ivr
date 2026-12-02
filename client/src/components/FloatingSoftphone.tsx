@@ -415,7 +415,7 @@ export default function FloatingSoftphone() {
           size="sm"
           disabled={!selectedDisposition}
           onClick={() => { handleSaveDisposition(); setShowDisposition(false); }}
-          className="flex-1 h-7 text-xs bg-orange-500 hover:bg-orange-600 text-white"
+          className="flex-1 h-7 text-xs bg-violet-600 hover:bg-violet-700 text-white"
         >
           <CheckCircle2 className="w-3 h-3 mr-1" /> Save
         </Button>
@@ -483,11 +483,11 @@ export default function FloatingSoftphone() {
           <button
             type="button"
             onClick={() => { setWidgetOpen(true); setWidgetExpanded(true); }}
-            className="flex h-14 w-14 items-center justify-center rounded-full border-2 border-[#ff6221] bg-[#171b31] shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ff6221] focus-visible:ring-offset-2"
+            className="flex h-14 w-14 items-center justify-center rounded-2xl border border-violet-300/60 bg-gradient-to-br from-indigo-700 to-violet-700 text-white shadow-lg hover:from-indigo-600 hover:to-violet-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:ring-offset-2"
             title="Open Softphone"
             aria-label="Open Softphone"
           >
-            <Phone className="w-6 h-6 text-[#ff6221]" />
+            <Phone className="w-6 h-6 text-white" />
             {(callState === "active" || callState === "ringing" || callState === "incoming") && (
               <span className="absolute top-0 right-0 w-4 h-4 rounded-full border-2 border-white bg-green-500" />
             )}
@@ -495,7 +495,7 @@ export default function FloatingSoftphone() {
           <button
             type="button"
             onClick={dismissLauncher}
-            className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full border border-slate-300 bg-white text-slate-600 shadow-sm hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ff6221] focus-visible:ring-offset-1"
+            className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full border border-slate-300 bg-white text-slate-600 shadow-sm hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:ring-offset-1"
             title="Dismiss quick phone"
             aria-label="Dismiss quick phone"
           >
@@ -556,7 +556,7 @@ export default function FloatingSoftphone() {
               {linkedIntakeId && callState !== "idle" && (
                 <button
                   onClick={() => navigate(`/intake/${linkedIntakeId}`)}
-                  className="text-[10px] text-orange-400 hover:text-orange-300 underline"
+                  className="text-[10px] text-violet-300 hover:text-violet-200 underline"
                   title="View linked intake"
                 >
                   #{linkedIntakeId}

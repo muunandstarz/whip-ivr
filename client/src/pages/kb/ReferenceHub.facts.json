@@ -1,0 +1,1171 @@
+{
+  "states": {
+    "AL": {
+      "name": "Alabama",
+      "bi": "25/50",
+      "pd": "25",
+      "pip": false,
+      "pipMin": null,
+      "um": false,
+      "umNotes": "Optional",
+      "mdFloor": false,
+      "notes": ""
+    },
+    "AK": {
+      "name": "Alaska",
+      "bi": "50/100",
+      "pd": "25",
+      "pip": false,
+      "pipMin": null,
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": true,
+      "notes": "MD floor applies on BI/PD"
+    },
+    "AZ": {
+      "name": "Arizona",
+      "bi": "25/50",
+      "pd": "15",
+      "pip": false,
+      "pipMin": null,
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": false,
+      "notes": ""
+    },
+    "AR": {
+      "name": "Arkansas",
+      "bi": "25/50",
+      "pd": "25",
+      "pip": false,
+      "pipMin": null,
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": false,
+      "notes": ""
+    },
+    "CA": {
+      "name": "California",
+      "bi": "15/30",
+      "pd": "5",
+      "pip": false,
+      "pipMin": null,
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": true,
+      "notes": "MD floor applies; CA limits low — MD floor triggers"
+    },
+    "CO": {
+      "name": "Colorado",
+      "bi": "25/50",
+      "pd": "15",
+      "pip": false,
+      "pipMin": null,
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": false,
+      "notes": ""
+    },
+    "CT": {
+      "name": "Connecticut",
+      "bi": "25/50",
+      "pd": "25",
+      "pip": false,
+      "pipMin": null,
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": false,
+      "notes": ""
+    },
+    "DE": {
+      "name": "Delaware",
+      "bi": "25/50",
+      "pd": "10",
+      "pip": true,
+      "pipMin": "15",
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": true,
+      "notes": "Unauth: extend minimums"
+    },
+    "DC": {
+      "name": "Dist. of Columbia",
+      "bi": "25/50",
+      "pd": "10",
+      "pip": true,
+      "pipMin": "50",
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": true,
+      "notes": "Unauth: extend minimums"
+    },
+    "FL": {
+      "name": "Florida",
+      "bi": "10/20",
+      "pd": "10",
+      "pip": true,
+      "pipMin": "10",
+      "um": false,
+      "umNotes": "Optional",
+      "mdFloor": true,
+      "notes": "Unauth: extend minimums; MD floor triggers on BI"
+    },
+    "GA": {
+      "name": "Georgia",
+      "bi": "25/50",
+      "pd": "25",
+      "pip": false,
+      "pipMin": null,
+      "um": false,
+      "umNotes": "Not mandated",
+      "mdFloor": true,
+      "notes": "MD floor applies to BI only. PIP/UM not mandated. Unauth: deny"
+    },
+    "HI": {
+      "name": "Hawaii",
+      "bi": "20/40",
+      "pd": "10",
+      "pip": true,
+      "pipMin": "10",
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": true,
+      "notes": "Unauth: extend minimums"
+    },
+    "ID": {
+      "name": "Idaho",
+      "bi": "25/50",
+      "pd": "15",
+      "pip": false,
+      "pipMin": null,
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": false,
+      "notes": ""
+    },
+    "IL": {
+      "name": "Illinois",
+      "bi": "25/50",
+      "pd": "20",
+      "pip": false,
+      "pipMin": null,
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": false,
+      "notes": "Unauth: deny"
+    },
+    "IN": {
+      "name": "Indiana",
+      "bi": "25/50",
+      "pd": "25",
+      "pip": false,
+      "pipMin": null,
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": false,
+      "notes": ""
+    },
+    "IA": {
+      "name": "Iowa",
+      "bi": "20/40",
+      "pd": "15",
+      "pip": false,
+      "pipMin": null,
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": true,
+      "notes": "MD floor applies"
+    },
+    "KS": {
+      "name": "Kansas",
+      "bi": "25/50",
+      "pd": "25",
+      "pip": true,
+      "pipMin": "4.5",
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": false,
+      "notes": "Unauth: extend minimums"
+    },
+    "KY": {
+      "name": "Kentucky",
+      "bi": "25/50",
+      "pd": "25",
+      "pip": true,
+      "pipMin": "10",
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": false,
+      "notes": "Unauth: extend minimums"
+    },
+    "LA": {
+      "name": "Louisiana",
+      "bi": "15/30",
+      "pd": "25",
+      "pip": false,
+      "pipMin": null,
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": true,
+      "notes": "MD floor on BI"
+    },
+    "ME": {
+      "name": "Maine",
+      "bi": "50/100",
+      "pd": "25",
+      "pip": false,
+      "pipMin": null,
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": false,
+      "notes": ""
+    },
+    "MD": {
+      "name": "Maryland",
+      "bi": "30/60",
+      "pd": "15",
+      "pip": true,
+      "pipMin": "2.5",
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": false,
+      "notes": "HOME STATE — floor limits. UAD: deny coverage."
+    },
+    "MA": {
+      "name": "Massachusetts",
+      "bi": "20/40",
+      "pd": "5",
+      "pip": true,
+      "pipMin": "8",
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": true,
+      "notes": "Unauth: extend minimums; MD floor on BI/PD"
+    },
+    "MI": {
+      "name": "Michigan",
+      "bi": "50/100",
+      "pd": "10",
+      "pip": true,
+      "pipMin": "Unlim",
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": false,
+      "notes": "Unauth: extend minimums; unlimited PIP"
+    },
+    "MN": {
+      "name": "Minnesota",
+      "bi": "30/60",
+      "pd": "10",
+      "pip": true,
+      "pipMin": "40",
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": false,
+      "notes": "Unauth: extend minimums"
+    },
+    "MS": {
+      "name": "Mississippi",
+      "bi": "25/50",
+      "pd": "25",
+      "pip": false,
+      "pipMin": null,
+      "um": false,
+      "umNotes": "Optional",
+      "mdFloor": false,
+      "notes": ""
+    },
+    "MO": {
+      "name": "Missouri",
+      "bi": "25/50",
+      "pd": "25",
+      "pip": false,
+      "pipMin": null,
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": false,
+      "notes": ""
+    },
+    "MT": {
+      "name": "Montana",
+      "bi": "25/50",
+      "pd": "20",
+      "pip": false,
+      "pipMin": null,
+      "um": false,
+      "umNotes": "Optional",
+      "mdFloor": false,
+      "notes": ""
+    },
+    "NE": {
+      "name": "Nebraska",
+      "bi": "25/50",
+      "pd": "25",
+      "pip": false,
+      "pipMin": null,
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": false,
+      "notes": ""
+    },
+    "NV": {
+      "name": "Nevada",
+      "bi": "25/50",
+      "pd": "20",
+      "pip": false,
+      "pipMin": null,
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": false,
+      "notes": ""
+    },
+    "NH": {
+      "name": "New Hampshire",
+      "bi": "25/50",
+      "pd": "25",
+      "pip": false,
+      "pipMin": null,
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": false,
+      "notes": "No mandatory liability"
+    },
+    "NJ": {
+      "name": "New Jersey",
+      "bi": "15/30",
+      "pd": "5",
+      "pip": true,
+      "pipMin": "15",
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": true,
+      "notes": "MD floor on BI/PD"
+    },
+    "NM": {
+      "name": "New Mexico",
+      "bi": "25/50",
+      "pd": "10",
+      "pip": false,
+      "pipMin": null,
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": false,
+      "notes": ""
+    },
+    "NY": {
+      "name": "New York",
+      "bi": "25/50",
+      "pd": "10",
+      "pip": true,
+      "pipMin": "50",
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": false,
+      "notes": ""
+    },
+    "NC": {
+      "name": "North Carolina",
+      "bi": "30/60",
+      "pd": "25",
+      "pip": false,
+      "pipMin": null,
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": false,
+      "notes": ""
+    },
+    "ND": {
+      "name": "North Dakota",
+      "bi": "25/50",
+      "pd": "25",
+      "pip": true,
+      "pipMin": "30",
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": false,
+      "notes": "Unauth: extend minimums"
+    },
+    "OH": {
+      "name": "Ohio",
+      "bi": "25/50",
+      "pd": "25",
+      "pip": false,
+      "pipMin": null,
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": false,
+      "notes": ""
+    },
+    "OK": {
+      "name": "Oklahoma",
+      "bi": "25/50",
+      "pd": "25",
+      "pip": false,
+      "pipMin": null,
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": false,
+      "notes": ""
+    },
+    "OR": {
+      "name": "Oregon",
+      "bi": "25/50",
+      "pd": "20",
+      "pip": true,
+      "pipMin": "15",
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": false,
+      "notes": "Unauth: extend minimums"
+    },
+    "PA": {
+      "name": "Pennsylvania",
+      "bi": "15/30",
+      "pd": "5",
+      "pip": true,
+      "pipMin": "5",
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": true,
+      "notes": "Unauth: extend minimums; MD floor on BI/PD"
+    },
+    "RI": {
+      "name": "Rhode Island",
+      "bi": "25/50",
+      "pd": "25",
+      "pip": false,
+      "pipMin": null,
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": false,
+      "notes": ""
+    },
+    "SC": {
+      "name": "South Carolina",
+      "bi": "25/50",
+      "pd": "25",
+      "pip": false,
+      "pipMin": null,
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": false,
+      "notes": ""
+    },
+    "SD": {
+      "name": "South Dakota",
+      "bi": "25/50",
+      "pd": "25",
+      "pip": false,
+      "pipMin": null,
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": false,
+      "notes": ""
+    },
+    "TN": {
+      "name": "Tennessee",
+      "bi": "25/50",
+      "pd": "15",
+      "pip": false,
+      "pipMin": null,
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": false,
+      "notes": ""
+    },
+    "TX": {
+      "name": "Texas",
+      "bi": "30/60",
+      "pd": "25",
+      "pip": false,
+      "pipMin": null,
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": false,
+      "notes": ""
+    },
+    "UT": {
+      "name": "Utah",
+      "bi": "25/65",
+      "pd": "15",
+      "pip": true,
+      "pipMin": "3",
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": false,
+      "notes": "Unauth: extend minimums"
+    },
+    "VT": {
+      "name": "Vermont",
+      "bi": "25/50",
+      "pd": "10",
+      "pip": false,
+      "pipMin": null,
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": false,
+      "notes": ""
+    },
+    "VA": {
+      "name": "Virginia",
+      "bi": "50/100",
+      "pd": "25",
+      "pip": false,
+      "pipMin": null,
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": false,
+      "notes": "Limits updated Jan 1 2025 — 50/100/25. Unauth: deny"
+    },
+    "WA": {
+      "name": "Washington",
+      "bi": "25/50",
+      "pd": "10",
+      "pip": true,
+      "pipMin": "10",
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": false,
+      "notes": ""
+    },
+    "WV": {
+      "name": "West Virginia",
+      "bi": "25/50",
+      "pd": "25",
+      "pip": false,
+      "pipMin": null,
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": false,
+      "notes": ""
+    },
+    "WI": {
+      "name": "Wisconsin",
+      "bi": "25/50",
+      "pd": "10",
+      "pip": false,
+      "pipMin": null,
+      "um": true,
+      "umNotes": "Required",
+      "mdFloor": false,
+      "notes": ""
+    },
+    "WY": {
+      "name": "Wyoming",
+      "bi": "25/50",
+      "pd": "20",
+      "pip": false,
+      "pipMin": null,
+      "um": false,
+      "umNotes": "Optional",
+      "mdFloor": false,
+      "notes": ""
+    }
+  },
+  "totalLoss": {
+    "AL": {
+      "name": "Alabama",
+      "tax": true,
+      "taxRate": "2%",
+      "title": true,
+      "titleAmt": "$18",
+      "reg": false,
+      "regAmt": "—",
+      "notes": "Tax on ACV; title required"
+    },
+    "AK": {
+      "name": "Alaska",
+      "tax": false,
+      "taxRate": "—",
+      "title": true,
+      "titleAmt": "$15",
+      "reg": false,
+      "regAmt": "—",
+      "notes": "No state sales tax"
+    },
+    "AZ": {
+      "name": "Arizona",
+      "tax": true,
+      "taxRate": "5.6%",
+      "title": true,
+      "titleAmt": "$4",
+      "reg": false,
+      "regAmt": "—",
+      "notes": "Tax on ACV settlement"
+    },
+    "AR": {
+      "name": "Arkansas",
+      "tax": true,
+      "taxRate": "6.5%",
+      "title": true,
+      "titleAmt": "$8",
+      "reg": false,
+      "regAmt": "—",
+      "notes": ""
+    },
+    "CA": {
+      "name": "California",
+      "tax": true,
+      "taxRate": "7.25%+",
+      "title": true,
+      "titleAmt": "$21",
+      "reg": true,
+      "regAmt": "Prorated",
+      "notes": "Reg prorated; local tax may vary"
+    },
+    "CO": {
+      "name": "Colorado",
+      "tax": true,
+      "taxRate": "2.9%",
+      "title": true,
+      "titleAmt": "$7.20",
+      "reg": false,
+      "regAmt": "—",
+      "notes": ""
+    },
+    "CT": {
+      "name": "Connecticut",
+      "tax": true,
+      "taxRate": "6.35%",
+      "title": true,
+      "titleAmt": "$25",
+      "reg": false,
+      "regAmt": "—",
+      "notes": ""
+    },
+    "DE": {
+      "name": "Delaware",
+      "tax": true,
+      "taxRate": "4.25%",
+      "title": true,
+      "titleAmt": "$35",
+      "reg": false,
+      "regAmt": "—",
+      "notes": ""
+    },
+    "DC": {
+      "name": "D.C.",
+      "tax": true,
+      "taxRate": "6%",
+      "title": true,
+      "titleAmt": "$26",
+      "reg": false,
+      "regAmt": "—",
+      "notes": ""
+    },
+    "FL": {
+      "name": "Florida",
+      "tax": true,
+      "taxRate": "6%+",
+      "title": true,
+      "titleAmt": "$75.25",
+      "reg": false,
+      "regAmt": "—",
+      "notes": "Local surtax may apply; title fee varies by county"
+    },
+    "GA": {
+      "name": "Georgia",
+      "tax": true,
+      "taxRate": "6.6% TAVT",
+      "title": true,
+      "titleAmt": "$18",
+      "reg": false,
+      "regAmt": "—",
+      "notes": "TAVT is one-time title tax; not sales tax"
+    },
+    "HI": {
+      "name": "Hawaii",
+      "tax": true,
+      "taxRate": "4%",
+      "title": true,
+      "titleAmt": "$5",
+      "reg": false,
+      "regAmt": "—",
+      "notes": ""
+    },
+    "ID": {
+      "name": "Idaho",
+      "tax": true,
+      "taxRate": "6%",
+      "title": true,
+      "titleAmt": "$14",
+      "reg": false,
+      "regAmt": "—",
+      "notes": ""
+    },
+    "IL": {
+      "name": "Illinois",
+      "tax": true,
+      "taxRate": "6.25%",
+      "title": true,
+      "titleAmt": "$150",
+      "reg": false,
+      "regAmt": "—",
+      "notes": "Title fee is high in IL"
+    },
+    "IN": {
+      "name": "Indiana",
+      "tax": true,
+      "taxRate": "7%",
+      "title": true,
+      "titleAmt": "$15",
+      "reg": false,
+      "regAmt": "—",
+      "notes": ""
+    },
+    "IA": {
+      "name": "Iowa",
+      "tax": true,
+      "taxRate": "5%",
+      "title": true,
+      "titleAmt": "$25",
+      "reg": false,
+      "regAmt": "—",
+      "notes": ""
+    },
+    "KS": {
+      "name": "Kansas",
+      "tax": true,
+      "taxRate": "6.5%",
+      "title": true,
+      "titleAmt": "$10",
+      "reg": false,
+      "regAmt": "—",
+      "notes": ""
+    },
+    "KY": {
+      "name": "Kentucky",
+      "tax": true,
+      "taxRate": "6%",
+      "title": true,
+      "titleAmt": "$9",
+      "reg": false,
+      "regAmt": "—",
+      "notes": ""
+    },
+    "LA": {
+      "name": "Louisiana",
+      "tax": true,
+      "taxRate": "4.45%",
+      "title": true,
+      "titleAmt": "$68.50",
+      "reg": false,
+      "regAmt": "—",
+      "notes": ""
+    },
+    "ME": {
+      "name": "Maine",
+      "tax": true,
+      "taxRate": "5.5%",
+      "title": true,
+      "titleAmt": "$33",
+      "reg": false,
+      "regAmt": "—",
+      "notes": ""
+    },
+    "MD": {
+      "name": "Maryland",
+      "tax": true,
+      "taxRate": "6%",
+      "title": true,
+      "titleAmt": "$100",
+      "reg": true,
+      "regAmt": "Prorated",
+      "notes": "HOME STATE — title + reg both reimbursable"
+    },
+    "MA": {
+      "name": "Massachusetts",
+      "tax": true,
+      "taxRate": "6.25%",
+      "title": true,
+      "titleAmt": "$75",
+      "reg": false,
+      "regAmt": "—",
+      "notes": ""
+    },
+    "MI": {
+      "name": "Michigan",
+      "tax": true,
+      "taxRate": "6%",
+      "title": true,
+      "titleAmt": "$15",
+      "reg": false,
+      "regAmt": "—",
+      "notes": ""
+    },
+    "MN": {
+      "name": "Minnesota",
+      "tax": true,
+      "taxRate": "6.5%",
+      "title": true,
+      "titleAmt": "$8.25",
+      "reg": false,
+      "regAmt": "—",
+      "notes": ""
+    },
+    "MS": {
+      "name": "Mississippi",
+      "tax": true,
+      "taxRate": "5%",
+      "title": true,
+      "titleAmt": "$9",
+      "reg": false,
+      "regAmt": "—",
+      "notes": ""
+    },
+    "MO": {
+      "name": "Missouri",
+      "tax": true,
+      "taxRate": "4.225%",
+      "title": true,
+      "titleAmt": "$8.50",
+      "reg": false,
+      "regAmt": "—",
+      "notes": ""
+    },
+    "MT": {
+      "name": "Montana",
+      "tax": false,
+      "taxRate": "—",
+      "title": true,
+      "titleAmt": "$12",
+      "reg": false,
+      "regAmt": "—",
+      "notes": "No sales tax"
+    },
+    "NE": {
+      "name": "Nebraska",
+      "tax": true,
+      "taxRate": "5.5%",
+      "title": true,
+      "titleAmt": "$10",
+      "reg": false,
+      "regAmt": "—",
+      "notes": ""
+    },
+    "NV": {
+      "name": "Nevada",
+      "tax": true,
+      "taxRate": "6.85%",
+      "title": true,
+      "titleAmt": "$28.25",
+      "reg": false,
+      "regAmt": "—",
+      "notes": ""
+    },
+    "NH": {
+      "name": "New Hampshire",
+      "tax": false,
+      "taxRate": "—",
+      "title": true,
+      "titleAmt": "$25",
+      "reg": false,
+      "regAmt": "—",
+      "notes": "No sales tax"
+    },
+    "NJ": {
+      "name": "New Jersey",
+      "tax": true,
+      "taxRate": "6.625%",
+      "title": true,
+      "titleAmt": "$60",
+      "reg": false,
+      "regAmt": "—",
+      "notes": ""
+    },
+    "NM": {
+      "name": "New Mexico",
+      "tax": true,
+      "taxRate": "4%",
+      "title": true,
+      "titleAmt": "$5",
+      "reg": false,
+      "regAmt": "—",
+      "notes": ""
+    },
+    "NY": {
+      "name": "New York",
+      "tax": true,
+      "taxRate": "4%+",
+      "title": true,
+      "titleAmt": "$50",
+      "reg": false,
+      "regAmt": "—",
+      "notes": "Local tax adds 4–5%"
+    },
+    "NC": {
+      "name": "North Carolina",
+      "tax": true,
+      "taxRate": "3%",
+      "title": true,
+      "titleAmt": "$56",
+      "reg": false,
+      "regAmt": "—",
+      "notes": ""
+    },
+    "ND": {
+      "name": "North Dakota",
+      "tax": true,
+      "taxRate": "5%",
+      "title": true,
+      "titleAmt": "$5",
+      "reg": false,
+      "regAmt": "—",
+      "notes": ""
+    },
+    "OH": {
+      "name": "Ohio",
+      "tax": true,
+      "taxRate": "5.75%",
+      "title": true,
+      "titleAmt": "$15",
+      "reg": false,
+      "regAmt": "—",
+      "notes": ""
+    },
+    "OK": {
+      "name": "Oklahoma",
+      "tax": true,
+      "taxRate": "3.25%",
+      "title": true,
+      "titleAmt": "$11",
+      "reg": false,
+      "regAmt": "—",
+      "notes": ""
+    },
+    "OR": {
+      "name": "Oregon",
+      "tax": false,
+      "taxRate": "—",
+      "title": true,
+      "titleAmt": "$77",
+      "reg": false,
+      "regAmt": "—",
+      "notes": "No sales tax; title fee higher"
+    },
+    "PA": {
+      "name": "Pennsylvania",
+      "tax": true,
+      "taxRate": "6%",
+      "title": true,
+      "titleAmt": "$55",
+      "reg": false,
+      "regAmt": "—",
+      "notes": ""
+    },
+    "RI": {
+      "name": "Rhode Island",
+      "tax": true,
+      "taxRate": "7%",
+      "title": true,
+      "titleAmt": "$52.50",
+      "reg": false,
+      "regAmt": "—",
+      "notes": ""
+    },
+    "SC": {
+      "name": "South Carolina",
+      "tax": true,
+      "taxRate": "5% (max $500)",
+      "title": true,
+      "titleAmt": "$15",
+      "reg": false,
+      "regAmt": "—",
+      "notes": "Tax capped at $500"
+    },
+    "SD": {
+      "name": "South Dakota",
+      "tax": true,
+      "taxRate": "4%",
+      "title": true,
+      "titleAmt": "$10",
+      "reg": false,
+      "regAmt": "—",
+      "notes": ""
+    },
+    "TN": {
+      "name": "Tennessee",
+      "tax": true,
+      "taxRate": "7%",
+      "title": true,
+      "titleAmt": "$11",
+      "reg": false,
+      "regAmt": "—",
+      "notes": ""
+    },
+    "TX": {
+      "name": "Texas",
+      "tax": true,
+      "taxRate": "6.25%",
+      "title": true,
+      "titleAmt": "$28 + $2.50",
+      "reg": false,
+      "regAmt": "—",
+      "notes": "Standard + processing fee"
+    },
+    "UT": {
+      "name": "Utah",
+      "tax": true,
+      "taxRate": "6.85%",
+      "title": true,
+      "titleAmt": "$6",
+      "reg": false,
+      "regAmt": "—",
+      "notes": ""
+    },
+    "VT": {
+      "name": "Vermont",
+      "tax": true,
+      "taxRate": "6%",
+      "title": true,
+      "titleAmt": "$35",
+      "reg": false,
+      "regAmt": "—",
+      "notes": ""
+    },
+    "VA": {
+      "name": "Virginia",
+      "tax": true,
+      "taxRate": "4.15% Reg Tax",
+      "title": true,
+      "titleAmt": "$15",
+      "reg": false,
+      "regAmt": "—",
+      "notes": "Vehicle sales and use tax"
+    },
+    "WA": {
+      "name": "Washington",
+      "tax": true,
+      "taxRate": "6.5%",
+      "title": true,
+      "titleAmt": "$15",
+      "reg": false,
+      "regAmt": "—",
+      "notes": ""
+    },
+    "WV": {
+      "name": "West Virginia",
+      "tax": true,
+      "taxRate": "6%",
+      "title": true,
+      "titleAmt": "$10",
+      "reg": false,
+      "regAmt": "—",
+      "notes": ""
+    },
+    "WI": {
+      "name": "Wisconsin",
+      "tax": true,
+      "taxRate": "5%",
+      "title": true,
+      "titleAmt": "$69.50",
+      "reg": false,
+      "regAmt": "—",
+      "notes": ""
+    },
+    "WY": {
+      "name": "Wyoming",
+      "tax": true,
+      "taxRate": "4%",
+      "title": true,
+      "titleAmt": "$15",
+      "reg": false,
+      "regAmt": "—",
+      "notes": ""
+    }
+  },
+  "extend": [
+    "FL",
+    "MA",
+    "PA",
+    "DE",
+    "DC",
+    "HI",
+    "KS",
+    "KY",
+    "MI",
+    "MN",
+    "NJ",
+    "NY",
+    "ND",
+    "OR",
+    "UT"
+  ],
+  "deny": ["MD", "GA", "VA", "IL"],
+  "operating": ["MD", "VA", "PA", "FL", "IL", "GA", "MA", "TX"],
+  "denial": "Whip denies UAD coverage entirely in these states — do NOT extend minimums. Deny coverage and handle only after: (1) written carrier denial received, OR (2) suit is filed. Use Doc Generator → UAD Denial for the denial letter.",
+  "totalLossNotice": "Tax, title, and registration fees are reimbursable on top of ACV. Rates shown are state-level; local taxes may vary. Always verify with the current tax rate for the county of registration.",
+  "mailNotice": "First Party mail routes to the assigned handler or D'emily (FP Team Lead) if unassigned. LORs route round-robin to Jayla → Carlito (max 3/day). Injury demands route to Jayla. PD demands route to Giovanni. Legal mail (complaints, summons, subpoenas, warrants, police inquiries, government requests) escalates directly to Jasmine. All other mail routes to the 1st party team: Natashia, Annie, Josie, and Tasha.",
+  "steps": [
+    {
+      "n": "1",
+      "title": "Determine Authorization Status",
+      "body": "Review rental agreement, dispatch records, and telematics. Was the driver authorized at time of loss?"
+    },
+    {
+      "n": "2",
+      "title": "Check State Rule",
+      "body": "Use the table above. Does the state require extending minimums, or permit denial?"
+    },
+    {
+      "n": "3",
+      "title": "Note the File",
+      "body": "Document: driver name, authorization status, how determined, state rule applied, coverage decision. This is the audit trail."
+    },
+    {
+      "n": "4",
+      "title": "Generate Denial or Extend",
+      "body": "If denial: use Doc Generator → UAD Denial. If extending minimums: apply state limits and process accordingly."
+    }
+  ],
+  "mailCards": [
+    {
+      "title": "First Party Mail",
+      "items": [
+        "Routes to assigned handler",
+        "If unassigned → D'emily (FP Team Lead)",
+        "Include: photos, police report, TNC confirmation"
+      ]
+    },
+    {
+      "title": "LOR / Attorney Mail",
+      "items": [
+        "Round-robin: Jayla → Carlito",
+        "Max 3 LORs per handler per day",
+        "Log receipt date in claim notes"
+      ]
+    },
+    {
+      "title": "Injury Demands",
+      "items": [
+        "Route to Jayla",
+        "Confirm coverage period and TNC status",
+        "Open BI reserve immediately"
+      ]
+    },
+    {
+      "title": "PD Demands",
+      "items": [
+        "Route to Giovanni (Carlito)",
+        "Confirm liability before responding",
+        "Request repair estimate if not attached"
+      ]
+    },
+    {
+      "title": "Legal Mail",
+      "items": [
+        "Complaints, summons, subpoenas, warrants",
+        "Police inquiries, government requests",
+        "Escalate directly to Jasmine — same day"
+      ]
+    },
+    {
+      "title": "General / Unclassified",
+      "items": [
+        "Routes to 1st party team: Natashia, Annie, Josie, Tasha",
+        "Triage within 24 hours",
+        "Log in #claims-mail channel"
+      ]
+    }
+  ]
+}

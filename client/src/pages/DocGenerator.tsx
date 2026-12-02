@@ -10,6 +10,7 @@ import { buildUadDenialText, emptyUadDenialFields, restoreUadDenialFields, UAD_D
 import React, { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { useLocation, useSearch } from "wouter";
 import WhipLayout from "@/components/WhipLayout";
+import DocumentWorkspaceNavigation from "@/components/DocumentWorkspaceNavigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -9148,6 +9149,7 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
           )}
 
           <nav className="p-2 space-y-3 flex-1">
+            <div className="rounded-lg border border-border bg-card p-2 text-card-foreground"><DocumentWorkspaceNavigation /></div>
             {NAV_GROUPS.map((group) => (
               <div key={group.label}>
                 <p className="text-[10px] font-bold uppercase tracking-wider text-foreground/40 px-2 mb-1">
@@ -9196,6 +9198,7 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
           <div className="md:hidden shrink-0 border-b border-border bg-muted/20 px-4 py-3 space-y-2">
             <Label htmlFor="docgen-mobile-form" className="text-xs font-semibold">Document Generator — Select Form</Label>
             <select id="docgen-mobile-form" className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm" value={activeTab} onChange={(event) => setActiveTab(event.target.value as DocGenTab)}>{NAV_GROUPS.map((group) => <optgroup key={group.label} label={group.label}>{group.items.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</optgroup>)}</select>
+            <details className="rounded-lg border border-border bg-card p-2 text-card-foreground"><summary className="cursor-pointer text-xs font-medium focus-visible:ring-2 focus-visible:ring-ring">Policy documents & certificates of insurance</summary><div className="pt-3"><DocumentWorkspaceNavigation /></div></details>
             <div className="flex flex-wrap gap-2"><Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => setShowMyDocs(!showMyDocs)}>My Documents</Button><Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => setShowSharedTemplates(!showSharedTemplates)}>Shared with Me</Button></div>
           </div>
           {/* Header bar */}

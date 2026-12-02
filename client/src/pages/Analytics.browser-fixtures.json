@@ -1,0 +1,281 @@
+{
+  "usage": "Logical tRPC query results for all-API-mocked browser validation. Wrap each value in the existing test harness's tRPC/SuperJSON response envelope. These are synthetic minimal rendered-field fixtures, never live API/DB calls. Additional WhipLayout and auth queries must also remain mocked by the parent harness.",
+  "access": {
+    "useAuth": { "user": { "role": "admin" }, "loading": false },
+    "useImpersonation": { "isImpersonating": false, "impersonating": null },
+    "blockedCases": [
+      "native role=user",
+      "signed out",
+      "auth loading",
+      "admin with active handler preview"
+    ]
+  },
+  "queryInputs": {
+    "calls.fullAnalytics": null,
+    "intake.analytics": null,
+    "callers.repeats": null,
+    "classify.status": null,
+    "calls.callerHistory": { "phone": "+15550101234" }
+  },
+  "queryResults": {
+    "calls.fullAnalytics": {
+      "totals": [
+        { "status": "answered", "count": 10 },
+        { "status": "missed", "count": 3 },
+        { "status": "voicemail", "count": 2 },
+        { "status": "transferred", "count": 5 }
+      ],
+      "byDay": [
+        {
+          "day": "2026-04-02",
+          "total": 10,
+          "answered": 4,
+          "missed": 2,
+          "voicemail": 1
+        },
+        {
+          "day": "2026-11-30",
+          "total": 8,
+          "answered": 6,
+          "missed": 1,
+          "voicemail": 1
+        }
+      ],
+      "byAgent": [
+        {
+          "agentName": "Morgan",
+          "total": 10,
+          "answered": 4,
+          "missed": 2,
+          "voicemail": 1,
+          "avgDurationSeconds": 0
+        },
+        {
+          "agentName": "Alex",
+          "total": 8,
+          "answered": 6,
+          "missed": 1,
+          "voicemail": 1,
+          "avgDurationSeconds": 61
+        }
+      ],
+      "byCallerType": [
+        {
+          "callerType": "carrier",
+          "total": 10,
+          "answered": 4,
+          "missed": 2,
+          "voicemail": 1
+        },
+        {
+          "callerType": "member",
+          "total": 8,
+          "answered": 6,
+          "missed": 1,
+          "voicemail": 1
+        },
+        {
+          "callerType": null,
+          "total": 1,
+          "answered": 0,
+          "missed": 0,
+          "voicemail": 0
+        },
+        {
+          "callerType": "unknown",
+          "total": 1,
+          "answered": 0,
+          "missed": 0,
+          "voicemail": 0
+        }
+      ],
+      "byMonth": [
+        {
+          "week": "2026-04-02",
+          "total": 10,
+          "answered": 4,
+          "missed": 2,
+          "voicemail": 1,
+          "repeatCallers": 4
+        },
+        {
+          "week": "2026-11-30",
+          "total": 8,
+          "answered": 6,
+          "missed": 1,
+          "voicemail": 1,
+          "repeatCallers": 4
+        }
+      ],
+      "callbackPatterns": [
+        {
+          "callerPhone": "+15550101234",
+          "totalCalls": 6,
+          "answeredCalls": 4,
+          "missedCalls": 1,
+          "voicemailCalls": 1,
+          "lastCallAt": "2026-11-30T15:00:00Z"
+        }
+      ],
+      "byDirection": [],
+      "topRepeatCallers": [],
+      "avgDurations": []
+    },
+    "intake.analytics": {
+      "byCallerType": [
+        { "callerType": "carrier", "count": 12 },
+        { "callerType": "member", "count": 9 },
+        { "callerType": null, "count": 1 },
+        { "callerType": "unknown", "count": 2 }
+      ],
+      "byStatus": [
+        { "status": "open", "count": 12 },
+        { "status": "closed", "count": 12 }
+      ],
+      "byDay": [],
+      "repeatCallers": [],
+      "byHandler": [],
+      "byPriority": [],
+      "byCallbackDisposition": []
+    },
+    "callers.repeats": [
+      {
+        "phone": "+15550101234",
+        "name": "Sample caller",
+        "org": "Carrier Co",
+        "callerType": "carrier",
+        "totalCalls": 6,
+        "lastCallAt": "2026-11-30T15:00:00Z",
+        "intake": {
+          "callerName": "Sample caller",
+          "callerOrg": "Carrier Co",
+          "whipClaimNumber": "WH-100",
+          "callerType": "carrier"
+        }
+      },
+      {
+        "phone": "+15550109999",
+        "name": "Member caller",
+        "org": null,
+        "callerType": "member",
+        "totalCalls": 4,
+        "lastCallAt": "2026-11-29T15:00:00Z",
+        "intake": null
+      }
+    ],
+    "classify.status": { "total": 8, "withRecording": 3 },
+    "calls.callerHistory": {
+      "profile": {
+        "name": "Sample caller",
+        "callerType": "carrier",
+        "org": "Carrier Co"
+      },
+      "calls": [
+        {
+          "id": 31,
+          "startedAt": "2026-11-30T15:00:00Z",
+          "status": "answered",
+          "agentName": "Morgan",
+          "durationSeconds": 0,
+          "voicemailUrl": null
+        }
+      ],
+      "intakeRecords": [
+        {
+          "id": 12,
+          "createdAt": "2026-11-30T15:01:00Z",
+          "callerName": "Sample caller",
+          "callerOrg": "Carrier Co",
+          "callerType": "carrier",
+          "source": "manual",
+          "status": "closed",
+          "handlerName": "Morgan",
+          "whipClaimNumber": "WH-100",
+          "message": "Waiting for a follow-up transfer",
+          "notes": "Existing intake notes",
+          "rawTranscript": "Existing full transcript",
+          "aircallRecordingUrl": "https://example.test/recording"
+        }
+      ]
+    }
+  },
+  "expectedSummary": {
+    "all": {
+      "totalCalls": "20",
+      "answered": "10",
+      "missed": "3",
+      "voicemail": "2",
+      "answerRate": "50%"
+    },
+    "2026-04": {
+      "totalCalls": "10",
+      "answered": "4",
+      "missed": "2",
+      "voicemail": "1",
+      "answerRate": "40%"
+    },
+    "2026-11": {
+      "totalCalls": "8",
+      "answered": "6",
+      "missed": "1",
+      "voicemail": "1",
+      "answerRate": "75%"
+    }
+  },
+  "interactionLabels": {
+    "heading": "Intake Analytics",
+    "backLink": "Claims Desk",
+    "filters": [
+      "Call chart period",
+      "Caller-type rows",
+      "Agent rows",
+      "Find a repeat caller"
+    ],
+    "periodValues": ["all", "2026-11", "2026-04"],
+    "callerTypeValues": [
+      "all",
+      "carrier",
+      "member",
+      "missing-caller-type",
+      "unknown"
+    ],
+    "agentValues": ["all", "Morgan", "Alex"],
+    "refresh": "Refresh data",
+    "reset": "Reset filters",
+    "dailyDetails": "View daily values and answer rates",
+    "trendDetails": "View outcome-trend values",
+    "definitions": "Metric definitions and reporting limits",
+    "profileHistoryAriaLabel": "View history for +15550101234",
+    "phonePatternHistoryAriaLabel": "View phone pattern history for +15550101234",
+    "historyTitle": "Caller history",
+    "historyCloseAriaLabel": "Close caller history",
+    "intakeNotes": "View intake notes",
+    "transcript": "View full transcript",
+    "recording": "Listen to recording",
+    "retryLabels": [
+      "Retry call analytics",
+      "Retry intake analytics",
+      "Retry call-type breakdown",
+      "Retry daily call volume",
+      "Retry call outcome trend",
+      "Retry repeat caller profiles",
+      "Retry repeated phone patterns",
+      "Retry agent breakdown",
+      "Retry classification status",
+      "Retry caller history"
+    ]
+  },
+  "validation": [
+    "At widths 320 and 390, verify one WhipLayout and one page h1, no page-level horizontal overflow; tables scroll within their focusable regions.",
+    "Select April 2026: summary becomes 10 calls / 40%; charts have one date; intake, caller-type and agent breakdowns remain explicitly all-history.",
+    "Select carrier and Alex, search WH-100: visible rows narrow, summary denominator stays unchanged. Phone-pattern search is phone-only and becomes empty for WH-100.",
+    "Select missing-caller-type then unknown: distinct SQL-null and literal-unknown rows, no duplicate option or row keys.",
+    "Reset filters restores all defaults; Refresh data preserves current filters and makes only read requests.",
+    "Open a history button using keyboard: dialog has a title and scope description, 1 returned call and 2 timeline events. Close button and Escape dismiss; focus returns to opener.",
+    "Mock query failure with cached data: affected section displays unavailable/retry, not empty success or zero. Other sections remain usable.",
+    "Set fullAnalytics=null: call reporting unavailable. Set valid empty arrays: true zero summary with answer rate em dash.",
+    "Enter active handler preview after opening a dialog: report and dialog unmount; no analytics requests or cached caller data appear.",
+    "Inspect light, dark and high-contrast themes; charts use semantic CSS variables and have exact table alternatives. Do not click recording or claim external links against live services.",
+    "No Start Classification button or mutation hook exists. No live DB, call, account, policy, source or mail writes are permitted."
+  ]
+}

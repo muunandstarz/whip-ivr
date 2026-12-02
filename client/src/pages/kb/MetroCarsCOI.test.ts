@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { claimsDeskGroups } from "@shared/claimsDeskNavigation";
+import { claimsDeskGroups, referenceResources } from "@shared/claimsDeskNavigation";
 const read = (file: string) => readFileSync(file, "utf8");
 const page = read("client/src/pages/kb/MetroCarsCOI.tsx");
 const original = read("client/src/pages/kb/LegacyMetroCarsCOI.tsx");
@@ -8,6 +8,7 @@ const general = read("client/src/pages/kb/AcordCOI.tsx");
 const navigation = read("client/src/components/CertificateNavigation.tsx");
 const layout = read("client/src/components/WhipLayout.tsx");
 const sidebar = read("client/src/components/ClaimsDeskSidebar.tsx");
+const documentNavigation = read("client/src/components/DocumentWorkspaceNavigation.tsx");
 const hub = read("client/src/pages/ReferenceHub.tsx");
 const routes = read("client/src/App.tsx");
 const docgen = read("client/src/pages/DocGenerator.tsx");
@@ -39,19 +40,35 @@ describe("distinct grouped Klutch, MetroCars ACORD and Native certificates", () 
     expect(original).toContain("access.viewerId === user?.id");
     expect(original).toContain("if (!hasNativeAccess)");
   });
-  it("keeps the same three correctly highlighted destinations grouped in Reference Hub and each workspace, not the sidebar", () => {
+  it("keeps the same three correctly highlighted destinations grouped under Document Generator and in each workspace, not Reference Hub or top-level sidebar entries", () => {
     expect(routes).toContain('path="/reference-hub" component={ResourceIndex}');
-    for (const source of [hub, page, original, general]) expect(source).toContain("<CertificateNavigation />");
-    expect(hub).toContain('id="reference-hub-certificates"');
+    for (const source of [page, original, general]) expect(source).toContain("<CertificateNavigation />");
+    expect(hub).not.toContain("<CertificateNavigation");
+    expect(hub).not.toContain('id="reference-hub-certificates"');
+    expect(hub).toContain('aria-label="Document workspace location"');
+    expect(hub).toContain('href="/doc-generator"');
+    expect(docgen.match(/<DocumentWorkspaceNavigation \/>/g)).toHaveLength(2);
+    expect(documentNavigation).toContain('<CertificateNavigation sidebar={sidebar} stacked onNavigate={onNavigate} />');
+    expect(sidebar).toContain('item.icon === "document" && documentsOpen');
+    expect(sidebar).toContain('<DocumentWorkspaceNavigation sidebar onNavigate={onNavigate} />');
     for (const source of [layout, sidebar]) expect(source).not.toContain("<CertificateNavigation");
     for (const [admin, isImpersonating] of [[true, false], [true, true], [false, false]]) {
       const paths = claimsDeskGroups(admin, isImpersonating).flatMap(group => group.items).map(item => item.href);
       expect(paths).toContain("/reference-hub");
+      expect(paths).toContain("/doc-generator");
+      const resources = referenceResources({ authenticated: true, admin, isImpersonating }).map(item => item.href);
       for (const path of ["/kb/acord-coi", "/kb/metrocars-coi", "/kb/metrocars-coi-original"]) {
         expect(paths).not.toContain(path);
+        expect(resources).not.toContain(path);
         expect(navigation).toContain(`href: "${path}"`);
       }
     }
+    expect(navigation).toContain('{ href: "/kb/acord-coi", label: "Klutch COIs", audience: "Management/Admin Only", access: "claims", note: null }');
+    expect(navigation).toContain('{ href: "/kb/metrocars-coi", label: "MetroCars ACORD", audience: "Liability Team + Admin", access: "liability", note: null }');
+    expect(navigation).toContain('{ href: "/kb/metrocars-coi-original", label: "Native MetroCars COI", audience: "Liability Only", access: "native", note: "Use only as permitted." }');
+    expect(navigation).toContain("claims: viewer.authenticated");
+    expect(navigation).toContain("native: liability && viewer.nativeAllowed");
+    expect(navigation).toContain("matchesCertificateViewer(certificateAccess, { viewerId: user?.id, effectiveHandlerId, isImpersonating })");
     expect(navigation).toContain('const active = location === item.href');
     expect(navigation).toContain('disabled aria-disabled="true"');
     expect(navigation).toContain("certificateAccess?.viewerId === user?.id");

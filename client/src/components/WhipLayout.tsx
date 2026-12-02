@@ -234,7 +234,7 @@ export default function WhipLayout({
             <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3 pb-8">
           <ClaimsDeskSidebar
             admin={isAdmin}
             isImpersonating={isImpersonating}

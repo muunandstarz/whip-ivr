@@ -1,0 +1,40 @@
+// @vitest-environment happy-dom
+import React, { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
+const f = vi.hoisted(() => ({ user: { id: 123, role: "admin" } as any, preview: false }));
+vi.mock("@/_core/hooks/useAuth", () => ({ useAuth: () => ({ user: f.user }) }));
+vi.mock("@/contexts/ImpersonationContext", () => ({ useImpersonation: () => ({ isImpersonating: f.preview }) }));
+vi.mock("@/components/WhipLayout", () => ({ default: ({ children }: any) => React.createElement("main", null, children) }));
+vi.mock("wouter", () => ({ Link: ({ href, children, ...props }: any) => React.createElement("a", { href, ...props }, children) }));
+import ReferenceHub, { filterReferenceResources } from "./ReferenceHub";
+import { referenceResources } from "@shared/claimsDeskNavigation";
+let root: Root, node: HTMLDivElement;
+beforeEach(() => { f.user = { id: 123, role: "admin" }; f.preview = false; vi.stubGlobal("React", React); vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true); node = document.createElement("div"); document.body.append(node); root = createRoot(node); });
+afterEach(async () => { await act(async () => root.unmount()); node.remove(); vi.unstubAllGlobals(); });
+async function render() { await act(async () => root.render(React.createElement(ReferenceHub))); }
+async function click(text: string) { await act(async () => Array.from(node.querySelectorAll("button")).find(b => b.textContent === text)!.click()); }
+async function search(text: string) { await act(async () => { const input = node.querySelector("input")!; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, text); input.dispatchEvent(new Event("input", { bubbles: true })); }); }
+describe("Reference Hub practical discovery", () => {
+  it("matches multiple case-insensitive words across labels and descriptions", () => {
+    const resources = referenceResources({ authenticated: true, admin: true, isImpersonating: false });
+    expect(filterReferenceResources(resources, "50 STATE").map(r => r.href)).toEqual(["/kb/reference-hub"]);
+    expect(filterReferenceResources(resources, "workspace", "Workspaces")).toHaveLength(2);
+    expect(filterReferenceResources(resources, "not a match")).toEqual([]);
+  });
+  it("filters resources, announces counts and recovers from an empty result", async () => {
+    await render(); await click("Workspaces"); expect(node.textContent).toContain("2 of 8 resources");
+    expect(node.querySelector('a[href="/kb/glossary"]')).toBeNull(); await search("zzzzz");
+    expect(node.textContent).toContain("No reference resources match"); await click("Reset search and category");
+    expect(node.querySelector('a[href="/kb/glossary"]')).not.toBeNull(); expect(node.querySelector("input")?.value).toBe("");
+  });
+  it("removes Reports, standalone IVR and direct document links while pointing to Document Generator", async () => {
+    await render();
+    for (const href of ["/reports", "/ivr-setup", "/kb/klutch-policy-documents", "/kb/acord-coi", "/mailroom", "/mail-bot"]) expect(node.querySelector(`a[href="${href}"]`)).toBeNull();
+    expect(node.querySelector('a[href="/doc-generator"]')).not.toBeNull(); expect(node.textContent).toContain("Certificates of insurance are now grouped under Document Generator");
+  });
+  it("drops an admin category immediately on handler preview without hiding shared tools", async () => {
+    await render(); await click("Administration"); expect(node.querySelector('a[href="/analytics"]')).not.toBeNull();
+    f.preview = true; await render(); expect(node.querySelector('a[href="/analytics"]')).toBeNull(); expect(node.querySelector('a[href="/claims-workspace"]')).not.toBeNull(); expect(node.textContent).toContain("7 of 7 resources");
+  });
+});

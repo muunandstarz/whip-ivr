@@ -5,11 +5,13 @@ import { claimsDeskGroups, referenceResources } from "@shared/claimsDeskNavigati
 const source = readFileSync(new URL("./DocGenerator.tsx", import.meta.url), "utf8");
 const app = readFileSync(new URL("../App.tsx", import.meta.url), "utf8");
 const hub = readFileSync(new URL("./ReferenceHub.tsx", import.meta.url), "utf8");
+const documentNavigation = readFileSync(new URL("../components/DocumentWorkspaceNavigation.tsx", import.meta.url), "utf8");
+const sidebar = readFileSync(new URL("../components/ClaimsDeskSidebar.tsx", import.meta.url), "utf8");
 const approvedTemplate = readFileSync(new URL("../../public/klutch-policy-declarations.html", import.meta.url), "utf8");
 const coiSource = source.slice(source.indexOf('export function UnifiedCOITab'), source.indexOf('function KlutchDecPageTab'));
 
 describe("Klutch declarations navigation", () => {
-  it("keeps Klutch policy documents in Reference Hub and redirects legacy Document Generator links to the retained route", () => {
+  it("groups Klutch policy documents under Document Generator and redirects legacy links to the retained route", () => {
     expect(source).not.toContain('{ id: "dec-page-whip", label: "Klutch — Dec Page"');
     expect(source).not.toContain('{ id: "klutch-policy-declarations", label: "Klutch — Policy Declarations (Approved)"');
     expect(source).not.toContain('{ id: "klutch-policy-documents", label: "Klutch Policy Documents"');
@@ -21,12 +23,21 @@ describe("Klutch declarations navigation", () => {
     expect(app).toContain('<Route path="/reference-hub" component={ResourceIndex} />');
     expect(hub).toContain('referenceResources({');
     expect(hub).toContain('href={item.href}');
+    expect(hub).toContain('aria-label="Document workspace location"');
+    expect(hub).toContain('href="/doc-generator"');
+    expect(hub).not.toContain('href="/kb/klutch-policy-documents"');
+    expect(source.match(/<DocumentWorkspaceNavigation \/>/g)).toHaveLength(2);
+    expect(documentNavigation).toContain('aria-label="Policy documents and certificates"');
+    expect(documentNavigation).toContain('href="/kb/klutch-policy-documents"');
+    expect(documentNavigation).toContain('Klutch Policy Documents');
+    expect(sidebar).toContain('item.icon === "document" && documentsOpen');
+    expect(sidebar).toContain('<DocumentWorkspaceNavigation sidebar onNavigate={onNavigate} />');
     for (const [admin, isImpersonating] of [[true, false], [true, true], [false, false]]) {
-      expect(claimsDeskGroups(admin, isImpersonating).flatMap(group => group.items).map(item => item.href))
+      const paths = claimsDeskGroups(admin, isImpersonating).flatMap(group => group.items).map(item => item.href);
+      expect(paths).toContain("/doc-generator");
+      expect(paths).not.toContain("/kb/klutch-policy-documents");
+      expect(referenceResources({ authenticated: true, admin, isImpersonating }).map(item => item.href))
         .not.toContain("/kb/klutch-policy-documents");
-      expect(referenceResources({ authenticated: true, admin, isImpersonating })).toContainEqual(
-        expect.objectContaining({ href: "/kb/klutch-policy-documents", label: "Klutch Policy Documents", group: "Knowledge & policies" })
-      );
     }
   });
 

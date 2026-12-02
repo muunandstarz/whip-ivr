@@ -161,7 +161,7 @@ describe('Claims Desk home actual rendered integration', () => {
     const approvedUrl = 'https://claude.ai/artifact/D4cSrZQwaMKCtiooyq8EQg';
     expect(CLAIMS_QUALITY_URL).toBe(approvedUrl); expect(CLAIMS_REPORTS_URL).toBe(approvedUrl);
     const headerLinks = Array.from(container.querySelectorAll<HTMLAnchorElement>('.cd-pulse-actions a'));
-    expect(headerLinks.map(a => a.textContent?.replace(/\s+/g, ' ').trim())).toEqual(['Claims Pulse', 'Claims Quality', 'Reports']);
+    expect(headerLinks.map(a => a.textContent?.replace(/\s+/g, ' ').trim())).toEqual(['Claims Pulse', 'Claims Quality']);
     for (const link of headerLinks) {
       expect(link.href).toBe(approvedUrl);
       expect(link.target).toBe('_blank');

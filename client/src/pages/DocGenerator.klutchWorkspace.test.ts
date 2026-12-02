@@ -6,6 +6,8 @@ import { claimsDeskGroups, referenceResources } from "@shared/claimsDeskNavigati
 const docGenerator = fs.readFileSync(path.resolve(process.cwd(), "client/src/pages/DocGenerator.tsx"), "utf8");
 const app = fs.readFileSync(path.resolve(process.cwd(), "client/src/App.tsx"), "utf8");
 const hub = fs.readFileSync(path.resolve(process.cwd(), "client/src/pages/ReferenceHub.tsx"), "utf8");
+const documentNavigation = fs.readFileSync(path.resolve(process.cwd(), "client/src/components/DocumentWorkspaceNavigation.tsx"), "utf8");
+const sidebar = fs.readFileSync(path.resolve(process.cwd(), "client/src/components/ClaimsDeskSidebar.tsx"), "utf8");
 const knowledgeBasePage = fs.readFileSync(path.resolve(process.cwd(), "client/src/pages/kb/KlutchPolicyDocuments.tsx"), "utf8");
 const sourcePage = fs.readFileSync(path.resolve(process.cwd(), "client/public/klutch-policy-documents.html"), "utf8");
 const legacyWorkspace = fs.readFileSync(path.resolve(process.cwd(), "client/src/components/KlutchPolicyDocumentsWorkspace.tsx"), "utf8");
@@ -13,7 +15,7 @@ const api = fs.readFileSync(path.resolve(process.cwd(), "server/klutchPolicyApi.
 const contract = fs.readFileSync(path.resolve(process.cwd(), "shared/klutchPolicy.ts"), "utf8");
 
 describe("Klutch policy documents source integration", () => {
-  it("retains Klutch's dedicated route and original workspace under Reference Hub instead of a direct sidebar entry", () => {
+  it("retains Klutch's dedicated route and original workspace with discovery nested under Document Generator", () => {
     expect(docGenerator).not.toContain('{ id: "klutch-policy-documents", label: "Klutch Policy Documents"');
     expect(docGenerator).not.toContain('case "klutch-policy-documents": return <iframe');
     expect(docGenerator).toContain('navigate("/kb/klutch-policy-documents")');
@@ -25,12 +27,21 @@ describe("Klutch policy documents source integration", () => {
     expect(app).toContain('<Route path="/reference-hub" component={ResourceIndex} />');
     expect(hub).toContain('referenceResources({');
     expect(hub).toContain('href={item.href}');
+    expect(hub).toContain('aria-label="Document workspace location"');
+    expect(hub).toContain('href="/doc-generator"');
+    expect(hub).not.toContain('href="/kb/klutch-policy-documents"');
+    expect(docGenerator.match(/<DocumentWorkspaceNavigation \/>/g)).toHaveLength(2);
+    expect(documentNavigation).toContain('aria-label="Policy documents and certificates"');
+    expect(documentNavigation).toContain('href="/kb/klutch-policy-documents"');
+    expect(documentNavigation).toContain('Klutch Policy Documents');
+    expect(sidebar).toContain('item.icon === "document" && documentsOpen');
+    expect(sidebar).toContain('<DocumentWorkspaceNavigation sidebar onNavigate={onNavigate} />');
     for (const [admin, isImpersonating] of [[true, false], [true, true], [false, false]]) {
-      expect(claimsDeskGroups(admin, isImpersonating).flatMap(group => group.items).map(item => item.href))
+      const paths = claimsDeskGroups(admin, isImpersonating).flatMap(group => group.items).map(item => item.href);
+      expect(paths).toContain("/doc-generator");
+      expect(paths).not.toContain("/kb/klutch-policy-documents");
+      expect(referenceResources({ authenticated: true, admin, isImpersonating }).map(item => item.href))
         .not.toContain("/kb/klutch-policy-documents");
-      expect(referenceResources({ authenticated: true, admin, isImpersonating })).toContainEqual(
-        expect.objectContaining({ href: "/kb/klutch-policy-documents", label: "Klutch Policy Documents", group: "Knowledge & policies" })
-      );
     }
     expect(knowledgeBasePage).toContain('src="/klutch-policy-documents.html"');
     expect(knowledgeBasePage).toContain('title="Klutch Policy Documents"');

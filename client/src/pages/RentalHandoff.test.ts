@@ -33,8 +33,16 @@ const mocks = vi.hoisted(() => ({
   disconnectSender: vi.fn(),
   decodeVin: vi.fn(),
   uploadSupport: vi.fn(),
+  reminders: {
+    data: undefined,
+    isLoading: false,
+    error: null,
+    refetch: vi.fn(),
+  },
   navigate: vi.fn(),
   routeId: "",
+  theme: "light",
+  setTheme: vi.fn(),
 }));
 vi.mock("@/lib/trpc", () => ({
   trpc: {
@@ -49,7 +57,9 @@ vi.mock("@/lib/trpc", () => ({
                 ? mocks.list
                 : key === "get"
                   ? mocks.get
-                  : { data: [], isLoading: false, refetch: vi.fn() },
+                  : key === "reminders" || key === "reminderConfig"
+                    ? mocks.reminders
+                    : { data: [], isLoading: false, refetch: vi.fn() },
           useMutation: () => ({
             isPending: false,
             mutateAsync:
@@ -61,7 +71,17 @@ vi.mock("@/lib/trpc", () => ({
     ),
   },
 }));
+vi.mock("@/components/WhipLayout", () => ({
+  default: ({ children }: { children: React.ReactNode }) =>
+    React.createElement("div", { "data-testid": "whip-shell" }, children),
+}));
 vi.mock("wouter", () => ({
+  Link: ({
+    href,
+    children,
+    ...props
+  }: React.AnchorHTMLAttributes<HTMLAnchorElement>) =>
+    React.createElement("a", { href, ...props }, children),
   useLocation: () => ["/rental-handoff", mocks.navigate],
   useRoute: () => [
     !!mocks.routeId,
@@ -69,7 +89,7 @@ vi.mock("wouter", () => ({
   ],
 }));
 vi.mock("@/contexts/ThemeContext", () => ({
-  useTheme: () => ({ theme: "light", setTheme: vi.fn() }),
+  useTheme: () => ({ theme: mocks.theme, setTheme: mocks.setTheme }),
 }));
 import RentalHandoff from "./RentalHandoff";
 import {
@@ -145,6 +165,8 @@ beforeEach(() => {
   mocks.list.data = [];
   mocks.get.data = undefined;
   mocks.routeId = "";
+  mocks.theme = "light";
+  mocks.setTheme.mockReset();
   for (const fn of [
     mocks.save,
     mocks.create,
@@ -176,41 +198,71 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 describe("Standalone MetroCars rental interface", () => {
-  it.each(["admin", "claims", "shop"])("removes demo entry points and preserves real rental views for %s", async role => {
-    mocks.session.data = session(role);
-    await mount(React.createElement(RentalHandoff));
-    const navigation = [...container.querySelectorAll("nav[aria-label='Rental navigation'] button")].map(item => item.textContent);
-    expect(navigation).toEqual(role === "admin" ? ["Rentals", "Vehicles", "Documents", "Settings"] : ["Rentals", "Vehicles", "Documents"]);
-    expect(container.textContent).not.toMatch(/Demo rentals|Review demo rentals|Two fictional rentals|Avery Demo|Jordan Taylor/);
-    expect(container.querySelector("h1")?.textContent).toBe("Rentals");
-    await click(button("Documents"));
-    expect(container.querySelector("h1")?.textContent).toBe("Rental documents");
-    expect(container.textContent).toContain("No completed packets yet");
-    await click(button("Vehicles"));
-    expect(container.querySelector("h1")?.textContent).toBe("Rental vehicles");
-    await click(button("Rentals"));
-    expect(container.querySelector("h1")?.textContent).toBe("Rentals");
-    expect(container.querySelector(".r-dashboard-back")?.getAttribute("href")).toBe("/");
-    expect(mocks.create).not.toHaveBeenCalled();
-    expect(mocks.save).not.toHaveBeenCalled();
-    expect(mocks.complete).not.toHaveBeenCalled();
-  });
-  it.each(["admin", "claims", "shop"])("offers a same-tab dashboard return link for %s without changing authentication or records", async role => {
-    mocks.session.data = session(role);
-    await mount(React.createElement(RentalHandoff));
-    const link = container.querySelector<HTMLAnchorElement>(".r-topbar .r-dashboard-back")!;
-    expect(link.textContent).toBe("Back to IVR Dashboard");
-    expect(link.getAttribute("href")).toBe("/");
-    expect(link.getAttribute("target")).toBeNull();
-    expect(mocks.signIn).not.toHaveBeenCalled();
-    expect(mocks.save).not.toHaveBeenCalled();
-    expect(mocks.create).not.toHaveBeenCalled();
-    expect(mocks.complete).not.toHaveBeenCalled();
-  });
+  it.each(["admin", "claims", "shop"])(
+    "removes demo entry points and preserves real rental views for %s",
+    async role => {
+      mocks.session.data = session(role);
+      await mount(React.createElement(RentalHandoff));
+      const navigation = [
+        ...container.querySelectorAll(
+          "nav[aria-label='Rental navigation'] button"
+        ),
+      ].map(item => item.textContent);
+      expect(navigation).toEqual(
+        role === "admin"
+          ? ["Rentals", "Vehicles", "Documents", "Settings"]
+          : ["Rentals", "Vehicles", "Documents"]
+      );
+      expect(container.textContent).not.toMatch(
+        /Demo rentals|Review demo rentals|Two fictional rentals|Avery Demo|Jordan Taylor/
+      );
+      expect(container.querySelector("h1")?.textContent).toBe("Rentals");
+      await click(button("Documents"));
+      expect(container.querySelector("h1")?.textContent).toBe(
+        "Rental documents"
+      );
+      expect(container.textContent).toContain("No completed packets yet");
+      await click(button("Vehicles"));
+      expect(container.querySelector("h1")?.textContent).toBe(
+        "Rental vehicles"
+      );
+      await click(button("Rentals"));
+      expect(container.querySelector("h1")?.textContent).toBe("Rentals");
+      expect(
+        container
+          .querySelector('.rental-frame header a[href="/"]')
+          ?.getAttribute("href")
+      ).toBe("/");
+      expect(mocks.create).not.toHaveBeenCalled();
+      expect(mocks.save).not.toHaveBeenCalled();
+      expect(mocks.complete).not.toHaveBeenCalled();
+    }
+  );
+  it.each(["admin", "claims", "shop"])(
+    "offers a same-tab dashboard return link for %s without changing authentication or records",
+    async role => {
+      mocks.session.data = session(role);
+      await mount(React.createElement(RentalHandoff));
+      const link = container.querySelector<HTMLAnchorElement>(
+        '.rental-frame header a[href="/"]'
+      )!;
+      expect(link.textContent).toBe("Back to IVR Dashboard");
+      expect(link.getAttribute("href")).toBe("/");
+      expect(link.getAttribute("target")).toBeNull();
+      expect(mocks.signIn).not.toHaveBeenCalled();
+      expect(mocks.save).not.toHaveBeenCalled();
+      expect(mocks.create).not.toHaveBeenCalled();
+      expect(mocks.complete).not.toHaveBeenCalled();
+    }
+  );
   it("keeps dashboard navigation available on the rental sign-in screen", async () => {
     mocks.session.data = { actor: null };
     await mount(React.createElement(RentalHandoff));
-    expect(container.querySelector(".r-dashboard-back")?.getAttribute("href")).toBe("/");
+    expect(
+      container
+        .querySelector('.rental-frame header a[href="/"]')
+        ?.getAttribute("href")
+    ).toBe("/");
   });
   it("shows shared email setup guidance without personal sender controls", async () => {
     await mount(React.createElement(RentalHandoff));
@@ -278,7 +330,11 @@ describe("Standalone MetroCars rental interface", () => {
     expect(button("Create private invitation")).toBeDefined();
     expect(container.textContent).toContain("no automatic deletion");
     expect(container.textContent).not.toMatch(/Mailgun|API key/);
-    const sender = [...container.querySelectorAll("label")].find(label => label.textContent?.includes("Connected shared Gmail sender"))?.querySelector<HTMLInputElement>("input");
+    const sender = [...container.querySelectorAll("label")]
+      .find(label =>
+        label.textContent?.includes("Connected shared Gmail sender")
+      )
+      ?.querySelector<HTMLInputElement>("input");
     expect(sender?.readOnly).toBe(true);
   });
   it("opens an existing packet without issuing a replacement and blocks uncertain delivery retries", async () => {
@@ -320,7 +376,7 @@ describe("Standalone MetroCars rental interface", () => {
     const logos = container.querySelectorAll<HTMLImageElement>(
       'img[alt="MetroCars Leasing"]'
     );
-    expect(logos).toHaveLength(2);
+    expect(logos).toHaveLength(1);
     expect(
       [...logos].every(
         image =>
@@ -331,7 +387,7 @@ describe("Standalone MetroCars rental interface", () => {
     expect(container.textContent).toContain("No rentals yet");
     expect(container.textContent).toContain("Launch approval pending");
     expect(button("New rental")).toBeDefined();
-    expect(container.textContent).not.toMatch(
+    expect(container.querySelector(".r-main")?.textContent).not.toMatch(
       /Klutch|Whip|self.insurance|risk retention/i
     );
   });
@@ -340,8 +396,12 @@ describe("Standalone MetroCars rental interface", () => {
     await click(button("New rental"));
     expect(button("Schedule & continue").disabled).toBe(true);
     expect(container.querySelector('input[type="datetime-local"]')).toBeNull();
-    expect(button("Assign at pickup").getAttribute("aria-pressed")).toBe("true");
-    expect(container.textContent).toContain("No rental vehicle is required to continue");
+    expect(button("Assign at pickup").getAttribute("aria-pressed")).toBe(
+      "true"
+    );
+    expect(container.textContent).toContain(
+      "No rental vehicle is required to continue"
+    );
     expect(mocks.create).not.toHaveBeenCalled();
   });
   it("schedules a directly entered vehicle and refreshes inventory before opening its record", async () => {
@@ -365,7 +425,9 @@ describe("Standalone MetroCars rental interface", () => {
     await mount(React.createElement(RentalHandoff));
     await click(button("New rental"));
     await click(button("Enter rental vehicle"));
-    expect(button("Enter rental vehicle").getAttribute("aria-pressed")).toBe("true");
+    expect(button("Enter rental vehicle").getAttribute("aria-pressed")).toBe(
+      "true"
+    );
     await input("Renter full name", "Actual renter");
     await select("Pickup location", "1");
     await input("Rental VIN", "1HGCM82633A004352");
@@ -611,19 +673,71 @@ describe("Standalone MetroCars rental interface", () => {
     );
     expect(mocks.complete).not.toHaveBeenCalled();
   });
-  it("clears all 11 old pickup images after vehicle assignment while retaining DL and fresh photos",async()=>{
-    mocks.routeId="7";mocks.session.data=session("shop");
-    const old=[...PICKUP_EVIDENCE_KINDS,"extra"].map((kind,i)=>({id:i+1,kind,url:`/api/rental-handoff/files/asset/${i+1}`}));
-    mocks.get.data={id:7,status:"Scheduled",revision:2,activePacketId:null,draft:{...emptyRentalDraft(),renterName:"Actual renter",vehicleId:1,locationId:1},rates:DEFAULT_RENTAL_RATES,
-      assets:[...old,{id:13,kind:"licenseFront",url:"/api/rental-handoff/files/asset/13"},{id:14,kind:"licenseBack",url:"/api/rental-handoff/files/asset/14"},{id:15,kind:"windshield",url:"/api/rental-handoff/files/asset/15"}],packets:[],emails:[],returnData:null,
-      audit:[{id:1,action:"vehicle.assign",detail:{assetCutoffId:14}}]};
+  it("clears all 11 old pickup images after vehicle assignment while retaining DL and fresh photos", async () => {
+    mocks.routeId = "7";
+    mocks.session.data = session("shop");
+    const old = [...PICKUP_EVIDENCE_KINDS, "extra"].map((kind, i) => ({
+      id: i + 1,
+      kind,
+      url: `/api/rental-handoff/files/asset/${i + 1}`,
+    }));
+    mocks.get.data = {
+      id: 7,
+      status: "Scheduled",
+      revision: 2,
+      activePacketId: null,
+      draft: {
+        ...emptyRentalDraft(),
+        renterName: "Actual renter",
+        vehicleId: 1,
+        locationId: 1,
+      },
+      rates: DEFAULT_RENTAL_RATES,
+      assets: [
+        ...old,
+        {
+          id: 13,
+          kind: "licenseFront",
+          url: "/api/rental-handoff/files/asset/13",
+        },
+        {
+          id: 14,
+          kind: "licenseBack",
+          url: "/api/rental-handoff/files/asset/14",
+        },
+        {
+          id: 15,
+          kind: "windshield",
+          url: "/api/rental-handoff/files/asset/15",
+        },
+      ],
+      packets: [],
+      emails: [],
+      returnData: null,
+      audit: [
+        { id: 1, action: "vehicle.assign", detail: { assetCutoffId: 14 } },
+      ],
+    };
     await mount(React.createElement(RentalHandoff));
-    const images=[...container.querySelectorAll<HTMLImageElement>(".r-pickup-photos img")];
-    expect(images.map(image=>image.getAttribute("src"))).toEqual(["/api/rental-handoff/files/asset/15"]);
+    const images = [
+      ...container.querySelectorAll<HTMLImageElement>(".r-pickup-photos img"),
+    ];
+    expect(images.map(image => image.getAttribute("src"))).toEqual([
+      "/api/rental-handoff/files/asset/15",
+    ]);
     await click(button("Protection"));
-    expect(container.querySelector('img[alt="Driver\'s license — front"]')?.getAttribute("src")).toBe("/api/rental-handoff/files/asset/13");
-    expect(container.querySelector('img[alt="Driver\'s license — back"]')?.getAttribute("src")).toBe("/api/rental-handoff/files/asset/14");
-    expect(mocks.save).not.toHaveBeenCalled();expect(mocks.complete).not.toHaveBeenCalled();
+    expect(
+      container
+        .querySelector('img[alt="Driver\'s license — front"]')
+        ?.getAttribute("src")
+    ).toBe("/api/rental-handoff/files/asset/13");
+    expect(
+      container
+        .querySelector('img[alt="Driver\'s license — back"]')
+        ?.getAttribute("src")
+    ).toBe("/api/rental-handoff/files/asset/14");
+    expect(mocks.save).not.toHaveBeenCalled();
+    expect(mocks.complete).not.toHaveBeenCalled();
   });
 });
 describe("Location wall-clock time defaults", () => {
@@ -676,19 +790,34 @@ describe("Location wall-clock time defaults", () => {
 });
 describe("Protection and payment guardrails", () => {
   it("shows separate camera and file controls for both sides of the renter's driver's license", async () => {
-    await mount(React.createElement(Protection, {
-      draft: emptyRentalDraft(), update: vi.fn(), assets: [], upload: vi.fn(), locations: [], vehicles: [],
-    }));
+    await mount(
+      React.createElement(Protection, {
+        draft: emptyRentalDraft(),
+        update: vi.fn(),
+        assets: [],
+        upload: vi.fn(),
+        locations: [],
+        vehicles: [],
+      })
+    );
     const card = [...container.querySelectorAll(".r-card")].find(
-      node => node.querySelector("h2")?.textContent === "Driver's license & coverage documents"
+      node =>
+        node.querySelector("h2")?.textContent ===
+        "Driver's license & coverage documents"
     )!;
-    expect(card.textContent).toContain("Both are required before completing the rental");
+    expect(card.textContent).toContain(
+      "Both are required before completing the rental"
+    );
     for (const side of ["front", "back"]) {
       const control = [...card.querySelectorAll(".r-photo")].find(
-        node => node.querySelector("strong")?.textContent === `Driver's license — ${side}`
+        node =>
+          node.querySelector("strong")?.textContent ===
+          `Driver's license — ${side}`
       )!;
       expect(control.querySelectorAll('input[type="file"]')).toHaveLength(2);
-      expect(control.querySelector('input[capture="environment"]')).not.toBeNull();
+      expect(
+        control.querySelector('input[capture="environment"]')
+      ).not.toBeNull();
       expect(control.textContent).toContain("Choose file");
     }
   });
@@ -920,25 +1049,373 @@ describe("Revision-aware autosave", () => {
 });
 
 describe("Read-only FLEET inventory and app-only demo", () => {
-  const fleetVehicle = (extra: Record<string, unknown> = {}) => ({ id: 91, locationId: 0, ymm: "2026 Fictional Sedan", vin: "1HGCM82633A004352", plate: "TEST ONLY", lastOdometer: 0, status: "Available" as const, source: "sheet" as const, sourceAvailable: true, pickupEligible: true, assigned: false, ...extra });
+  const fleetVehicle = (extra: Record<string, unknown> = {}) => ({
+    id: 91,
+    locationId: 0,
+    ymm: "2026 Fictional Sedan",
+    vin: "1HGCM82633A004352",
+    plate: "TEST ONLY",
+    lastOdometer: 0,
+    status: "Available" as const,
+    source: "sheet" as const,
+    sourceAvailable: true,
+    pickupEligible: true,
+    assigned: false,
+    ...extra,
+  });
   it("renders source counts, UNASSIGNED inventory and honest stale errors", async () => {
-    mocks.session.data = { ...session("admin"), vehicles: [fleetVehicle()], inventorySource: { enabled: true, pending: false, updatedAt: 1795125600000, available: 38, excluded: 132, error: "Fleet refresh failed. Displayed sheet inventory is stale." } };
-    await mount(React.createElement(RentalHandoff)); await click(button("Vehicles"));
-    expect(container.textContent).toContain("38 source Available vehicles"); expect(container.textContent).toContain("UNASSIGNED");
-    expect(container.textContent).toContain("Fleet refresh failed"); expect(container.textContent).toContain("Sheet linked"); expect(button("Refresh fleet inventory")).toBeTruthy();
+    mocks.session.data = {
+      ...session("admin"),
+      vehicles: [fleetVehicle()],
+      inventorySource: {
+        enabled: true,
+        pending: false,
+        updatedAt: 1795125600000,
+        available: 38,
+        excluded: 132,
+        error: "Fleet refresh failed. Displayed sheet inventory is stale.",
+      },
+    };
+    await mount(React.createElement(RentalHandoff));
+    await click(button("Vehicles"));
+    expect(container.textContent).toContain("38 source Available vehicles");
+    expect(container.textContent).toContain("UNASSIGNED");
+    expect(container.textContent).toContain("Fleet refresh failed");
+    expect(container.textContent).toContain("Sheet linked");
+    expect(button("Refresh fleet inventory")).toBeTruthy();
   });
   it("offers unassigned vehicles but hides reserved, stale and other-branch selections", async () => {
     const d = { ...emptyRentalDraft(), locationId: 1 };
-    await mount(React.createElement(Details, { draft:d, update:vi.fn(), locations:[{id:1,name:"Rockville",address:"Test",phone:"555",timezone:"America/New_York",active:true}], vehicles:[fleetVehicle(),fleetVehicle({id:92,assigned:true}),fleetVehicle({id:93,pickupEligible:false}),fleetVehicle({id:94,locationId:2})] as any }));
+    await mount(
+      React.createElement(Details, {
+        draft: d,
+        update: vi.fn(),
+        locations: [
+          {
+            id: 1,
+            name: "Rockville",
+            address: "Test",
+            phone: "555",
+            timezone: "America/New_York",
+            active: true,
+          },
+        ],
+        vehicles: [
+          fleetVehicle(),
+          fleetVehicle({ id: 92, assigned: true }),
+          fleetVehicle({ id: 93, pickupEligible: false }),
+          fleetVehicle({ id: 94, locationId: 2 }),
+        ] as any,
+      })
+    );
     const options = Array.from(container.querySelectorAll("option"));
-    expect(options.some(o => o.value === "91" && o.textContent?.includes("UNASSIGNED — assign here"))).toBe(true);
-    expect(options.some(o => ["92","93","94"].includes(o.value))).toBe(false);
+    expect(
+      options.some(
+        o =>
+          o.value === "91" &&
+          o.textContent?.includes("UNASSIGNED — assign here")
+      )
+    ).toBe(true);
+    expect(options.some(o => ["92", "93", "94"].includes(o.value))).toBe(false);
   });
   it("labels demo inventory and draft records without restoring Demo rentals", async () => {
-    mocks.session.data = { ...session(), vehicles: [fleetVehicle({source:"demo",isDemo:true,ymm:"2026 Fictional Demo Sedan",vin:"1DEMV0009TA000000"})] };
-    mocks.list.data = [{id:71,status:"Scheduled",revision:1,locationId:1,vehicleId:91,draft:{...emptyRentalDraft(),renterName:"Draft walkthrough"},updatedAt:1795125600000}];
-    await mount(React.createElement(RentalHandoff)); expect(container.textContent).toContain("DEMO ONLY · 2026 Fictional Demo Sedan");
-    await click(button("Vehicles")); expect(container.textContent).toContain("Fictional app-only vehicle"); expect(container.textContent).toContain("final pickup and packet email disabled");
+    mocks.session.data = {
+      ...session(),
+      vehicles: [
+        fleetVehicle({
+          source: "demo",
+          isDemo: true,
+          ymm: "2026 Fictional Demo Sedan",
+          vin: "1DEMV0009TA000000",
+        }),
+      ],
+    };
+    mocks.list.data = [
+      {
+        id: 71,
+        status: "Scheduled",
+        revision: 1,
+        locationId: 1,
+        vehicleId: 91,
+        draft: { ...emptyRentalDraft(), renterName: "Draft walkthrough" },
+        updatedAt: 1795125600000,
+      },
+    ];
+    await mount(React.createElement(RentalHandoff));
+    expect(container.textContent).toContain(
+      "DEMO ONLY · 2026 Fictional Demo Sedan"
+    );
+    await click(button("Vehicles"));
+    expect(container.textContent).toContain("Fictional app-only vehicle");
+    expect(container.textContent).toContain(
+      "final pickup and packet email disabled"
+    );
     expect(container.textContent).not.toContain("Demo rentals");
   });
+});
+
+function scheduledRecord(
+  draft: RentalDraft = {
+    ...emptyRentalDraft(),
+    renterName: "Fixture renter",
+    vehicleId: 1,
+    locationId: 1,
+  }
+) {
+  return {
+    id: 7,
+    status: "Scheduled",
+    revision: 1,
+    activePacketId: null,
+    draft,
+    rates: DEFAULT_RENTAL_RATES,
+    assets: [],
+    packets: [],
+    emails: [],
+    audit: [],
+    returnData: null,
+  };
+}
+function stepButton(step: number) {
+  return container.querySelector<HTMLButtonElement>(
+    `.r-stepper button[aria-label^="Step ${step} ·"]`
+  )!;
+}
+describe("Rental workspace usability and preservation", () => {
+  it.each(["claims", "admin", "shop"])(
+    "uses one resource frame and keeps existing %s access paths",
+    async role => {
+      mocks.session.data = session(role);
+      await mount(React.createElement(RentalHandoff));
+      expect(container.querySelectorAll(".rental-frame")).toHaveLength(1);
+      expect(
+        container.querySelectorAll('[data-testid="whip-shell"]')
+      ).toHaveLength(role === "shop" ? 0 : 1);
+      expect(container.querySelector(".r-sidebar")).toBeNull();
+      expect(container.querySelector(".r-workspace")).toBeNull();
+      expect(container.querySelectorAll("h1")).toHaveLength(1);
+      expect(
+        container.querySelector(
+          'nav[aria-label="Rental navigation"] button[aria-pressed="true"]'
+        )?.textContent
+      ).toBe("Rentals");
+      expect(mocks.create).not.toHaveBeenCalled();
+      expect(mocks.complete).not.toHaveBeenCalled();
+      expect(mocks.save).not.toHaveBeenCalled();
+    }
+  );
+  it("keeps invited shop login outside the platform-auth shell", async () => {
+    mocks.session.data = { actor: null };
+    await mount(React.createElement(RentalHandoff));
+    expect(container.querySelector('[data-testid="whip-shell"]')).toBeNull();
+    expect(button("Claims sign-in")).toBeDefined();
+    expect(
+      container.querySelector('input[autocomplete="username"]')
+    ).not.toBeNull();
+  });
+  it("explains scheduling blockers and unlocks only after the existing renter/location prerequisites", async () => {
+    mocks.session.data = {
+      ...session(),
+      locations: [
+        {
+          id: 1,
+          name: "Fixture shop",
+          active: true,
+          timezone: "America/New_York",
+        },
+      ],
+    };
+    await mount(React.createElement(RentalHandoff));
+    await click(button("New rental"));
+    const action = button("Schedule & continue");
+    expect(action.getAttribute("aria-describedby")).toBe(
+      "rental-scheduling-prerequisites"
+    );
+    expect(
+      container.querySelector("#rental-scheduling-prerequisites")?.textContent
+    ).toContain("full name");
+    expect(
+      container.querySelector("#rental-scheduling-prerequisites")?.textContent
+    ).toContain("pickup location");
+    expect(stepButton(2).disabled).toBe(true);
+    await input("Renter full name", "Fixture renter");
+    expect(action.disabled).toBe(true);
+    await select("Pickup location", "1");
+    expect(action.disabled).toBe(false);
+    expect(
+      container.querySelector("#rental-scheduling-prerequisites")?.textContent
+    ).toContain("Ready to schedule");
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+  it("clears a status filter without writing any records", async () => {
+    await mount(React.createElement(RentalHandoff));
+    await click(button("Scheduled"));
+    expect(button("Scheduled").getAttribute("aria-pressed")).toBe("true");
+    await click(button("Clear search & filters"));
+    expect(button("All statuses").getAttribute("aria-pressed")).toBe("true");
+    expect(button("Clear search & filters")).toBeUndefined();
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
+  it("provides all five step buttons, meaningful requirement counts and focus after navigation", async () => {
+    mocks.routeId = "7";
+    mocks.get.data = scheduledRecord();
+    await mount(React.createElement(RentalHandoff));
+    expect(container.querySelectorAll(".r-stepper button")).toHaveLength(5);
+    expect(stepButton(1).getAttribute("aria-label")).toContain("to resolve");
+    await click(stepButton(5));
+    expect(stepButton(5).getAttribute("aria-current")).toBe("step");
+    expect(document.activeElement).toBe(
+      container.querySelector(".rental-step-heading")
+    );
+    expect(document.activeElement?.textContent).toBe("Step 5 of 5 · Packet");
+    expect(container.querySelector(".r-step-done")).toBeNull();
+    expect(stepButton(1).textContent).toContain("to resolve");
+    expect(stepButton(1).getAttribute("aria-controls")).toBe(
+      "rental-step-content"
+    );
+    expect(button("Complete handoff & email packet").disabled).toBe(true);
+    expect(
+      button("Complete handoff & email packet").getAttribute("aria-describedby")
+    ).toBe("rental-completion-guidance");
+    expect(
+      container.querySelector("#rental-completion-guidance")?.textContent
+    ).toContain("required items listed above");
+    expect(mocks.complete).not.toHaveBeenCalled();
+  });
+  it("waits for a mocked draft save and prevents overlapping step clicks", async () => {
+    mocks.routeId = "7";
+    mocks.get.data = scheduledRecord();
+    let resolveSave!: (result: { revision: number }) => void;
+    mocks.save.mockImplementation(
+      () =>
+        new Promise(resolve => {
+          resolveSave = resolve;
+        })
+    );
+    await mount(React.createElement(RentalHandoff));
+    await input("Renter full name", "Updated fixture renter");
+    await click(stepButton(2));
+    expect(mocks.save).toHaveBeenCalledOnce();
+    expect(mocks.save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        revision: 1,
+        draft: expect.objectContaining({
+          renterName: "Updated fixture renter",
+        }),
+      })
+    );
+    expect(stepButton(1).getAttribute("aria-current")).toBe("step");
+    expect(
+      [
+        ...container.querySelectorAll<HTMLButtonElement>(".r-stepper button"),
+      ].every(item => item.disabled)
+    ).toBe(true);
+    await click(stepButton(4));
+    expect(mocks.save).toHaveBeenCalledOnce();
+    await act(async () => {
+      resolveSave({ revision: 2 });
+    });
+    expect(stepButton(2).getAttribute("aria-current")).toBe("step");
+    expect(document.activeElement?.textContent).toBe(
+      "Step 2 of 5 · Vehicle & pickup"
+    );
+    expect(mocks.complete).not.toHaveBeenCalled();
+  });
+  it("stays on the current step after a mocked save failure with a working retry", async () => {
+    mocks.routeId = "7";
+    mocks.get.data = scheduledRecord();
+    mocks.save
+      .mockRejectedValueOnce(Error("Fixture network unavailable"))
+      .mockResolvedValueOnce({ revision: 2 });
+    await mount(React.createElement(RentalHandoff));
+    await input("Renter full name", "Retain fixture edit");
+    await click(stepButton(2));
+    expect(stepButton(1).getAttribute("aria-current")).toBe("step");
+    expect(container.textContent).toContain("Fixture network unavailable");
+    expect(button("Continue to Vehicle & pickup").disabled).toBe(true);
+    await click(button("Retry saving draft"));
+    await click(stepButton(2));
+    expect(stepButton(2).getAttribute("aria-current")).toBe("step");
+    expect(mocks.complete).not.toHaveBeenCalled();
+  });
+  it("opens vehicle assignment in pickup and explains Claims-only detail corrections to shops", async () => {
+    mocks.routeId = "7";
+    mocks.session.data = session("shop");
+    mocks.get.data = scheduledRecord({
+      ...emptyRentalDraft(),
+      renterName: "Fixture renter",
+      locationId: 1,
+    });
+    await mount(React.createElement(RentalHandoff));
+    await click(stepButton(5));
+    expect(container.textContent).toContain(
+      "Ask Claims to correct these read-only details"
+    );
+    await click(button("Assign a rental vehicle."));
+    expect(stepButton(2).getAttribute("aria-current")).toBe("step");
+    expect(container.textContent).toContain("Assign the pickup rental vehicle");
+    await click(stepButton(1));
+    expect(container.textContent).toContain(
+      "Details are read-only for shop staff"
+    );
+    expect(container.querySelector("fieldset")?.disabled).toBe(true);
+    expect(mocks.complete).not.toHaveBeenCalled();
+  });
+  it("preserves demo and administrator launch blockers in the final action", async () => {
+    mocks.routeId = "7";
+    mocks.session.data = {
+      ...session(),
+      vehicles: [
+        {
+          id: 1,
+          locationId: 1,
+          ymm: "2026 Fictional Demo Sedan",
+          vin: "1DEMV0009TA000000",
+          plate: "DEMO",
+          lastOdometer: 0,
+          status: "Available",
+          isDemo: true,
+        },
+      ],
+    };
+    mocks.get.data = scheduledRecord();
+    await mount(React.createElement(RentalHandoff));
+    await click(stepButton(5));
+    expect(button("Complete handoff & email packet").disabled).toBe(true);
+    expect(
+      container.querySelector("#rental-completion-guidance")?.textContent
+    ).toContain("Demo vehicles cannot be released or emailed");
+    expect(
+      container.querySelector("#rental-completion-guidance")?.textContent
+    ).toContain("Administrator launch requirements");
+    expect(mocks.complete).not.toHaveBeenCalled();
+  });
+});
+
+describe("Rental theme controls", () => {
+  it.each(["light", "dark", "high-contrast"])(
+    "offers explicit %s mode without record mutations",
+    async theme => {
+      mocks.session.data = session("shop");
+      mocks.theme = theme;
+      await mount(React.createElement(RentalHandoff));
+      const control = container.querySelector<HTMLSelectElement>(
+        'select[aria-label="Rental workspace theme"]'
+      )!;
+      expect(control.value).toBe(theme);
+      expect([...control.options].map(option => option.value)).toEqual([
+        "light",
+        "dark",
+        "high-contrast",
+      ]);
+      await act(async () => {
+        control.value = "high-contrast";
+        control.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      expect(mocks.setTheme).toHaveBeenCalledWith("high-contrast");
+      expect(mocks.save).not.toHaveBeenCalled();
+      expect(mocks.create).not.toHaveBeenCalled();
+      expect(mocks.complete).not.toHaveBeenCalled();
+    }
+  );
 });

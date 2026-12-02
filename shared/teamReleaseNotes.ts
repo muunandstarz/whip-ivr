@@ -7,6 +7,24 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-claims-desk-navigation-usability-20261201', publishedAt: Date.parse('2026-12-02T02:47:00Z'), source: 'release',
+    title: 'Documents are grouped; Reference Hub is easier to use',
+    message: 'Find Klutch Policy Documents and certificates under Document Generator. Reference pages now have clearer search, filters and reset controls; Vehicle Anatomy has working component selection. IVR Setup is in admin Settings. The separate Reports button and floating workspace shortcut are removed.',
+    actionLabel: 'Explore Reference Hub', actionHref: '/reference-hub',
+  },
+  {
+    id: 'release-claims-workspace-repairs-20261201', publishedAt: Date.parse('2026-12-02T02:47:00Z'), source: 'release',
+    title: 'Claims Workspace saves notes and scenes more reliably',
+    message: 'Opening an unchanged note no longer triggers a save. Edits show saving or retry feedback, Today includes every due task, and saved accident scenes reopen with their facts and analysis. Vehicle editing, rotation and road labels are easier to control. Personal workspace data is unavailable in Handler View previews.',
+    actionLabel: 'Open Claims Workspace', actionHref: '/claims-workspace',
+  },
+  {
+    id: 'release-call-performance-overview-20261201', publishedAt: Date.parse('2026-12-02T02:47:00Z'), source: 'release',
+    title: 'Call Performance puts the important counts first',
+    message: 'Start with inbound and business-hours answer rates, voicemail and callback priorities. Focus Daryl or MJ, compare teams or individuals over time, and open the exact records behind supported metrics. Outbound calls stay separate. Missing ringing evidence and historical backlog are labeled, not estimated.',
+    actionLabel: 'Open Call Performance', actionHref: '/call-tracking',
+  },
+  {
     id: 'release-claims-desk-pulse-links-20261201', publishedAt: Date.parse('2026-12-02T01:56:30Z'), source: 'release',
     title: 'Claims Quality and Reports open Claims Pulse',
     message: 'The Home header’s Claims Quality and Reports buttons now open the shared Claims Pulse page in a new tab. Use that page’s navigation to choose quality results or reports.',

@@ -2,6 +2,7 @@
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CLAIMS_PULSE_URL,
@@ -232,7 +233,6 @@ describe("resource permissions and interim count contract", () => {
       isImpersonating: false,
     });
     expect(allowed.map(item => item.href)).toEqual([
-      "/kb/klutch-policy-documents",
       "/kb/markets",
       "/kb/reference-hub",
       "/kb/glossary",
@@ -241,6 +241,8 @@ describe("resource permissions and interim count contract", () => {
       "/rental-handoff",
       "/claims-workspace",
     ]);
+    for (const path of ["/kb/klutch-policy-documents", "/kb/acord-coi", "/kb/metrocars-coi", "/kb/metrocars-coi-original", "/reports", "/ivr-setup"])
+      expect(allowed.map(item => item.href)).not.toContain(path);
     expect(
       allowed.some(item =>
         /mailroom|mail-bot|pro-rata|medical-bill-review|liability-guide|denied-escalation|total-recon|claims-qa|tickets|loss-intake/.test(
@@ -249,7 +251,7 @@ describe("resource permissions and interim count contract", () => {
       )
     ).toBe(false);
   });
-  it("never exposes admin resources to handler preview or an unsigned viewer", () => {
+  it("keeps Analytics native-admin-only in Reference Hub, moves IVR to native-admin Settings and retains Reports only as a route", () => {
     expect(
       referenceResources({
         authenticated: true,
@@ -258,7 +260,27 @@ describe("resource permissions and interim count contract", () => {
       })
         .filter(item => item.adminOnly)
         .map(item => item.href)
-    ).toEqual(["/analytics", "/reports", "/ivr-setup"]);
+    ).toEqual(["/analytics"]);
+    const settings = readFileSync("client/src/pages/Settings.tsx", "utf8");
+    const ivr = readFileSync("client/src/pages/IVRSetup.tsx", "utf8");
+    const app = readFileSync("client/src/App.tsx", "utf8");
+    expect(settings).toContain('const isAdmin = trpcUser?.role === "admin" && !isImpersonating;');
+    expect(settings).toContain("enabled: isAdmin");
+    expect(settings).toContain("if (!isAdmin)");
+    expect(settings.indexOf("if (!isAdmin)")).toBeLessThan(settings.indexOf('<TabsTrigger value="ivr">IVR Setup</TabsTrigger>'));
+    expect(settings).toContain('<TabsContent value="ivr"');
+    expect(ivr).toContain('<Settings initialTab="ivr" />');
+    expect(app).toContain('<Route path="/settings" component={SettingsRoute} />');
+    expect(app).toContain('<Route path="/ivr-setup" component={IVRSetup} />');
+    expect(app).toContain('<Route path="/reports" component={Reports} />');
+    for (const [admin, isImpersonating] of [[true, false], [true, true], [false, false]]) {
+      const resources = referenceResources({ authenticated: true, admin, isImpersonating }).map(item => item.href);
+      expect(resources).not.toContain("/reports");
+      expect(resources).not.toContain("/ivr-setup");
+      const paths = claimsDeskGroups(admin, isImpersonating).flatMap(group => group.items).map(item => item.href);
+      expect(paths).not.toContain("/reports");
+      expect(paths).not.toContain("/ivr-setup");
+    }
     expect(
       referenceResources({
         authenticated: true,

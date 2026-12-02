@@ -45,7 +45,6 @@ describe("new Reference Hub resource index", () => {
       node.querySelector('a[href="/kb/reference-hub"]')?.textContent
     ).toContain("Coverage Reference");
     for (const path of [
-      "/kb/klutch-policy-documents",
       "/kb/markets",
       "/kb/glossary",
       "/kb/vehicle-anatomy",
@@ -54,9 +53,8 @@ describe("new Reference Hub resource index", () => {
       "/claims-workspace",
     ])
       expect(node.querySelector(`a[href="${path}"]`)).not.toBeNull();
-    expect(
-      node.querySelector("[data-server-backed-certificates]")
-    ).not.toBeNull();
+    expect(node.querySelector("[data-server-backed-certificates]")).toBeNull();
+    expect(node.querySelector('a[href="/doc-generator"]')).not.toBeNull();
     expect(node.querySelector("a a, a button")).toBeNull();
   });
   it("never presents rebuilding tools, replaced productivity, tickets or paused mail feature links", () => {
@@ -84,9 +82,8 @@ describe("new Reference Hub resource index", () => {
       node.querySelector('section[aria-label="Administration"]')
     ).toBeNull();
     expect(node.querySelector('a[href="/claims-workspace"]')).not.toBeNull();
-    expect(
-      node.querySelector("[data-server-backed-certificates]")
-    ).not.toBeNull();
+    expect(node.querySelector("[data-server-backed-certificates]")).toBeNull();
+    expect(node.querySelector('a[href="/doc-generator"]')).not.toBeNull();
   });
   it("does not leak resources when signed out", () => {
     fixture.user = null;
