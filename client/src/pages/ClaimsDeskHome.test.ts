@@ -400,4 +400,40 @@ describe('Claims Desk home actual rendered integration', () => {
     await act(async () => root.render(React.createElement(HomeChartTooltip, { active: true, callback: true, payload: [{ payload: { ...week, rate: null, total: 0, onTime: 0 } }] })));
     expect(container.textContent).toContain('No eligible callbacks'); expect(container.textContent).not.toContain('100%');
   });
+  it('shows a trophy/crown badge only to the exact current winner and follows Handler View without reload', async () => {
+    const awards = [{ id: 22, category: 'mvp', message: 'First Party: Fictional Winner.\nLiability: Fictional Liability.', isActive: true, startsAt: new Date(Date.now() - 1000), createdAt: new Date(Date.now() - 1000), endsAt: new Date(Date.now() + 86400000) }];
+    const badge = () => container.querySelector('[aria-label="Your weekly MVP recognition"]');
+    mocks.user = { id: 42, role: 'user', name: 'Fictional Winner', handlerProfileId: 7 };
+    mocks.announcement.mockReturnValue({ data: { viewer: { name: mocks.user.name, isHandlerPreview: false }, activeAnnouncements: awards }, refetch: mocks.announcementRefetch });
+    await render(false);
+    expect(badge()?.textContent).toContain('Weekly MVP');
+    expect(badge()?.textContent).toContain('First Party team');
+    expect(badge()?.querySelector('svg.lucide-trophy')).not.toBeNull();
+    expect(badge()?.textContent).toContain('👑');
+    mocks.user = { id: 41, role: 'admin', name: 'Native Admin', handlerProfileId: null };
+    mocks.preview = { id: 7, name: 'Fictional Liability' };
+    // A stale native-viewer feed must not paint the previous winner's badge.
+    await render(false); expect(badge()).toBeNull();
+    mocks.announcement.mockReturnValue({ data: { viewer: { name: 'Fictional Liability', isHandlerPreview: true }, activeAnnouncements: awards }, refetch: mocks.announcementRefetch });
+    await render(false); expect(badge()?.textContent).toContain('Liability team');
+    mocks.preview = { id: 7, name: 'Fictional Nonwinner' }; await render(false); expect(badge()).toBeNull();
+    mocks.preview = null;
+    mocks.announcement.mockReturnValue({ data: { viewer: { name: 'Native Admin', isHandlerPreview: false }, activeAnnouncements: awards }, refetch: mocks.announcementRefetch });
+    await render(false); expect(badge()).toBeNull();
+    await changeSelect('#desk-handler', '7'); expect(badge()).toBeNull();
+  });
+  it('removes a winner badge on feed errors, archive, expiry and sign-out without replacing the normal birthday greeting', async () => {
+    mocks.user = { id: 42, role: 'user', name: 'Fictional Winner', handlerProfileId: 7 };
+    const award = { id: 22, category: 'mvp', message: 'First Party: Fictional Winner.', isActive: true, startsAt: new Date(Date.now() - 1000), createdAt: new Date(Date.now() - 1000), endsAt: new Date(Date.now() + 86400000) };
+    const response = { viewer: { name: mocks.user.name, isHandlerPreview: false, isBirthday: true }, activeAnnouncements: [award] };
+    const badge = () => container.querySelector('[aria-label="Your weekly MVP recognition"]');
+    mocks.announcement.mockReturnValue({ data: response, refetch: mocks.announcementRefetch });
+    await render(false); expect(badge()).not.toBeNull(); expect(container.querySelector('h1')?.textContent).toBe('Happy birthday, Fictional');
+    mocks.announcement.mockReturnValue({ data: response, error: new Error('Feed failed'), refetch: mocks.announcementRefetch });
+    await render(false); expect(badge()).toBeNull();
+    mocks.announcement.mockReturnValue({ data: response, refetch: mocks.announcementRefetch });
+    award.isActive = false; await render(false); expect(badge()).toBeNull();
+    award.isActive = true; award.endsAt = new Date(Date.now() - 1); await render(false); expect(badge()).toBeNull();
+    award.endsAt = new Date(Date.now() + 86400000); mocks.user = null; await render(false); expect(badge()).toBeNull();
+  });
 });

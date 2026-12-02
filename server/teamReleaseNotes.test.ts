@@ -109,4 +109,16 @@ describe('team-facing published release catalogue', () => {
     expect(after.items.find(note => note.id === ids[2])?.message).toContain('automatic calendar refresh is not connected');
   });
 
+  it('includes the dated MVP presentation note only in its release window', () => {
+    const id = 'release-mvp-recognition-20261202';
+    const before = buildTeamUpdates(TEAM_RELEASE_NOTES, [], new Date('2026-12-02T23:12:59Z'));
+    expect(before.items.some(note => note.id === id)).toBe(false);
+    const after = buildTeamUpdates(TEAM_RELEASE_NOTES, [], new Date('2026-12-02T23:13:00Z'));
+    expect(after.latest?.id).toBe(id);
+    expect(after.latest?.actionHref).toBe('/');
+    expect(after.latest?.message).toContain('crowned names');
+    expect(after.latest?.message).toContain('while the recognition is active');
+    expect(after.latest?.message).not.toMatch(/score|QA|provisional|checkpoint|build/i);
+  });
+
 });

@@ -7,6 +7,8 @@ import { safeDashboardUpdateHref } from '@shared/teamUpdates';
 import { companyDateKey, companyDateLabel } from '@shared/companyCalendar';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import ClaimsDeskTimeOff from './ClaimsDeskTimeOff';
+import { TeamMvpList } from './ClaimsDeskMvp';
+import { teamMvpWinners } from '@shared/teamMvp';
 import { toast } from 'sonner';
 import type { DashboardAnnouncement } from '../../../drizzle/schema';
 
@@ -62,6 +64,8 @@ function AnnouncementsFeed({ adminList, listUnavailable = false }: { adminList?:
   const data = query.error ? undefined : query.data;
   const active = data?.activeAnnouncements ?? [];
   const updates = data?.teamUpdates?.items ?? [];
+  const hasMvp = active.some(item => teamMvpWinners(item).length > 0);
+  const orderedSections = hasMvp ? [...sections.filter(section => section.key === 'mvp'), ...sections.filter(section => section.key !== 'mvp')] : sections;
   // Expired highlights remain in the weekly recap. The public active list does
   // not contain them; only the native-admin list supplies genuine editable IDs.
   const manualByUpdateId = new Map((adminList ?? []).filter(a => a.isActive && !a.isAutomated).map(a => [`announcement:${a.id}`, a]));
@@ -76,9 +80,9 @@ function AnnouncementsFeed({ adminList, listUnavailable = false }: { adminList?:
     <div className="cd-section-header"><h2>Announcements</h2>{canManage && <button type="button" className="cd-icon-button" aria-label="Add announcement" onClick={() => openEditor('whats_new')}><Plus size={18} /></button>}</div>
     {query.error && <div className="cd-card cd-notice" role="status">Announcements could not load. <button onClick={() => query.refetch()}>Try again</button></div>}
     {listUnavailable && <p className="cd-small" role="status">Recap editing is unavailable until the admin announcement list loads.</p>}
-    {sections.map(({ key, label, icon: Icon, color }) => {
+    {orderedSections.map(({ key, label, icon: Icon, color }) => {
       const items = active.filter(a => (a.category ?? 'whats_new') === key && (key !== 'whats_new' || a.kind !== 'feature'));
-      return <Fragment key={key}><section className="cd-card cd-announcement-section" aria-label={label}><header><span className={`cd-icon-tile cd-${color}`}><Icon size={17} /></span><h3>{label}</h3>{canManage && <button type="button" className="cd-icon-button" aria-label={`Add ${label} announcement`} onClick={() => openEditor(key)}><Plus size={15} /></button>}</header>
+      return <Fragment key={key}><section className={`cd-card cd-announcement-section ${key === 'mvp' && hasMvp ? 'cd-mvp-section' : ''}`} aria-label={label}><header><span className={`cd-icon-tile cd-${color}`}><Icon size={17} /></span><h3>{label}</h3>{canManage && <button type="button" className="cd-icon-button" aria-label={`Add ${label} announcement`} onClick={() => openEditor(key)}><Plus size={15} /></button>}</header>
         {key === 'whats_new' && <><p className="cd-small">Weekly updates · Major launches stay 30 days</p>{(expanded ? updates : updates.slice(0, 3)).map(update => <article key={update.id} data-team-update={update.id} className="cd-announcement-item"><time>{updateDate(update.publishedAt)}</time>{data?.teamUpdates?.latest?.id === update.id && <span className="cd-tag cd-fresh">New · 48 hr highlight</span>}{update.importance === 'major' && <span className="cd-tag">Major launch · 30 days</span>}<h3>{update.title}</h3><p>{update.message}</p>{safeDashboardUpdateHref(update.actionHref) && <a href={safeDashboardUpdateHref(update.actionHref)!}>{update.actionLabel || 'Open updated page'}</a>}{update.source === 'announcement' && (() => { const item = manualByUpdateId.get(update.id); return item ? editActions(item) : null; })()}</article>)}{updates.length > 3 && <button type="button" className="cd-text-button" aria-expanded={expanded} onClick={() => setExpanded(v => !v)}>{expanded ? 'Show fewer updates' : `View all ${updates.length} updates`}</button>}</>}
         {key === 'birthday' && <>{data?.birthdayNames.map((name, index) => <p key={`${name}-${index}`}>Remember to wish {name} happy birthday · today</p>)}{data?.upcomingBirthdays.map((p, index) => <p key={`${p.name}-${p.dateLabel}-${index}`}>Remember to wish {p.name} happy birthday · {p.dateLabel}{p.daysAway === 1 ? ' · tomorrow' : ''}</p>)}{!isImpersonating && prefs.data && <button type="button" className="cd-text-button" onClick={() => { setMonth(String(preference?.birthMonth ?? 1)); setDay(String(preference?.birthDay ?? 1)); setOptedIn(Boolean(preference?.isOptedIn)); setBirthdayEditor(true); }}>{preference?.isOptedIn ? 'Birthday preferences' : 'Share your birthday (optional)'}</button>}</>}
         {key === 'holiday' && data?.companyHolidays && <>
@@ -99,7 +103,10 @@ function AnnouncementsFeed({ adminList, listUnavailable = false }: { adminList?:
           <p className="cd-small">{data.companyHolidays.earlyClosureNote}</p><p className="cd-small">{data.companyHolidays.sourceNote}</p>
         </>}
         {key === 'new_hire' && data?.newHireWelcomes.map(item => <article className="cd-announcement-item" key={item.name}><h3>{item.phase === 'upcoming' ? `Joining soon: ${item.name}` : `Welcome, ${item.name}!`}</h3>{item.phase === 'upcoming' && <p>Scheduled / upcoming welcome</p>}<p>{item.role} · {item.phase === 'upcoming' ? 'Starts' : 'Started'} <time dateTime={item.startDate}>{companyDateLabel(item.startDate)}, 2026</time></p>{item.phase === 'first_week' && <p>Help us welcome {item.name} during their first week.</p>}</article>)}
-        {items.map(itemContent)}
+        {items.map(item => {
+          const winners = key === 'mvp' ? teamMvpWinners(item) : [];
+          return winners.length ? <TeamMvpList key={item.id} winners={winners} actions={editActions(item)} /> : itemContent(item);
+        })}
         {!query.isLoading && !items.length && (key === 'whats_new' ? !updates.length : key === 'birthday' ? !data?.birthdayNames.length && !data?.upcomingBirthdays.length : key === 'holiday' ? !data?.companyHolidays : key === 'new_hire' ? !data?.newHireWelcomes.length : true) && <p className="cd-small">{key === 'birthday' ? 'No birthdays announced today.' : 'No announcements posted.'}</p>}
       </section>{key === 'holiday' && <ClaimsDeskTimeOff feed={data?.plannedTimeOff} />}</Fragment>;
     })}

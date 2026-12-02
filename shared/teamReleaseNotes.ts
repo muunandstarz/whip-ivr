@@ -7,6 +7,12 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-mvp-recognition-20261202', publishedAt: Date.parse('2026-12-02T23:13:00Z'), source: 'release',
+    title: 'A little extra shine for our weekly MVPs',
+    message: 'Team MVP puts this week’s recognized teammates first, with crowned names and a warm gold card. Each winner also sees a matching MVP trophy badge beside their Home greeting while the recognition is active.',
+    actionLabel: 'See Team MVP', actionHref: '/',
+  },
+  {
     id: 'release-compact-home-20261202', publishedAt: Date.parse('2026-12-02T22:29:00Z'), source: 'release',
     title: 'Home keeps filters compact and charts interactive',
     message: 'One Filters control expands the receipt, age, order and period options. The inbound card shows answered out of total, plus missed calls. Click a chart bar to open its supporting records; chart tables and the before/during/after-hours breakdown stay collapsed until needed. Captured outcomes are shown, but unavailable causes, queue waits and lunch/away evidence are not guessed.',

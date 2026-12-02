@@ -250,4 +250,32 @@ describe('Claims Desk announcements actual rendered native integration', () => {
     mocks.feedError = new Error('No public feed'); await render(); expect(container.textContent).toContain('Announcements could not load'); expect(container.querySelectorAll('[data-team-update]')).toHaveLength(0);
     await click(button('Try again')); expect(mocks.refetch).toHaveBeenCalled();
   });
+  it('presents the existing weekly picks as crowned names without title, dates, QA paragraphs or rationale', async () => {
+    const original = announcement(8700005, { category: 'mvp', kind: 'message', title: 'Provisional MVP picks · Nov 25–Dec 1, 2026', message: 'First Party: Lorraine Tria.\nLiability: Giovanni Cabrera.\nSubro: Daniel Giono.\n\nProvisional selections. Recognition is pending QA review.', startsAt: new Date(Date.now() - 1000), endsAt: new Date(Date.now() + 86400000) });
+    feed.activeAnnouncements = [original];
+    await render();
+    const section = container.querySelector('[aria-label="Team MVP"]')!;
+    expect(section.classList.contains('cd-mvp-section')).toBe(true);
+    expect(container.querySelector('.cd-announcement-section')?.getAttribute('aria-label')).toBe('Team MVP');
+    expect(Array.from(section.querySelectorAll('[data-mvp-name]')).map(row => row.getAttribute('data-mvp-name'))).toEqual(['Lorraine Tria', 'Giovanni Cabrera', 'Daniel Giano']);
+    expect(Array.from(section.querySelectorAll('.cd-mvp-team')).map(row => row.textContent)).toEqual(['First Party team', 'Liability team', 'Subro team']);
+    expect(Array.from(section.querySelectorAll('.cd-mvp-crown')).map(row => row.textContent)).toEqual(['👑', '👑', '👑']);
+    expect(section.textContent).not.toMatch(/Provisional|QA review|Nov 25|Daniel Giono/);
+    expect(section.querySelector('time')).toBeNull();
+    expect(section.querySelector('.cd-mvp-management')?.hasAttribute('open')).toBe(false);
+    await click(aria(`Edit ${original.title}`));
+    expect(labelled('Message').value).toBe(original.message);
+    expect(mocks.save).not.toHaveBeenCalled();
+    expect(original.message).toContain('Daniel Giono');
+  });
+  it('gives handlers the same recognition without management controls or stale feed-error winners', async () => {
+    mocks.user = { id: 42, role: 'user' };
+    feed.activeAnnouncements = [announcement(17, { category: 'mvp', kind: 'message', message: 'First Party: Fictional Winner.', startsAt: new Date(Date.now() - 1000), endsAt: new Date(Date.now() + 86400000) })];
+    await render();
+    expect(container.querySelector('[data-mvp-name="Fictional Winner"]')).not.toBeNull();
+    expect(container.querySelector('.cd-mvp-management')).toBeNull();
+    expect(mocks.list).not.toHaveBeenCalled();
+    mocks.feedError = new Error('Feed unavailable'); await render();
+    expect(container.querySelector('[data-mvp-name]')).toBeNull();
+  });
 });

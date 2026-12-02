@@ -10,6 +10,8 @@ import ClaimsDeskRecordsTable, { deskWait } from '@/components/ClaimsDeskRecords
 import ClaimsDeskHomeFilters from '@/components/ClaimsDeskHomeFilters';
 import ClaimsDeskHomeCharts from '@/components/ClaimsDeskHomeCharts';
 import { HomeInboundBreakdown } from '@/components/ClaimsDeskHomeDetails';
+import { TeamMvpHeaderBadge } from '@/components/ClaimsDeskMvp';
+import { viewerTeamMvp } from '@shared/teamMvp';
 import { CLAIMS_PULSE_URL, softphoneStatus } from '@shared/claimsDeskNavigation';
 import type { ClaimsDeskCard, ClaimsDeskCardKey, ClaimsDeskScope, ClaimsDeskSnapshotInput } from '@shared/claimsDeskMetrics';
 import '../claimsDesk.css';
@@ -89,7 +91,7 @@ export default function ClaimsDeskHome() {
   const summaryInput = useMemo<ClaimsDeskSnapshotInput>(() => ({ period, ...receiptFilters, ...(handlerId ? { handlerId } : {}) }), [period, receiptFilters, handlerId]);
   const summary = trpc.claimsDesk.snapshot.useQuery(summaryInput, { ...snapshotOptions, enabled: !!user });
   const training = trpc.training.getSummary.useQuery(viewerInput, { enabled: !!user, staleTime: 30000, refetchOnMount: 'always' });
-  const announcements = trpc.announcements.getDashboardMessage.useQuery(viewerInput, { enabled: !!user, staleTime: 15000, refetchOnMount: 'always' });
+  const announcements = trpc.announcements.getDashboardMessage.useQuery(viewerInput, { enabled: !!user, staleTime: 15000, refetchInterval: 60000, refetchOnWindowFocus: true, refetchOnMount: 'always' });
   const previousScope = useRef(identityKey);
   useEffect(() => {
     if (previousScope.current === identityKey) return;
@@ -119,6 +121,11 @@ export default function ClaimsDeskHome() {
   }, [drillRevision]);
   const now = data?.now ?? new Date();
   const firstName = (isImpersonating ? impersonating?.name : announcements.data?.viewer.name || user?.name)?.split(' ')[0] || 'team';
+  // Recognition follows the viewer, never the admin's selected metrics filter.
+  // Failed or mismatched preview feed data cannot leak a previous viewer badge.
+  const mvpWinner = user && !announcements.error && announcements.data?.viewer.isHandlerPreview === isImpersonating
+    ? viewerTeamMvp(announcements.data.activeAnnouncements ?? [], isImpersonating ? impersonating?.name : user.name)
+    : null;
   const status = softphoneStatus({ sdkReady, sdkError, callState });
   const select = (next: typeof selection, overridePeriod?: ClaimsDeskSnapshotInput['period'], oldest = false) => {
     setSelection(next); setRecordPeriod(overridePeriod); setOldestOnly(oldest); setPage({ scopeKey, offset: 0 });
@@ -145,7 +152,7 @@ export default function ClaimsDeskHome() {
     { label: 'Reference Hub', href: '/reference-hub', icon: BookOpen, color: 'teal', description: 'Find guidance and resources', status: 'Knowledge and workspaces' },
   ];
   return <WhipLayout><div className="claims-desk cd-home" data-viewer={isImpersonating ? 'preview' : user?.role}>
-    <header className="cd-greeting"><div><time dateTime={now.toISOString()}>{new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'America/New_York' }).format(now)}</time><h1>{announcements.data?.viewer.isBirthday === true ? 'Happy birthday' : deskGreeting(now)}, {firstName}</h1>
+    <header className="cd-greeting"><div><time dateTime={now.toISOString()}>{new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'America/New_York' }).format(now)}</time><div className="cd-greeting-heading"><h1>{announcements.data?.viewer.isBirthday === true ? 'Happy birthday' : deskGreeting(now)}, {firstName}</h1>{mvpWinner && <TeamMvpHeaderBadge winner={mvpWinner} />}</div>
       {data ? <p>{handlerScope || data.today.answerRate === null ? <span>{handlerScope ? 'Your answer rate is unavailable: handler ringing/queue evidence is not retained.' : 'Inbound answer rate unavailable: no inbound calls received today.'}</span> : <button type="button" onClick={() => select({ selection: 'inbound' }, 'today')} title="Open today’s inbound calls; answer rate is answered divided by received">{data.today.answerRate}% of inbound calls were answered today.</button>}{' '}<button type="button" onClick={() => select({ selection: 'overdue' })}>{overdue?.toLocaleString()} callbacks are past the 4-business-hour window</button>{overdue ? <>, and <button type="button" onClick={() => select({ selection: 'overdue' }, undefined, true)} title="Open only the oldest overdue callback, ordered by received time">the oldest has waited {deskWait(data.today.oldestWaitingBusinessMinutes)}</button>.</> : '.'}</p> : <p>{summary.error ? 'Live metrics are unavailable. Please retry.' : 'Loading live call and callback metrics…'}</p>}
       {isImpersonating && <span className="cd-preview">Handler preview · {impersonating?.name}</span>}
     </div><div className="cd-pulse-actions"><PulseLink href={CLAIMS_PULSE_URL} primary><Activity size={14} />Claims Pulse</PulseLink><PulseLink href={CLAIMS_QUALITY_URL}>Claims Quality</PulseLink></div></header>
