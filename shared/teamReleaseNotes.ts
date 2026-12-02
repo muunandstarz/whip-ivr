@@ -7,6 +7,12 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-pip-three-document-package-20261202', publishedAt: Date.parse('2026-12-02T18:16:00Z'), source: 'release',
+    title: 'PIP review creates the complete three-document package',
+    message: 'Each successful PIP review creates a claim-wide payment letter, chronological PIP Payment Log and detailed provider-grouped EOR. Download all three in one ZIP or individually. Recipient, payees, review basis and sign-off are editable. Draft allocations, actual payment confirmation and benefit-limit reductions are clearly separated; clean black/gray PDFs keep the Whip logo in color.',
+    actionLabel: 'Open PIP Bill Review', actionHref: '/pip-bill-review',
+  },
+  {
     id: 'release-ask-claims-desk-20261202', publishedAt: Date.parse('2026-12-02T13:03:00Z'), source: 'release',
     title: 'Ask Claims Desk adds explicit, sourced questions',
     message: 'Use Ask Claims Desk below the sidebar logo for authorized aggregate data and audited reference questions. Each question requires an explicit Claude run; unavailable Claude is reported without substituting another model. Answers show source dates, limitations and human-review requirements. No records are changed or messages sent.',

@@ -12,6 +12,7 @@ export type PipBillExtractionLine = {
   pos: string;
   cpt: string;
   modifier: string;
+  description?: string;
   units: number;
   billed: number;
 };
@@ -31,10 +32,11 @@ const PIP_BILL_OUTPUT_SCHEMA = {
           pos: { type: "string" },
           cpt: { type: "string" },
           modifier: { type: "string" },
+          description: { type: "string" },
           units: { type: "number" },
           billed: { type: "number" },
         },
-        required: ["provider", "dos", "pos", "cpt", "modifier", "units", "billed"],
+        required: ["provider", "dos", "pos", "cpt", "modifier", "description", "units", "billed"],
         additionalProperties: false,
       },
     },
@@ -54,6 +56,7 @@ Rules:
 3. Preserve separate dates and separate CPT rows even if they have the same provider or code.
 4. Use the rendering provider from Box 33 (or a clearly printed billing provider). Use YYYY-MM-DD for DOS when the printed date is legible; otherwise use an empty string.
 5. If there are no bill lines, return an empty lines array. Do not infer charges from records, prescriptions, or treatment narratives.
+6. Preserve the service description exactly as printed on the billed line; use an empty description if absent. Do not expand a code into an inferred description, infer Medicare values, or decide payment eligibility.
 Return only the required structured response.`;
 }
 
@@ -87,6 +90,7 @@ function readLines(result: Awaited<ReturnType<typeof invokeLLM>>): PipBillExtrac
         pos: String(row.pos ?? "").trim(),
         cpt: String(row.cpt ?? "").trim(),
         modifier: String(row.modifier ?? "").trim(),
+        ...(typeof row.description === "string" && row.description.trim() ? { description: row.description.trim() } : {}),
         units: Number.isFinite(units) && units > 0 ? units : 1,
         billed,
       });

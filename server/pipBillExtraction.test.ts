@@ -69,4 +69,16 @@ describe("scan-only PIP bill extraction", () => {
     expect(request).toMatchObject({ model: "gpt-5-mini", outputSchema: { name: "pip_bill_lines", strict: true } });
     expect(request.messages[0].content.some((part: { type: string }) => part.type === "image_url")).toBe(true);
   });
+
+  it("retains the printed billed service description without deriving a benchmark or eligibility", async () => {
+    mocks.getText.mockResolvedValue({ text: "Synthetic bill: review visit, 99213, $125" });
+    mocks.invokeLLM.mockResolvedValue({ choices: [{ message: { content: JSON.stringify({ lines: [{ provider: "Synthetic Care", dos: "2026-11-01", pos: "11", cpt: "99213", modifier: "25", description: "Printed source visit description", units: 1, billed: 125 }] }) } }] });
+    const result = await extractPipBillLinesFromUpload({ bytes: makeOnePagePdf(), fileName: "synthetic-bill.pdf", mimeType: "application/pdf", state: "MD" });
+    expect(result.lines[0]).toMatchObject({ description: "Printed source visit description", modifier: "25", billed: 125 });
+    expect(result.lines[0]).not.toHaveProperty("medicareRate");
+    expect(result.lines[0]).not.toHaveProperty("allowed");
+    const request = mocks.invokeLLM.mock.calls[0][0];
+    expect(request.outputSchema.schema.properties.lines.items.required).toContain("description");
+    expect(request.messages[0].content).toContain("Do not expand a code into an inferred description");
+  });
 });

@@ -27,11 +27,11 @@ describe('team-facing published release catalogue', () => {
     }
   });
   it('shows the recent month without copying development messages or unfinished integrations', () => {
-    const feed = buildTeamUpdates(TEAM_RELEASE_NOTES, [], new Date('2026-12-02T14:00:00Z'));
+    const feed = buildTeamUpdates(TEAM_RELEASE_NOTES, [], new Date('2026-12-02T19:00:00Z'));
     expect(feed.items).toHaveLength(TEAM_RELEASE_NOTES.length);
     const text = feed.items.map(note => `${note.title} ${note.message}`).join('\n');
     expect(text).not.toMatch(/checkpoint|pnpm|vitest|typescript|DATABASE_URL|api.key|oauth|Gmail.*connected|sms.*live|migration|real data writes|Mailgun/i);
-    expect(feed.latest?.id).toBe('release-ask-claims-desk-20261202');
+    expect(feed.latest?.id).toBe('release-pip-three-document-package-20261202');
   });
   it('retires the month recap by time instead of changing previously published notes', () => {
     expect(buildTeamUpdates(TEAM_RELEASE_NOTES, [], new Date('2027-02-01T00:00:00Z')).items).toEqual([]);

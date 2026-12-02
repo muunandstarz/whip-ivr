@@ -15,6 +15,8 @@ export type PipBillLine = {
   dos: string;
   pos: string;
   cpt: string;
+  /** Source service description only; never used for pricing or rule selection. */
+  description?: string;
   modifier: string;
   units: number;
   billed: number;
@@ -26,6 +28,9 @@ export type PipReviewLine = PipBillLine & {
   medicareRate: number | null;
   scheduleCap: number | null;
   allowed: number;
+  preLimitAllowed?: number;
+  limitReduction?: number;
+  coordinationReduction?: number;
   status: "allowed" | "partial" | "denied";
   reason: string;
   appliedReductions: string[];
@@ -285,6 +290,13 @@ const cents = (value: number) => Math.round((Number.isFinite(value) ? value : 0)
 export const money = (value: number) => `$${cents(value).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 export const parsePipMoney = (value: string | number | null | undefined) => Number(String(value ?? "").replace(/[^0-9.-]/g, "")) || 0;
 
+// Reject malformed and impossible calendar dates; never normalize a missing DOS.
+function isValidPipDos(dos: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dos)) return false;
+  const date = new Date(`${dos}T00:00:00Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === dos;
+}
+
 export function defaultPipLimit(state: PipState, emcStatus: PipReviewInput["emcStatus"] = "yes") {
   const config = PIP_STATE_CONFIG[state];
   return state === "FL" && emcStatus === "no" ? config.noEmcLimit ?? config.defaultLimit : config.defaultLimit;
@@ -409,25 +421,32 @@ function applyPipLimitAndCoordination(lines: PipReviewLine[], input: PipReviewIn
   for (const line of lines) {
     if (line.status === "denied" || line.allowed <= 0) continue;
     const payableLimit = Math.min(remaining, maPrimaryRemaining);
+    // A tie is a real benefit-limit allocation, not coordination alone.
+    const coordinationLimited = maPrimaryRemaining < remaining;
+    const priorAllowed = line.allowed;
+    if (priorAllowed > payableLimit) {
+      const reduction = cents(priorAllowed - payableLimit);
+      if (coordinationLimited) line.coordinationReduction = reduction;
+      else line.limitReduction = reduction;
+    }
     if (payableLimit <= 0) {
       line.allowed = 0;
       line.status = "denied";
-      const coordination = input.state === "MA" && input.cobStatus === "primary"
+      const coordination = coordinationLimited
         ? "MA coordination: health insurance is primary above the first $2,000 PIP layer."
         : `PIP limit exhausted (${money(input.pipLimit)} cap reached).`;
       line.reason = `${line.reason} ${coordination}`.trim();
-      line.appliedReductions.push(input.state === "MA" && input.cobStatus === "primary" ? "MA health-insurance coordination" : "PIP exhausted");
+      line.appliedReductions.push(coordinationLimited ? "MA health-insurance coordination" : "PIP exhausted");
       continue;
     }
     if (line.allowed > payableLimit) {
-      const priorAllowed = line.allowed;
       line.allowed = cents(payableLimit);
       line.status = "partial";
-      const coordination = input.state === "MA" && input.cobStatus === "primary" && maPrimaryRemaining < remaining
+      const coordination = coordinationLimited
         ? `MA coordination: only ${money(line.allowed)} remains in the primary PIP layer before health insurance becomes primary.`
         : `PIP partial: only ${money(line.allowed)} remains of the ${money(input.pipLimit)} limit (would otherwise allow ${money(priorAllowed)}).`;
       line.reason = `${line.reason} ${coordination}`.trim();
-      line.appliedReductions.push(input.state === "MA" && input.cobStatus === "primary" ? "MA health-insurance coordination" : "PIP partial");
+      line.appliedReductions.push(coordinationLimited ? "MA health-insurance coordination" : "PIP partial");
     }
     remaining = cents(remaining - line.allowed);
     if (Number.isFinite(maPrimaryRemaining)) maPrimaryRemaining = cents(maPrimaryRemaining - line.allowed);
@@ -438,8 +457,10 @@ function applyPipLimitAndCoordination(lines: PipReviewLine[], input: PipReviewIn
 function makeFlags(lines: PipReviewLine[], input: PipReviewInput, remaining: number): PipReviewFlag[] {
   const config = PIP_STATE_CONFIG[input.state];
   const flags: PipReviewFlag[] = [];
-  const validDates = lines.map((line) => line.dos).filter(Boolean).sort();
-  if (input.dateOfLoss && validDates[0]) {
+  const validDates = lines.map((line) => line.dos).filter(isValidPipDos).sort();
+  const unknownDates = lines.length - validDates.length;
+  if (unknownDates) flags.push({ severity: "warn", title: "Cannot verify allocation chronology", detail: `${unknownDates} line${unknownDates === 1 ? " has" : "s have"} a missing or invalid DOS. Valid YYYY-MM-DD dates are allocated chronologically; these lines retain source order at the end. Verify DOS before relying on the allocation or first-treatment timing.` });
+  if (!unknownDates && input.dateOfLoss && validDates[0]) {
     const firstTreatment = new Date(`${validDates[0]}T00:00:00`);
     const loss = new Date(`${input.dateOfLoss}T00:00:00`);
     const gapDays = Math.round((firstTreatment.getTime() - loss.getTime()) / 86_400_000);
@@ -464,9 +485,21 @@ function makeFlags(lines: PipReviewLine[], input: PipReviewInput, remaining: num
 
 export function reviewPipBills(input: PipReviewInput): PipReviewResult {
   const cleanLines = input.lines.filter((line) => line.cpt.trim() || line.billed > 0);
-  const lines = cleanLines.map((line) => reviewOne(line, input));
+  const lines = cleanLines
+    .map((line, index) => ({ line: reviewOne(line, input), index, validDos: isValidPipDos(line.dos) }))
+    .sort((a, b) => {
+      if (a.validDos !== b.validDos) return a.validDos ? -1 : 1;
+      if (a.validDos && a.line.dos !== b.line.dos) return a.line.dos < b.line.dos ? -1 : 1;
+      return a.index - b.index;
+    })
+    .map(({ line }) => line);
   applyNcciEdits(lines);
   applyMueEdits(lines);
+  lines.forEach((line) => {
+    line.preLimitAllowed = line.allowed;
+    line.limitReduction = 0;
+    line.coordinationReduction = 0;
+  });
   const pipRemaining = applyPipLimitAndCoordination(lines, input);
   const totalBilled = cents(lines.reduce((total, line) => total + line.billed, 0));
   const totalAllowed = cents(lines.reduce((total, line) => total + line.allowed, 0));

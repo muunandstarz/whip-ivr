@@ -155,6 +155,10 @@ export default function PipBillLineEditor({
               />
             </div>
           </div>
+          <div className="mt-3">
+            <Label htmlFor={`pip-description-${line.id}`}>Service description from bill (optional)</Label>
+            <Input id={`pip-description-${line.id}`} value={line.description || ""} onChange={event => onChange(line.id, { description: event.target.value })} placeholder="Preserve the printed billed service wording; do not infer a description." />
+          </div>
           <Button
             variant="ghost"
             size="sm"
