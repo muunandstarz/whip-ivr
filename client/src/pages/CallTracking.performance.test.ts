@@ -746,3 +746,246 @@ describe("Call Performance rebuilt page, mock-only rendered integration", () => 
     expect(mocks.historyRefetch).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("Canonical calendar performance extension, synthetic read-only fixtures", () => {
+  it("offers today/week/quarter/half/YTD controls and queries only canonical supported periods", async () => {
+    await render();
+    for (const period of [
+      "today",
+      "week",
+      "q1",
+      "q2",
+      "q3",
+      "q4",
+      "h1",
+      "h2",
+      "ytd",
+    ]) {
+      await select("Performance period", period);
+      expect(recordInput()).toMatchObject({
+        period,
+        selection: "inbound_missed",
+        offset: 0,
+      });
+      expect(recordInput().year).toBe(
+        ["today", "week"].includes(period) ? undefined : 2026
+      );
+      expect(mocks.performance.mock.calls.at(-1)![1].enabled).toBe(false);
+      expect(
+        container.querySelector(
+          '[aria-label="Selected calendar period counts"]'
+        )
+      ).not.toBeNull();
+      expect(
+        container.querySelector('select[aria-label="Performance team"]')
+      ).toBeNull();
+    }
+    await click(aria("Refresh performance and evidence"));
+    expect(mocks.performanceRefetch).not.toHaveBeenCalled();
+    expect(mocks.summaryRefetch).toHaveBeenCalledTimes(1);
+    expect(mocks.recordsRefetch).toHaveBeenCalledTimes(1);
+  });
+  it("uses an explicit year with distinct future and missing retained-history states", async () => {
+    await render();
+    await select("Performance period", "q1");
+    const year = container.querySelector<HTMLInputElement>(
+      'input[aria-label="Performance year"]'
+    )!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )!.set!.call(year, "2027");
+      year.dispatchEvent(new Event("input", { bubbles: true }));
+      year.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(recordInput()).toMatchObject({ period: "q1", year: 2027 });
+    const selected = container.querySelector(
+      '[aria-label="Selected calendar period counts"]'
+    )!;
+    expect(selected.textContent).toContain("Future period");
+    expect(selected.textContent).toContain("Unavailable");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )!.set!.call(year, "2025");
+      year.dispatchEvent(new Event("input", { bubbles: true }));
+      year.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(recordInput()).toMatchObject({ period: "q1", year: 2025 });
+    expect(
+      container.querySelector('[aria-label="Selected calendar period counts"]')
+        ?.textContent
+    ).toContain("No retained inbound records");
+  });
+  it("renders explicit H1/H2 equal-time and YTD prior-year windows, not a performance target", async () => {
+    await render();
+    expect(
+      container.querySelector(
+        '[aria-label="H1 compared with H2 · equal elapsed"]'
+      )?.textContent
+    ).toContain("2026 H2 vs H1");
+    expect(
+      container.querySelector(
+        '[aria-label="H1 compared with H2 · equal elapsed"]'
+      )?.textContent
+    ).toContain("end exclusive");
+    const ytd = container.querySelector('[aria-label="YTD progress"]')!;
+    expect(ytd.textContent).toContain("not performance against a target");
+    expect(ytd.textContent).toContain("No performance target is configured");
+    expect(ytd.querySelectorAll("tbody tr")).toHaveLength(12);
+    expect(ytd.textContent).toContain("No retained inbound records");
+    expect(
+      container.querySelector(
+        '[aria-label="YTD versus prior year · equal elapsed"]'
+      )?.textContent
+    ).toContain("2026 YTD vs 2025");
+    expect(
+      container.querySelector(
+        '[aria-label="H1 compared with H2 · equal elapsed"]'
+      )?.textContent
+    ).toContain("Comparison unavailable");
+  });
+  it("keeps the 38/62 shares on exactly 100 inbound records and excludes outbound", async () => {
+    fixture.intakes = [];
+    fixture.calls = Array.from({ length: 105 }, (_, index) => ({
+      ...fixture.calls[0],
+      id: index + 1000,
+      aircallCallId: String(index + 1000),
+      direction: index >= 100 ? "outbound" : "inbound",
+      status: index < 38 || index >= 100 ? "answered" : "missed",
+      hasVoicemail: false,
+      intakeRecordId: null,
+      startedAt: new Date("2026-12-08T15:00:00Z"),
+    }));
+    await render();
+    const shares = container.querySelector(
+      '[aria-label="Answered versus unanswered inbound share"]'
+    )!;
+    expect(shares.textContent).toContain("38 answered (38%)");
+    expect(shares.textContent).toContain("62 unanswered (62%)");
+    expect(shares.textContent).toContain("denominator: 100 inbound received");
+    await select("Performance period", "today");
+    expect(
+      container.querySelector('[aria-label="Selected calendar period counts"]')
+        ?.textContent
+    ).toContain("38% · 38 / 100 recorded inbound received");
+    expect(
+      container.querySelector('[aria-label="Selected calendar period counts"]')
+        ?.textContent
+    ).toContain("62% · 62 / 100 recorded inbound received");
+  });
+  it("does not treat default or unverified queue waits as measured and drills known/unknown abandonment exactly", async () => {
+    fixture.calls.push(
+      {
+        ...fixture.calls[0],
+        id: 801,
+        aircallCallId: "801",
+        intakeRecordId: null,
+        status: "abandoned",
+        hasVoicemail: false,
+        waitTimeSeconds: 0,
+        durationSeconds: 7200,
+      },
+      {
+        ...fixture.calls[0],
+        id: 802,
+        aircallCallId: "802",
+        intakeRecordId: null,
+        status: "abandoned",
+        hasVoicemail: false,
+        waitTimeSeconds: 50,
+      },
+      {
+        ...fixture.calls[0],
+        id: 803,
+        aircallCallId: "803",
+        intakeRecordId: null,
+        status: "abandoned",
+        hasVoicemail: false,
+        waitTimeSeconds: 35,
+        waitTimeProvenance: "verified_source_wait",
+      }
+    );
+    await render();
+    const wait = container.querySelector(
+      '[aria-label="Dropped call and queue wait evidence"]'
+    )!;
+    expect(wait.textContent).toContain("3 stored abandoned outcomes");
+    expect(wait.textContent).toContain(
+      "Known positive source waits: 1; unknown: 2"
+    );
+    expect(wait.textContent).toContain("35 seconds");
+    await click(aria("Inspect abandoned queue wait Unknown wait"));
+    expect(recordInput()).toMatchObject({
+      selection: "inbound_missed",
+      callStatus: "abandoned",
+      waitBucket: "unknown",
+      offset: 0,
+    });
+    expect(records()).toHaveLength(2);
+    expect(
+      container.querySelector('[aria-label="Exact performance record filters"]')
+        ?.textContent
+    ).toContain("waitBucket: unknown");
+    expect(
+      container.querySelector('[aria-label="Exact performance records"]')
+        ?.textContent
+    ).not.toContain("7200s verified");
+    await click(aria("Inspect abandoned queue wait 30–under 60 seconds"));
+    expect(recordInput()).toMatchObject({
+      waitBucket: "30_59s",
+      callStatus: "abandoned",
+    });
+    expect(records()).toHaveLength(1);
+    expect(
+      container.querySelector('[aria-label="Exact performance records"]')
+        ?.textContent
+    ).toContain("35s verified source queue wait");
+  });
+  it("preserves native/preview scope for every calendar period and never loads the unscoped endpoint", async () => {
+    mocks.preview = { id: 2, name: "MJ Badua" };
+    await render();
+    for (const period of ["today", "week", "q1", "q4", "h1", "h2", "ytd"]) {
+      await select("Performance period", period);
+      expect(recordInput()).toMatchObject({ period, handlerId: 2 });
+      expect(mocks.performance.mock.calls.at(-1)![1].enabled).toBe(false);
+      expect(
+        container.querySelector(
+          '[aria-label="Selected calendar period counts"]'
+        )?.textContent
+      ).toContain("pickup rate unavailable");
+    }
+    await click(aria("Refresh performance and evidence"));
+    expect(mocks.performanceRefetch).not.toHaveBeenCalled();
+    expect(mocks.caller).not.toHaveBeenCalled();
+  });
+  it("sets bounded visible read-only refresh and describes actual source freshness limitations", async () => {
+    await render();
+    const options = {
+      refetchInterval: 30_000,
+      refetchIntervalInBackground: false,
+      refetchOnWindowFocus: true,
+    };
+    expect(mocks.performance.mock.calls.at(-1)![1]).toMatchObject({
+      ...options,
+      enabled: true,
+    });
+    for (const call of mocks.snapshot.mock.calls)
+      expect(call[1]).toMatchObject(options);
+    const freshness = container.querySelector(
+      '[aria-label="Performance refresh and source freshness"]'
+    )!;
+    expect(freshness.textContent).toContain("every 30 seconds while visible");
+    expect(freshness.textContent).toContain("fallback polls every 15 minutes");
+    expect(freshness.textContent).toContain("not a live call stream");
+    expect(freshness.textContent).toContain(
+      "source ingestion time is unavailable"
+    );
+    expect(container.textContent).toContain(
+      "recommendations, not causal proof"
+    );
+    expect(container.textContent).toContain("Historical employee availability");
+  });
+});

@@ -1,106 +1,1455 @@
 import WhipLayout from "@/components/WhipLayout";
+import ResourcePageFrame from "@/components/ResourcePageFrame";
 import { trpc } from "@/lib/trpc";
-import { DispatchQaClaim, LossIntakeQaDashboard } from "@/components/LossIntakeQaDashboard";
+import {
+  DispatchQaClaim,
+  LossIntakeQaDashboard,
+} from "@/components/LossIntakeQaDashboard";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Switch } from "@/components/ui/switch";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { AlertTriangle, ArrowUpRight, CheckCircle2, CircleDot, Clock3, ExternalLink, Filter, LayoutDashboard, Loader2, MapPin, MessageSquareText, RefreshCw, Search, ShieldAlert, UserRoundCheck, UserCheck, Users } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import {
+  AlertTriangle,
+  ArrowRight,
+  CheckCircle2,
+  Clock3,
+  ExternalLink,
+  LayoutDashboard,
+  Loader2,
+  MapPin,
+  RefreshCw,
+  Search,
+  ShieldAlert,
+  UserCheck,
+  Users,
+} from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { hashKey } from "@tanstack/react-query";
+import LossIntakeProcessorsView from "./LossIntakeProcessorsView";
+import {
+  PROCESSOR_HANDLER_IDS,
+  PROCESSOR_HANDLER_NAMES,
+  PROCESSOR_REFRESH_MS,
+} from "@shared/lossIntakeProcessors";
+import {
+  DEFAULT_INTAKE_FILTERS,
+  INTAKE_REPS,
+  channelLabel,
+  filterIntake,
+  focusClass,
+  formatDate,
+  formatMinutes,
+  intakeEvidence,
+  personalIntake,
+  priorityFor,
+  safeSlackLink,
+  stageFor,
+  stageLabel,
+  type IntakeFilters,
+  type SharedClaim,
+} from "@/lib/lossIntakeView";
 
-type ClaimStage = "awaiting_outreach" | "outreach_started" | "contact_attempts" | "complete";
-type ClaimSlaState = "within_sla" | "at_risk" | "breached";
-type SharedClaim = {
-  id: number; memberName: string | null; customerId: string | null; market: string | null; vinLastSix: string | null; reportedVinLastSix: string | null; vinCorrectionEvidence: string | null; memberPhone: string | null; preferredLanguage: string | null; dateOfLoss: string | null; postedAt: Date; slackPermalink: string | null; sourceChannel: string; onSiteFlag: boolean; onSiteReason: string | null; inspectionScheduledAt: Date | null; inspectionScheduleSource: string | null; firstContactAt: Date | null; firstResponseBusinessMinutes: number | null; contactAttempts: number; completedAt: Date | null; templatePostedAt: Date | null; factsOfLoss: string | null; preliminaryLiability: string | null; rideshareStatus: string | null; claimedByHandlerId: number | null; claimedByName: string | null; claimedAt: Date | null; slaState: ClaimSlaState; slaTargetBusinessMinutes: number | null;
-};
+const DISPATCH_PRIORITY_COPY =
+  "confirmed in-office arrivals, today’s inspections, past-SLA no-statement items, then oldest";
+const SCHEDULE_COPY = "Market tabs only document inspection scheduling";
+const ARRIVAL_COPY =
+  "Slack store-operations posts or branch photos establish an in-office arrival";
 
-const INTAKE_REPS = new Map<number, string>([[4, "Carlito Legarde Jr"], [6, "Ana Padilla"], [30003, "Bennet Carlos"]]);
-const stageLabel: Record<ClaimStage, string> = { awaiting_outreach: "Awaiting outreach", outreach_started: "Outreach started", contact_attempts: "Attempts underway", complete: "Intake complete" };
-
-function formatDate(value: Date | string | number | null | undefined, options: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) {
-  if (!value) return "—";
-  const date = value instanceof Date ? value : new Date(value);
-  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString("en-US", { timeZone: "America/New_York", ...options });
+type Selection = { scope: string; kind: "intake"; id: number };
+type DispatchTab = "intake" | "processors";
+function viewerScope(
+  user: { id: number; role: string; handlerProfileId?: number | null } | null,
+  preview: boolean,
+  previewId?: number
+) {
+  return JSON.stringify([
+    user?.id ?? null,
+    user?.role ?? null,
+    preview ? (previewId ?? null) : (user?.handlerProfileId ?? null),
+    preview,
+  ]);
 }
-function formatMinutes(value: number | null | undefined) { if (value === null || value === undefined) return "Not started"; if (value < 60) return `${Math.round(value)} min`; return `${Math.floor(value / 60)}h ${Math.round(value % 60)}m`; }
-function isTodayEastern(value: Date | string | null | undefined) { if (!value) return false; const date = new Date(value); const formatter = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }); return !Number.isNaN(date.getTime()) && formatter.format(date) === formatter.format(new Date()); }
-function stageFor(claim: SharedClaim): ClaimStage { if (claim.completedAt) return "complete"; if (claim.firstContactAt) return claim.contactAttempts > 1 ? "contact_attempts" : "outreach_started"; return "awaiting_outreach"; }
-function channelLabel(channel: string) { return channel === "remote-markets" ? "claims-remotemarkets" : channel; }
-function priorityFor(claim: SharedClaim) {
-  if (claim.onSiteFlag && !claim.firstContactAt) return { label: "In office · act now", tone: "bg-red-50 text-red-700 border-red-200", order: 0 };
-  if (isTodayEastern(claim.inspectionScheduledAt) && !claim.firstContactAt) return { label: "Inspection today", tone: "bg-violet-50 text-violet-700 border-violet-200", order: 1 };
-  if (claim.slaState === "breached") return { label: "SLA breached", tone: "bg-red-50 text-red-700 border-red-200", order: 2 };
-  if (claim.slaState === "at_risk") return { label: "At risk", tone: "bg-amber-50 text-amber-700 border-amber-200", order: 3 };
-  return { label: claim.sourceChannel === "remote-markets" ? "Remote market" : "New report", tone: "bg-blue-50 text-blue-700 border-blue-200", order: 4 };
+function rememberedTab(scope: string): DispatchTab {
+  try {
+    return window.sessionStorage.getItem(
+      `loss-intake-dispatch:view:${scope}`
+    ) === "processors"
+      ? "processors"
+      : "intake";
+  } catch {
+    return "intake";
+  }
 }
-function Metric({ label, value, detail, icon: Icon, tone = "orange" }: { label: string; value: string; detail: string; icon: typeof Clock3; tone?: "orange" | "red" | "green" | "blue" }) {
-  const tones = { orange: "bg-[#ff6221]/10 text-[#dd571d]", red: "bg-red-500/10 text-red-600", green: "bg-emerald-500/10 text-emerald-600", blue: "bg-sky-500/10 text-sky-600" };
-  return <Card className="border-border/70 shadow-sm"><CardContent className="p-4"><div className="flex items-start justify-between gap-3"><div><p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">{label}</p><p className="mt-2 text-2xl font-bold tracking-tight text-foreground">{value}</p><p className="mt-1 text-xs text-muted-foreground">{detail}</p></div><span className={`rounded-xl p-2.5 ${tones[tone]}`}><Icon className="h-5 w-5" /></span></div></CardContent></Card>;
+function Metric({
+  label,
+  value,
+  detail,
+  icon: Icon,
+}: {
+  label: string;
+  value: string;
+  detail: string;
+  icon: typeof Clock3;
+}) {
+  return (
+    <Card>
+      <CardContent className="flex items-start justify-between gap-3 p-4">
+        <div>
+          <p className="text-xs font-semibold text-muted-foreground">{label}</p>
+          <p className="mt-2 text-2xl font-bold">{value}</p>
+          <p className="mt-1 text-xs leading-5 text-muted-foreground">
+            {detail}
+          </p>
+        </div>
+        <span className="rounded-xl bg-accent p-2.5 text-accent-foreground">
+          <Icon className="h-5 w-5" aria-hidden="true" />
+        </span>
+      </CardContent>
+    </Card>
+  );
 }
-function EmptyDispatch({ title, detail }: { title: string; detail: string }) { return <div className="flex min-h-72 flex-col items-center justify-center rounded-xl border border-dashed bg-muted/20 px-6 text-center"><CheckCircle2 className="mb-3 h-9 w-9 text-emerald-500" /><p className="font-semibold text-foreground">{title}</p><p className="mt-1 max-w-lg text-sm text-muted-foreground">{detail}</p></div>; }
+function QueryIssue({
+  title,
+  message,
+  stale,
+  busy,
+  onRetry,
+}: {
+  title: string;
+  message: string;
+  stale?: boolean;
+  busy: boolean;
+  onRetry: () => void;
+}) {
+  return (
+    <div
+      role="alert"
+      className="rounded-xl border border-destructive bg-background p-4 text-foreground"
+    >
+      <div className="flex items-start gap-2">
+        <AlertTriangle className="mt-1 h-4 w-4 shrink-0" aria-hidden="true" />
+        <div>
+          <h3 className="font-semibold">{title}</h3>
+          <p className="mt-1 break-words text-sm">{message}</p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {stale
+              ? "Previously loaded records remain visible and may be stale. Refresh before acting."
+              : "Counts and empty-queue conclusions are unavailable until this request succeeds."}
+          </p>
+          <Button
+            variant="outline"
+            className="mt-3"
+            onClick={onRetry}
+            disabled={busy}
+          >
+            Retry{" "}
+            {title === "Intake records could not be loaded"
+              ? "Intake records"
+              : "source health"}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+function SourceHealth() {
+  const health = trpc.lossIntake.syncHealth.useQuery(undefined, {
+    retry: false,
+    refetchInterval: 30_000,
+  });
+  const tracker = trpc.lossIntake.claimsTrackerStatus.useQuery(undefined, {
+    retry: false,
+    refetchInterval: 60_000,
+  });
+  return (
+    <details className="rounded-xl border border-border bg-card text-card-foreground">
+      <summary
+        className={`cursor-pointer px-4 py-3 text-sm font-semibold ${focusClass}`}
+      >
+        Native-admin source health
+      </summary>
+      <div className="space-y-3 border-t p-4 text-sm">
+        {health.isLoading ? (
+          <p role="status">Loading stored source health…</p>
+        ) : health.error ? (
+          <QueryIssue
+            title="Source health could not be loaded"
+            message={health.error.message}
+            busy={health.isFetching}
+            onRetry={() => void health.refetch()}
+          />
+        ) : health.data ? (
+          <>
+            <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <dt className="text-muted-foreground">
+                  Last successful sync (Eastern)
+                </dt>
+                <dd className="mt-1 font-medium">
+                  {formatDate(health.data.settings.lastSuccessfulSyncAt)}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-muted-foreground">Latest recorded run</dt>
+                <dd className="mt-1 font-medium">
+                  {health.data.latestRun?.status ?? "No recorded run"}
+                </dd>
+              </div>
+            </dl>
+            {health.data.settings.lastSyncError && (
+              <p
+                role="alert"
+                className="break-words rounded-lg border border-destructive p-3"
+              >
+                Source attention: {health.data.settings.lastSyncError}. The
+                queue is stored source data, not a successful refresh.
+              </p>
+            )}
+            <p className="text-muted-foreground">
+              Existing Intake delivery:{" "}
+              {health.data.settings.intakeSlackPublishingEnabled
+                ? "enabled"
+                : "disabled"}
+              ; destination{" "}
+              {health.data.settings.intakeSlackDestinationChannelId
+                ? "configured"
+                : "not configured"}
+              . No delivery or schedule is changed by this page.
+            </p>
+          </>
+        ) : (
+          <p>No source-health result returned.</p>
+        )}
+        {tracker.isLoading ? (
+          <p role="status">Checking existing Tracker status…</p>
+        ) : tracker.error ? (
+          <div role="alert">
+            <p>Tracker status unavailable: {tracker.error.message}</p>
+            <Button
+              className="mt-2"
+              size="sm"
+              variant="outline"
+              onClick={() => void tracker.refetch()}
+            >
+              Retry Tracker status
+            </Button>
+          </div>
+        ) : (
+          <p className="text-muted-foreground">
+            {tracker.data?.connected
+              ? `Existing read-only Tracker index: ${tracker.data.filedVinCount} VIN keys. This is source health, not a processor eligibility count.`
+              : (tracker.data?.warning ??
+                "Tracker connection status unavailable.")}
+          </p>
+        )}
+      </div>
+    </details>
+  );
+}
 
 export default function LossIntakeDispatch() {
   const { user } = useAuth();
   const { impersonating, isImpersonating } = useImpersonation();
-  const isAdmin = user?.role === "admin";
-  const effectiveHandlerId = impersonating?.id ?? user?.handlerProfileId ?? null;
-  const effectiveHandlerName = impersonating?.name ?? (effectiveHandlerId ? INTAKE_REPS.get(effectiveHandlerId) ?? user?.name ?? null : null);
-  const canClaim = effectiveHandlerId !== null && INTAKE_REPS.has(effectiveHandlerId);
-  const currentView = isImpersonating ? impersonating?.name ?? "Representative" : isAdmin ? "Team" : user?.name ?? "My";
-  const [activeTab, setActiveTab] = useState("dispatch");
-  const [search, setSearch] = useState("");
-  const [channel, setChannel] = useState("all");
-  const [status, setStatus] = useState("open");
-  const [selectedClaimId, setSelectedClaimId] = useState<number | null>(null);
-  const [destination, setDestination] = useState("");
-  const [publishingEnabled, setPublishingEnabled] = useState(false);
-  const [settingsLoaded, setSettingsLoaded] = useState(false);
+  // Remount observers, details, drafts and filters on every viewer-scope change.
+  // Neither a remembered tab nor a disabled query's cached data grants access.
+  const scope = viewerScope(
+    user,
+    Boolean(isImpersonating || impersonating),
+    impersonating?.id
+  );
+  return <LossIntakeDispatchScope key={scope} />;
+}
+
+function LossIntakeDispatchScope() {
+  const { user, loading: authLoading, error: authError } = useAuth();
+  const { impersonating, isImpersonating: previewFlag } = useImpersonation();
+  const isImpersonating = Boolean(previewFlag || impersonating);
+  const identityReady = Boolean(user) && !authLoading && !authError;
+  const nativeAdmin =
+    identityReady && user?.role === "admin" && !isImpersonating;
+  const validPreview =
+    user?.role === "admin" && isImpersonating && Boolean(impersonating);
+  const effectiveHandlerId = isImpersonating
+    ? (impersonating?.id ?? null)
+    : (user?.handlerProfileId ?? null);
+  const effectiveHandlerName = isImpersonating
+    ? (impersonating?.name ?? "Representative")
+    : effectiveHandlerId
+      ? (INTAKE_REPS.get(effectiveHandlerId) ??
+        PROCESSOR_HANDLER_NAMES[effectiveHandlerId] ??
+        user?.name ??
+        "Representative")
+      : (user?.name ?? "Representative");
+  const intakePermitted =
+    identityReady &&
+    (nativeAdmin ||
+      ((!isImpersonating || validPreview) &&
+        effectiveHandlerId !== null &&
+        INTAKE_REPS.has(effectiveHandlerId)));
+  const processorPermitted =
+    identityReady &&
+    (nativeAdmin ||
+      ((!isImpersonating || validPreview) &&
+        (PROCESSOR_HANDLER_IDS as readonly number[]).includes(
+          effectiveHandlerId ?? 0
+        )));
+  const permitted = intakePermitted || processorPermitted;
+  const canClaim =
+    intakePermitted &&
+    !isImpersonating &&
+    effectiveHandlerId !== null &&
+    INTAKE_REPS.has(effectiveHandlerId);
+  const scopeKey = viewerScope(user, isImpersonating, impersonating?.id);
+  const currentView = nativeAdmin ? "Team" : effectiveHandlerName;
+  const [activeTab, setActiveTab] = useState<DispatchTab>(() =>
+    rememberedTab(scopeKey)
+  );
+  const changeTab = (value: string) => {
+    if (value !== "intake" && value !== "processors") return;
+    setActiveTab(value);
+    setSelection(null);
+    try {
+      window.sessionStorage.setItem(
+        `loss-intake-dispatch:view:${scopeKey}`,
+        value
+      );
+    } catch {
+      /* Storage is optional, never an access signal. */
+    }
+  };
+  const [filterState, setFilterState] = useState<{
+    scope: string;
+    value: IntakeFilters;
+  }>({ scope: scopeKey, value: DEFAULT_INTAKE_FILTERS });
+  const filters =
+    filterState.scope === scopeKey ? filterState.value : DEFAULT_INTAKE_FILTERS;
+  const setFilter = (patch: Partial<IntakeFilters>) =>
+    setFilterState({ scope: scopeKey, value: { ...filters, ...patch } });
+  const resetFilters = () =>
+    setFilterState({ scope: scopeKey, value: { ...DEFAULT_INTAKE_FILTERS } });
+  const filtersChanged = Object.keys(DEFAULT_INTAKE_FILTERS).some(
+    key =>
+      filters[key as keyof IntakeFilters] !==
+      DEFAULT_INTAKE_FILTERS[key as keyof IntakeFilters]
+  );
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const detailInvoker = useRef<{ scope: string; element: HTMLElement } | null>(
+    null
+  );
+  const rememberInvoker = () => {
+    if (document.activeElement instanceof HTMLElement)
+      detailInvoker.current = {
+        scope: scopeKey,
+        element: document.activeElement,
+      };
+  };
+  const [actionFeedback, setActionFeedback] = useState<{
+    scope: string;
+    message: string;
+    error: boolean;
+  } | null>(null);
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
   const utils = trpc.useUtils();
-  const queue = trpc.lossIntake.workQueue.list.useQuery(undefined, { refetchInterval: 30_000 });
-  const overview = trpc.lossIntake.overview.useQuery({});
-  const dailyMetrics = trpc.lossIntake.workQueue.dailyMetrics.useQuery(undefined, { refetchInterval: 30_000 });
-  const syncHealth = trpc.lossIntake.syncHealth.useQuery(undefined, { enabled: isAdmin && !isImpersonating, refetchInterval: 30_000 });
-  const claimsTracker = trpc.lossIntake.claimsTrackerStatus.useQuery(undefined, { enabled: isAdmin && !isImpersonating, refetchInterval: 60_000 });
-  const runNow = trpc.lossIntake.sync.runNow.useMutation({ onSuccess: result => { void utils.lossIntake.workQueue.list.invalidate(); void utils.lossIntake.workQueue.dailyMetrics.invalidate(); void utils.lossIntake.syncHealth.invalidate(); void utils.lossIntake.claimsTrackerStatus.invalidate(); result.ok ? toast.success("Sources refreshed") : toast.error(result.slackError ?? result.tracker.error ?? "Source refresh needs attention"); }, onError: error => toast.error(error.message) });
-  const claimItem = trpc.lossIntake.workQueue.claim.useMutation({ onSuccess: () => { void utils.lossIntake.workQueue.list.invalidate(); void utils.lossIntake.workQueue.dailyMetrics.invalidate(); toast.success("Intake item claimed"); }, onError: error => toast.error(error.message) });
-  const releaseItem = trpc.lossIntake.workQueue.release.useMutation({ onSuccess: () => { void utils.lossIntake.workQueue.list.invalidate(); toast.success("Item returned to the shared queue"); }, onError: error => toast.error(error.message) });
-  const updateSettings = trpc.lossIntake.settings.update.useMutation({ onSuccess: () => { void utils.lossIntake.syncHealth.invalidate(); toast.success("Intake Slack delivery settings saved"); }, onError: error => toast.error(error.message) });
-  const setting = syncHealth.data?.settings;
-  useEffect(() => { if (!setting || settingsLoaded) return; setDestination(setting.intakeSlackDestinationChannelId ?? ""); setPublishingEnabled(setting.intakeSlackPublishingEnabled ?? false); setSettingsLoaded(true); }, [setting, settingsLoaded]);
-
-  const claims = useMemo(() => (queue.data?.items ?? []) as SharedClaim[], [queue.data?.items]);
-  const filteredClaims = useMemo(() => claims.filter(claim => channel === "all" || claim.sourceChannel === channel).filter(claim => status === "all" || (status === "open" ? !claim.completedAt : stageFor(claim) === status)).filter(claim => !search.trim() || [claim.memberName, claim.customerId, claim.market, claim.vinLastSix].filter(Boolean).join(" ").toLowerCase().includes(search.trim().toLowerCase())).sort((left, right) => priorityFor(left).order - priorityFor(right).order || new Date(left.postedAt).getTime() - new Date(right.postedAt).getTime()), [claims, channel, status, search]);
-  const active = claims.filter(claim => !claim.completedAt);
-  const inOffice = active.filter(claim => claim.onSiteFlag && !claim.firstContactAt);
-  const attention = active.filter(claim => claim.slaState === "breached" || claim.slaState === "at_risk");
-  const averageFirstAction = claims.filter(claim => claim.firstResponseBusinessMinutes !== null).map(claim => claim.firstResponseBusinessMinutes as number); const average = averageFirstAction.length ? averageFirstAction.reduce((total, value) => total + value, 0) / averageFirstAction.length : null;
-  const selectedClaim = claims.find(claim => claim.id === selectedClaimId) ?? null;
-  const qaClaims: DispatchQaClaim[] = useMemo(() => claims.map(claim => ({ id: claim.id, assignedAgent: claim.claimedByName, channelName: claim.sourceChannel, completedAt: claim.completedAt, contactAttempts: claim.contactAttempts, customerId: claim.customerId, factsOfLoss: claim.factsOfLoss, firstContactAt: claim.firstContactAt, firstContactMinutes: claim.firstResponseBusinessMinutes, firstResponseBusinessMinutes: claim.firstResponseBusinessMinutes, filingState: "unverified", hasPhotos: claim.onSiteFlag, market: claim.market, memberName: claim.memberName, onSiteFlag: claim.onSiteFlag, inspectionScheduledAt: claim.inspectionScheduledAt, postedAt: claim.postedAt, preliminaryLiability: claim.preliminaryLiability, slaState: claim.slaState, slaTargetBusinessMinutes: claim.slaTargetBusinessMinutes, slackPermalink: claim.slackPermalink, stage: stageFor(claim) })), [claims]);
-  const claim = (row: SharedClaim) => claimItem.mutate({ claimId: row.id, effectiveHandlerId: effectiveHandlerId ?? undefined, effectiveHandlerName: effectiveHandlerName ?? undefined });
-  const release = (row: SharedClaim) => releaseItem.mutate({ claimId: row.id, effectiveHandlerId: effectiveHandlerId ?? undefined });
-
-  return <WhipLayout><main className="min-h-full bg-muted/20"><section className="border-b border-[#1b2449]/10 bg-background"><div className="px-4 py-5 sm:px-6 lg:px-8"><div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between"><div><div className="flex flex-wrap items-center gap-2"><div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#151d44] text-white shadow-sm"><LayoutDashboard className="h-4 w-4" /></div><h1 className="text-2xl font-bold tracking-tight text-foreground">Loss Intake Dispatch</h1><Badge variant="outline" className="border-[#ff6221]/30 bg-[#ff6221]/10 text-[#c94d16]">{currentView} view</Badge></div><p className="mt-2 max-w-3xl text-sm text-muted-foreground">One live queue for Ana, Bennet, and Carlito. Slack controls arrival and response evidence; All Reported IncidentsStatus is used only to corroborate the same loss.</p></div><div className="flex flex-wrap items-center gap-2"><Badge variant="outline" className="gap-1.5 bg-background text-muted-foreground"><CircleDot className="h-3 w-3 text-[#ff6221]" /> #claims</Badge><Badge variant="outline" className="gap-1.5 bg-background text-muted-foreground"><CircleDot className="h-3 w-3 text-sky-500" /> #claims-remotemarkets</Badge><Badge variant="outline" className="gap-1.5 bg-background text-muted-foreground"><CircleDot className="h-3 w-3 text-violet-500" /> #escalations</Badge>{isAdmin && !isImpersonating && <Button variant="outline" size="sm" className="gap-2" onClick={() => runNow.mutate()} disabled={runNow.isPending}><RefreshCw className={`h-3.5 w-3.5 ${runNow.isPending ? "animate-spin" : ""}`} /> Refresh sources</Button>}</div></div></div></section>
-    <div className="space-y-6 p-4 sm:p-6 lg:p-8">
-      {isAdmin && !isImpersonating && syncHealth.data?.settings.lastSyncError && <div className="flex gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /><p><b>Source attention:</b> the visible queue is stored source data until Slack refresh completes. {syncHealth.data.settings.lastSyncError}</p></div>}
-      <LossIntakeQaDashboard claims={qaClaims} viewerName={currentView} isAdmin={isAdmin && !isImpersonating} onOpenClaim={setSelectedClaimId} />
-      <section className="border-t border-[#151d44]/10 pt-6"><div className="mb-4"><p className="text-xs font-semibold uppercase tracking-[0.15em] text-[#dd571d]">Live operations</p><h2 className="mt-1 text-xl font-bold tracking-tight">Dispatch work queue</h2><p className="mt-1 text-sm text-muted-foreground">One shared pull queue. Priority is confirmed in-office arrivals, today’s inspections, past-SLA no-statement items, then oldest.</p></div>
-        <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><Metric label="Open intake work" value={String(active.length)} detail="New notices awaiting documented completion" icon={Users} tone="orange" /><Metric label="In-office now" value={String(inOffice.length)} detail="Store Operations-confirmed arrivals with a 10-minute attempt target" icon={MapPin} tone={inOffice.length ? "red" : "green"} /><Metric label="Needs attention" value={String(attention.length)} detail="At-risk or breached response windows" icon={ShieldAlert} tone={attention.length ? "red" : "green"} /><Metric label="Average first action" value={average === null ? "—" : formatMinutes(average)} detail="Across documented open-queue first actions" icon={Clock3} tone="blue" /></section>
-        <Card className="mt-4 border-[#151d44]/10 shadow-sm"><CardContent className="flex flex-col gap-3 p-4 lg:flex-row lg:items-center lg:justify-between"><div><p className="text-sm font-semibold text-foreground">Dispatch rules in view</p><p className="mt-1 text-sm text-muted-foreground">Slack store-operations posts or branch photos establish an in-office arrival and start the 10-minute attempt target. Market tabs only document inspection scheduling; all other reports use the weekday 9 AM–6 PM business-hour completion window.</p></div><div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground"><Filter className="h-3.5 w-3.5" /> Scheduled inspection dates order today’s plan; they never imply arrival.</div></CardContent></Card>
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="mt-5"><TabsList className="h-auto flex-wrap justify-start bg-background p-1 shadow-sm"><TabsTrigger value="dispatch" className="gap-2"><LayoutDashboard className="h-4 w-4" /> Intake follow-up</TabsTrigger><TabsTrigger value="qa" className="gap-2"><UserRoundCheck className="h-4 w-4" /> SLA & data quality</TabsTrigger>{isAdmin && !isImpersonating && <TabsTrigger value="health" className="gap-2"><MessageSquareText className="h-4 w-4" /> Source health</TabsTrigger>}</TabsList>
-          <TabsContent value="dispatch" className="mt-5 space-y-4"><div className="flex flex-col gap-3 rounded-xl border bg-background p-3 lg:flex-row lg:items-end"><div className="min-w-0 flex-1 space-y-1"><Label className="text-xs text-muted-foreground">Search member, customer ID, market, or VIN</Label><div className="relative"><Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" /><Input value={search} onChange={event => setSearch(event.target.value)} className="pl-9" placeholder="Search dispatch queue" /></div></div><div className="w-full space-y-1 lg:w-48"><Label className="text-xs text-muted-foreground">Source channel</Label><Select value={channel} onValueChange={setChannel}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">All channels</SelectItem><SelectItem value="claims">#claims</SelectItem><SelectItem value="remote-markets">#claims-remotemarkets</SelectItem><SelectItem value="escalations">#escalations</SelectItem></SelectContent></Select></div><div className="w-full space-y-1 lg:w-52"><Label className="text-xs text-muted-foreground">Work state</Label><Select value={status} onValueChange={setStatus}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="open">Open work</SelectItem><SelectItem value="all">All records</SelectItem><SelectItem value="awaiting_outreach">Awaiting outreach</SelectItem><SelectItem value="outreach_started">Outreach started</SelectItem><SelectItem value="contact_attempts">Attempts underway</SelectItem></SelectContent></Select></div></div>
-            {queue.isLoading ? <div className="flex min-h-72 items-center justify-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Loading dispatch records…</div> : filteredClaims.length === 0 ? <EmptyDispatch title="No records match the current dispatch filters" detail="New reports from the configured claims channels will appear here after source synchronization." /> : <div className="overflow-hidden rounded-xl border bg-background shadow-sm"><div className="overflow-x-auto"><table className="w-full min-w-[1050px] text-left text-sm"><thead className="bg-muted/50 text-[11px] uppercase tracking-[0.1em] text-muted-foreground"><tr><th className="px-4 py-3 font-semibold">Priority</th><th className="px-4 py-3 font-semibold">Member / report</th><th className="px-4 py-3 font-semibold">Market</th><th className="px-4 py-3 font-semibold">Source</th><th className="px-4 py-3 font-semibold">Claimed by</th><th className="px-4 py-3 font-semibold">First action</th><th className="px-4 py-3 font-semibold">Work state</th><th className="px-4 py-3 font-semibold" /></tr></thead><tbody className="divide-y">{filteredClaims.map(row => { const priority = priorityFor(row); const stage = stageFor(row); const ownedByViewer = effectiveHandlerId !== null && row.claimedByHandlerId === effectiveHandlerId; return <tr key={row.id} className="transition-colors hover:bg-muted/30"><td className="px-4 py-3"><Badge variant="outline" className={priority.tone}>{priority.label}</Badge></td><td className="px-4 py-3"><button onClick={() => setSelectedClaimId(row.id)} className="text-left font-semibold text-foreground hover:text-[#dd571d] hover:underline">{row.memberName ?? "Unidentified member"}</button><p className="mt-0.5 text-xs text-muted-foreground">{row.customerId ? `Customer ${row.customerId}` : "No customer ID"} · Reported {formatDate(row.postedAt)}</p></td><td className="px-4 py-3 text-muted-foreground">{row.market ?? "—"}</td><td className="px-4 py-3"><span className="rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground">#{channelLabel(row.sourceChannel)}</span></td><td className="px-4 py-3">{row.claimedByName ? <><p className="font-medium">{row.claimedByName}</p><p className="text-xs text-muted-foreground">{formatDate(row.claimedAt)}</p></> : <span className="text-muted-foreground">Shared pull queue</span>}</td><td className="px-4 py-3"><p className="font-medium text-foreground">{formatMinutes(row.firstResponseBusinessMinutes)}</p><p className="text-xs text-muted-foreground">{row.firstContactAt ? `${row.slaTargetBusinessMinutes ?? 240}-minute target` : row.onSiteFlag ? "In-office clock active" : "Awaiting documented action"}</p></td><td className="px-4 py-3"><Badge variant="outline" className={row.slaState === "breached" ? "border-red-200 bg-red-50 text-red-700" : row.slaState === "at_risk" ? "border-amber-200 bg-amber-50 text-amber-700" : "border-blue-200 bg-blue-50 text-blue-700"}>{stageLabel[stage]}</Badge></td><td className="px-4 py-3 text-right"><div className="flex justify-end gap-1">{canClaim && !row.claimedByHandlerId && <Button size="sm" className="bg-[#151d44] hover:bg-[#202b5d]" disabled={claimItem.isPending} onClick={() => claim(row)}><UserCheck className="mr-1 h-3.5 w-3.5" />Claim item</Button>}{canClaim && ownedByViewer && <Button size="sm" variant="outline" disabled={releaseItem.isPending} onClick={() => release(row)}>Release</Button>}<Button variant="ghost" size="icon" onClick={() => setSelectedClaimId(row.id)} aria-label={`Open ${row.memberName ?? "claim"} dispatch detail`}><ArrowUpRight className="h-4 w-4" /></Button></div></td></tr>; })}</tbody></table></div></div>}</TabsContent>
-          <TabsContent value="qa" className="mt-5 space-y-4"><div className="grid gap-3 lg:grid-cols-3"><Card><CardHeader className="pb-2"><CardTitle className="text-sm">Response windows</CardTitle></CardHeader><CardContent><p className="text-3xl font-bold">{attention.length}</p><p className="mt-1 text-sm text-muted-foreground">Active records at risk or beyond the target.</p></CardContent></Card><Card><CardHeader className="pb-2"><CardTitle className="text-sm">Missing intake evidence</CardTitle></CardHeader><CardContent><p className="text-3xl font-bold">{claims.filter(row => !row.factsOfLoss || !row.preliminaryLiability).length}</p><p className="mt-1 text-sm text-muted-foreground">Records missing key loss or liability notes.</p></CardContent></Card><Card><CardHeader className="pb-2"><CardTitle className="text-sm">Today’s rep activity</CardTitle></CardHeader><CardContent><p className="text-3xl font-bold">{dailyMetrics.data?.reduce((total, metric) => total + metric.firstContacts, 0) ?? 0}</p><p className="mt-1 text-sm text-muted-foreground">First contacts documented today.</p></CardContent></Card></div><div className="overflow-hidden rounded-xl border bg-background"><div className="border-b px-4 py-3"><h2 className="font-semibold">Evidence exceptions</h2><p className="mt-1 text-sm text-muted-foreground">Use this list to identify documentation gaps before a quality review is issued.</p></div><div className="divide-y">{claims.filter(row => !row.factsOfLoss || !row.preliminaryLiability || row.contactAttempts === 0).slice(0, 20).map(row => <button key={row.id} onClick={() => setSelectedClaimId(row.id)} className="flex w-full items-center justify-between gap-4 px-4 py-3 text-left transition-colors hover:bg-muted/30"><div><p className="font-medium">{row.memberName ?? "Unidentified member"} <span className="font-normal text-muted-foreground">· {row.market ?? "Market unknown"}</span></p><p className="mt-1 text-sm text-muted-foreground">{!row.factsOfLoss ? "Facts of loss missing" : ""}{!row.factsOfLoss && !row.preliminaryLiability ? " · " : ""}{!row.preliminaryLiability ? "Preliminary liability missing" : ""}{(!row.factsOfLoss || !row.preliminaryLiability) && row.contactAttempts === 0 ? " · " : ""}{row.contactAttempts === 0 ? "No documented contact attempt" : ""}</p></div><AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" /></button>)}{claims.filter(row => !row.factsOfLoss || !row.preliminaryLiability || row.contactAttempts === 0).length === 0 && <EmptyDispatch title="No active evidence exceptions" detail="Open reports currently include the baseline intake evidence required for review." />}</div></div></TabsContent>
-          {isAdmin && !isImpersonating && <TabsContent value="health" className="mt-5"><div className="grid gap-4 lg:grid-cols-2"><Card><CardHeader><CardTitle className="text-base">Source sync status</CardTitle></CardHeader><CardContent className="space-y-3 text-sm"><div className="flex justify-between gap-4"><span className="text-muted-foreground">Last successful source review</span><span className="font-medium">{formatDate(syncHealth.data?.settings.lastSuccessfulSyncAt)}</span></div><div className="flex justify-between gap-4"><span className="text-muted-foreground">Latest run</span><span className="font-medium">{syncHealth.data?.latestRun?.status ?? "No recorded run"}</span></div><div className="flex justify-between gap-4"><span className="text-muted-foreground">Last sync issue</span><span className="max-w-[60%] text-right font-medium text-red-600">{syncHealth.data?.settings.lastSyncError ?? "None"}</span></div><div className="rounded-lg border border-emerald-200 bg-emerald-50/40 p-3"><p className="font-medium text-emerald-950">Claims Tracker filed-record source</p><p className="mt-1 text-xs text-emerald-900/80">{claimsTracker.data?.connected ? `Connected read-only · ${claimsTracker.data.filedVinCount} VIN fragments on All Reported IncidentsStatus; same-loss date/member checks prevent an old vehicle record from closing a new loss.` : claimsTracker.data?.warning ?? "Checking Tracker connection…"}</p></div></CardContent></Card><Card><CardHeader><CardTitle className="text-base">Intake Slack delivery</CardTitle></CardHeader><CardContent className="space-y-3 text-sm"><div className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-emerald-500" /> One daily message uses this same Intake queue and updates in place.</div><div className="grid gap-2"><Label htmlFor="intake-destination">Destination channel ID</Label><Input id="intake-destination" placeholder="Set the #claims-intake-reps channel ID" value={destination} onChange={event => setDestination(event.target.value)} /></div><div className="flex items-center justify-between rounded-lg border p-3"><div><p className="font-medium">Publish after a complete refresh</p><p className="text-xs text-muted-foreground">No configured destination means the board never posts.</p></div><Switch checked={publishingEnabled} onCheckedChange={setPublishingEnabled} /></div><Button size="sm" className="bg-[#151d44] hover:bg-[#202b5d]" disabled={updateSettings.isPending} onClick={() => updateSettings.mutate({ intakeSlackDestinationChannelId: destination.trim() || null, intakeSlackPublishingEnabled: publishingEnabled })}>Save delivery settings</Button></CardContent></Card></div></TabsContent>}
-        </Tabs></section>
+  const scopedQueryHash = (key: readonly unknown[]) => hashKey([scopeKey, key]);
+  const queue = trpc.lossIntake.workQueue.list.useQuery(undefined, {
+    enabled: intakePermitted,
+    queryKeyHashFn: scopedQueryHash,
+    retry: false,
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
+    refetchOnMount: "always",
+  });
+  const processorOptions = {
+    queryKeyHashFn: scopedQueryHash,
+    retry: false,
+    refetchInterval: PROCESSOR_REFRESH_MS,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
+    refetchOnMount: "always",
+  } as const;
+  const processorAccess = trpc.lossIntakeProcessors.access.useQuery(undefined, {
+    ...processorOptions,
+    enabled: processorPermitted,
+  });
+  const expectedProcessorKey =
+    nativeAdmin &&
+    !(PROCESSOR_HANDLER_IDS as readonly number[]).includes(
+      effectiveHandlerId ?? 0
+    )
+      ? `user:${user?.id}`
+      : `handler:${effectiveHandlerId}`;
+  const processorAccessConfirmed =
+    processorPermitted &&
+    processorAccess.isFetchedAfterMount &&
+    !processorAccess.error &&
+    processorAccess.data?.canRead === true &&
+    processorAccess.data.preview === isImpersonating &&
+    processorAccess.data.actorKey === expectedProcessorKey;
+  // count has no identity envelope: require a new result on this scope-mounted observer,
+  // in addition to fresh, matching server access. Cached team/preview counts stay hidden.
+  const processorCount = trpc.lossIntakeProcessors.count.useQuery(undefined, {
+    ...processorOptions,
+    enabled: processorAccessConfirmed,
+  });
+  // This endpoint returns all reps, so it is intentionally never enabled in handler/preview scope.
+  const dailyMetrics = trpc.lossIntake.workQueue.dailyMetrics.useQuery(
+    undefined,
+    {
+      enabled: nativeAdmin,
+      queryKeyHashFn: scopedQueryHash,
+      retry: false,
+      refetchInterval: 30_000,
+      refetchOnMount: "always",
+    }
+  );
+  const feedback = (message: string, error = false) => {
+    setActionFeedback({ scope: scopeKey, message, error });
+    error ? toast.error(message) : toast.success(message);
+  };
+  const claimItem = trpc.lossIntake.workQueue.claim.useMutation({
+    onSuccess: () => {
+      void utils.lossIntake.workQueue.list.invalidate();
+      feedback(
+        "Intake item claimed. Waiting for the refreshed queue to confirm ownership."
+      );
+    },
+    onError: error => feedback(error.message, true),
+  });
+  const releaseItem = trpc.lossIntake.workQueue.release.useMutation({
+    onSuccess: () => {
+      void utils.lossIntake.workQueue.list.invalidate();
+      feedback("Release saved. Waiting for the refreshed shared queue.");
+    },
+    onError: error => feedback(error.message, true),
+  });
+  const claims = useMemo(
+    () =>
+      intakePermitted && queue.isFetchedAfterMount
+        ? ((queue.data?.items ?? []) as SharedClaim[])
+        : [],
+    [queue.data?.items, intakePermitted, queue.isFetchedAfterMount]
+  );
+  const filteredClaims = useMemo(
+    () => filterIntake(claims, filters, effectiveHandlerId, now),
+    [claims, filters, effectiveHandlerId, now]
+  );
+  const briefingClaims = useMemo(
+    () => (nativeAdmin ? claims : personalIntake(claims, effectiveHandlerId)),
+    [claims, nativeAdmin, effectiveHandlerId]
+  );
+  const qaClaims: DispatchQaClaim[] = useMemo(
+    () =>
+      briefingClaims.map(claim => ({
+        id: claim.id,
+        assignedAgent: claim.claimedByName,
+        channelName: claim.sourceChannel,
+        completedAt: claim.completedAt,
+        contactAttempts: claim.contactAttempts,
+        customerId: claim.customerId,
+        factsOfLoss: claim.factsOfLoss,
+        firstContactAt: claim.firstContactAt,
+        firstContactMinutes: claim.firstResponseBusinessMinutes,
+        firstResponseBusinessMinutes: claim.firstResponseBusinessMinutes,
+        filingState: "unverified",
+        hasPhotos: claim.onSiteFlag,
+        market: claim.market,
+        memberName: claim.memberName,
+        onSiteFlag: claim.onSiteFlag,
+        inspectionScheduledAt: claim.inspectionScheduledAt,
+        postedAt: claim.postedAt,
+        preliminaryLiability: claim.preliminaryLiability,
+        slaState: claim.slaState,
+        slaTargetBusinessMinutes: claim.slaTargetBusinessMinutes,
+        slackPermalink: claim.slackPermalink,
+        stage: stageFor(claim),
+      })),
+    [briefingClaims]
+  );
+  const active = briefingClaims.filter(row => !row.completedAt);
+  const inOffice = active.filter(row => row.onSiteFlag && !row.firstContactAt);
+  const attention = active.filter(row => row.slaState !== "within_sla");
+  const averageValues = active
+    .map(row => row.firstResponseBusinessMinutes)
+    .filter((value): value is number => value !== null);
+  const average = averageValues.length
+    ? averageValues.reduce((total, value) => total + value, 0) /
+      averageValues.length
+    : null;
+  const loaded =
+    intakePermitted && queue.isFetchedAfterMount && Boolean(queue.data);
+  const stale = Boolean(queue.error || queue.isFetching);
+  const intakeTabCount = loaded && !queue.error ? String(claims.length) : "—";
+  const processorTabCount =
+    processorAccessConfirmed &&
+    processorCount.isFetchedAfterMount &&
+    !processorCount.error &&
+    processorCount.data?.available &&
+    processorCount.data.counts
+      ? String(processorCount.data.counts.total)
+      : "—";
+  const busy = claimItem.isPending || releaseItem.isPending;
+  const canAct = canClaim && loaded && !stale && !busy;
+  const selectedClaim =
+    intakePermitted &&
+    selection?.scope === scopeKey &&
+    selection.kind === "intake"
+      ? (claims.find(row => row.id === selection.id) ?? null)
+      : null;
+  const selected = selectedClaim;
+  const sourceLink = safeSlackLink(selected?.slackPermalink);
+  const openIntake = (id: number) => {
+    rememberInvoker();
+    setSelection({ scope: scopeKey, kind: "intake", id });
+  };
+  const claim = (row: SharedClaim) => {
+    if (canAct)
+      claimItem.mutate({
+        claimId: row.id,
+        effectiveHandlerId: effectiveHandlerId ?? undefined,
+        effectiveHandlerName,
+      });
+  };
+  const release = (row: SharedClaim) => {
+    if (canAct)
+      releaseItem.mutate({
+        claimId: row.id,
+        effectiveHandlerId: effectiveHandlerId ?? undefined,
+      });
+  };
+  const rowActions = (row: SharedClaim, inDetail = false) => (
+    <div className="flex flex-wrap items-center gap-2">
+      {canClaim && !row.completedAt && row.claimedByHandlerId === null && (
+        <Button
+          size="sm"
+          disabled={!canAct}
+          onClick={() => claim(row)}
+          aria-label={`Claim item for ${row.memberName ?? `record ${row.id}`}`}
+        >
+          <UserCheck className="mr-1 h-4 w-4" aria-hidden="true" />
+          {claimItem.isPending && claimItem.variables?.claimId === row.id
+            ? "Claiming…"
+            : "Claim item"}
+        </Button>
+      )}
+      {canClaim && row.claimedByHandlerId === effectiveHandlerId && (
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={!canAct}
+          onClick={() => release(row)}
+          aria-label={`Release item for ${row.memberName ?? `record ${row.id}`}`}
+        >
+          {releaseItem.isPending && releaseItem.variables?.claimId === row.id
+            ? "Releasing…"
+            : "Release"}
+        </Button>
+      )}
+      {!inDetail && (
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => openIntake(row.id)}
+          aria-label={`Open ${row.memberName ?? `record ${row.id}`} dispatch detail`}
+        >
+          Details <ArrowRight className="ml-1 h-4 w-4" aria-hidden="true" />
+        </Button>
+      )}
     </div>
-    <Sheet open={selectedClaim !== null} onOpenChange={open => !open && setSelectedClaimId(null)}><SheetContent className="w-full overflow-y-auto sm:max-w-xl">{selectedClaim && <><SheetHeader><div className="flex flex-wrap gap-2"><Badge variant="outline" className={priorityFor(selectedClaim).tone}>{priorityFor(selectedClaim).label}</Badge><Badge variant="outline">{stageLabel[stageFor(selectedClaim)]}</Badge></div><SheetTitle>{selectedClaim.memberName ?? "Unidentified member"}</SheetTitle><SheetDescription>{selectedClaim.customerId ? `Customer ${selectedClaim.customerId}` : "No customer ID extracted"} · {selectedClaim.market ?? "Market unknown"}</SheetDescription></SheetHeader><div className="mt-6 space-y-5"><div className="grid grid-cols-2 gap-3 rounded-xl border bg-muted/20 p-4 text-sm"><div><p className="text-xs text-muted-foreground">Source</p><p className="mt-1 font-medium">#{channelLabel(selectedClaim.sourceChannel)}</p></div><div><p className="text-xs text-muted-foreground">Reported</p><p className="mt-1 font-medium">{formatDate(selectedClaim.postedAt)}</p></div><div><p className="text-xs text-muted-foreground">On-site evidence</p><p className="mt-1 font-medium">{selectedClaim.onSiteReason ?? "No verified Store Operations evidence"}</p></div><div><p className="text-xs text-muted-foreground">First action</p><p className="mt-1 font-medium">{formatMinutes(selectedClaim.firstResponseBusinessMinutes)}</p></div><div><p className="text-xs text-muted-foreground">Claimed by</p><p className="mt-1 font-medium">{selectedClaim.claimedByName ?? "Shared pull queue"}</p></div><div><p className="text-xs text-muted-foreground">Contact attempts</p><p className="mt-1 font-medium">{selectedClaim.contactAttempts}</p></div></div>{selectedClaim.vinCorrectionEvidence && <div className="rounded-lg border border-sky-200 bg-sky-50 p-3 text-sm text-sky-950"><b>VIN correction:</b> {selectedClaim.vinCorrectionEvidence}</div>}<div><p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Facts of loss</p><p className="mt-2 rounded-lg border bg-background p-3 text-sm leading-6">{selectedClaim.factsOfLoss ?? "Not documented in the source thread."}</p></div><div><p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Preliminary liability</p><p className="mt-2 rounded-lg border bg-background p-3 text-sm leading-6">{selectedClaim.preliminaryLiability ?? "Not documented in the source thread."}</p></div>{canClaim && !selectedClaim.claimedByHandlerId && <Button className="w-full bg-[#151d44] hover:bg-[#202b5d]" onClick={() => claim(selectedClaim)}><UserCheck className="mr-2 h-4 w-4" />Claim this Intake item</Button>}{canClaim && selectedClaim.claimedByHandlerId === effectiveHandlerId && <Button className="w-full" variant="outline" onClick={() => release(selectedClaim)}>Release to shared queue</Button>}{selectedClaim.slackPermalink && <a href={selectedClaim.slackPermalink} target="_blank" rel="noreferrer" className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-[#151d44] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#202b5d]">Open original Slack report <ExternalLink className="h-4 w-4" /></a>}</div></>}</SheetContent></Sheet>
-  </main></WhipLayout>;
+  );
+
+  return (
+    <WhipLayout>
+      <ResourcePageFrame
+        title="Loss Intake Dispatch"
+        description="Two separate work queues: shared Intake follow-up for Ana, Bennet, and Carlito; eligible filing work for Processors. Each keeps its own access and ownership."
+        icon={LayoutDashboard}
+        actions={
+          <Badge
+            variant="outline"
+            className="max-w-full whitespace-normal break-words"
+          >
+            {currentView} {isImpersonating ? "preview" : "view"}
+          </Badge>
+        }
+      >
+        {authLoading ? (
+          <div role="status" className="p-5">
+            Checking Loss Intake access…
+          </div>
+        ) : !permitted ? (
+          <Card>
+            <CardContent className="p-5">
+              <h2 className="text-lg font-semibold">
+                Loss Intake access is restricted
+              </h2>
+              <p className="mt-2 text-sm text-muted-foreground">
+                {authError
+                  ? "Account access could not be verified. Use the existing sign-in controls and retry."
+                  : "Native admins may review both queues. Intake is limited to handlers 4, 6 and 30003; Processors to handlers 3 and 30002. Admin previews must match an authorized handler and are read-only."}
+              </p>
+            </CardContent>
+          </Card>
+        ) : (
+          <>
+            <Tabs value={activeTab} onValueChange={changeTab}>
+              <TabsList
+                aria-label="Loss Intake work views"
+                className="grid h-auto w-full grid-cols-2 p-1 sm:w-fit"
+              >
+                <TabsTrigger
+                  value="intake"
+                  className="min-h-10 gap-2 px-4"
+                  aria-label={`Intake · ${intakeTabCount === "—" ? "count unavailable" : `${intakeTabCount} open records`}`}
+                >
+                  Intake <span aria-hidden="true">{intakeTabCount}</span>
+                </TabsTrigger>
+                <TabsTrigger
+                  value="processors"
+                  className="min-h-10 gap-2 px-4"
+                  aria-label={`Processors · ${processorTabCount === "—" ? "count unavailable" : `${processorTabCount} eligible notices`}`}
+                >
+                  Processors <span aria-hidden="true">{processorTabCount}</span>
+                </TabsTrigger>
+              </TabsList>
+              <TabsContent value="intake" className="mt-4 space-y-5">
+                {!intakePermitted ? (
+                  <Card>
+                    <CardContent className="space-y-3 p-5">
+                      <h2 className="text-lg font-semibold">
+                        Intake unavailable in this scope
+                      </h2>
+                      <p className="text-sm text-muted-foreground">
+                        Intake is a separate queue for handlers 4, 6 and 30003
+                        and native admins. No Intake records or APIs are loaded
+                        for this processor scope.
+                      </p>
+                      <Button onClick={() => changeTab("processors")}>
+                        Open Processors queue
+                      </Button>
+                    </CardContent>
+                  </Card>
+                ) : (
+                  <>
+                    {queue.error && (
+                      <QueryIssue
+                        title="Intake records could not be loaded"
+                        message={queue.error.message}
+                        stale={loaded}
+                        busy={queue.isFetching}
+                        onRetry={() => void queue.refetch()}
+                      />
+                    )}
+                    {queue.isLoading && !loaded ? (
+                      <div
+                        role="status"
+                        className="flex min-h-48 items-center justify-center gap-2 text-sm text-muted-foreground"
+                      >
+                        <Loader2
+                          className="h-4 w-4 animate-spin"
+                          aria-hidden="true"
+                        />{" "}
+                        Loading dispatch records…
+                      </div>
+                    ) : (
+                      loaded && (
+                        <>
+                          <LossIntakeQaDashboard
+                            key={scopeKey}
+                            claims={qaClaims}
+                            viewerName={currentView}
+                            isAdmin={nativeAdmin}
+                            onOpenClaim={openIntake}
+                          />
+                          <section
+                            aria-label={
+                              nativeAdmin
+                                ? "Team open queue counts"
+                                : "Personal owned queue counts"
+                            }
+                            className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
+                          >
+                            <Metric
+                              label={
+                                nativeAdmin
+                                  ? "Open intake work"
+                                  : "My claimed open work"
+                              }
+                              value={String(active.length)}
+                              detail={
+                                nativeAdmin
+                                  ? "Returned shared queue; open records only"
+                                  : "Owned by your handler ID, not team totals"
+                              }
+                              icon={Users}
+                            />
+                            <Metric
+                              label="In-office awaiting action"
+                              value={String(inOffice.length)}
+                              detail="Verified arrival; 10-minute attempt target"
+                              icon={MapPin}
+                            />
+                            <Metric
+                              label="Response attention"
+                              value={String(attention.length)}
+                              detail="At-risk or breached stored response windows"
+                              icon={ShieldAlert}
+                            />
+                            <Metric
+                              label="Average recorded first action"
+                              value={formatMinutes(average)}
+                              detail={`Across ${averageValues.length} first actions in this open scope`}
+                              icon={Clock3}
+                            />
+                          </section>
+                        </>
+                      )
+                    )}
+                    <section
+                      className="space-y-4"
+                      aria-labelledby="intake-queue-title"
+                    >
+                      <div>
+                        <h2
+                          id="intake-queue-title"
+                          className="text-xl font-semibold"
+                        >
+                          Intake follow-up · shared pull queue
+                        </h2>
+                        <p className="mt-1 text-sm leading-6 text-muted-foreground">
+                          Priority: {DISPATCH_PRIORITY_COPY}. Today’s
+                          inspections sort by scheduled time; remaining reports
+                          sort oldest first.
+                        </p>
+                      </div>
+                      <details className="rounded-xl border bg-card text-card-foreground">
+                        <summary
+                          className={`cursor-pointer px-4 py-3 text-sm font-semibold ${focusClass}`}
+                        >
+                          Dispatch rules and source boundaries
+                        </summary>
+                        <div className="space-y-2 border-t p-4 text-sm leading-6 text-muted-foreground">
+                          <p>
+                            {ARRIVAL_COPY} with a 10-minute attempt target.{" "}
+                            {SCHEDULE_COPY}; schedules never imply arrival.
+                          </p>
+                          <p>
+                            All other reports use four business hours,
+                            Monday–Friday 9 AM–6 PM Eastern. The displayed SLA
+                            is stored response evidence, not a newly calculated
+                            completion guarantee.
+                          </p>
+                          <p>
+                            Claim an item before working it to avoid duplicate
+                            outreach. Completed items leave this API; “All
+                            loaded work” is not historical claims data. The
+                            returned shared queue is capped at 500 records.
+                          </p>
+                        </div>
+                      </details>
+                      <div className="grid gap-3 rounded-xl border bg-card p-4 text-card-foreground sm:grid-cols-2 xl:grid-cols-[2fr_1fr_1fr_1fr_auto]">
+                        <div className="space-y-1.5 sm:col-span-2 xl:col-span-1">
+                          <Label htmlFor="intake-search">
+                            Search shared Intake queue
+                          </Label>
+                          <div className="relative">
+                            <Search
+                              className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground"
+                              aria-hidden="true"
+                            />
+                            <Input
+                              id="intake-search"
+                              value={filters.search}
+                              onChange={event =>
+                                setFilter({ search: event.target.value })
+                              }
+                              className="pl-9"
+                              placeholder="Member, customer, market, VIN, owner…"
+                            />
+                          </div>
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label htmlFor="intake-channel">Source channel</Label>
+                          <select
+                            id="intake-channel"
+                            value={filters.channel}
+                            onChange={event =>
+                              setFilter({ channel: event.target.value })
+                            }
+                            className={`h-10 w-full border border-input bg-background px-2 text-sm text-foreground ${focusClass}`}
+                          >
+                            <option value="all">All channels</option>
+                            <option value="claims">#claims</option>
+                            <option value="remote-markets">
+                              #claims-remotemarkets
+                            </option>
+                            <option value="escalations">#escalations</option>
+                          </select>
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label htmlFor="intake-state">Work state</Label>
+                          <select
+                            id="intake-state"
+                            value={filters.status}
+                            onChange={event =>
+                              setFilter({ status: event.target.value })
+                            }
+                            className={`h-10 w-full border border-input bg-background px-2 text-sm text-foreground ${focusClass}`}
+                          >
+                            <option value="open">Open work</option>
+                            <option value="all">All loaded work</option>
+                            <option value="awaiting_outreach">
+                              Awaiting outreach
+                            </option>
+                            <option value="outreach_started">
+                              Outreach started
+                            </option>
+                            <option value="contact_attempts">
+                              Attempts underway
+                            </option>
+                          </select>
+                        </div>
+                        <div className="space-y-1.5">
+                          <Label htmlFor="intake-owner">Ownership</Label>
+                          <select
+                            id="intake-owner"
+                            value={filters.owner}
+                            onChange={event =>
+                              setFilter({ owner: event.target.value })
+                            }
+                            className={`h-10 w-full border border-input bg-background px-2 text-sm text-foreground ${focusClass}`}
+                          >
+                            <option value="all">
+                              Shared queue · all owners
+                            </option>
+                            <option value="unclaimed">Unclaimed items</option>
+                            {effectiveHandlerId !== null &&
+                              INTAKE_REPS.has(effectiveHandlerId) && (
+                                <option value="mine">My claimed items</option>
+                              )}
+                          </select>
+                        </div>
+                        <Button
+                          variant="outline"
+                          className="self-end"
+                          disabled={!filtersChanged}
+                          onClick={resetFilters}
+                        >
+                          Reset Intake filters
+                        </Button>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <p
+                          role="status"
+                          className="text-sm text-muted-foreground"
+                        >
+                          {loaded
+                            ? `${filteredClaims.length} of ${claims.length} loaded open records · Dispatch priority`
+                            : queue.isLoading
+                              ? "Loading Intake count…"
+                              : "Intake count unavailable"}
+                          {queue.isFetching && loaded
+                            ? " · Refreshing stored queue…"
+                            : ""}
+                        </p>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={queue.isFetching}
+                          onClick={() => void queue.refetch()}
+                        >
+                          <RefreshCw
+                            className="mr-2 h-4 w-4"
+                            aria-hidden="true"
+                          />
+                          {queue.isFetching
+                            ? "Refreshing queue…"
+                            : "Refresh queue"}
+                        </Button>
+                      </div>
+                      {!nativeAdmin && (
+                        <p className="rounded-lg border bg-accent p-3 text-sm leading-6 text-accent-foreground">
+                          Your briefing above is personal. This operational
+                          queue is shared under the existing Intake access gate;
+                          other owners remain visible here to prevent duplicate
+                          outreach.
+                          {isImpersonating
+                            ? " View As is read-only; no claim or release actions are available."
+                            : ""}
+                        </p>
+                      )}
+                      {nativeAdmin && !canClaim && (
+                        <p className="text-sm text-muted-foreground">
+                          Native admin review does not impersonate an owner.
+                          Only an authorized representative using their real
+                          linked account can claim or release work; View As
+                          previews are read-only.
+                        </p>
+                      )}
+                      {loaded && stale && (
+                        <p
+                          role="status"
+                          className="text-sm text-muted-foreground"
+                        >
+                          Claim / release is paused while refreshing or after a
+                          load error to avoid acting on stale ownership.
+                        </p>
+                      )}
+                      {actionFeedback?.scope === scopeKey && (
+                        <div
+                          role={actionFeedback.error ? "alert" : "status"}
+                          className={`rounded-xl border p-3 text-sm ${actionFeedback.error ? "border-destructive" : "border-border"}`}
+                        >
+                          {actionFeedback.message}
+                          {actionFeedback.error && (
+                            <Button
+                              className="ml-2"
+                              variant="outline"
+                              size="sm"
+                              disabled={queue.isFetching}
+                              onClick={() => void queue.refetch()}
+                            >
+                              Refresh ownership
+                            </Button>
+                          )}
+                        </div>
+                      )}
+                      {loaded &&
+                        (filteredClaims.length === 0 ? (
+                          <div className="rounded-xl border border-dashed bg-card p-6 text-center text-card-foreground">
+                            <Search
+                              className="mx-auto mb-3 h-7 w-7"
+                              aria-hidden="true"
+                            />
+                            <h3 className="font-semibold">
+                              {claims.length
+                                ? "No records match the current Intake filters"
+                                : "No open Intake records returned"}
+                            </h3>
+                            <p className="mt-1 text-sm leading-6 text-muted-foreground">
+                              {claims.length
+                                ? "Reset search, source, state, and ownership to return to the shared pull queue."
+                                : "This is the stored open queue only, not a source-refresh success or a historical claims conclusion."}
+                            </p>
+                            {filtersChanged && (
+                              <Button
+                                variant="outline"
+                                className="mt-3"
+                                onClick={resetFilters}
+                              >
+                                Reset Intake filters
+                              </Button>
+                            )}
+                          </div>
+                        ) : (
+                          <>
+                            <div className="space-y-3 lg:hidden">
+                              {filteredClaims.map(row => (
+                                <Card key={row.id}>
+                                  <CardContent className="space-y-3 p-4">
+                                    <div className="flex flex-wrap gap-2">
+                                      <Badge variant="outline">
+                                        {priorityFor(row, now).label}
+                                      </Badge>
+                                      <Badge variant="outline">
+                                        {stageLabel[stageFor(row)]}
+                                      </Badge>
+                                    </div>
+                                    <button
+                                      className={`w-full break-words text-left text-base font-semibold hover:underline ${focusClass}`}
+                                      onClick={() => openIntake(row.id)}
+                                    >
+                                      {row.memberName ?? "Unidentified member"}
+                                    </button>
+                                    <p className="text-sm text-muted-foreground">
+                                      {row.customerId
+                                        ? `Customer ${row.customerId}`
+                                        : "No customer ID"}{" "}
+                                      · VIN {row.vinLastSix ?? "Not recorded"}
+                                    </p>
+                                    <dl className="grid grid-cols-1 gap-2 text-sm min-[390px]:grid-cols-2">
+                                      <div>
+                                        <dt className="text-xs text-muted-foreground">
+                                          Source / market
+                                        </dt>
+                                        <dd className="break-words">
+                                          #{channelLabel(row.sourceChannel)} ·{" "}
+                                          {row.market ?? "Unknown"}
+                                        </dd>
+                                      </div>
+                                      <div>
+                                        <dt className="text-xs text-muted-foreground">
+                                          Reported (Eastern)
+                                        </dt>
+                                        <dd>{formatDate(row.postedAt)}</dd>
+                                      </div>
+                                      <div>
+                                        <dt className="text-xs text-muted-foreground">
+                                          Claimed by
+                                        </dt>
+                                        <dd>
+                                          {row.claimedByName ??
+                                            "Unclaimed · shared pull queue"}
+                                        </dd>
+                                      </div>
+                                      <div>
+                                        <dt className="text-xs text-muted-foreground">
+                                          First action / attempts
+                                        </dt>
+                                        <dd>
+                                          {formatMinutes(
+                                            row.firstResponseBusinessMinutes
+                                          )}{" "}
+                                          · {row.contactAttempts} attempts
+                                        </dd>
+                                      </div>
+                                    </dl>
+                                    {row.inspectionScheduledAt && (
+                                      <p className="text-xs text-muted-foreground">
+                                        Scheduled inspection:{" "}
+                                        {formatDate(row.inspectionScheduledAt)}{" "}
+                                        ET · not arrival
+                                      </p>
+                                    )}
+                                    {rowActions(row)}
+                                  </CardContent>
+                                </Card>
+                              ))}
+                            </div>
+                            <div className="hidden overflow-hidden rounded-xl border bg-card text-card-foreground lg:block">
+                              <div className="overflow-x-auto">
+                                <table className="w-full min-w-[1050px] text-left text-sm">
+                                  <caption className="sr-only">
+                                    Shared Intake open records ordered by
+                                    Dispatch priority; dates and inspection
+                                    times are Eastern.
+                                  </caption>
+                                  <thead className="bg-muted text-xs text-muted-foreground">
+                                    <tr>
+                                      {[
+                                        "Priority",
+                                        "Member / report",
+                                        "Source / market",
+                                        "Claimed by",
+                                        "First action",
+                                        "Work state",
+                                        "Actions",
+                                      ].map(label => (
+                                        <th
+                                          key={label}
+                                          scope="col"
+                                          className="px-4 py-3 font-semibold"
+                                        >
+                                          {label}
+                                        </th>
+                                      ))}
+                                    </tr>
+                                  </thead>
+                                  <tbody className="divide-y">
+                                    {filteredClaims.map(row => (
+                                      <tr
+                                        key={row.id}
+                                        className="hover:bg-muted/40"
+                                      >
+                                        <td className="px-4 py-3">
+                                          <Badge variant="outline">
+                                            {priorityFor(row, now).label}
+                                          </Badge>
+                                          {row.inspectionScheduledAt && (
+                                            <p className="mt-1 text-xs text-muted-foreground">
+                                              {formatDate(
+                                                row.inspectionScheduledAt
+                                              )}{" "}
+                                              ET
+                                              <br />
+                                              Schedule, not arrival
+                                            </p>
+                                          )}
+                                        </td>
+                                        <th
+                                          scope="row"
+                                          className="px-4 py-3 font-normal"
+                                        >
+                                          <button
+                                            onClick={() => openIntake(row.id)}
+                                            className={`text-left font-semibold hover:underline ${focusClass}`}
+                                          >
+                                            {row.memberName ??
+                                              "Unidentified member"}
+                                          </button>
+                                          <p className="mt-1 text-xs text-muted-foreground">
+                                            {row.customerId
+                                              ? `Customer ${row.customerId}`
+                                              : "No customer ID"}{" "}
+                                            · VIN{" "}
+                                            {row.vinLastSix ?? "Not recorded"}
+                                          </p>
+                                          <p className="mt-1 text-xs text-muted-foreground">
+                                            Reported {formatDate(row.postedAt)}{" "}
+                                            ET
+                                          </p>
+                                        </th>
+                                        <td className="px-4 py-3">
+                                          #{channelLabel(row.sourceChannel)}
+                                          <p className="mt-1 text-xs text-muted-foreground">
+                                            {row.market ?? "Market unknown"}
+                                          </p>
+                                        </td>
+                                        <td className="px-4 py-3">
+                                          {row.claimedByName ??
+                                            "Unclaimed · shared pull queue"}
+                                          {row.claimedAt && (
+                                            <p className="mt-1 text-xs text-muted-foreground">
+                                              {formatDate(row.claimedAt)} ET
+                                            </p>
+                                          )}
+                                        </td>
+                                        <td className="px-4 py-3">
+                                          {formatMinutes(
+                                            row.firstResponseBusinessMinutes
+                                          )}
+                                          <p className="mt-1 text-xs text-muted-foreground">
+                                            {row.contactAttempts} attempts
+                                          </p>
+                                        </td>
+                                        <td className="px-4 py-3">
+                                          <Badge variant="outline">
+                                            {stageLabel[stageFor(row)]}
+                                          </Badge>
+                                          <p className="mt-1 text-xs text-muted-foreground">
+                                            {row.slaState === "breached"
+                                              ? "Stored response window breached"
+                                              : row.slaState === "at_risk"
+                                                ? "Response at risk"
+                                                : row.firstContactAt
+                                                  ? "Recorded response within SLA"
+                                                  : "Awaiting first action"}
+                                          </p>
+                                        </td>
+                                        <td className="px-4 py-3">
+                                          {rowActions(row)}
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                            </div>
+                          </>
+                        ))}
+                    </section>
+                    {nativeAdmin && (
+                      <>
+                        <Card>
+                          <CardContent className="p-4">
+                            <h3 className="font-semibold">
+                              Today’s recorded Intake activity
+                            </h3>
+                            {dailyMetrics.isLoading ? (
+                              <p
+                                role="status"
+                                className="mt-2 text-sm text-muted-foreground"
+                              >
+                                Loading recorded activity…
+                              </p>
+                            ) : dailyMetrics.error ? (
+                              <div role="alert" className="mt-2 text-sm">
+                                <p>
+                                  Activity unavailable:{" "}
+                                  {dailyMetrics.error.message}
+                                </p>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="mt-2"
+                                  onClick={() => void dailyMetrics.refetch()}
+                                >
+                                  Retry recorded activity
+                                </Button>
+                              </div>
+                            ) : (
+                              <p className="mt-2 text-sm text-muted-foreground">
+                                {dailyMetrics.data?.length
+                                  ? `${dailyMetrics.data.reduce((total, metric) => total + metric.firstContacts, 0)} first contacts recorded across the stored daily metrics. Snapshot: ${formatDate(dailyMetrics.data[0].snapshotAt)} ET.`
+                                  : "No daily activity snapshot returned. This is not proof of zero completed work."}
+                              </p>
+                            )}
+                          </CardContent>
+                        </Card>
+                        <SourceHealth />
+                      </>
+                    )}
+                  </>
+                )}
+              </TabsContent>
+              <TabsContent value="processors" className="mt-4">
+                <LossIntakeProcessorsView
+                  key={scopeKey}
+                  enabled={processorPermitted && activeTab === "processors"}
+                />
+              </TabsContent>
+            </Tabs>
+          </>
+        )}
+        <Sheet
+          open={selected !== null}
+          onOpenChange={open => !open && setSelection(null)}
+        >
+          <SheetContent
+            className="w-full overflow-y-auto bg-background text-foreground sm:max-w-xl"
+            onCloseAutoFocus={event => {
+              const invoker = detailInvoker.current;
+              if (invoker?.scope === scopeKey && invoker.element.isConnected) {
+                event.preventDefault();
+                invoker.element.focus();
+              }
+            }}
+          >
+            <SheetHeader className="pr-12">
+              <div className="flex flex-wrap gap-2">
+                <Badge variant="outline">
+                  {selectedClaim
+                    ? priorityFor(selectedClaim, now).label
+                    : "Intake detail"}
+                </Badge>
+                {selectedClaim && (
+                  <Badge variant="outline">
+                    {stageLabel[stageFor(selectedClaim)]}
+                  </Badge>
+                )}
+              </div>
+              <SheetTitle className="break-words">
+                {selected?.memberName ?? "Unidentified member"}
+              </SheetTitle>
+              <SheetDescription>
+                {selected?.customerId
+                  ? `Customer ${selected.customerId}`
+                  : "No customer ID recorded"}{" "}
+                · {selected?.market ?? "Market unknown"}
+              </SheetDescription>
+            </SheetHeader>
+            {selected && (
+              <div className="space-y-5 px-4 pb-6">
+                <dl className="grid grid-cols-1 gap-3 rounded-xl border bg-muted p-4 text-sm text-foreground min-[390px]:grid-cols-2">
+                  <div>
+                    <dt className="text-xs text-muted-foreground">
+                      VIN / reported VIN
+                    </dt>
+                    <dd className="mt-1 break-words font-medium">
+                      {selected.vinLastSix ?? "Not recorded"} /{" "}
+                      {selected.reportedVinLastSix ?? "Not recorded"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">
+                      Date of loss
+                    </dt>
+                    <dd className="mt-1 font-medium">
+                      {selected.dateOfLoss ?? "Not recorded"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">
+                      Reported (Eastern)
+                    </dt>
+                    <dd className="mt-1 font-medium">
+                      {formatDate(selected.postedAt)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-muted-foreground">
+                      Preferred language
+                    </dt>
+                    <dd className="mt-1 font-medium">
+                      {selected.preferredLanguage ?? "Not recorded"}
+                    </dd>
+                  </div>
+                  {selectedClaim && (
+                    <>
+                      <div>
+                        <dt className="text-xs text-muted-foreground">
+                          Claimed by
+                        </dt>
+                        <dd className="mt-1 font-medium">
+                          {selectedClaim.claimedByName ??
+                            "Unclaimed · shared pull queue"}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs text-muted-foreground">
+                          First action / attempts
+                        </dt>
+                        <dd className="mt-1 font-medium">
+                          {formatMinutes(
+                            selectedClaim.firstResponseBusinessMinutes
+                          )}{" "}
+                          · {selectedClaim.contactAttempts}
+                        </dd>
+                      </div>
+                      <div className="min-[390px]:col-span-2">
+                        <dt className="text-xs text-muted-foreground">
+                          Verified arrival evidence
+                        </dt>
+                        <dd className="mt-1 break-words font-medium">
+                          {selectedClaim.onSiteFlag
+                            ? (selectedClaim.onSiteReason ??
+                              "Stored arrival flag; source explanation not recorded")
+                            : "No verified Store Operations arrival evidence"}
+                        </dd>
+                      </div>
+                      <div className="min-[390px]:col-span-2">
+                        <dt className="text-xs text-muted-foreground">
+                          Scheduled inspection · not arrival
+                        </dt>
+                        <dd className="mt-1 font-medium">
+                          {selectedClaim.inspectionScheduledAt
+                            ? `${formatDate(selectedClaim.inspectionScheduledAt)} ET · ${selectedClaim.inspectionScheduleSource ?? "Schedule source not recorded"}`
+                            : "Not recorded"}
+                        </dd>
+                      </div>
+                    </>
+                  )}
+                </dl>
+                {selectedClaim && (
+                  <section
+                    aria-label="Intake evidence readiness"
+                    className="rounded-xl border p-4"
+                  >
+                    <h3 className="font-semibold">
+                      Evidence readiness · not a completion action
+                    </h3>
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      {
+                        intakeEvidence(selectedClaim).filter(
+                          item => item.present
+                        ).length
+                      }{" "}
+                      of 4 source evidence signals present.
+                    </p>
+                    <ul className="mt-3 space-y-2 text-sm">
+                      {intakeEvidence(selectedClaim).map(item => (
+                        <li
+                          key={item.label}
+                          className="flex items-center gap-2"
+                        >
+                          {item.present ? (
+                            <CheckCircle2
+                              className="h-4 w-4 shrink-0"
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <AlertTriangle
+                              className="h-4 w-4 shrink-0"
+                              aria-hidden="true"
+                            />
+                          )}
+                          <span>
+                            {item.label}:{" "}
+                            {item.present ? "Recorded" : "Not recorded"}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                    <p className="mt-3 text-xs leading-5 text-muted-foreground">
+                      A recorded response is not an obtained statement.
+                      Completion and source-history updates remain in the
+                      existing workflow.
+                    </p>
+                  </section>
+                )}
+                {selected.vinCorrectionEvidence && (
+                  <div className="rounded-lg border bg-accent p-3 text-sm text-accent-foreground">
+                    <b>VIN correction evidence:</b>{" "}
+                    <span className="whitespace-pre-wrap break-words">
+                      {selected.vinCorrectionEvidence}
+                    </span>
+                  </div>
+                )}
+                {[
+                  ["Facts of loss", selected.factsOfLoss],
+                  ["Preliminary liability", selected.preliminaryLiability],
+                  ["Rideshare status", selected.rideshareStatus],
+                ].map(([label, text]) => (
+                  <section key={label}>
+                    <h3 className="text-sm font-semibold">{label}</h3>
+                    <p className="mt-2 whitespace-pre-wrap break-words rounded-lg border bg-card p-3 text-sm leading-6 text-card-foreground">
+                      {text?.trim()
+                        ? text
+                        : "Not documented in the source record."}
+                    </p>
+                  </section>
+                ))}
+                {selectedClaim && (
+                  <>
+                    <p className="text-sm leading-6 text-muted-foreground">
+                      {selectedClaim.claimedByHandlerId !== null &&
+                      selectedClaim.claimedByHandlerId !== effectiveHandlerId
+                        ? "Another representative owns this item. Coordinate in the existing source thread; do not duplicate outreach."
+                        : isImpersonating
+                          ? "View As is read-only; no ownership changes are available."
+                          : !canClaim
+                            ? "Only an authorized Intake representative can claim or release this item."
+                            : stale
+                              ? "Refresh ownership before acting; current actions are paused."
+                              : "Claim before outreach. Release only your own claimed work."}
+                    </p>
+                    {rowActions(selectedClaim, true)}
+                    {busy && (
+                      <p
+                        role="status"
+                        className="text-sm text-muted-foreground"
+                      >
+                        Saving ownership change…
+                      </p>
+                    )}
+                    {actionFeedback?.scope === scopeKey && (
+                      <p
+                        role={actionFeedback.error ? "alert" : "status"}
+                        className="text-sm"
+                      >
+                        {actionFeedback.message}
+                      </p>
+                    )}
+                  </>
+                )}
+                {sourceLink ? (
+                  <a
+                    href={sourceLink}
+                    target="_blank"
+                    rel="noreferrer"
+                    className={`inline-flex min-h-10 w-full items-center justify-center gap-2 bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground ${focusClass}`}
+                  >
+                    Open original Slack report{" "}
+                    <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                    <span className="sr-only"> (opens in a new tab)</span>
+                  </a>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    Original Slack report link is not available.
+                  </p>
+                )}
+              </div>
+            )}
+          </SheetContent>
+        </Sheet>
+      </ResourcePageFrame>
+    </WhipLayout>
+  );
 }

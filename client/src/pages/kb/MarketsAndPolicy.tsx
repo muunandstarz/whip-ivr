@@ -38,7 +38,11 @@ import {
 } from "@/lib/totalRecon";
 import {
   copyDirectoryText,
+  isTotalReconResourceRoute,
   matchesDirectoryQuery,
+  selectedTotalReconLocation,
+  selectTotalReconLocation,
+  totalReconLocationText,
 } from "./MarketsAndPolicy.helpers";
 import { toast } from "sonner";
 
@@ -355,6 +359,69 @@ function MarketCard({ m }: { m: (typeof MARKET_DIRECTORY)[0] }) {
   );
 }
 
+/** Total Recon only: copy failures expose selectable text, never a false success. */
+function TotalReconCopyControl({ text, label, visibleLabel, previewTarget }: {
+  text: string;
+  label: string;
+  visibleLabel: string;
+  previewTarget?: { current: HTMLTextAreaElement | null };
+}) {
+  const [copied, setCopied] = useState(false);
+  const [copying, setCopying] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const fallbackRef = useRef<HTMLTextAreaElement | null>(null);
+  const latestText = useRef(text);
+  latestText.current = text;
+  const requestRef = useRef(0);
+  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    requestRef.current += 1;
+    setCopied(false);
+    setCopying(false);
+    setFailed(false);
+    return () => {
+      requestRef.current += 1;
+      if (timeoutRef.current) clearTimeout(timeoutRef.current);
+      timeoutRef.current = null;
+    };
+  }, [text]);
+  const selectText = () => {
+    const target = previewTarget?.current ?? fallbackRef.current;
+    target?.focus();
+    target?.select();
+  };
+  useEffect(() => { if (failed) selectText(); }, [failed]);
+  return (
+    <div className="min-w-0 max-w-full space-y-2">
+      <Button type="button" variant="outline" size="sm" className="min-h-10" aria-label={label} disabled={copying}
+        onClick={async () => {
+          const request = ++requestRef.current;
+          setCopying(true);
+          const success = await Promise.race([
+            copyDirectoryText(text),
+            new Promise<boolean>(resolve => { timeoutRef.current = setTimeout(() => resolve(false), 5000); }),
+          ]);
+          if (request !== requestRef.current || text !== latestText.current) return;
+          if (timeoutRef.current) clearTimeout(timeoutRef.current);
+          timeoutRef.current = null;
+          setCopying(false);
+          setCopied(success);
+          setFailed(!success);
+          if (success) toast.success(previewTarget ? "Claimant message copied" : "Copied");
+          else toast.error(previewTarget ? "Could not copy. Select the email preview and copy it manually." : "Could not copy. Select the text and copy it manually.");
+        }}>
+        {copied ? <Check aria-hidden="true" className="h-4 w-4" /> : <Copy aria-hidden="true" className="h-4 w-4" />}
+        {copying ? "Copying…" : copied ? "Copied" : visibleLabel}
+      </Button>
+      {failed && <div className="space-y-2 rounded-lg border border-border bg-muted p-3 text-foreground">
+        <p role="status" className="text-sm">Clipboard unavailable. Select the text to copy it manually, or retry the copy button.</p>
+        {!previewTarget && <textarea ref={fallbackRef} readOnly aria-label={`Manual copy: ${label}`} value={text} className={`min-h-24 w-full min-w-0 rounded-md border border-input bg-background p-2 text-sm text-foreground ${focusClass}`} />}
+        <Button type="button" variant="outline" size="sm" className="min-h-10" onClick={selectText} aria-label={`Select text: ${label}`}>Select text</Button>
+      </div>}
+    </div>
+  );
+}
+
 function TotalReconRepairGuide() {
   const mapRef = useRef<google.maps.Map | null>(null);
   const markersRef = useRef<google.maps.marker.AdvancedMarkerElement[]>([]);
@@ -369,7 +436,11 @@ function TotalReconRepairGuide() {
     "Enter a complete address, ZIP code, or a local city to find the closest Total Recon facility."
   );
   const [isSearching, setIsSearching] = useState(false);
-  const [mapReady, setMapReady] = useState(false);
+  const [lookupNeedsRetry, setLookupNeedsRetry] = useState(false);
+  const emailPreviewRef = useRef<HTMLTextAreaElement | null>(null);
+  const locationDetailsRef = useRef<HTMLTextAreaElement | null>(null);
+  const replacementRef = useRef<HTMLElement | null>(null);
+  const [pendingShop, setPendingShop] = useState<(typeof TOTAL_RECON_SHOPS)[number] | null>(null);
   const [emailForm, setEmailForm] = useState({
     claimantName: "",
     claimNumber: "",
@@ -379,7 +450,6 @@ function TotalReconRepairGuide() {
     rentalNeeded: false,
     coverageConfirmedOnDecPage: false,
   });
-  const [emailCopied, setEmailCopied] = useState(false);
   useEffect(
     () => () => {
       requestRef.current += 1;
@@ -390,6 +460,7 @@ function TotalReconRepairGuide() {
     },
     []
   );
+  useEffect(() => { if (pendingShop) replacementRef.current?.focus(); }, [pendingShop]);
 
   const clearMarkers = () => {
     markersRef.current.forEach(marker => {
@@ -404,29 +475,33 @@ function TotalReconRepairGuide() {
     const AdvancedMarker = maps?.marker?.AdvancedMarkerElement;
     if (!map || !maps || !AdvancedMarker) return;
 
-    clearMarkers();
-    const bounds = new maps.LatLngBounds();
-    TOTAL_RECON_SHOPS.forEach(shop => {
-      markersRef.current.push(
-        new AdvancedMarker({
-          map,
-          position: { lat: shop.lat, lng: shop.lng },
-          title: shop.name,
-        })
-      );
-      bounds.extend({ lat: shop.lat, lng: shop.lng });
-    });
-    if (nextOrigin) {
-      markersRef.current.push(
-        new AdvancedMarker({
-          map,
-          position: { lat: nextOrigin.lat, lng: nextOrigin.lng },
-          title: `Claimant — ${nextOrigin.label}`,
-        })
-      );
-      bounds.extend({ lat: nextOrigin.lat, lng: nextOrigin.lng });
+    try {
+      clearMarkers();
+      const bounds = new maps.LatLngBounds();
+      TOTAL_RECON_SHOPS.forEach(shop => {
+        markersRef.current.push(
+          new AdvancedMarker({
+            map,
+            position: { lat: shop.lat, lng: shop.lng },
+            title: shop.name,
+          })
+        );
+        bounds.extend({ lat: shop.lat, lng: shop.lng });
+      });
+      if (nextOrigin) {
+        markersRef.current.push(
+          new AdvancedMarker({
+            map,
+            position: { lat: nextOrigin.lat, lng: nextOrigin.lng },
+            title: `Claimant — ${nextOrigin.label}`,
+          })
+        );
+        bounds.extend({ lat: nextOrigin.lat, lng: nextOrigin.lng });
+      }
+      map.fitBounds(bounds, 56);
+    } catch {
+      // The optional map must not break lookup completion or manual contact use.
     }
-    map.fitBounds(bounds, 56);
   };
 
   const showRecommendation = (
@@ -448,6 +523,7 @@ function TotalReconRepairGuide() {
     setIsSearching(false);
     setOrigin(null);
     setRankedShops(null);
+    setLookupNeedsRetry(false);
     updateMap(null);
   };
 
@@ -474,6 +550,7 @@ function TotalReconRepairGuide() {
     const fallback = () => {
       if (!current()) return;
       const location = findTotalReconFallback(query);
+      setLookupNeedsRetry(true);
       if (location) showRecommendation(location, "local coverage lookup");
       else
         setStatus(
@@ -568,9 +645,13 @@ Sincerely,
 Whip Claims Management
 (855) 906-5949 | claims@drivewhip.com`;
 
-  useEffect(() => {
-    setEmailCopied(false);
-  }, [claimantEmail]);
+  const selectedShop = selectedTotalReconLocation(emailForm.locationDetails);
+  const chooseShop = (shop: (typeof TOTAL_RECON_SHOPS)[number]) => {
+    const details = selectTotalReconLocation(emailForm.locationDetails, shop);
+    if (details === null) { setPendingShop(shop); return; }
+    setPendingShop(null);
+    setEmailForm(current => ({ ...current, locationDetails: details }));
+  };
 
   return (
     <div className="space-y-5">
@@ -582,9 +663,7 @@ Whip Claims Management
               Using Our Shops — Claimant Pitch
             </h2>
           </div>
-          <Badge className="border-border bg-accent text-accent-foreground">
-            Use this script
-          </Badge>
+          <TotalReconCopyControl text={TOTAL_RECON_PITCH} label="Copy Total Recon claimant pitch" visibleLabel="Copy pitch" />
         </div>
         <div className="mt-4 rounded-lg border border-border bg-muted p-4 text-sm leading-6 text-foreground whitespace-pre-line">
           “{TOTAL_RECON_PITCH}”
@@ -660,7 +739,7 @@ Whip Claims Management
             <Button
               type="submit"
               disabled={isSearching}
-              className="h-10 shrink-0"
+              className="min-h-10 shrink-0"
             >
               {isSearching ? "Looking up…" : "Find nearest"}
               <LocateFixed className="ml-2 h-4 w-4" />
@@ -685,6 +764,10 @@ Whip Claims Management
           >
             {status}
           </p>
+          {lookupNeedsRetry && <div className="mt-3 flex flex-wrap items-center gap-2">
+            <Button type="button" variant="outline" className="min-h-10" onClick={findNearestShop}>Retry address lookup</Button>
+            <p className="text-sm text-muted-foreground">Live address lookup unavailable or unmatched. Local estimates are not exact addresses or driving distances; you can choose either shop manually.</p>
+          </div>}
 
           <div className="mt-5 space-y-3">
             {(rankedShops ?? TOTAL_RECON_SHOPS).map((shop, index) => {
@@ -710,6 +793,7 @@ Whip Claims Management
                             Nearest estimate
                           </Badge>
                         )}
+                        {selectedShop?.id === shop.id && <Badge variant="outline">Selected for template</Badge>}
                       </div>
                       <p className="mt-1 text-sm text-muted-foreground">
                         {shop.address}
@@ -721,7 +805,7 @@ Whip Claims Management
                       </p>
                     )}
                   </div>
-                  <div className="mt-3 grid gap-1 text-xs text-muted-foreground sm:grid-cols-3">
+                  <div className="mt-3 grid gap-2 text-sm text-muted-foreground sm:grid-cols-3">
                     <span>{shop.hours}</span>
                     <a
                       href={`tel:${shop.phone.replace(/\D/g, "")}`}
@@ -748,12 +832,12 @@ Whip Claims Management
                         Directions
                       </a>
                     </Button>
-                    <CopyButton
+                    <TotalReconCopyControl
                       text={shop.address}
                       label={`Copy ${shop.name} address`}
                       visibleLabel="Copy address"
                     />
-                    <CopyButton
+                    <TotalReconCopyControl
                       text={`${shop.name}\n${shop.address}\nPhone: ${shop.phone}\n${shop.hours}\nContact: ${shop.contact}`}
                       label={`Copy ${shop.name} contact details`}
                       visibleLabel="Copy contact"
@@ -761,13 +845,10 @@ Whip Claims Management
                     <Button
                       size="sm"
                       variant="outline"
-                      onClick={() =>
-                        setEmailForm(current => ({
-                          ...current,
-                          locationDetails: `${shop.name}\n${shop.address}\nPhone: ${shop.phone}`,
-                        }))
-                      }
+                      className="min-h-10"
+                      onClick={() => chooseShop(shop)}
                       aria-label={`Use ${shop.name} in template`}
+                      aria-pressed={selectedShop?.id === shop.id}
                     >
                       Use in template
                     </Button>
@@ -795,24 +876,11 @@ Whip Claims Management
               initialZoom={9}
               onMapReady={map => {
                 mapRef.current = map;
-                setMapReady(true);
                 updateMap(origin);
               }}
             />
-            {!mapReady && (
-              <div className="absolute inset-0 flex flex-col justify-center gap-3 bg-muted p-5 text-foreground">
-                <MapPin aria-hidden="true" className="h-6 w-6 text-primary" />
-                <p className="text-sm font-semibold">
-                  Interactive map not ready
-                </p>
-                <p className="text-sm leading-6 text-muted-foreground">
-                  The address finder remains available with local ZIP/city
-                  coverage. Shop addresses, phone numbers, and Directions links
-                  are available without the map.
-                </p>
-              </div>
-            )}
           </div>
+          <p className="border-t border-border p-4 text-sm leading-6 text-muted-foreground">Shop addresses, phone numbers, and Directions links are available without the map. If the map fails, use Retry map or select a shop manually.</p>
         </div>
       </div>
 
@@ -827,7 +895,7 @@ Whip Claims Management
             </div>
             <p className="mt-1 text-sm text-muted-foreground">
               Choose the contact context, add or paste location details when
-              needed, then copy a claimant-ready message.
+              needed, then review and copy a draft. Check the context and any timeline against the claim file before using it.
             </p>
           </div>
           <Badge variant="outline">Internal template</Badge>
@@ -906,19 +974,37 @@ Whip Claims Management
               (optional — paste or type)
             </span>
             <textarea
+              ref={locationDetailsRef}
               aria-label="Total Recon location details"
               value={emailForm.locationDetails}
-              onChange={event =>
+              onChange={event => {
+                setPendingShop(null);
                 setEmailForm(current => ({
                   ...current,
                   locationDetails: event.target.value,
-                }))
-              }
+                }));
+              }}
               placeholder="e.g. Total Recon Rockville&#10;627 Southlawn Lane, Rockville, MD 20850&#10;(301) 762-2195&#10;Appointment: Tuesday at 10:00 AM"
-              className="min-h-24 w-full min-w-0 resize-y rounded-md border border-input bg-background p-3 text-sm font-normal shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="min-h-24 w-full min-w-0 resize-y rounded-md border border-input bg-background p-3 text-sm text-foreground font-normal shadow-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
             />
           </label>
         </div>
+        {pendingShop && <section ref={replacementRef} tabIndex={-1} aria-label="Review location replacement" className={`mt-3 space-y-3 rounded-lg border border-border bg-accent p-3 text-accent-foreground ${focusClass}`}>
+          <p role="status" className="text-sm">Your custom location or appointment notes have not been changed. Replace them with {pendingShop.name}, or keep your details.</p>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" onClick={() => {
+              setEmailForm(current => ({ ...current, locationDetails: totalReconLocationText(pendingShop) }));
+              setPendingShop(null);
+              locationDetailsRef.current?.focus();
+            }}>Replace location details</Button>
+            <Button type="button" variant="outline" onClick={() => { setPendingShop(null); locationDetailsRef.current?.focus(); }}>Keep my details</Button>
+          </div>
+        </section>}
+        {emailForm.locationDetails.trim() && <Button type="button" variant="outline" className="mt-3 min-h-10" onClick={() => {
+          setEmailForm(current => ({ ...current, locationDetails: "" }));
+          setPendingShop(null);
+          locationDetailsRef.current?.focus();
+        }}>Use finder suggestion instead</Button>}
         <div className="mt-3 flex flex-wrap gap-4 text-sm">
           <label className="flex min-h-10 items-center gap-2">
             <input
@@ -953,11 +1039,19 @@ Whip Claims Management
             Confirmed comprehensive and collision coverage on dec page
           </label>
         </div>
+        <div id="total-recon-readiness" role="status" aria-live="polite" className="mt-4 rounded-lg border border-border bg-muted p-3 text-sm leading-6 text-foreground">
+          <p className="font-semibold">Draft review — not a referral or appointment confirmation</p>
+          <p>{emailForm.claimantName.trim() && emailForm.claimNumber.trim() && emailForm.vehicle.trim() ? "Claimant, claim number, and vehicle entered." : "Add claimant name, claim number, and vehicle if needed; blank fields retain the template defaults."}</p>
+          <p>{emailForm.messageContext === "referral" ? "Referral context selected: use only if the referral is documented. Verify the existing template timeline before sharing." : emailForm.messageContext === "voicemail" ? "Voicemail context selected: verify that a voicemail was left." : "Discussion context selected: verify that repair options were discussed."}</p>
+          <p>{emailForm.rentalNeeded ? emailForm.coverageConfirmedOnDecPage ? "Coverage marked confirmed: verify the dec page and rental availability in the claim file." : "Rental requested: comprehensive and collision coverage still needs verification." : "Rental not requested. No loaner or appointment is confirmed here."}</p>
+        </div>
         <textarea
+          ref={emailPreviewRef}
           readOnly
           value={claimantEmail}
           className="mt-4 min-h-[360px] w-full rounded-lg border border-border bg-muted p-3 text-sm leading-6 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           aria-label="Total Recon claimant email preview"
+          aria-describedby="total-recon-readiness"
         />
         <p className="mt-2 text-xs text-muted-foreground">
           {emailForm.locationDetails.trim()
@@ -968,25 +1062,8 @@ Whip Claims Management
           Copy only — this page does not send email or schedule repairs.
         </p>
         <div className="mt-3 flex flex-wrap gap-2">
-          <Button
-            variant="outline"
-            onClick={async () => {
-              const success = await copyDirectoryText(claimantEmail);
-              setEmailCopied(success);
-              if (success) toast.success("Claimant message copied");
-              else
-                toast.error(
-                  "Could not copy. Select the email preview and copy it manually."
-                );
-            }}
-          >
-            {emailCopied ? (
-              <Check aria-hidden="true" className="h-4 w-4" />
-            ) : (
-              <Copy aria-hidden="true" className="h-4 w-4" />
-            )}
-            {emailCopied ? "Copied" : "Copy message"}
-          </Button>
+          <TotalReconCopyControl text={claimantEmail} label="Copy Total Recon claimant message" visibleLabel="Copy message" previewTarget={emailPreviewRef} />
+          <Button type="button" variant="outline" onClick={() => { emailPreviewRef.current?.focus(); emailPreviewRef.current?.select(); }}>Select message text</Button>
           <Button
             variant="ghost"
             onClick={() => {
@@ -999,7 +1076,7 @@ Whip Claims Management
                 rentalNeeded: false,
                 coverageConfirmedOnDecPage: false,
               });
-              setEmailCopied(false);
+              setPendingShop(null);
             }}
           >
             Clear template
@@ -1089,11 +1166,12 @@ const TABS: { id: Tab; label: string; description: string }[] = [
 
 export default function MarketsAndPolicy() {
   const [location] = useLocation();
+  const totalReconEntry = isTotalReconResourceRoute(location);
   const [activeTab, setActiveTab] = useState<Tab>(() =>
-    location === "/kb/total-recon" ? "repair" : "directory"
+    totalReconEntry ? "repair" : "directory"
   );
   const [repairVisited, setRepairVisited] = useState(
-    location === "/kb/total-recon"
+    totalReconEntry
   );
   const [search, setSearch] = useState("");
   const [glossarySearch, setGlossarySearch] = useState("");
@@ -1142,11 +1220,11 @@ export default function MarketsAndPolicy() {
     if (tab === "repair") setRepairVisited(true);
   };
   useEffect(() => {
-    if (location === "/kb/total-recon") {
+    if (totalReconEntry) {
       setActiveTab("repair");
       setRepairVisited(true);
     }
-  }, [location]);
+  }, [totalReconEntry]);
 
   const selectedTab = TABS.find(tab => tab.id === activeTab)!;
   const openCoverage = (state: string) => {
@@ -1158,8 +1236,8 @@ export default function MarketsAndPolicy() {
   return (
     <WhipLayout>
       <ResourcePageFrame
-        title="Market and Policy Directory"
-        description={`Whip operates across ${MARKET_DIRECTORY.length} markets. Find local contacts, review saved policy references, or prepare a Total Recon repair follow-up.`}
+        title={totalReconEntry ? "Total Recon Repairs" : "Market and Policy Directory"}
+        description={totalReconEntry ? "Compare the Laurel and Rockville locations, keep contact details handy, and review a claimant follow-up draft. Copy only — no sending or scheduling." : `Whip operates across ${MARKET_DIRECTORY.length} markets. Find local contacts, review saved policy references, or prepare a Total Recon repair follow-up.`}
         icon={BookOpen}
         className="px-3 sm:px-4 lg:px-5 xl:px-6"
       >

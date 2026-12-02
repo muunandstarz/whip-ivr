@@ -1,14 +1,14 @@
 import { useMemo, useState } from "react";
 import { Link } from "wouter";
-import { ArrowUpRight, BarChart3, BookOpen, Car, FileText, Link2, MapPin, NotebookPen, Search, Settings, X } from "lucide-react";
+import { ArrowUpRight, BarChart3, BookOpen, Calculator, Car, FileText, Link2, MapPin, NotebookPen, Search, Settings, X } from "lucide-react";
 import WhipLayout from "@/components/WhipLayout";
 import ResourcePageFrame from "@/components/ResourcePageFrame";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
 import { referenceResources, type ReferenceResource } from "@shared/claimsDeskNavigation";
 
-const icons: Record<ReferenceResource["icon"], typeof BookOpen> = { document: FileText, map: MapPin, book: BookOpen, car: Car, links: Link2, workspace: NotebookPen, performance: BarChart3, settings: Settings };
-const groups = ["Knowledge & policies", "Workspaces", "Administration"] as const;
+const icons: Record<ReferenceResource["icon"], typeof BookOpen> = { document: FileText, map: MapPin, book: BookOpen, car: Car, links: Link2, workspace: NotebookPen, performance: BarChart3, settings: Settings, calculator: Calculator };
+const groups = ["Featured calculators", "Knowledge & policies", "Workspaces", "Administration"] as const;
 function normalize(text: string) { return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); }
 export function filterReferenceResources(resources: ReferenceResource[], query: string, category: string = "All") {
   const words = normalize(query).trim().split(/\s+/).filter(Boolean);
@@ -49,10 +49,10 @@ export default function ReferenceHub() {
             <h2 className="text-sm font-semibold">{group} <span className="ml-1 text-xs font-normal text-muted-foreground">{items.length}</span></h2>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">{items.map(item => {
               const Icon = icons[item.icon];
-              return <Link key={item.href} href={item.href} className="group flex min-h-28 items-start gap-3 rounded-2xl border border-border bg-card p-4 text-card-foreground shadow-sm hover:border-foreground/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              return <Link key={item.href} href={item.href} target={item.external ? "_blank" : undefined} rel={item.external ? "noopener noreferrer" : undefined} className={`group flex min-h-28 items-start gap-3 rounded-2xl border border-border bg-card p-4 text-card-foreground shadow-sm hover:border-foreground/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${group === "Featured calculators" ? "border-primary/30 bg-primary/5" : ""}`}>
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-accent text-accent-foreground"><Icon className="h-5 w-5" aria-hidden="true" /></span>
                 <span className="min-w-0 flex-1"><span className="block text-sm font-medium">{item.label}</span><span className="mt-1.5 block text-xs leading-5 text-muted-foreground">{item.description}</span></span>
-                <ArrowUpRight className="h-4 w-4 shrink-0 text-muted-foreground group-hover:text-foreground" aria-hidden="true" />
+                <ArrowUpRight className="h-4 w-4 shrink-0 text-muted-foreground group-hover:text-foreground" aria-hidden="true" />{item.external && <span className="sr-only">Opens in a new tab</span>}
               </Link>;
             })}</div>
           </section>;

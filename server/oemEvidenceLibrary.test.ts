@@ -24,7 +24,7 @@ describe("Tesla OEM evidence library", () => {
     const ownerReferences = TESLA_OEM_PROCEDURE_SOURCE_SEEDS.filter((source) => source.sourceKind === "owner_manual_reference");
     expect(ownerReferences).toHaveLength(4);
     expect(ownerReferences.every((source) => source.status === "reference_only")).toBe(true);
-    expect(ownerReferences.every((source) => source.exportAllowed === false && source.sourceUrl === null)).toBe(true);
+    expect(ownerReferences.every((source) => source.exportAllowed === false && source.sourceUrl?.startsWith("https://www.tesla.com/ownersmanual/"))).toBe(true);
     expect(ownerReferences.every((source) => source.relevanceNote.includes("not retained"))).toBe(true);
   });
 

@@ -14,6 +14,7 @@ import {
   PERFORMANCE_ROSTER,
   performanceChange,
   performanceHandlerName,
+  performanceQueueWait,
   performanceRate,
   scopedMonthlyTrend,
   scopedPerformance,
@@ -114,6 +115,42 @@ describe("Call Performance presentation contracts", () => {
     expect(snapshotPeriod("30d", "2026-12")).toEqual({ period: "30d" });
     expect(snapshotPeriod("all", "2026-12")).toEqual({ period: "all" });
     expect(snapshotPeriod("month", "2026-12")).toEqual({
+      period: "month",
+      month: "2026-12",
+    });
+  });
+});
+
+describe("Canonical period mapping and queue-wait presentation", () => {
+  it("requires positive finite wait and verified provenance, never a default zero", () => {
+    for (const value of [undefined, null, 0, -1, Infinity, NaN])
+      expect(
+        performanceQueueWait({
+          waitTimeSeconds: value,
+          waitTimeEvidence: "verified_source_wait",
+        })
+      ).toContain("unavailable");
+    expect(
+      performanceQueueWait({ waitTimeSeconds: 45, waitTimeEvidence: "unknown" })
+    ).toContain("unavailable");
+    expect(
+      performanceQueueWait({
+        waitTimeSeconds: 45,
+        waitTimeEvidence: "verified_source_wait",
+      })
+    ).toBe("45s verified source queue wait");
+  });
+  it("uses explicit calendar years only where the contract supports them", () => {
+    for (const period of ["q1", "q2", "q3", "q4", "h1", "h2", "ytd"] as const)
+      expect(snapshotPeriod(period, "2026-12", 2025)).toEqual({
+        period,
+        year: 2025,
+      });
+    expect(snapshotPeriod("today", "2026-12", 2025)).toEqual({
+      period: "today",
+    });
+    expect(snapshotPeriod("week", "2026-12", 2025)).toEqual({ period: "week" });
+    expect(snapshotPeriod("month", "2026-12", 2025)).toEqual({
       period: "month",
       month: "2026-12",
     });

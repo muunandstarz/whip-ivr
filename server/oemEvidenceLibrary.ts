@@ -24,8 +24,8 @@ export type OemProcedureSourceSeed = {
   termsNote: string;
 };
 
-const TESLA_ACCESS_DATE = "2026-10-30";
-const TESLA_TERMS_NOTE = "Link-out metadata only. Do not bulk-download, mirror, cache, screenshot, or reproduce Tesla source content. A handler must verify the live source and identify a case-specific marked exhibit before relying on it.";
+const TESLA_ACCESS_DATE = "2026-12-02";
+const TESLA_TERMS_NOTE = "Catalog metadata plus separately requested, bounded official section-text retrieval. Do not bulk-download, mirror, screenshot, bypass access controls, or persist manual content. A handler must verify the live source, build/component applicability, diagrams and marked exhibit before relying on it.";
 const TESLA_SERVICE_TERMS_URL = "https://www.tesla.com/legal";
 
 function collisionFamilySources(input: {
@@ -50,7 +50,7 @@ function collisionFamilySources(input: {
       title: `${range} ${input.modelLabel} Collision Repair Procedures`,
       publisher: "Tesla Service",
       sourceUrl: `${input.baseUrl}/index.html`,
-      revisionDisplay: "Tesla Service page © 2026; live source verified 2026-10-30",
+      revisionDisplay: "Official family index checked 2026-12-02; procedure revision/build applicability requires live section verification",
       accessedOn: TESLA_ACCESS_DATE,
       topic: "Collision repair procedure family index",
       relevanceNote: "Use only after the handler confirms the vehicle year/model family and identifies a case-specific marked procedure exhibit. The index itself does not establish a repair operation.",
@@ -81,7 +81,7 @@ function ownerManualReference(input: {
     sourceKind: "owner_manual_reference",
     title: `${range} ${input.modelLabel} Owner's Manual — user-provided reference, not retained`,
     publisher: "Tesla / user-provided copy",
-    sourceUrl: null,
+    sourceUrl: `https://www.tesla.com/ownersmanual/${input.modelKey === "model_3" ? (input.from === 2017 ? "index-model-3-2017.html" : "index-model-3.html") : (input.from === 2020 ? "index-model-y-2024.html" : "index-model-y.html")}`,
     revisionDisplay: "North America; software 2026.38.3; supplied 2026-10-30",
     accessedOn: TESLA_ACCESS_DATE,
     topic: "Owner-facing operational and safety context",
@@ -94,8 +94,8 @@ function ownerManualReference(input: {
 }
 
 /**
- * Citation metadata only. This catalog intentionally contains no PDF bytes,
- * manual text, screenshots, storage keys, cached Tesla content, or excerpts.
+ * Catalog metadata only. Bounded collision-section content is retrieved on demand
+ * by carrierRebuttalOemSources; no full manual bytes/text are stored in the repo/DB.
  */
 export const TESLA_OEM_PROCEDURE_SOURCE_SEEDS: OemProcedureSourceSeed[] = [
   ...collisionFamilySources({

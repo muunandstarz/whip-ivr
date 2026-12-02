@@ -57,18 +57,32 @@ describe("new Reference Hub resource index", () => {
     expect(node.querySelector('a[href="/doc-generator"]')).not.toBeNull();
     expect(node.querySelector("a a, a button")).toBeNull();
   });
-  it("never presents rebuilding tools, replaced productivity, tickets or paused mail feature links", () => {
+  it("restores exactly the selected non-calculator resources", () => {
     const node = hub();
-    expect(node.textContent).not.toContain("Handler Productivity Dashboard");
     for (const path of [
-      "/pro-rata",
+      "/loss-intake",
       "/medical-bill-review",
       "/kb/liability-guide",
       "/kb/denied-escalation",
       "/kb/total-recon",
+    ])
+      expect(node.querySelectorAll(`a[href="${path}"]`)).toHaveLength(1);
+  });
+  it("features all calculator destinations and protects the dedicated DV app link", () => {
+    const node = hub();
+    const featured = node.querySelector('section[aria-label="Featured calculators"]')!;
+    expect(featured.querySelectorAll("a")).toHaveLength(5);
+    for (const path of ["/pro-rata", "/doc-generator?tab=lou-calculator", "/doc-generator?tab=subro-demand", "/doc-generator?tab=tl-settlement"])
+      expect(featured.querySelector(`a[href="${path}"]`)).not.toBeNull();
+    const dv = featured.querySelector<HTMLAnchorElement>('a[href="https://dvcalc-unkzbfqd.manus.space/agent-login"]')!;
+    expect(dv.target).toBe("_blank"); expect(dv.rel).toBe("noopener noreferrer");
+  });
+  it("keeps replaced productivity, unselected tickets and paused mail hidden", () => {
+    const node = hub();
+    expect(node.textContent).not.toContain("Handler Productivity Dashboard");
+    for (const path of [
       "/tickets",
       "/claims-qa",
-      "/loss-intake",
       "/mailroom",
       "/my-mailroom",
       "/mail-bot",
@@ -82,6 +96,8 @@ describe("new Reference Hub resource index", () => {
       node.querySelector('section[aria-label="Administration"]')
     ).toBeNull();
     expect(node.querySelector('a[href="/claims-workspace"]')).not.toBeNull();
+    for (const path of ["/loss-intake", "/medical-bill-review", "/kb/liability-guide", "/kb/denied-escalation", "/kb/total-recon"])
+      expect(node.querySelector(`a[href="${path}"]`)).not.toBeNull();
     expect(node.querySelector("[data-server-backed-certificates]")).toBeNull();
     expect(node.querySelector('a[href="/doc-generator"]')).not.toBeNull();
   });

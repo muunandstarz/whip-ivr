@@ -3,6 +3,7 @@ import { Link } from "wouter";
 import {
   BarChart3,
   BookOpen,
+  Calculator,
   ChevronDown,
   ExternalLink,
   FileText,
@@ -30,6 +31,7 @@ const icons: Record<ClaimsDeskNavItem["icon"], typeof Home> = {
   document: FileText,
   reference: BookOpen,
   training: GraduationCap,
+  calculator: Calculator,
 };
 const focusClass =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#0e1330]";

@@ -69,6 +69,9 @@ vi.mock("@/lib/trpc", () => ({
         },
       },
     },
+    claimsDeskAsk: {
+      ask: { useMutation: () => ({ mutateAsync: vi.fn(), reset: vi.fn(), isPending: false }) },
+    },
   },
 }));
 vi.mock("@/components/OnboardingModal", () => ({ default: () => null }));

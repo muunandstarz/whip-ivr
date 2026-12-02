@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   BarChart3,
   ChevronDown,
@@ -10,19 +10,23 @@ import {
 } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
+import CanonicalPerformancePeriod from "./CanonicalPerformancePeriod";
 import type {
   ClaimsDeskSnapshot,
   ClaimsDeskSnapshotInput,
 } from "@shared/claimsDeskMetrics";
 import {
   easternPerformanceMonth,
+  isLegacyPerformancePeriod,
   performanceChange,
   performanceDateLabel,
   performanceFocus,
   performanceHandlerName,
   performanceMonthLabel,
   performancePanel,
+  performanceQueueWait,
   performanceRate,
+  performanceUsesYear,
   scopedMonthlyTrend,
   scopedPerformance,
   snapshotPeriod,
@@ -101,6 +105,11 @@ function ScopedPerformanceOverview({
 }: Props) {
   const [period, setPeriod] = useState<PerformancePeriod>("month");
   const [month, setMonth] = useState(easternPerformanceMonth);
+  const [year, setYear] = useState(() =>
+    Number(easternPerformanceMonth().slice(0, 4))
+  );
+  const [yearDraft, setYearDraft] = useState(() => String(year));
+  useEffect(() => setYearDraft(String(year)), [year]);
   const [team, setTeam] = useState("all");
   const [handler, setHandler] = useState("all");
   const [drilldown, setDrilldown] = useState<Drilldown>({
@@ -108,27 +117,37 @@ function ScopedPerformanceOverview({
     title: "Unanswered inbound calls",
   });
   const [offset, setOffset] = useState(0);
+  const legacyPeriod = isLegacyPerformancePeriod(period);
   const input = useMemo(
-    () => ({ period, ...(period === "month" ? { month } : {}) }),
+    () => ({
+      period: isLegacyPerformancePeriod(period) ? period : ("month" as const),
+      ...(period === "month" ? { month } : {}),
+    }),
     [period, month]
   );
   // This legacy endpoint is not handler-scoped. Never run or render it in preview/native handler view.
   const performance = trpc.calls.performanceDashboard.useQuery(input, {
-    enabled: leadership,
+    enabled: leadership && legacyPeriod,
     staleTime: 60_000,
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
   });
-  const canonicalPeriod = snapshotPeriod(period, month);
+  const canonicalPeriod = snapshotPeriod(period, month, year);
   const summaryInput = useMemo<ClaimsDeskSnapshotInput>(
     () => ({
       ...(canonicalPeriod ?? { period: "month", month }),
       ...(scopeHandlerId ? { handlerId: scopeHandlerId } : {}),
     }),
-    [period, month, scopeHandlerId]
+    [period, month, year, scopeHandlerId]
   );
   const canSnapshot = !!canonicalPeriod && (leadership || !!scopeHandlerId);
   const summary = trpc.claimsDesk.snapshot.useQuery(summaryInput, {
     enabled: canSnapshot,
     staleTime: 30_000,
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
   });
   const recordsInput = useMemo(
     () => ({ ...summaryInput, ...drilldown.filter, offset, limit: 5 }),
@@ -137,8 +156,14 @@ function ScopedPerformanceOverview({
   const records = trpc.claimsDesk.snapshot.useQuery(recordsInput, {
     enabled: canSnapshot,
     staleTime: 30_000,
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
   });
-  const data = !performance.error && leadership ? performance.data : undefined;
+  const data =
+    !performance.error && leadership && legacyPeriod
+      ? performance.data
+      : undefined;
   const snapshot = !summary.error && canSnapshot ? summary.data : undefined;
   const scope = data ? scopedPerformance(data, team, handler) : null;
   const trend = data ? scopedMonthlyTrend(data, team, handler) : [];
@@ -190,7 +215,7 @@ function ScopedPerformanceOverview({
           )
       : undefined;
   const refresh = () => {
-    if (leadership) void performance.refetch();
+    if (leadership && legacyPeriod) void performance.refetch();
     if (canSnapshot) {
       void summary.refetch();
       void records.refetch();
@@ -205,6 +230,10 @@ function ScopedPerformanceOverview({
       ? Math.round((totals.nonAnsweredInbound / totals.inbound) * 1000) / 10
       : null;
   const maxVolume = Math.max(1, ...trend.map(row => row.total));
+  const lastReadRefresh = Math.max(
+    leadership && legacyPeriod ? (performance.dataUpdatedAt ?? 0) : 0,
+    canSnapshot ? (summary.dataUpdatedAt ?? 0) : 0
+  );
 
   return (
     <section
@@ -246,15 +275,59 @@ function ScopedPerformanceOverview({
               value={period}
               onChange={event => {
                 setPeriod(event.target.value as PerformancePeriod);
+                setTeam("all");
+                setHandler("all");
                 resetPeriod();
               }}
             >
+              <option value="today">Today</option>
+              <option value="week">This week · Monday to now</option>
               <option value="month">Calendar month</option>
+              <option value="q1">Q1 · Jan–Mar</option>
+              <option value="q2">Q2 · Apr–Jun</option>
+              <option value="q3">Q3 · Jul–Sep</option>
+              <option value="q4">Q4 · Oct–Dec</option>
+              <option value="h1">H1 · Jan–Jun</option>
+              <option value="h2">H2 · Jul–Dec</option>
+              <option value="ytd">Year to date</option>
               <option value="30d">Last 30 days</option>
               {leadership && <option value="90d">Last 90 days</option>}
               <option value="all">Since tracking began</option>
             </select>
           </label>
+          {performanceUsesYear(period) && (
+            <label className="min-w-0 space-y-1">
+              <span className="text-xs font-medium text-muted-foreground">
+                Eastern reporting year
+              </span>
+              <input
+                type="number"
+                min="1900"
+                max="9998"
+                step="1"
+                aria-label="Performance year"
+                className={fieldClass}
+                value={yearDraft}
+                aria-invalid={yearDraft !== String(year)}
+                onChange={event => {
+                  setYearDraft(event.target.value);
+                  const value = Number(event.target.value);
+                  if (!Number.isInteger(value) || value < 1900 || value > 9998)
+                    return;
+                  setYear(value);
+                  if (period === "month")
+                    setMonth(`${value}-${month.slice(5)}`);
+                  resetPeriod();
+                }}
+              />
+              {yearDraft !== String(year) && (
+                <span className="block text-xs text-muted-foreground">
+                  Enter a whole year from 1900 to 9998. Showing {year} until
+                  valid.
+                </span>
+              )}
+            </label>
+          )}
           {period === "month" && (
             <label className="min-w-0 space-y-1">
               <span className="text-xs font-medium text-muted-foreground">
@@ -267,6 +340,7 @@ function ScopedPerformanceOverview({
                   className={fieldClass}
                   onChange={event => {
                     setMonth(event.target.value);
+                    setYear(Number(event.target.value.slice(0, 4)));
                     resetPeriod();
                   }}
                 >
@@ -285,6 +359,7 @@ function ScopedPerformanceOverview({
                   onChange={event => {
                     if (event.target.value) {
                       setMonth(event.target.value);
+                      setYear(Number(event.target.value.slice(0, 4)));
                       resetPeriod();
                     }
                   }}
@@ -351,6 +426,42 @@ function ScopedPerformanceOverview({
               ? `Snapshot: ${performanceDateLabel(snapshot.now)}.`
               : ""}
         </p>
+        <p
+          className="mt-2 text-xs leading-5 text-muted-foreground"
+          aria-label="Performance refresh and source freshness"
+        >
+          {lastReadRefresh > 0 &&
+            `View last refreshed: ${performanceDateLabel(new Date(lastReadRefresh))}. `}
+          Read-only view checks every 30 seconds while visible and on window
+          focus. This is refreshed captured history, not a live call stream.
+          Webhook updates may arrive between checks; the existing Aircall
+          fallback polls every 15 minutes. Last successful source ingestion time
+          is unavailable; a snapshot timestamp is not proof of source
+          completeness.
+        </p>
+        <p
+          className="mt-2 rounded-md border border-border bg-muted p-3 text-xs leading-5 text-muted-foreground"
+          aria-label="Retained history coverage warning"
+        >
+          Source coverage is unverified. Missing months, call gaps and a history
+          starting partway through a period are not zero demand. Quarter,
+          half-year and YTD counts summarize retained rows only, not certified
+          full-period Aircall coverage; reconciliation or data repair requires a
+          separately authorized task.
+        </p>
+        {snapshot?.performance &&
+          snapshot.performance.selected.status !== "recorded" && (
+            <p
+              role="status"
+              className="mt-2 rounded-md border border-border p-3 text-sm"
+            >
+              {snapshot.performance.selected.status === "future"
+                ? "Future period: not yet observed."
+                : "Missing history: no retained inbound records in the selected period."}{" "}
+              Any legacy zero volume below is a retained-record count, not
+              verified zero offered calls or a measured answer rate.
+            </p>
+          )}
         {!leadership && (
           <p className="mt-2 rounded-md border border-border bg-muted p-3 text-sm text-muted-foreground">
             Private handler view: only your server-scoped records. Team
@@ -361,7 +472,37 @@ function ScopedPerformanceOverview({
         )}
       </div>
 
+      {canSnapshot && snapshot && (
+        <details open={!legacyPeriod} className={`${performancePanel} p-4`}>
+          <summary
+            className={`${performanceFocus} cursor-pointer text-sm font-semibold`}
+          >
+            Calendar comparisons, YTD progress & dropped-call evidence
+          </summary>
+          <div className="mt-4">
+            <CanonicalPerformancePeriod
+              snapshot={snapshot}
+              showSelected={!legacyPeriod}
+              onChoose={choose}
+              onPeriod={selection => {
+                if (selection.period)
+                  setPeriod(selection.period as PerformancePeriod);
+                if (selection.year) setYear(selection.year);
+                if (selection.month) {
+                  setMonth(selection.month);
+                  setYear(Number(selection.month.slice(0, 4)));
+                }
+                setTeam("all");
+                setHandler("all");
+                resetPeriod();
+              }}
+            />
+          </div>
+        </details>
+      )}
+
       {leadership &&
+        legacyPeriod &&
         (performance.isLoading ? (
           <p role="status" className={`${performancePanel} p-4 text-sm`}>
             Loading recorded performance…
@@ -433,6 +574,56 @@ function ScopedPerformanceOverview({
                 }
               />
             </div>
+            {overall && totals && (
+              <section
+                className={`${performancePanel} p-4`}
+                aria-label="Answered versus unanswered inbound share"
+              >
+                <h3 className="font-semibold">
+                  What makes up inbound received?
+                </h3>
+                <p className="mt-2 text-sm leading-6">
+                  <strong className="tabular-nums">
+                    {number(totals.answered)} answered (
+                    {performanceRate(totals.answerRate)})
+                  </strong>
+                  {" · "}
+                  <strong className="tabular-nums">
+                    {number(totals.nonAnsweredInbound)} unanswered (
+                    {performanceRate(overallUnansweredRate)})
+                  </strong>
+                  {" · "}denominator: {number(totals.inbound)} inbound received.
+                  Outbound calls are excluded.
+                </p>
+                {totals.inbound > 0 ? (
+                  <div
+                    className="mt-3 flex h-3 overflow-hidden rounded-full border border-border bg-muted"
+                    aria-hidden="true"
+                  >
+                    <span
+                      className="h-full bg-primary"
+                      style={{
+                        width: `${(totals.answered / totals.inbound) * 100}%`,
+                      }}
+                    />
+                    <span className="h-full flex-1 bg-muted-foreground" />
+                  </div>
+                ) : (
+                  <p className="mt-2 text-sm text-muted-foreground">
+                    No captured inbound calls in this window; shares are
+                    unavailable, not 0% performance.
+                  </p>
+                )}
+                <p className="mt-2 text-xs leading-5 text-muted-foreground">
+                  {snapshot
+                    ? `${performanceDateLabel(snapshot.period.start)} → ${performanceDateLabel(snapshot.period.end)} (end exclusive). `
+                    : `${data.periodLabel}. `}
+                  Counts reconcile to inbound received. Each share is rounded
+                  independently; unanswered includes voicemail and other stored
+                  outcomes, not only abandoned calls.
+                </p>
+              </section>
+            )}
             {!canSnapshot && (
               <p className="text-xs leading-5 text-muted-foreground">
                 90-day volume and trends remain available. Exact record and
@@ -583,6 +774,7 @@ function ScopedPerformanceOverview({
                       onClick={() => {
                         setPeriod("month");
                         setMonth(row.month);
+                        setYear(Number(row.month.slice(0, 4)));
                         resetPeriod();
                       }}
                     >
@@ -812,7 +1004,7 @@ function ScopedPerformanceOverview({
           records are unavailable; no unscoped data is loaded.
         </p>
       )}
-      {!leadership && snapshot && (
+      {!leadership && snapshot && legacyPeriod && (
         <div className="grid gap-3 sm:grid-cols-2">
           <Metric
             title="Attributed inbound answered"
@@ -924,7 +1116,7 @@ function ScopedPerformanceOverview({
                   }
                 />
               </div>
-              <details className={`${performancePanel} p-4`}>
+              <details open className={`${performancePanel} p-4`}>
                 <summary
                   className={`${performanceFocus} cursor-pointer text-sm font-semibold`}
                 >
@@ -935,6 +1127,14 @@ function ScopedPerformanceOverview({
                   />
                 </summary>
                 <div className="mt-3 space-y-3">
+                  <p className="text-xs leading-5 text-muted-foreground">
+                    Unanswered is not proven abandonment. Received-time windows
+                    describe when calls arrived, not why they were unanswered.
+                    Business-hours unanswered does not establish lunch, an
+                    absence, or a routing failure. Historical employee
+                    availability and away intervals longer than one hour are
+                    unavailable without timed availability-event evidence.
+                  </p>
                   <div className="flex flex-wrap gap-2">
                     <Button
                       variant="outline"
@@ -1047,6 +1247,10 @@ function ScopedPerformanceOverview({
                 </p>
                 <div className="mt-3 overflow-x-auto">
                   <table className="w-full text-left text-sm">
+                    <caption className="sr-only">
+                      Recorded attribution and current intake assignment
+                      evidence; not employee availability.
+                    </caption>
                     <thead className="border-y border-border bg-muted text-xs text-muted-foreground">
                       <tr>
                         {[
@@ -1058,7 +1262,11 @@ function ScopedPerformanceOverview({
                           "Manual",
                           "Unknown",
                         ].map(label => (
-                          <th key={label} className="px-3 py-2 font-medium">
+                          <th
+                            scope="col"
+                            key={label}
+                            className="px-3 py-2 font-medium"
+                          >
                             {label}
                           </th>
                         ))}
@@ -1149,6 +1357,7 @@ function ScopedPerformanceOverview({
           ) : (
             <PerformanceRecords
               records={records.data?.records}
+              filter={recordsInput}
               title={drilldown.title}
               loading={records.isFetching}
               onPage={setOffset}
@@ -1157,18 +1366,36 @@ function ScopedPerformanceOverview({
           )}
         </section>
       )}
+      <section
+        className={`${performancePanel} p-4`}
+        aria-label="Coverage recommendations, not proven causes"
+      >
+        <h3 className="font-semibold">
+          Practical next steps · recommendations, not causal proof
+        </h3>
+        <p className="mt-2 text-sm leading-6 text-muted-foreground">
+          Review the exact business-hours and after-hours cohorts first.
+          Consider staggered break coverage, a callback or overflow queue, clear
+          wait-time messaging, and checking business-hours routing. These are
+          options for operational review, not findings that breaks, any named
+          employee, or routing caused unanswered calls. Do not change routing
+          from this read-only overview.
+        </p>
+      </section>
     </section>
   );
 }
 
 function PerformanceRecords({
   records,
+  filter,
   title,
   loading,
   onPage,
   onCaller,
 }: {
   records?: ClaimsDeskSnapshot["records"];
+  filter: ClaimsDeskSnapshotInput;
   title: string;
   loading: boolean;
   onPage: (offset: number) => void;
@@ -1190,9 +1417,39 @@ function PerformanceRecords({
           Exact canonical records counted · received times in Eastern ·{" "}
           {records ? `${rows.length} shown of ${number(total)}` : "Loading…"}
         </p>
+        <p
+          className="mt-2 break-words text-xs leading-5 text-muted-foreground"
+          aria-label="Exact performance record filters"
+        >
+          Active filters:{" "}
+          {Object.entries(filter)
+            .filter(
+              ([key, value]) =>
+                value !== undefined && key !== "offset" && key !== "limit"
+            )
+            .map(
+              ([key, value]) => `${key}: ${String(value).replaceAll("_", " ")}`
+            )
+            .join(" · ")}
+          .
+        </p>
+        <p className="mt-1 text-xs leading-5 text-muted-foreground">
+          Callback waiting below is business-time backlog age, not caller queue
+          or ring time. It does not show how long a caller waited before
+          dropping.
+        </p>
       </div>
-      <div className="overflow-x-auto">
+      <div
+        className={`overflow-x-auto ${performanceFocus}`}
+        role="region"
+        tabIndex={0}
+        aria-label="Scrollable exact record table"
+      >
         <table className="w-full text-left text-sm">
+          <caption className="sr-only">
+            Exact selected metric records, stored outcomes, callback backlog age
+            and recorded attribution.
+          </caption>
           <thead className="border-y border-border bg-muted text-xs text-muted-foreground">
             <tr>
               {[
@@ -1215,6 +1472,10 @@ function PerformanceRecords({
                   <time dateTime={new Date(row.receivedAt).toISOString()}>
                     {performanceDateLabel(row.receivedAt)}
                   </time>
+                  <p className="mt-1 text-muted-foreground">
+                    {row.receivedTimeWindow?.replaceAll("_", " ") ??
+                      "Time-window classification unavailable"}
+                  </p>
                 </td>
                 <td className="px-4 py-3">
                   {row.intakeId ? (
@@ -1245,6 +1506,13 @@ function PerformanceRecords({
                   <p className="mt-1 text-xs text-muted-foreground">
                     {row.category.replaceAll("_", " ")}
                   </p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Stored outcome: {row.status.replaceAll("_", " ")}
+                  </p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Call outcome:{" "}
+                    {row.callStatus?.replaceAll("_", " ") ?? "Unavailable"}
+                  </p>
                 </td>
                 <td className="min-w-48 px-4 py-3 text-xs leading-5">
                   {row.summary || "No stored summary available."}
@@ -1256,10 +1524,13 @@ function PerformanceRecords({
                 </td>
                 <td className="px-4 py-3 text-xs leading-5">
                   {row.slaState.replaceAll("_", " ")}
+                  <p className="mt-1 text-muted-foreground">
+                    {performanceQueueWait(row)}
+                  </p>
                   <p className="text-muted-foreground">
                     {row.waitingBusinessMinutes == null
-                      ? "Wait unavailable"
-                      : `${Math.floor(row.waitingBusinessMinutes / 60)}h ${Math.floor(row.waitingBusinessMinutes % 60)}m business time`}
+                      ? "Callback backlog age unavailable"
+                      : `${Math.floor(row.waitingBusinessMinutes / 60)}h ${Math.floor(row.waitingBusinessMinutes % 60)}m business-time callback backlog age`}
                   </p>
                 </td>
                 <td className="px-4 py-3 text-xs">

@@ -5,120 +5,90 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { AlertTriangle, BookOpen, Info, Search, RotateCcw } from "lucide-react";
 
-// ── State Coverage Data (from CKB source) ────────────────────────────────────
-// prettier-ignore
-export const STATE_DATA: Record<string, {
-  name: string; bi: string; pd: string; pip: boolean; pipMin: string | null;
-  um: boolean; umNotes: string; mdFloor: boolean; notes: string;
-}> = {
-  "AL": { name:"Alabama",           bi:"25/50",  pd:"25",  pip:false, pipMin:null,   um:false, umNotes:"Optional",     mdFloor:false, notes:"" },
-  "AK": { name:"Alaska",            bi:"50/100", pd:"25",  pip:false, pipMin:null,   um:true,  umNotes:"Required",     mdFloor:true,  notes:"MD floor applies on BI/PD" },
-  "AZ": { name:"Arizona",           bi:"25/50",  pd:"15",  pip:false, pipMin:null,   um:true,  umNotes:"Required",     mdFloor:false, notes:"" },
-  "AR": { name:"Arkansas",          bi:"25/50",  pd:"25",  pip:false, pipMin:null,   um:true,  umNotes:"Required",     mdFloor:false, notes:"" },
-  "CA": { name:"California",        bi:"15/30",  pd:"5",   pip:false, pipMin:null,   um:true,  umNotes:"Required",     mdFloor:true,  notes:"MD floor applies; CA limits low — MD floor triggers" },
-  "CO": { name:"Colorado",          bi:"25/50",  pd:"15",  pip:false, pipMin:null,   um:true,  umNotes:"Required",     mdFloor:false, notes:"" },
-  "CT": { name:"Connecticut",       bi:"25/50",  pd:"25",  pip:false, pipMin:null,   um:true,  umNotes:"Required",     mdFloor:false, notes:"" },
-  "DE": { name:"Delaware",          bi:"25/50",  pd:"10",  pip:true,  pipMin:"15",   um:true,  umNotes:"Required",     mdFloor:true,  notes:"Unauth: extend minimums" },
-  "DC": { name:"Dist. of Columbia", bi:"25/50",  pd:"10",  pip:true,  pipMin:"50",   um:true,  umNotes:"Required",     mdFloor:true,  notes:"Unauth: extend minimums" },
-  "FL": { name:"Florida",           bi:"10/20",  pd:"10",  pip:true,  pipMin:"10",   um:false, umNotes:"Optional",     mdFloor:true,  notes:"Unauth: extend minimums; MD floor triggers on BI" },
-  "GA": { name:"Georgia",           bi:"25/50",  pd:"25",  pip:false, pipMin:null,   um:false, umNotes:"Not mandated", mdFloor:true,  notes:"MD floor applies to BI only. PIP/UM not mandated. Unauth: deny" },
-  "HI": { name:"Hawaii",            bi:"20/40",  pd:"10",  pip:true,  pipMin:"10",   um:true,  umNotes:"Required",     mdFloor:true,  notes:"Unauth: extend minimums" },
-  "ID": { name:"Idaho",             bi:"25/50",  pd:"15",  pip:false, pipMin:null,   um:true,  umNotes:"Required",     mdFloor:false, notes:"" },
-  "IL": { name:"Illinois",          bi:"25/50",  pd:"20",  pip:false, pipMin:null,   um:true,  umNotes:"Required",     mdFloor:false, notes:"Unauth: deny" },
-  "IN": { name:"Indiana",           bi:"25/50",  pd:"25",  pip:false, pipMin:null,   um:true,  umNotes:"Required",     mdFloor:false, notes:"" },
-  "IA": { name:"Iowa",              bi:"20/40",  pd:"15",  pip:false, pipMin:null,   um:true,  umNotes:"Required",     mdFloor:true,  notes:"MD floor applies" },
-  "KS": { name:"Kansas",            bi:"25/50",  pd:"25",  pip:true,  pipMin:"4.5",  um:true,  umNotes:"Required",     mdFloor:false, notes:"Unauth: extend minimums" },
-  "KY": { name:"Kentucky",          bi:"25/50",  pd:"25",  pip:true,  pipMin:"10",   um:true,  umNotes:"Required",     mdFloor:false, notes:"Unauth: extend minimums" },
-  "LA": { name:"Louisiana",         bi:"15/30",  pd:"25",  pip:false, pipMin:null,   um:true,  umNotes:"Required",     mdFloor:true,  notes:"MD floor on BI" },
-  "ME": { name:"Maine",             bi:"50/100", pd:"25",  pip:false, pipMin:null,   um:true,  umNotes:"Required",     mdFloor:false, notes:"" },
-  "MD": { name:"Maryland",          bi:"30/60",  pd:"15",  pip:true,  pipMin:"2.5",  um:true,  umNotes:"Required",     mdFloor:false, notes:"HOME STATE — floor limits. UAD: deny coverage." },
-  "MA": { name:"Massachusetts",     bi:"20/40",  pd:"5",   pip:true,  pipMin:"8",    um:true,  umNotes:"Required",     mdFloor:true,  notes:"Unauth: extend minimums; MD floor on BI/PD" },
-  "MI": { name:"Michigan",          bi:"50/100", pd:"10",  pip:true,  pipMin:"Unlim",um:true,  umNotes:"Required",     mdFloor:false, notes:"Unauth: extend minimums; unlimited PIP" },
-  "MN": { name:"Minnesota",         bi:"30/60",  pd:"10",  pip:true,  pipMin:"40",   um:true,  umNotes:"Required",     mdFloor:false, notes:"Unauth: extend minimums" },
-  "MS": { name:"Mississippi",       bi:"25/50",  pd:"25",  pip:false, pipMin:null,   um:false, umNotes:"Optional",     mdFloor:false, notes:"" },
-  "MO": { name:"Missouri",          bi:"25/50",  pd:"25",  pip:false, pipMin:null,   um:true,  umNotes:"Required",     mdFloor:false, notes:"" },
-  "MT": { name:"Montana",           bi:"25/50",  pd:"20",  pip:false, pipMin:null,   um:false, umNotes:"Optional",     mdFloor:false, notes:"" },
-  "NE": { name:"Nebraska",          bi:"25/50",  pd:"25",  pip:false, pipMin:null,   um:true,  umNotes:"Required",     mdFloor:false, notes:"" },
-  "NV": { name:"Nevada",            bi:"25/50",  pd:"20",  pip:false, pipMin:null,   um:true,  umNotes:"Required",     mdFloor:false, notes:"" },
-  "NH": { name:"New Hampshire",     bi:"25/50",  pd:"25",  pip:false, pipMin:null,   um:true,  umNotes:"Required",     mdFloor:false, notes:"No mandatory liability" },
-  "NJ": { name:"New Jersey",        bi:"15/30",  pd:"5",   pip:true,  pipMin:"15",   um:true,  umNotes:"Required",     mdFloor:true,  notes:"MD floor on BI/PD" },
-  "NM": { name:"New Mexico",        bi:"25/50",  pd:"10",  pip:false, pipMin:null,   um:true,  umNotes:"Required",     mdFloor:false, notes:"" },
-  "NY": { name:"New York",          bi:"25/50",  pd:"10",  pip:true,  pipMin:"50",   um:true,  umNotes:"Required",     mdFloor:false, notes:"" },
-  "NC": { name:"North Carolina",    bi:"30/60",  pd:"25",  pip:false, pipMin:null,   um:true,  umNotes:"Required",     mdFloor:false, notes:"" },
-  "ND": { name:"North Dakota",      bi:"25/50",  pd:"25",  pip:true,  pipMin:"30",   um:true,  umNotes:"Required",     mdFloor:false, notes:"Unauth: extend minimums" },
-  "OH": { name:"Ohio",              bi:"25/50",  pd:"25",  pip:false, pipMin:null,   um:true,  umNotes:"Required",     mdFloor:false, notes:"" },
-  "OK": { name:"Oklahoma",          bi:"25/50",  pd:"25",  pip:false, pipMin:null,   um:true,  umNotes:"Required",     mdFloor:false, notes:"" },
-  "OR": { name:"Oregon",            bi:"25/50",  pd:"20",  pip:true,  pipMin:"15",   um:true,  umNotes:"Required",     mdFloor:false, notes:"Unauth: extend minimums" },
-  "PA": { name:"Pennsylvania",      bi:"15/30",  pd:"5",   pip:true,  pipMin:"5",    um:true,  umNotes:"Required",     mdFloor:true,  notes:"Unauth: extend minimums; MD floor on BI/PD" },
-  "RI": { name:"Rhode Island",      bi:"25/50",  pd:"25",  pip:false, pipMin:null,   um:true,  umNotes:"Required",     mdFloor:false, notes:"" },
-  "SC": { name:"South Carolina",    bi:"25/50",  pd:"25",  pip:false, pipMin:null,   um:true,  umNotes:"Required",     mdFloor:false, notes:"" },
-  "SD": { name:"South Dakota",      bi:"25/50",  pd:"25",  pip:false, pipMin:null,   um:true,  umNotes:"Required",     mdFloor:false, notes:"" },
-  "TN": { name:"Tennessee",         bi:"25/50",  pd:"15",  pip:false, pipMin:null,   um:true,  umNotes:"Required",     mdFloor:false, notes:"" },
-  "TX": { name:"Texas",             bi:"30/60",  pd:"25",  pip:false, pipMin:null,   um:true,  umNotes:"Required",     mdFloor:false, notes:"" },
-  "UT": { name:"Utah",              bi:"25/65",  pd:"15",  pip:true,  pipMin:"3",    um:true,  umNotes:"Required",     mdFloor:false, notes:"Unauth: extend minimums" },
-  "VT": { name:"Vermont",           bi:"25/50",  pd:"10",  pip:false, pipMin:null,   um:true,  umNotes:"Required",     mdFloor:false, notes:"" },
-  "VA": { name:"Virginia",          bi:"50/100", pd:"25",  pip:false, pipMin:null,   um:true,  umNotes:"Required",     mdFloor:false, notes:"Limits updated Jan 1 2025 — 50/100/25. Unauth: deny" },
-  "WA": { name:"Washington",        bi:"25/50",  pd:"10",  pip:true,  pipMin:"10",   um:true,  umNotes:"Required",     mdFloor:false, notes:"" },
-  "WV": { name:"West Virginia",     bi:"25/50",  pd:"25",  pip:false, pipMin:null,   um:true,  umNotes:"Required",     mdFloor:false, notes:"" },
-  "WI": { name:"Wisconsin",         bi:"25/50",  pd:"10",  pip:false, pipMin:null,   um:true,  umNotes:"Required",     mdFloor:false, notes:"" },
-  "WY": { name:"Wyoming",           bi:"25/50",  pd:"20",  pip:false, pipMin:null,   um:false, umNotes:"Optional",     mdFloor:false, notes:"" },
-};
+import baseline from "./ReferenceHub.facts.json";
+import {
+  REFERENCE_JURISDICTIONS,
+  REFERENCE_SOURCE_QUALITY,
+  REFERENCE_AUDIT,
+  getReferenceField,
+  referenceValueText,
+} from "@shared/referenceKnowledge";
 
-// ── Total Loss Fee Data (Whip operating states) ───────────────────────────────
-// prettier-ignore
-export const TL_DATA: Record<string, { name: string; tax: boolean; taxRate: string; title: boolean; titleAmt: string; reg: boolean; regAmt: string; notes: string }> = {
-  "AL": { name:"Alabama",       tax:true,  taxRate:"2%",           title:true,  titleAmt:"$18",        reg:false, regAmt:"—", notes:"Tax on ACV; title required" },
-  "AK": { name:"Alaska",        tax:false, taxRate:"—",            title:true,  titleAmt:"$15",        reg:false, regAmt:"—", notes:"No state sales tax" },
-  "AZ": { name:"Arizona",       tax:true,  taxRate:"5.6%",         title:true,  titleAmt:"$4",         reg:false, regAmt:"—", notes:"Tax on ACV settlement" },
-  "AR": { name:"Arkansas",      tax:true,  taxRate:"6.5%",         title:true,  titleAmt:"$8",         reg:false, regAmt:"—", notes:"" },
-  "CA": { name:"California",    tax:true,  taxRate:"7.25%+",       title:true,  titleAmt:"$21",        reg:true,  regAmt:"Prorated", notes:"Reg prorated; local tax may vary" },
-  "CO": { name:"Colorado",      tax:true,  taxRate:"2.9%",         title:true,  titleAmt:"$7.20",      reg:false, regAmt:"—", notes:"" },
-  "CT": { name:"Connecticut",   tax:true,  taxRate:"6.35%",        title:true,  titleAmt:"$25",        reg:false, regAmt:"—", notes:"" },
-  "DE": { name:"Delaware",      tax:true,  taxRate:"4.25%",        title:true,  titleAmt:"$35",        reg:false, regAmt:"—", notes:"" },
-  "DC": { name:"D.C.",          tax:true,  taxRate:"6%",           title:true,  titleAmt:"$26",        reg:false, regAmt:"—", notes:"" },
-  "FL": { name:"Florida",       tax:true,  taxRate:"6%+",          title:true,  titleAmt:"$75.25",     reg:false, regAmt:"—", notes:"Local surtax may apply; title fee varies by county" },
-  "GA": { name:"Georgia",       tax:true,  taxRate:"6.6% TAVT",    title:true,  titleAmt:"$18",        reg:false, regAmt:"—", notes:"TAVT is one-time title tax; not sales tax" },
-  "HI": { name:"Hawaii",        tax:true,  taxRate:"4%",           title:true,  titleAmt:"$5",         reg:false, regAmt:"—", notes:"" },
-  "ID": { name:"Idaho",         tax:true,  taxRate:"6%",           title:true,  titleAmt:"$14",        reg:false, regAmt:"—", notes:"" },
-  "IL": { name:"Illinois",      tax:true,  taxRate:"6.25%",        title:true,  titleAmt:"$150",       reg:false, regAmt:"—", notes:"Title fee is high in IL" },
-  "IN": { name:"Indiana",       tax:true,  taxRate:"7%",           title:true,  titleAmt:"$15",        reg:false, regAmt:"—", notes:"" },
-  "IA": { name:"Iowa",          tax:true,  taxRate:"5%",           title:true,  titleAmt:"$25",        reg:false, regAmt:"—", notes:"" },
-  "KS": { name:"Kansas",        tax:true,  taxRate:"6.5%",         title:true,  titleAmt:"$10",        reg:false, regAmt:"—", notes:"" },
-  "KY": { name:"Kentucky",      tax:true,  taxRate:"6%",           title:true,  titleAmt:"$9",         reg:false, regAmt:"—", notes:"" },
-  "LA": { name:"Louisiana",     tax:true,  taxRate:"4.45%",        title:true,  titleAmt:"$68.50",     reg:false, regAmt:"—", notes:"" },
-  "ME": { name:"Maine",         tax:true,  taxRate:"5.5%",         title:true,  titleAmt:"$33",        reg:false, regAmt:"—", notes:"" },
-  "MD": { name:"Maryland",      tax:true,  taxRate:"6%",           title:true,  titleAmt:"$100",       reg:true,  regAmt:"Prorated", notes:"HOME STATE — title + reg both reimbursable" },
-  "MA": { name:"Massachusetts", tax:true,  taxRate:"6.25%",        title:true,  titleAmt:"$75",        reg:false, regAmt:"—", notes:"" },
-  "MI": { name:"Michigan",      tax:true,  taxRate:"6%",           title:true,  titleAmt:"$15",        reg:false, regAmt:"—", notes:"" },
-  "MN": { name:"Minnesota",     tax:true,  taxRate:"6.5%",         title:true,  titleAmt:"$8.25",      reg:false, regAmt:"—", notes:"" },
-  "MS": { name:"Mississippi",   tax:true,  taxRate:"5%",           title:true,  titleAmt:"$9",         reg:false, regAmt:"—", notes:"" },
-  "MO": { name:"Missouri",      tax:true,  taxRate:"4.225%",       title:true,  titleAmt:"$8.50",      reg:false, regAmt:"—", notes:"" },
-  "MT": { name:"Montana",       tax:false, taxRate:"—",            title:true,  titleAmt:"$12",        reg:false, regAmt:"—", notes:"No sales tax" },
-  "NE": { name:"Nebraska",      tax:true,  taxRate:"5.5%",         title:true,  titleAmt:"$10",        reg:false, regAmt:"—", notes:"" },
-  "NV": { name:"Nevada",        tax:true,  taxRate:"6.85%",        title:true,  titleAmt:"$28.25",     reg:false, regAmt:"—", notes:"" },
-  "NH": { name:"New Hampshire", tax:false, taxRate:"—",            title:true,  titleAmt:"$25",        reg:false, regAmt:"—", notes:"No sales tax" },
-  "NJ": { name:"New Jersey",    tax:true,  taxRate:"6.625%",       title:true,  titleAmt:"$60",        reg:false, regAmt:"—", notes:"" },
-  "NM": { name:"New Mexico",    tax:true,  taxRate:"4%",           title:true,  titleAmt:"$5",         reg:false, regAmt:"—", notes:"" },
-  "NY": { name:"New York",      tax:true,  taxRate:"4%+",          title:true,  titleAmt:"$50",        reg:false, regAmt:"—", notes:"Local tax adds 4–5%" },
-  "NC": { name:"North Carolina",tax:true,  taxRate:"3%",           title:true,  titleAmt:"$56",        reg:false, regAmt:"—", notes:"" },
-  "ND": { name:"North Dakota",  tax:true,  taxRate:"5%",           title:true,  titleAmt:"$5",         reg:false, regAmt:"—", notes:"" },
-  "OH": { name:"Ohio",          tax:true,  taxRate:"5.75%",        title:true,  titleAmt:"$15",        reg:false, regAmt:"—", notes:"" },
-  "OK": { name:"Oklahoma",      tax:true,  taxRate:"3.25%",        title:true,  titleAmt:"$11",        reg:false, regAmt:"—", notes:"" },
-  "OR": { name:"Oregon",        tax:false, taxRate:"—",            title:true,  titleAmt:"$77",        reg:false, regAmt:"—", notes:"No sales tax; title fee higher" },
-  "PA": { name:"Pennsylvania",  tax:true,  taxRate:"6%",           title:true,  titleAmt:"$55",        reg:false, regAmt:"—", notes:"" },
-  "RI": { name:"Rhode Island",  tax:true,  taxRate:"7%",           title:true,  titleAmt:"$52.50",     reg:false, regAmt:"—", notes:"" },
-  "SC": { name:"South Carolina",tax:true,  taxRate:"5% (max $500)",title:true,  titleAmt:"$15",        reg:false, regAmt:"—", notes:"Tax capped at $500" },
-  "SD": { name:"South Dakota",  tax:true,  taxRate:"4%",           title:true,  titleAmt:"$10",        reg:false, regAmt:"—", notes:"" },
-  "TN": { name:"Tennessee",     tax:true,  taxRate:"7%",           title:true,  titleAmt:"$11",        reg:false, regAmt:"—", notes:"" },
-  "TX": { name:"Texas",         tax:true,  taxRate:"6.25%",        title:true,  titleAmt:"$28 + $2.50",reg:false, regAmt:"—", notes:"Standard + processing fee" },
-  "UT": { name:"Utah",          tax:true,  taxRate:"6.85%",        title:true,  titleAmt:"$6",         reg:false, regAmt:"—", notes:"" },
-  "VT": { name:"Vermont",       tax:true,  taxRate:"6%",           title:true,  titleAmt:"$35",        reg:false, regAmt:"—", notes:"" },
-  "VA": { name:"Virginia",      tax:true,  taxRate:"4.15% Reg Tax",title:true,  titleAmt:"$15",        reg:false, regAmt:"—", notes:"Vehicle sales and use tax" },
-  "WA": { name:"Washington",    tax:true,  taxRate:"6.5%",         title:true,  titleAmt:"$15",        reg:false, regAmt:"—", notes:"" },
-  "WV": { name:"West Virginia", tax:true,  taxRate:"6%",           title:true,  titleAmt:"$10",        reg:false, regAmt:"—", notes:"" },
-  "WI": { name:"Wisconsin",     tax:true,  taxRate:"5%",           title:true,  titleAmt:"$69.50",     reg:false, regAmt:"—", notes:"" },
-  "WY": { name:"Wyoming",       tax:true,  taxRate:"4%",           title:true,  titleAmt:"$15",        reg:false, regAmt:"—", notes:"" },
-};
+// Original CKB assertions are archived unchanged, NOT current verified public facts.
+export const ORIGINAL_STATE_DATA = baseline.states;
+export const ORIGINAL_TL_DATA = baseline.totalLoss;
+function auditedScalar(code: string, path: string) {
+  const field = getReferenceField(code, path);
+  return field?.status === "verified" ? field.value : null;
+}
+function internalNote(note: string) {
+  return note
+    .split(/[.;]/)
+    .filter(part => /md floor|unauth/i.test(part))
+    .join("; ")
+    .trim();
+}
+export const STATE_DATA = Object.fromEntries(
+  Object.entries(baseline.states).map(([code, state]) => [
+    code,
+    {
+      name: state.name,
+      bi: auditedScalar(code, "coverage.bi") as string | null,
+      pd: auditedScalar(code, "coverage.pd") as string | null,
+      pip: auditedScalar(code, "coverage.pip") as boolean | null,
+      pipMin: auditedScalar(code, "coverage.pipMin") as string | null,
+      um: auditedScalar(code, "coverage.um") as boolean | null,
+      umNotes: auditedScalar(code, "coverage.umNotes") as string | null,
+      mdFloor: state.mdFloor,
+      notes: [
+        REFERENCE_JURISDICTIONS[code]?.coverageSummary,
+        `Internal baseline (unverified): ${internalNote(state.notes) || "no listed note"}`,
+      ].join(" "),
+    },
+  ])
+) as Record<
+  string,
+  {
+    name: string;
+    bi: string | null;
+    pd: string | null;
+    pip: boolean | null;
+    pipMin: string | null;
+    um: boolean | null;
+    umNotes: string | null;
+    mdFloor: boolean;
+    notes: string;
+  }
+>;
+export const TL_DATA = Object.fromEntries(
+  Object.entries(baseline.totalLoss).map(([code, state]) => [
+    code,
+    {
+      name: state.name,
+      tax: auditedScalar(code, "fees.tax") as boolean | null,
+      taxRate: auditedScalar(code, "fees.taxRate") as string | null,
+      title: auditedScalar(code, "fees.title") as boolean | null,
+      titleAmt: auditedScalar(code, "fees.titleAmt") as string | null,
+      reg: auditedScalar(code, "fees.reg") as boolean | null,
+      regAmt: auditedScalar(code, "fees.regAmt") as string | null,
+      notes:
+        REFERENCE_JURISDICTIONS[code]?.feeSummary ||
+        "Source unavailable; needs verification.",
+    },
+  ])
+) as Record<
+  string,
+  {
+    name: string;
+    tax: boolean | null;
+    taxRate: string | null;
+    title: boolean | null;
+    titleAmt: string | null;
+    reg: boolean | null;
+    regAmt: string | null;
+    notes: string;
+  }
+>;
 
 export const UNAUTH_EXTEND = [
   "FL",
@@ -149,7 +119,7 @@ type RuleFilter = "all" | "extend" | "deny";
 export const DENIAL_NOTICE =
   "Whip denies UAD coverage entirely in these states — do NOT extend minimums. Deny coverage and handle only after: (1) written carrier denial received, OR (2) suit is filed. Use Doc Generator → UAD Denial for the denial letter.";
 export const TOTAL_LOSS_NOTICE =
-  "Tax, title, and registration fees are reimbursable on top of ACV. Rates shown are state-level; local taxes may vary. Always verify with the current tax rate for the county of registration.";
+  "Acquisition taxes/title/registration are not automatically reimbursable on top of ACV. Applicable total-loss duties depend on controlling insurance authority, first- or third-party claim, policy, replacement/proof conditions and salvage. Unverified legacy flags are not instructions to pay or deny; verify the transaction and governing dates.";
 export const MAIL_NOTICE =
   "First Party mail routes to the assigned handler or D'emily (FP Team Lead) if unassigned. LORs route round-robin to Jayla → Carlito (max 3/day). Injury demands route to Jayla. PD demands route to Giovanni. Legal mail (complaints, summons, subpoenas, warrants, police inquiries, government requests) escalates directly to Jasmine. All other mail routes to the 1st party team: Natashia, Annie, Josie, and Tasha.";
 export const UNAUTH_STEPS = [
@@ -308,6 +278,132 @@ function Notice({
   );
 }
 
+function AuditedFact({ code, path }: { code: string; path: string }) {
+  const field = getReferenceField(code, path);
+  if (!field || field.status !== "verified")
+    return (
+      <span data-reference-status="needs-verification">Needs verification</span>
+    );
+  let value = referenceValueText(field.value);
+  if (path === "coverage.pip")
+    value = field.value
+      ? "Required framework / default; elections may apply"
+      : "No mandatory PIP verified; MedPay separate";
+  if (path === "fees.tax")
+    value = field.value
+      ? "Applicable inclusion supported; conditions apply"
+      : "No general purchase tax; other levies may apply";
+  if (path === "coverage.pipMin")
+    value = pipMinimum(field.value as string | null);
+  return (
+    <span data-reference-status="verified">
+      {value}
+      <span className="block text-xs text-muted-foreground">
+        Source-linked · qualified snapshot
+      </span>
+    </span>
+  );
+}
+
+function EvidenceDetails({
+  code,
+  category,
+}: {
+  code: string;
+  category: "coverage" | "fees";
+}) {
+  const [open, setOpen] = useState(false);
+  const row = REFERENCE_JURISDICTIONS[code];
+  if (!row || row.status === "source-error")
+    return (
+      <p className="mt-2 text-sm">
+        Source error / missing audit. Needs verification; no decision-ready
+        context.
+      </p>
+    );
+  const fields = Object.entries(row.fields).filter(([path]) =>
+    path.startsWith(`${category}.`)
+  );
+  return (
+    <details
+      className="mt-3 text-xs leading-5"
+      data-reference-evidence={code}
+      onToggle={event => setOpen(event.currentTarget.open)}
+    >
+      <summary
+        className={`min-h-11 cursor-pointer py-2 font-medium ${focusClass}`}
+      >
+        Partial audit · sources, dates and unknowns
+      </summary>
+      <p>
+        Verified/accessed: {row.verifiedAt ?? "Not recorded"}. Historical dates
+        and actual policy coverage need separate verification.
+      </p>
+      {open && (
+        <>
+          <p>
+            Access/verification: {row.verifiedAt ?? "Not recorded"}. Effective
+            dates below may describe publication or transition only; unknown
+            commencement is not inferred.
+          </p>
+          <dl className="mt-2 space-y-3">
+            {fields.map(([path, field]) => (
+              <div key={path}>
+                <dt className="break-words font-semibold">
+                  {path}:{" "}
+                  {field.status === "verified"
+                    ? "Source-linked (qualified)"
+                    : "Needs verification — omitted from verified context"}
+                </dt>
+                <dd className="break-words">
+                  {field.status === "verified"
+                    ? referenceValueText(field.value)
+                    : "No decision-ready value."}
+                </dd>
+                <dd className="break-words">
+                  Effective/transition dates:{" "}
+                  {referenceValueText(field.effectiveDates)}
+                </dd>
+                <dd>
+                  {field.citations.map(id => {
+                    const source = row.sources.find(
+                      item => String(item.id) === String(id)
+                    );
+                    if (!source) return null;
+                    return (
+                      <div key={id} className="mt-1 break-words">
+                        <a
+                          href={source.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={`underline ${focusClass}`}
+                        >
+                          [{id}] {source.title}
+                        </a>
+                        <span className="block">
+                          {source.publisher} · accessed{" "}
+                          {source.accessedAt ?? "not recorded"} · effective{" "}
+                          {referenceValueText(source.effectiveDate)}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          <p className="mt-3 font-semibold">Known limits / unresolved facts</p>
+          <ul className="list-disc space-y-1 pl-4">
+            {row.unknowns.map((item, index) => (
+              <li key={index}>{item}</li>
+            ))}
+          </ul>
+        </>
+      )}
+    </details>
+  );
+}
+
 export default function ReferenceHub() {
   const [activeTab, setActiveTab] = useState<Tab>("matrix");
   const [query, setQuery] = useState("");
@@ -327,7 +423,7 @@ export default function ReferenceHub() {
       coverageFilter === "all" ||
       (coverageFilter === "pip" && state.pip) ||
       (coverageFilter === "um" && state.um) ||
-      (coverageFilter === "no-um" && !state.um) ||
+      (coverageFilter === "no-um" && state.um === false) ||
       (coverageFilter === "floor" && state.mdFloor) ||
       (coverageFilter === "notes" && Boolean(state.notes));
     return (
@@ -344,7 +440,7 @@ export default function ReferenceHub() {
     const filterMatch =
       feeFilter === "all" ||
       (feeFilter === "tax" && state.tax) ||
-      (feeFilter === "no-tax" && !state.tax) ||
+      (feeFilter === "no-tax" && state.tax === false) ||
       (feeFilter === "registration" && state.reg) ||
       (feeFilter === "notes" && Boolean(state.notes));
     return (
@@ -363,14 +459,14 @@ export default function ReferenceHub() {
       rule: "extend" as const,
       title: "Extend Minimums",
       description:
-        "Whip extends statutory minimums to unauthorized drivers in these states.",
+        "Original internal extend classification, preserved but not verified as public law or actual policy coverage.",
     })),
     ...UNAUTH_DENY.map(code => ({
       code,
       rule: "deny" as const,
       title: "Deny Coverage",
       description:
-        "Coverage may be denied for unauthorized drivers in these states:",
+        "Original internal deny classification, preserved but not verified as public law or a valid denial in any claim.",
     })),
   ].filter(
     rule =>
@@ -477,10 +573,23 @@ export default function ReferenceHub() {
         icon={BookOpen}
       >
         <Notice>
-          <strong>Reference, not a live determination.</strong> Existing CKB
-          reference values are preserved here and have not been revalidated.
-          Confirm current requirements and the applicable policy before making a
-          coverage decision.
+          <strong>
+            Partial primary-source reference, not a coverage determination.
+          </strong>{" "}
+          Snapshot: {REFERENCE_AUDIT.asOfDate} Eastern /{" "}
+          {REFERENCE_AUDIT.auditDateUTC} UTC. All 51 jurisdiction audits remain
+          partial. Actual insurer limits, internal Maryland floor and UAD rules
+          have not been revalidated. Apply policy issuance/renewal, loss/service
+          dates, elections and claim type separately. No live AI or record
+          writes.
+          <p className="mt-2" data-source-quality="true">
+            {REFERENCE_SOURCE_QUALITY.partial} partial jurisdictions;{" "}
+            {REFERENCE_SOURCE_QUALITY.sourceRecords} primary/official-source
+            records; {REFERENCE_SOURCE_QUALITY.verifiedFields} source-linked
+            fields; {REFERENCE_SOURCE_QUALITY.needsVerification} fields need
+            verification; {REFERENCE_SOURCE_QUALITY.sourceErrors} source errors.
+            A source-linked field is not an exhaustive current-law guarantee.
+          </p>
         </Notice>
 
         <div
@@ -615,10 +724,10 @@ export default function ReferenceHub() {
                     className={selectClass}
                   >
                     <option value="all">All coverage entries</option>
-                    <option value="pip">PIP: Yes</option>
-                    <option value="um">UM/UIM: Required</option>
+                    <option value="pip">PIP: framework / default</option>
+                    <option value="um">UM: non-rejectable / qualified</option>
                     <option value="no-um">
-                      UM/UIM: Optional / not mandated
+                      UM: rejectable / optional (qualified)
                     </option>
                     <option value="floor">MD floor: Yes</option>
                     <option value="notes">Has coverage notes</option>
@@ -642,10 +751,14 @@ export default function ReferenceHub() {
                     className={selectClass}
                   >
                     <option value="all">All fee entries</option>
-                    <option value="tax">Sales tax: Yes</option>
-                    <option value="no-tax">Sales tax: No</option>
+                    <option value="tax">
+                      Tax inclusion supported (conditional)
+                    </option>
+                    <option value="no-tax">
+                      No general purchase tax verified
+                    </option>
                     <option value="registration">
-                      Registration reimbursable
+                      Applicable registration/license inclusion supported
                     </option>
                     <option value="notes">Has fee notes</option>
                   </select>
@@ -743,9 +856,13 @@ export default function ReferenceHub() {
               <div className={`${sectionClass} text-sm leading-6`}>
                 <strong>Reading the matrix:</strong> BI = bodily injury; PD =
                 property damage; PIP = personal injury protection; UM/UIM =
-                uninsured / underinsured motorist. “MD floor” is the existing
-                reference flag. Whip operating states have a text badge, not
-                just a color highlight.
+                uninsured / underinsured motorist. PIP/UM flags describe
+                qualified statutory frameworks, not elected coverage; rejectable
+                defaults differ from optional offers. “MD floor” is an
+                unverified internal flag, not public law. BI/PD minima are not
+                company-policy limits. Source details show effective-date
+                limitations, access dates and unresolved fields. Whip operating
+                states have a text badge.
               </div>
               {count === 0 ? (
                 emptyState
@@ -769,14 +886,22 @@ export default function ReferenceHub() {
                         </h3>
                         <OperatingState code={code} />
                         <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3">
-                          <Fact label="BI Min (thousands)">{state.bi}</Fact>
-                          <Fact label="PD Min">${state.pd}k</Fact>
-                          <Fact label="PIP">{state.pip ? "Yes" : "No"}</Fact>
-                          <Fact label="PIP Min">
-                            {pipMinimum(state.pipMin)}
+                          <Fact label="BI reference (thousands)">
+                            <AuditedFact code={code} path="coverage.bi" />
                           </Fact>
-                          <Fact label="UM/UIM">{state.umNotes}</Fact>
-                          <Fact label="MD Floor">
+                          <Fact label="PD reference (thousands)">
+                            <AuditedFact code={code} path="coverage.pd" />
+                          </Fact>
+                          <Fact label="PIP framework">
+                            <AuditedFact code={code} path="coverage.pip" />
+                          </Fact>
+                          <Fact label="PIP Min">
+                            <AuditedFact code={code} path="coverage.pipMin" />
+                          </Fact>
+                          <Fact label="UM/UIM requirements">
+                            <AuditedFact code={code} path="coverage.umNotes" />
+                          </Fact>
+                          <Fact label="Internal MD Floor (unverified)">
                             {state.mdFloor ? "Yes" : "No"}
                           </Fact>
                         </dl>
@@ -787,6 +912,7 @@ export default function ReferenceHub() {
                           <p className="mt-1 break-words text-sm leading-6">
                             {state.notes || "—"}
                           </p>
+                          <EvidenceDetails code={code} category="coverage" />
                         </div>
                       </article>
                     ))}
@@ -812,7 +938,7 @@ export default function ReferenceHub() {
                               "PIP",
                               "PIP Min",
                               "UM/UIM",
-                              "MD Floor",
+                              "Internal MD Floor (unverified)",
                               "Notes",
                             ].map(label => (
                               <th
@@ -842,23 +968,35 @@ export default function ReferenceHub() {
                                 </div>
                               </th>
                               <td className="whitespace-nowrap px-3 py-3 font-mono">
-                                {state.bi}
+                                <AuditedFact code={code} path="coverage.bi" />
                               </td>
                               <td className="whitespace-nowrap px-3 py-3 font-mono">
-                                ${state.pd}k
+                                <AuditedFact code={code} path="coverage.pd" />
                               </td>
                               <td className="px-3 py-3">
-                                {state.pip ? "Yes" : "No"}
+                                <AuditedFact code={code} path="coverage.pip" />
                               </td>
                               <td className="px-3 py-3">
-                                {pipMinimum(state.pipMin)}
+                                <AuditedFact
+                                  code={code}
+                                  path="coverage.pipMin"
+                                />
                               </td>
-                              <td className="px-3 py-3">{state.umNotes}</td>
+                              <td className="px-3 py-3">
+                                <AuditedFact
+                                  code={code}
+                                  path="coverage.umNotes"
+                                />
+                              </td>
                               <td className="px-3 py-3">
                                 {state.mdFloor ? "Yes" : "No"}
                               </td>
                               <td className="max-w-72 px-3 py-3 leading-6">
                                 {state.notes || "—"}
+                                <EvidenceDetails
+                                  code={code}
+                                  category={"coverage"}
+                                />
                               </td>
                             </tr>
                           ))}
@@ -874,7 +1012,11 @@ export default function ReferenceHub() {
           {activeTab === "unauth" && (
             <>
               <Notice warning>
-                <strong>Denial States (MD, GA, VA, IL):</strong> {DENIAL_NOTICE}
+                <strong>Internal rules only — not verified public law.</strong>{" "}
+                Listed deny/extend classifications require the actual policy and
+                permission facts. No automatic denial or extension follows from
+                this audit. <strong>Denial States (MD, GA, VA, IL):</strong>{" "}
+                {DENIAL_NOTICE}
               </Notice>
               {count === 0 ? (
                 emptyState
@@ -976,15 +1118,17 @@ export default function ReferenceHub() {
                         </h3>
                         <OperatingState code={code} />
                         <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3">
-                          <Fact label="Sales Tax">
-                            {state.tax ? "Yes" : "No"}
+                          <Fact label="TL tax inclusion (conditional)">
+                            <AuditedFact code={code} path="fees.tax" />
                           </Fact>
-                          <Fact label="Tax Rate">{state.taxRate}</Fact>
-                          <Fact label="Title Fee">
-                            {state.title ? state.titleAmt : "—"}
+                          <Fact label="Acquisition tax / levy">
+                            <AuditedFact code={code} path="fees.taxRate" />
                           </Fact>
-                          <Fact label="Reg Fee">
-                            {state.reg ? state.regAmt : "—"}
+                          <Fact label="Acquisition title component">
+                            <AuditedFact code={code} path="fees.titleAmt" />
+                          </Fact>
+                          <Fact label="License/registration (scoped)">
+                            <AuditedFact code={code} path="fees.regAmt" />
                           </Fact>
                         </dl>
                         <div className="mt-4 border-t border-border pt-3">
@@ -994,6 +1138,7 @@ export default function ReferenceHub() {
                           <p className="mt-1 break-words text-sm leading-6">
                             {state.notes || "—"}
                           </p>
+                          <EvidenceDetails code={code} category="fees" />
                         </div>
                       </article>
                     ))}
@@ -1014,10 +1159,10 @@ export default function ReferenceHub() {
                           <tr>
                             {[
                               "State",
-                              "Sales Tax",
-                              "Tax Rate",
-                              "Title Fee",
-                              "Reg Fee",
+                              "TL tax inclusion (conditional)",
+                              "Acquisition tax / levy",
+                              "Acquisition title component",
+                              "License/registration (scoped)",
                               "Notes",
                             ].map(label => (
                               <th
@@ -1047,19 +1192,25 @@ export default function ReferenceHub() {
                                 </div>
                               </th>
                               <td className="px-3 py-3">
-                                {state.tax ? "Yes" : "No"}
+                                <AuditedFact code={code} path="fees.tax" />
                               </td>
                               <td className="px-3 py-3 font-mono">
-                                {state.taxRate}
+                                <AuditedFact code={code} path="fees.taxRate" />
                               </td>
                               <td className="px-3 py-3 font-mono">
-                                {state.title ? state.titleAmt : "—"}
+                                <AuditedFact code={code} path="fees.titleAmt" />
                               </td>
                               <td className="px-3 py-3">
-                                {state.reg ? state.regAmt : "—"}
+                                <AuditedFact code={code} path="fees.regAmt" />
                               </td>
                               <td className="max-w-72 px-3 py-3 leading-6">
                                 {state.notes || "—"}
+                                <EvidenceDetails
+                                  code={code}
+                                  category={
+                                    activeTab === "tl" ? "fees" : "coverage"
+                                  }
+                                />
                               </td>
                             </tr>
                           ))}

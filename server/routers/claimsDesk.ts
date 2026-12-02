@@ -13,11 +13,28 @@ const calendarDay = z
   }, "Invalid calendar day");
 export const claimsDeskSnapshotInputSchema = z
   .object({
-    period: z.enum(["today", "7d", "30d", "month", "all"]).default("month"),
+    period: z
+      .enum([
+        "today",
+        "week",
+        "7d",
+        "30d",
+        "month",
+        "q1",
+        "q2",
+        "q3",
+        "q4",
+        "h1",
+        "h2",
+        "ytd",
+        "all",
+      ])
+      .default("month"),
     month: z
       .string()
       .regex(/^\d{4}-(0[1-9]|1[0-2])$/)
       .optional(),
+    year: z.number().int().min(1900).max(9998).optional(),
     handlerId: z.number().int().positive().optional(),
     selection: z
       .enum([
@@ -40,7 +57,9 @@ export const claimsDeskSnapshotInputSchema = z
     hour: z.number().int().min(0).max(23).optional(),
     dayOfWeek: z.number().int().min(1).max(7).optional(),
     callStatus: z.string().min(1).max(40).optional(),
-    timeWindow: z.enum(["business_hours", "before_hours", "after_hours", "weekend"]).optional(),
+    timeWindow: z
+      .enum(["business_hours", "before_hours", "after_hours", "weekend"])
+      .optional(),
     week: calendarDay
       .refine(
         day => new Date(`${day}T12:00:00Z`).getUTCDay() === 1,
@@ -48,10 +67,27 @@ export const claimsDeskSnapshotInputSchema = z
       )
       .optional(),
     assignment: z.enum(["automatic", "manual", "unknown"]).optional(),
+    waitBucket: z
+      .enum([
+        "under_15s",
+        "15_29s",
+        "30_59s",
+        "60_119s",
+        "120s_plus",
+        "unknown",
+      ])
+      .optional(),
     offset: z.number().int().nonnegative().default(0),
     limit: z.number().int().min(1).max(100).default(5),
   })
   .strict()
+  .refine(
+    input =>
+      !input.month ||
+      input.year === undefined ||
+      Number(input.month.slice(0, 4)) === input.year,
+    "Month and year must agree"
+  )
   .default({ period: "month", selection: "overdue", offset: 0, limit: 5 });
 
 export const claimsDeskRouter = router({

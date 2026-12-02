@@ -10,6 +10,9 @@ import { trpc } from "@/lib/trpc";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
 import { toast } from "sonner";
+import PipBillLineEditor from "@/components/PipBillLineEditor";
+import PipMedicalAdvicePanel from "@/components/PipMedicalAdvicePanel";
+import { createMedicalRequestGate, mergePipUploadQueue, MEDICAL_UPLOAD_MAX_BYTES, PIP_UPLOAD_MAX_FILES } from "@/lib/medicalReviewWorkflow";
 import {
   defaultPipLimit, money, parsePipMoney, PIP_STATE_CONFIG, reviewPipBills,
   type PipBillLine, type PipProviderType, type PipReviewResult, type PipState,
@@ -29,7 +32,7 @@ const asNumber = (value: string) => Number(value.replace(/[^0-9.-]/g, "")) || 0;
 
 function PdfOutput({ value, emptyText }: { value?: PdfPreview; emptyText: string }) {
   if (!value) return <p className="text-xs text-muted-foreground">{emptyText}</p>;
-  return <div className="space-y-2"><div className="flex items-center justify-between gap-2"><span className="text-xs font-medium truncate">{value.title}</span><div className="flex shrink-0 gap-3 text-xs"><a href={value.url} target="_blank" rel="noreferrer" className="underline underline-offset-2">Open</a><a href={value.url} download={value.filename} className="underline underline-offset-2">Download</a></div></div><iframe key={value.url} title={value.title} src={value.url} className="h-[520px] w-full rounded border bg-white" /></div>;
+  return <div className="space-y-2"><div className="flex flex-wrap items-center justify-between gap-2"><span className="min-w-0 break-words text-sm font-medium">{value.title}</span><div className="flex shrink-0 gap-3 text-xs"><a href={value.url} target="_blank" rel="noreferrer" className="underline underline-offset-2">Open</a><a href={value.url} download={value.filename} className="underline underline-offset-2">Download</a></div></div><iframe key={value.url} title={value.title} src={value.url} className="h-[360px] w-full rounded border border-border bg-background sm:h-[520px]" /></div>;
 }
 
 export default function PipBillReviewWorkflow({ addLetterhead, addFooter }: Props) {
@@ -53,6 +56,14 @@ export default function PipBillReviewWorkflow({ addLetterhead, addFooter }: Prop
   const [result, setResult] = useState<PipReviewResult | null>(null);
   const [previews, setPreviews] = useState<Partial<Record<PdfKind, PdfPreview>>>({});
   const previewUrls = useRef(new Set<string>());
+  const extractionGate = useRef(createMedicalRequestGate());
+  const intakeGate = useRef(createMedicalRequestGate());
+  const [accepting, setAccepting] = useState(false);
+  const [extractionError, setExtractionError] = useState(false);
+  const [paymentProvider, setPaymentProvider] = useState("");
+  const [outputError, setOutputError] = useState("");
+  const filesRef = useRef(files);
+  filesRef.current = files;
 
   const config = PIP_STATE_CONFIG[state];
   const effectiveHandler = useMemo(() => {
@@ -68,14 +79,44 @@ export default function PipBillReviewWorkflow({ addLetterhead, addFooter }: Prop
     setResult(null);
   }, [state]);
   useEffect(() => { if (state === "FL") setPipLimit(String(defaultPipLimit("FL", emcStatus))); }, [emcStatus, state]);
-  useEffect(() => () => previewUrls.current.forEach((url) => URL.revokeObjectURL(url)), []);
+  const clearPreviews = () => {
+    previewUrls.current.forEach((url) => URL.revokeObjectURL(url));
+    previewUrls.current.clear();
+    setPreviews({});
+    setOutputError("");
+  };
+  const invalidateReview = () => { setResult(null); clearPreviews(); };
+  useEffect(() => { invalidateReview(); }, [state, locality, pipLimit, pipUsed, dateOfLoss, emcStatus, cobStatus, claimNumber, memberName, effectiveHandler.name, effectiveHandler.email]);
+  useEffect(() => () => {
+    extractionGate.current.invalidate();
+    intakeGate.current.invalidate();
+    previewUrls.current.forEach((url) => URL.revokeObjectURL(url));
+  }, []);
 
-  const updateLine = (id: string, patch: Partial<PipBillLine>) => { setLines((current) => current.map((line) => line.id === id ? { ...line, ...patch } : line)); setResult(null); };
-  const removeLine = (id: string) => { setLines((current) => current.length === 1 ? [blankLine()] : current.filter((line) => line.id !== id)); setResult(null); };
+  const updateLine = (id: string, patch: Partial<PipBillLine>) => { setLines((current) => current.map((line) => line.id === id ? { ...line, ...patch } : line)); invalidateReview(); };
+  const removeLine = (id: string) => { setLines((current) => current.length === 1 ? [blankLine()] : current.filter((line) => line.id !== id)); invalidateReview(); };
+  const addLine = () => {
+    setLines(current => {
+      const prior = current[current.length - 1];
+      return [...current, { ...blankLine(), provider: prior?.provider || "", providerType: prior?.providerType || "medical", dos: prior?.dos || "", pos: prior?.pos || "" }];
+    });
+    invalidateReview();
+  };
+  const clearPacket = () => {
+    extractionGate.current.invalidate(); intakeGate.current.invalidate();
+    setExtracting(false); setAccepting(false); setFiles([]); filesRef.current = [];
+    setLines([blankLine()]); invalidateReview(); setExtractionMessage(""); setExtractionError(false);
+  };
 
   const acceptFiles = async (incoming: FileList | File[]) => {
+    if (extracting) return;
+    const token = intakeGate.current.begin();
+    if (token === null) return;
+    setAccepting(true);
     const supported: File[] = [];
+    const notices: string[] = [];
     for (const file of Array.from(incoming)) {
+      if (file.size > MEDICAL_UPLOAD_MAX_BYTES) { notices.push(`${file.name} exceeds the existing 50 MB per-file limit.`); continue; }
       if (file.name.toLowerCase().endsWith(".zip")) {
         try {
           const zip = await JSZip.loadAsync(file);
@@ -83,20 +124,33 @@ export default function PipBillReviewWorkflow({ addLetterhead, addFooter }: Prop
             if (entry.dir || entry.name.startsWith("__MACOSX/") || entry.name.includes("/\.")) continue;
             const lower = entry.name.toLowerCase();
             if (!/\.(pdf|png|jpe?g)$/.test(lower)) continue;
+            if (supported.length + filesRef.current.length >= PIP_UPLOAD_MAX_FILES) { notices.push("ZIP intake stopped at the existing six-file packet limit. Add remaining sources in a separate packet."); break; }
             const type = lower.endsWith(".pdf") ? "application/pdf" : lower.endsWith(".png") ? "image/png" : "image/jpeg";
             supported.push(new File([await entry.async("blob")], entry.name.split("/").pop() || "bill", { type }));
           }
-        } catch { /* Invalid archives remain out of the intake queue. */ }
+        } catch { notices.push(`${file.name} could not be read as a ZIP archive. Choose a valid archive or add its documents individually.`); }
       } else if (/\.(pdf|png|jpe?g)$/i.test(file.name)) supported.push(file);
+      else notices.push(`${file.name} is not supported. Choose PDF, PNG, JPG, or ZIP.`);
+      if (!intakeGate.current.current(token)) return;
     }
-    setFiles((current) => [...current, ...supported]);
-    setExtractionMessage(supported.length ? "Ready to extract. Files are analyzed in memory and are not saved to document storage." : "No supported PDF, PNG, JPG, or ZIP files were added.");
+    if (!intakeGate.current.current(token)) return;
+    const merged = mergePipUploadQueue(filesRef.current, supported);
+    filesRef.current = merged.files;
+    setFiles(merged.files);
+    const warnings = [...notices, ...merged.notices];
+    setExtractionError(warnings.length > 0);
+    setExtractionMessage(`${merged.added ? `Added ${merged.added} source file${merged.added === 1 ? "" : "s"}. Ready to extract. Files are analyzed in memory and are not saved to document storage.` : "No new supported files were added."} ${warnings.join(" ")}`.trim());
+    if (merged.added) invalidateReview();
+    intakeGate.current.finish(token); setAccepting(false);
   };
 
   const extractBills = async () => {
-    if (!files.length) return;
+    if (!files.length || accepting) return;
+    const token = extractionGate.current.begin();
+    if (token === null) return;
     setExtracting(true);
-    setExtractionMessage("Reading the uploaded bill packet…");
+    setExtractionError(false); invalidateReview();
+    setExtractionMessage(`Reading ${files.length} source file${files.length === 1 ? "" : "s"}… No bill lines are confirmed until the response is reviewed.`);
     try {
       const body = new FormData();
       body.append("state", state);
@@ -107,6 +161,7 @@ export default function PipBillReviewWorkflow({ addLetterhead, addFooter }: Prop
         warning?: string;
         error?: string;
       };
+      if (!extractionGate.current.current(token)) return;
       if (!response.ok) throw new Error(payload.error || "Could not extract bill lines from this upload.");
       const extracted = (payload.lines ?? []).map((line, index) => ({
         id: `extracted-${index}-${crypto.randomUUID()}`,
@@ -128,19 +183,21 @@ export default function PipBillReviewWorkflow({ addLetterhead, addFooter }: Prop
       }
       setLines(extracted);
       setResult(reviewPipBills({ state, locality, pipLimit: asNumber(pipLimit), pipUsed: asNumber(pipUsed), dateOfLoss, emcStatus, cobStatus, lines: extracted }));
-      const message = `Extracted ${extracted.length} bill line${extracted.length === 1 ? "" : "s"}; the PIP review is ready below. Review and correct every line before creating documents.`;
+      const message = `Extracted ${extracted.length} bill line${extracted.length === 1 ? "" : "s"}; a provisional PIP review is ready below. Review and correct every line before creating documents.${payload.warning ? ` Source warning: ${payload.warning}` : ""}`;
       setExtractionMessage(message);
       toast.success(message);
     } catch (error) {
+      if (!extractionGate.current.current(token)) return;
       const message = error instanceof Error ? error.message : "Could not extract bill lines from this upload.";
+      setExtractionError(true);
       setExtractionMessage(message);
       toast.error(message);
     } finally {
-      setExtracting(false);
+      if (extractionGate.current.current(token)) { extractionGate.current.finish(token); setExtracting(false); }
     }
   };
 
-  const runReview = () => setResult(reviewPipBills({ state, locality, pipLimit: asNumber(pipLimit), pipUsed: asNumber(pipUsed), dateOfLoss, emcStatus, cobStatus, lines }));
+  const runReview = () => { clearPreviews(); setResult(reviewPipBills({ state, locality, pipLimit: asNumber(pipLimit), pipUsed: asNumber(pipUsed), dateOfLoss, emcStatus, cobStatus, lines })); };
   const bodyWidth = (doc: jsPDF) => doc.internal.pageSize.getWidth() - 84;
   const metadata = () => ({ claim: claimNumber || "[Claim Number]", member: memberName || "[Member]", dol: dateOfLoss || "[DOL]" });
 
@@ -167,7 +224,7 @@ export default function PipBillReviewWorkflow({ addLetterhead, addFooter }: Prop
     const pageH = doc.internal.pageSize.getHeight();
     const margin = 42;
     const heading = kind === "payment" ? "PIP PAYMENT DETERMINATION" : kind === "exhaustion" ? "PIP BENEFITS EXHAUSTION NOTICE" : kind === "pip-log" ? "PIP PAYMENT LOG" : "EXPLANATION OF REVIEW";
-    const displayLines = provider ? result.lines.filter((line) => (line.provider || "Unknown Provider") === provider) : result.lines;
+    const displayLines = provider ? result.lines.filter((line) => (line.provider.trim() || "Unknown Provider") === provider) : result.lines;
 
     const startDocument = () => {
       let y = addLetterhead(doc);
@@ -235,10 +292,16 @@ Remaining available PIP: ${money(result.pipRemaining)}`,
       const paragraphs = isExhaustion ? exhaustionParagraphs : paymentParagraphs;
       doc.setFont("helvetica", "normal"); doc.setFontSize(10.5); doc.setTextColor(40);
       paragraphs.forEach((paragraph) => {
-        const text = doc.splitTextToSize(paragraph, bodyWidth(doc));
-        doc.text(text, margin, y, { lineHeightFactor: 1.38 });
-        y += text.length * 14.5 + 13;
+        const text = doc.splitTextToSize(paragraph, bodyWidth(doc)) as string[];
+        // Preserve wording and typography, but never print a paragraph through
+        // the footer or lose a long approved clause on small printable space.
+        text.forEach((line) => {
+          if (y + 14.5 > pageH - 82) { doc.addPage(); y = startDocument(); doc.setFont("helvetica", "normal"); doc.setFontSize(10.5); doc.setTextColor(40); }
+          doc.text(line, margin, y, { lineHeightFactor: 1.38 }); y += 14.5;
+        });
+        y += 13;
       });
+      if (y + 108 > pageH - 62) { doc.addPage(); y = startDocument(); }
       doc.setDrawColor(205, 205, 205); doc.line(margin, y + 3, margin + 175, y + 3); y += 22;
       doc.setFont("helvetica", "normal"); doc.setFontSize(10); doc.text("Sincerely,", margin, y); y += 30;
       doc.setFont("helvetica", "bold"); doc.text(effectiveHandler.name, margin, y); y += 14;
@@ -289,38 +352,73 @@ Remaining available PIP: ${money(result.pipRemaining)}`,
     footerAllPages(doc);
     return doc;
   };
+  const storePreview = (kind: PdfKind, value: PdfPreview) => {
+    const old = previews[kind]?.url;
+    if (old) { URL.revokeObjectURL(old); previewUrls.current.delete(old); }
+    previewUrls.current.add(value.url);
+    setPreviews(current => ({ ...current, [kind]: value }));
+  };
   const build = (kind: PdfKind, download = false) => {
-    if (!result) return;
-    if (kind === "payment") {
-      result.providerSummaries.forEach((summary, index) => { const doc = createPdf("payment", summary.provider); if (!doc) return; const filename = `PIP_Payment_Letter_${safeName(claimNumber)}_${safeName(summary.provider)}.pdf`; if (download) doc.save(filename); if (index === 0) { const url = URL.createObjectURL(doc.output("blob")); previewUrls.current.add(url); setPreviews((current) => ({ ...current, payment: { title: `Payment Letter — ${summary.provider}`, filename, url } })); } });
-    } else {
-      const doc = createPdf(kind); if (!doc) return;
-      const label = kind === "exhaustion" ? "PIP Exhaustion Notice" : kind === "provider-eor" ? "Provider EOR" : kind === "internal-eor" ? "Internal EOR" : "Attorney PIP Log";
-      const filename = `${kind === "exhaustion" ? "PIP_Exhaustion_Notice" : kind === "provider-eor" ? "Provider_EOR" : kind === "internal-eor" ? "Internal_EOR" : "PIP_Log"}_${safeName(claimNumber)}.pdf`;
-      if (download) doc.save(filename);
-      const url = URL.createObjectURL(doc.output("blob")); previewUrls.current.add(url);
-      setPreviews((current) => ({ ...current, [kind]: { title: label, filename, url } }));
+    if (!result?.lines.length || (kind === "exhaustion" && result.pipRemaining > 0.01)) return;
+    setOutputError("");
+    try {
+      if (kind === "payment") {
+        const selectedProvider = result.providerSummaries.some(summary => summary.provider === paymentProvider) ? paymentProvider : result.providerSummaries[0]?.provider;
+        const summaries = download ? result.providerSummaries : result.providerSummaries.filter(summary => summary.provider === selectedProvider);
+        summaries.forEach((summary, index) => {
+          const doc = createPdf("payment", summary.provider); if (!doc) return;
+          const filename = `PIP_Payment_Letter_${safeName(claimNumber)}_${safeName(summary.provider)}.pdf`;
+          if (download) doc.save(filename);
+          if (index === 0) storePreview("payment", { title: `Payment Letter — ${summary.provider}`, filename, url: URL.createObjectURL(doc.output("blob")) });
+        });
+      } else {
+        const doc = createPdf(kind); if (!doc) return;
+        const label = kind === "exhaustion" ? "PIP Exhaustion Notice" : kind === "provider-eor" ? "Provider EOR" : kind === "internal-eor" ? "Internal EOR" : "Attorney PIP Log";
+        const filename = `${kind === "exhaustion" ? "PIP_Exhaustion_Notice" : kind === "provider-eor" ? "Provider_EOR" : kind === "internal-eor" ? "Internal_EOR" : "PIP_Log"}_${safeName(claimNumber)}.pdf`;
+        if (download) doc.save(filename);
+        storePreview(kind, { title: label, filename, url: URL.createObjectURL(doc.output("blob")) });
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Could not create this PDF. Retry the output action.";
+      setOutputError(message); toast.error(message);
     }
   };
-  const canGenerateExhaustion = Boolean(result && result.pipRemaining <= 0.01);
+  const canGenerateExhaustion = Boolean(result?.lines.length && result.pipRemaining <= 0.01);
   const generateAll = () => {
     (["payment", "provider-eor", "internal-eor", "pip-log"] as PdfKind[]).forEach((kind) => build(kind, true));
     if (canGenerateExhaustion) build("exhaustion", true);
-    else toast.info("Payment and EOR documents were created. The PIP exhaustion notice is available when the remaining PIP balance reaches $0.00.");
+    else toast.info("Exhaustion notice omitted: the reviewed PIP balance has not reached $0.00. Check each output before using it.");
   };
 
-  return <div className="space-y-5">
-    <div className="rounded-lg border border-border bg-card p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-lg font-semibold text-foreground">PIP Bill Review</h2><p className="mt-1 text-sm text-muted-foreground">Five-step bill review, editable before calculation and document output.</p></div><div className="rounded border bg-muted/30 px-3 py-2 text-xs text-muted-foreground"><span className="font-semibold text-foreground">Prepared by:</span> {effectiveHandler.name}{effectiveHandler.email ? ` · ${effectiveHandler.email}` : ""}</div></div></div>
-    <section className="rounded-lg border border-border bg-card p-4"><div className="mb-3 flex items-center gap-2"><span className="flex h-6 w-6 items-center justify-center rounded-full bg-foreground text-xs font-bold text-background">1</span><h3 className="font-semibold">Claim setup</h3></div><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><div><Label>State</Label><Select value={state} onValueChange={(value) => setState(value as PipState)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{(["PA", "MD", "FL", "MA"] as PipState[]).map((value) => <SelectItem key={value} value={value}>{PIP_STATE_CONFIG[value].name}</SelectItem>)}</SelectContent></Select></div><div><Label>Claim number</Label><Input value={claimNumber} onChange={(event) => setClaimNumber(event.target.value)} placeholder="WH-2026-XXXX" /></div><div><Label>Member name</Label><Input value={memberName} onChange={(event) => setMemberName(event.target.value)} placeholder="Last, First" /></div><div><Label>Date of loss</Label><Input type="date" value={dateOfLoss} onChange={(event) => setDateOfLoss(event.target.value)} /></div><div><Label>PIP limit</Label><Input inputMode="decimal" value={pipLimit} onChange={(event) => setPipLimit(event.target.value)} /></div><div><Label>PIP used to date</Label><Input inputMode="decimal" value={pipUsed} onChange={(event) => setPipUsed(event.target.value)} /></div><div><Label>Locality</Label><Select value={locality} onValueChange={setLocality}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{config.localities.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent></Select></div>{state === "FL" && <div><Label>EMC determination</Label><Select value={emcStatus} onValueChange={(value) => setEmcStatus(value as typeof emcStatus)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="yes">Yes — full $10,000 PIP</SelectItem><SelectItem value="no">No — $2,500 limit</SelectItem><SelectItem value="unknown">Unknown / pending</SelectItem></SelectContent></Select></div>}{state === "MA" && <div><Label>Health-insurance coordination</Label><Select value={cobStatus} onValueChange={(value) => setCobStatus(value as typeof cobStatus)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">No health insurance — full PIP</SelectItem><SelectItem value="primary">Health insurance primary above $2,000</SelectItem></SelectContent></Select></div>}</div><p className="mt-3 border-l-2 border-muted-foreground/40 pl-3 text-xs leading-relaxed text-muted-foreground"><span className="font-semibold text-foreground">{config.name} · {config.statute}.</span> {config.notice}</p></section>
-    <section className="rounded-lg border border-border bg-card p-4"><div className="mb-3 flex items-center gap-2"><span className="flex h-6 w-6 items-center justify-center rounded-full bg-foreground text-xs font-bold text-background">2</span><h3 className="font-semibold">Upload bills</h3></div><input ref={fileInput} className="hidden" type="file" accept=".pdf,.png,.jpg,.jpeg,.zip" multiple onChange={(event) => { if (event.target.files) void acceptFiles(event.target.files); event.target.value = ""; }} /><div role="button" tabIndex={0} onClick={() => fileInput.current?.click()} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") fileInput.current?.click(); }} onDrop={(event) => { event.preventDefault(); void acceptFiles(event.dataTransfer.files); }} onDragOver={(event) => event.preventDefault()} className="cursor-pointer rounded-md border border-dashed border-muted-foreground/40 bg-muted/20 px-4 py-5 text-center"><Upload className="mx-auto h-5 w-5 text-muted-foreground" /><p className="mt-2 text-sm font-medium">Drop HCFA-1500s, scans, or a ZIP archive</p><p className="mt-1 text-xs text-muted-foreground">PDF, PNG, JPG, and ZIP are accepted. Multiple source files are consolidated into this claim.</p></div>{files.length > 0 && <div className="mt-3 flex flex-wrap gap-2">{files.map((file, index) => <span key={`${file.name}-${index}`} className="inline-flex items-center gap-1 rounded border bg-background px-2 py-1 text-xs"><FileText className="h-3 w-3" />{file.name}<button aria-label={`Remove ${file.name}`} onClick={() => setFiles((current) => current.filter((_, candidate) => candidate !== index))}><X className="h-3 w-3" /></button></span>)}</div>}<div className="mt-3 flex flex-wrap gap-2"><Button onClick={extractBills} disabled={!files.length || extracting} variant="outline">{extracting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}{extracting ? "Extracting bills…" : "Extract uploaded bills"}</Button><Button onClick={() => { setFiles([]); setLines([blankLine()]); setResult(null); setExtractionMessage(""); }} variant="ghost">Clear</Button></div>{extractionMessage && <p role="status" className="mt-2 rounded border border-muted-foreground/20 bg-muted/20 px-3 py-2 text-xs leading-relaxed text-muted-foreground">{extractionMessage}</p>}<p className="mt-2 text-xs text-muted-foreground">Extraction is a convenience. Review and correct every editable line below before using an output.</p></section>
-    <section className="rounded-lg border border-border bg-card p-4"><div className="mb-3 flex items-center gap-2"><span className="flex h-6 w-6 items-center justify-center rounded-full bg-foreground text-xs font-bold text-background">3</span><h3 className="font-semibold">Review editable bill lines</h3></div><div className="overflow-x-auto"><table className="min-w-[1040px] w-full text-xs"><thead className="border-b text-left text-muted-foreground"><tr><th className="pb-2 pr-2">Provider</th><th className="pb-2 pr-2">Type</th><th className="pb-2 pr-2">DOS</th><th className="pb-2 pr-2">POS</th><th className="pb-2 pr-2">CPT</th><th className="pb-2 pr-2">Mod.</th><th className="pb-2 pr-2">Units</th><th className="pb-2 pr-2">Billed</th><th className="pb-2 pr-2">DX ptr.</th><th className="pb-2" /></tr></thead><tbody>{lines.map((line) => <tr key={line.id} className="border-b border-border/60"><td className="py-1 pr-2"><Input className="h-8 min-w-40" value={line.provider} onChange={(event) => updateLine(line.id, { provider: event.target.value })} /></td><td className="py-1 pr-2"><Select value={line.providerType} onValueChange={(value) => updateLine(line.id, { providerType: value as PipProviderType })}><SelectTrigger className="h-8 w-24"><SelectValue /></SelectTrigger><SelectContent>{(["medical", "chiro", "therapy", "imaging", "hospital", "other"] as PipProviderType[]).map((type) => <SelectItem key={type} value={type}>{type}</SelectItem>)}</SelectContent></Select></td><td className="py-1 pr-2"><Input className="h-8 w-32" type="date" value={line.dos} onChange={(event) => updateLine(line.id, { dos: event.target.value })} /></td><td className="py-1 pr-2"><Input className="h-8 w-14" value={line.pos} onChange={(event) => updateLine(line.id, { pos: event.target.value })} /></td><td className="py-1 pr-2"><Input className="h-8 w-18" value={line.cpt} onChange={(event) => updateLine(line.id, { cpt: event.target.value })} /></td><td className="py-1 pr-2"><Input className="h-8 w-16" value={line.modifier} onChange={(event) => updateLine(line.id, { modifier: event.target.value })} /></td><td className="py-1 pr-2"><Input className="h-8 w-16" type="number" min="1" value={line.units} onChange={(event) => updateLine(line.id, { units: Number(event.target.value) || 1 })} /></td><td className="py-1 pr-2"><Input className="h-8 w-24" inputMode="decimal" value={line.billed || ""} onChange={(event) => updateLine(line.id, { billed: Number(event.target.value) || 0 })} /></td><td className="py-1 pr-2"><Input className="h-8 w-16" value={line.dxPointer} onChange={(event) => updateLine(line.id, { dxPointer: event.target.value })} /></td><td className="py-1"><Button size="icon" variant="ghost" className="h-8 w-8" onClick={() => removeLine(line.id)} aria-label="Remove bill line"><Trash2 className="h-3.5 w-3.5" /></Button></td></tr>)}</tbody></table></div><div className="mt-3 flex flex-wrap gap-2"><Button variant="outline" onClick={() => setLines((current) => [...current, blankLine()])}><Plus className="h-4 w-4" />Add line</Button><Button onClick={runReview}><CheckCircle className="h-4 w-4" />Run PIP bill review</Button></div></section>
-    {result && <><section className="rounded-lg border border-border bg-card p-4"><div className="mb-3 flex items-center gap-2"><span className="flex h-6 w-6 items-center justify-center rounded-full bg-foreground text-xs font-bold text-background">4</span><h3 className="font-semibold">Bill review results</h3></div><div className="grid grid-cols-2 gap-2 sm:grid-cols-4"><div className="rounded border p-3"><p className="text-[11px] text-muted-foreground">Total billed</p><p className="font-semibold">{money(result.totalBilled)}</p></div><div className="rounded border p-3"><p className="text-[11px] text-muted-foreground">Total allowed</p><p className="font-semibold">{money(result.totalAllowed)}</p></div><div className="rounded border p-3"><p className="text-[11px] text-muted-foreground">Reduced / denied</p><p className="font-semibold">{money(result.totalReduced)}</p></div><div className="rounded border p-3"><p className="text-[11px] text-muted-foreground">PIP remaining</p><p className="font-semibold">{money(result.pipRemaining)}</p></div></div><div className="mt-4 overflow-x-auto"><table className="min-w-[850px] w-full text-xs"><thead className="border-b text-left text-muted-foreground"><tr><th className="pb-2">Provider</th><th className="pb-2">DOS</th><th className="pb-2">CPT</th><th className="pb-2 text-right">Billed</th><th className="pb-2 text-right">Schedule</th><th className="pb-2 text-right">Allowed</th><th className="pb-2">Status</th><th className="pb-2">Reason</th></tr></thead><tbody>{result.lines.map((line) => <tr key={line.id} className="border-b border-border/60 align-top"><td className="py-2 pr-2">{line.provider || "—"}</td><td className="py-2 pr-2">{line.dos || "—"}</td><td className="py-2 pr-2 font-mono">{line.cpt || "—"}</td><td className="py-2 pr-2 text-right">{money(line.billed)}</td><td className="py-2 pr-2 text-right">{line.scheduleCap === null ? "—" : money(line.scheduleCap)}</td><td className="py-2 pr-2 text-right font-medium">{money(line.allowed)}</td><td className="py-2 pr-2"><span className="rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase">{line.status}</span></td><td className="py-2 text-muted-foreground">{line.reason}</td></tr>)}</tbody></table></div>{result.flags.length > 0 && <div className="mt-4 space-y-2"><h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Flags and notices</h4>{result.flags.map((flag, index) => <div key={`${flag.title}-${index}`} className="flex gap-2 rounded border p-3"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" /><div><p className="text-xs font-semibold">{flag.title}</p><p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{flag.detail}</p></div></div>)}</div>}</section>
+  return <div className="min-w-0 space-y-5 text-foreground" aria-label="PIP bill review workflow">
+    <div className="rounded-lg border border-border bg-card p-4 text-card-foreground"><div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-lg font-semibold text-foreground">PIP Bill Review</h2><p className="mt-1 text-sm text-muted-foreground">Five-step bill review, editable before calculation and document output.</p></div><div className="rounded border bg-muted/30 px-3 py-2 text-xs text-muted-foreground"><span className="font-semibold text-foreground">Prepared by:</span> {effectiveHandler.name}{effectiveHandler.email ? ` · ${effectiveHandler.email}` : ""}</div></div></div>
+    <section className="rounded-lg border border-border bg-card p-4 text-card-foreground"><fieldset disabled={extracting} className="min-w-0"><div className="mb-3 flex items-center gap-2"><span className="flex h-6 w-6 items-center justify-center rounded-full bg-foreground text-xs font-bold text-background">1</span><h3 className="font-semibold">Claim setup</h3></div><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><div><Label htmlFor="pip-state">State</Label><Select value={state} onValueChange={(value) => setState(value as PipState)}><SelectTrigger id="pip-state"><SelectValue /></SelectTrigger><SelectContent>{(["PA", "MD", "FL", "MA"] as PipState[]).map((value) => <SelectItem key={value} value={value}>{PIP_STATE_CONFIG[value].name}</SelectItem>)}</SelectContent></Select></div><div><Label htmlFor="pip-claim">Claim number</Label><Input id="pip-claim" value={claimNumber} onChange={(event) => setClaimNumber(event.target.value)} placeholder="WH-2026-XXXX" /></div><div><Label htmlFor="pip-member">Member name</Label><Input id="pip-member" value={memberName} onChange={(event) => setMemberName(event.target.value)} placeholder="Last, First" /></div><div><Label htmlFor="pip-dol">Date of loss</Label><Input id="pip-dol" type="date" value={dateOfLoss} onChange={(event) => setDateOfLoss(event.target.value)} /></div><div><Label htmlFor="pip-limit">PIP limit</Label><Input id="pip-limit" inputMode="decimal" value={pipLimit} onChange={(event) => setPipLimit(event.target.value)} /></div><div><Label htmlFor="pip-used">PIP used to date</Label><Input id="pip-used" inputMode="decimal" value={pipUsed} onChange={(event) => setPipUsed(event.target.value)} /></div><div><Label htmlFor="pip-locality">Locality</Label><Select value={locality} onValueChange={setLocality}><SelectTrigger id="pip-locality"><SelectValue /></SelectTrigger><SelectContent>{config.localities.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent></Select></div>{state === "FL" && <div><Label htmlFor="pip-emc">EMC determination</Label><Select value={emcStatus} onValueChange={(value) => setEmcStatus(value as typeof emcStatus)}><SelectTrigger id="pip-emc"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="yes">Yes — full $10,000 PIP</SelectItem><SelectItem value="no">No — $2,500 limit</SelectItem><SelectItem value="unknown">Unknown / pending</SelectItem></SelectContent></Select></div>}{state === "MA" && <div><Label htmlFor="pip-cob">Health-insurance coordination</Label><Select value={cobStatus} onValueChange={(value) => setCobStatus(value as typeof cobStatus)}><SelectTrigger id="pip-cob"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">No health insurance — full PIP</SelectItem><SelectItem value="primary">Health insurance primary above $2,000</SelectItem></SelectContent></Select></div>}</div><p className="mt-3 border-l-2 border-muted-foreground/40 pl-3 text-xs leading-relaxed text-muted-foreground"><span className="font-semibold text-foreground">{config.name} · {config.statute}.</span> {config.notice}</p></fieldset></section>
+    <section className="rounded-lg border border-border bg-card p-4 text-card-foreground" aria-busy={extracting || accepting}>
+      <h3 className="mb-3 font-semibold">2. Upload bills</h3>
+      <input ref={fileInput} aria-label="PIP bill source files" className="hidden" type="file" accept=".pdf,.png,.jpg,.jpeg,.zip" multiple disabled={extracting || accepting} onChange={event => { if (event.target.files) void acceptFiles(event.target.files); event.target.value = ""; }} />
+      <button type="button" disabled={extracting || accepting} onClick={() => fileInput.current?.click()} onDrop={event => { event.preventDefault(); void acceptFiles(event.dataTransfer.files); }} onDragOver={event => event.preventDefault()} className="w-full rounded-lg border border-dashed border-border bg-muted px-4 py-5 text-center text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60">
+        <Upload className="mx-auto h-5 w-5" aria-hidden="true" /><span className="mt-2 block text-sm font-semibold text-foreground">{accepting ? "Reading archive…" : "Choose or drop PIP bills"}</span><span className="mt-1 block text-sm">PDF, PNG, JPG, ZIP · Up to six source files · 50 MB per file</span><span className="mt-2 block text-sm">PDF text extraction is limited to the first 12 pages; scan fallback to the first 8. Split long packets and verify all bill lines manually.</span>
+      </button>
+      {files.length > 0 && <ul className="mt-3 space-y-2">{files.map((file, index) => <li key={`${file.name}-${index}`} className="flex min-w-0 items-center gap-2 rounded border border-border bg-background px-3 py-2 text-sm text-foreground"><FileText className="h-4 w-4 shrink-0" aria-hidden="true" /><span className="min-w-0 flex-1 break-all">{file.name}</span><Button size="icon" variant="ghost" disabled={extracting || accepting} aria-label={`Remove ${file.name}`} onClick={() => { const next = files.filter((_, candidate) => candidate !== index); filesRef.current = next; setFiles(next); invalidateReview(); setExtractionMessage("Source removed. Extract the remaining packet or review manual lines."); }}><X className="h-4 w-4" aria-hidden="true" /></Button></li>)}</ul>}
+      <div className="mt-3 flex flex-wrap gap-2"><Button onClick={extractBills} disabled={!files.length || extracting || accepting} variant="outline">{extracting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Upload className="h-4 w-4" aria-hidden="true" />}{extracting ? "Extracting bills…" : extractionError ? "Retry extraction" : "Extract uploaded bills"}</Button><Button onClick={clearPacket} variant="ghost">Clear packet and results</Button></div>
+      {extractionMessage && <p role="status" aria-live="polite" className={`mt-3 rounded border px-3 py-2 text-sm leading-6 ${extractionError ? "border-destructive text-foreground" : "border-border bg-muted text-muted-foreground"}`}>{extractionMessage}</p>}
+      <p className="mt-2 text-sm leading-6 text-muted-foreground">Extraction is a convenience. Review every editable line below before using an output. Clear discards the queued packet, editable lines and previews; claim setup is retained.</p>
+    </section>
+    <section className="rounded-lg border border-border bg-card p-4 text-card-foreground">
+      <h3 className="mb-3 font-semibold">3. Review editable bill lines</h3>
+      <PipBillLineEditor lines={lines} disabled={extracting || accepting} onChange={updateLine} onRemove={removeLine} onAdd={addLine} />
+      <div className="mt-4"><Button onClick={runReview} disabled={extracting || accepting || !lines.some(line => line.cpt.trim() || line.billed > 0)}><CheckCircle className="h-4 w-4" aria-hidden="true" />Run PIP bill review</Button></div>
+      {!result && <p role="status" className="mt-3 text-sm leading-6 text-muted-foreground">{lines.some(line => line.cpt.trim() || line.billed > 0) ? "Run the review after any changes to refresh calculations and document availability." : "No bill lines reviewed yet. Extract a packet or enter a service code / billed amount."}</p>}
+    </section>
+    <PipMedicalAdvicePanel input={{ state, locality, pipLimit: asNumber(pipLimit), pipUsed: asNumber(pipUsed), dateOfLoss, emcStatus, cobStatus, lines }} disabled={extracting || accepting} />
+    {result && <><section className="rounded-lg border border-border bg-card p-4 text-card-foreground"><div className="mb-3 flex items-center gap-2"><span className="flex h-6 w-6 items-center justify-center rounded-full bg-foreground text-xs font-bold text-background">4</span><h3 className="font-semibold">Bill review results</h3></div><div className="grid grid-cols-2 gap-2 sm:grid-cols-4"><div className="rounded border p-3"><p className="text-[11px] text-muted-foreground">Total billed</p><p className="font-semibold">{money(result.totalBilled)}</p></div><div className="rounded border p-3"><p className="text-[11px] text-muted-foreground">Total allowed</p><p className="font-semibold">{money(result.totalAllowed)}</p></div><div className="rounded border p-3"><p className="text-[11px] text-muted-foreground">Reduced / denied</p><p className="font-semibold">{money(result.totalReduced)}</p></div><div className="rounded border p-3"><p className="text-[11px] text-muted-foreground">PIP remaining</p><p className="font-semibold">{money(result.pipRemaining)}</p></div></div><div className="mt-4 overflow-x-auto rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" tabIndex={0} role="region" aria-label="PIP calculation details; scroll horizontally on small screens"><table className="min-w-[850px] w-full text-sm"><caption className="pb-2 text-left text-sm text-muted-foreground">Provisional line-by-line calculation. Edit the source lines above and rerun to update. Clinical/range advice is provided separately by Claude; this is not a payment ledger.</caption><thead className="border-b text-left text-muted-foreground"><tr><th className="pb-2">Provider</th><th className="pb-2">DOS</th><th className="pb-2">CPT</th><th className="pb-2 text-right">Billed</th><th className="pb-2 text-right">Schedule</th><th className="pb-2 text-right">Allowed</th><th className="pb-2">Status</th><th className="pb-2">Reason</th></tr></thead><tbody>{result.lines.map((line) => <tr key={line.id} className="border-b border-border/60 align-top"><td className="py-2 pr-2">{line.provider || "—"}</td><td className="py-2 pr-2">{line.dos || "—"}</td><td className="py-2 pr-2 font-mono">{line.cpt || "—"}</td><td className="py-2 pr-2 text-right">{money(line.billed)}</td><td className="py-2 pr-2 text-right">{line.scheduleCap === null ? "—" : money(line.scheduleCap)}</td><td className="py-2 pr-2 text-right font-medium">{money(line.allowed)}</td><td className="py-2 pr-2"><span className="rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase">{line.status}</span></td><td className="py-2 text-muted-foreground">{line.reason}</td></tr>)}</tbody></table></div>{result.flags.length > 0 && <div className="mt-4 space-y-2"><h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Flags and notices</h4>{result.flags.map((flag, index) => <div key={`${flag.title}-${index}`} className="flex gap-2 rounded border p-3"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" /><div><p className="text-xs font-semibold">{flag.title}</p><p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{flag.detail}</p></div></div>)}</div>}</section>
     <section className="rounded-lg border border-border bg-card p-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2"><span className="flex h-6 w-6 items-center justify-center rounded-full bg-foreground text-xs font-bold text-background">5</span><h3 className="font-semibold">Standardized PIP outputs</h3></div>
         <Button variant="outline" onClick={generateAll}><Download className="h-4 w-4" />Generate all</Button>
       </div>
-      <p className="mb-4 text-xs text-muted-foreground">Neutral black/gray documents use the approved Whip logo. Every output identifies the active handler, including handler-view context.</p>
+      <p className="mb-4 text-sm leading-6 text-muted-foreground">No payment or letter is sent by this workspace. Confirm claim facts, source evidence and prior payments before using these drafts. Neutral black/gray documents use the approved Whip logo. Every output identifies the active handler, including handler-view context.</p>
+      {outputError && <p role="alert" className="mb-3 rounded border border-destructive p-3 text-sm">PDF creation failed: {outputError} Retry Preview or Download.</p>}
       <div className="grid gap-4 xl:grid-cols-2">
         {([
           ["payment", `Payment letter (${result.providerSummaries.length} provider${result.providerSummaries.length === 1 ? "" : "s"})`],
@@ -335,7 +433,8 @@ Remaining available PIP: ${money(result.pipRemaining)}`,
               <Button size="sm" variant="outline" disabled={exhaustionUnavailable} onClick={() => build(kind)}><Eye className="h-3.5 w-3.5" />Preview</Button>
               <Button size="sm" variant="outline" disabled={exhaustionUnavailable} onClick={() => build(kind, true)}><Download className="h-3.5 w-3.5" />Download</Button>
             </div></div>
-            <PdfOutput value={previews[kind]} emptyText={kind === "exhaustion" && exhaustionUnavailable ? "Set PIP used to date so the remaining PIP balance reaches $0.00, then rerun the review to create this notice." : "Build a preview to review this PDF in the workspace."} />
+            {kind === "payment" && result.providerSummaries.length > 1 && <div className="mb-3"><Label htmlFor="pip-payment-provider">Provider to preview</Label><select id="pip-payment-provider" className="h-10 w-full rounded border border-input bg-background px-2 text-sm text-foreground focus-visible:ring-2 focus-visible:ring-ring" value={result.providerSummaries.some(summary => summary.provider === paymentProvider) ? paymentProvider : result.providerSummaries[0]?.provider} onChange={event => { setPaymentProvider(event.target.value); const old = previews.payment?.url; if (old) { URL.revokeObjectURL(old); previewUrls.current.delete(old); } setPreviews(current => ({ ...current, payment: undefined })); }}>{result.providerSummaries.map(summary => <option key={summary.provider} value={summary.provider}>{summary.provider}</option>)}</select><p className="mt-1 text-sm text-muted-foreground">Preview the selected provider. Download creates one letter per provider.</p></div>}
+            <PdfOutput value={previews[kind]} emptyText={kind === "exhaustion" && exhaustionUnavailable ? "Unavailable: the reviewed PIP balance is above $0.00. Confirm actual prior payments and coverage, then rerun the review. Do not alter payment facts just to enable a notice." : "Build a preview to review this PDF in the workspace."} />
           </div>;
         })}
       </div>

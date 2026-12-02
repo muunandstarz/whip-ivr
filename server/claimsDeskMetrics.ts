@@ -8,6 +8,12 @@ import {
 } from "../drizzle/schema";
 import { getDb } from "./db";
 import {
+  deriveClaimsDeskPerformance,
+  claimsDeskReceivedTimeWindow,
+  claimsDeskWaitBucket,
+  verifiedClaimsDeskWait,
+} from "./claimsDeskPerformance";
+import {
   CLAIMS_DESK_TIME_ZONE,
   type ClaimsDeskCard,
   type ClaimsDeskCardKey,
@@ -159,19 +165,37 @@ export function claimsDeskPeriod(
   input: ClaimsDeskSnapshotInput,
   now: Date
 ): ClaimsDeskPeriod {
+  if (!Number.isFinite(now.getTime()))
+    throw new RangeError("Invalid period clock");
+  if (
+    input.year !== undefined &&
+    (!Number.isInteger(input.year) || input.year < 1900 || input.year > 9998)
+  )
+    throw new RangeError("Invalid reporting year");
+  if (
+    input.month &&
+    (!/^\d{4}-(0[1-9]|1[0-2])$/.test(input.month) ||
+      (input.year !== undefined &&
+        Number(input.month.slice(0, 4)) !== input.year))
+  )
+    throw new RangeError("Invalid or conflicting reporting month");
   const key = input.period ?? "month";
   let start: Date | null;
   let end = new Date(now);
+  let scheduledEnd = new Date(now);
   let previousStart: Date | null = null;
   let previousEnd: Date | null = null;
   let reason: string | null = null;
+  let comparisonCurrentEnd: Date | undefined;
   let label: string = key;
   if (key === "all") {
     start = null;
     label = "All time";
     reason = "All-time comparison is unavailable";
   } else if (key === "month") {
-    const month = input.month ?? easternDay(now).slice(0, 7);
+    const month =
+      input.month ??
+      `${input.year ?? easternParts(now).year}-${String(easternParts(now).month).padStart(2, "0")}`;
     start = monthStart(month);
     const next = monthStart(shiftedMonth(month, 1));
     end = new Date(Math.min(now.getTime(), next.getTime()));
@@ -193,6 +217,9 @@ export function claimsDeskPeriod(
       label,
       start,
       end,
+      scheduledEnd: next,
+      partial: end < next,
+      temporalStatus: end <= start ? "future" : "elapsed",
       comparison: {
         available: !reason,
         reason,
@@ -205,27 +232,105 @@ export function claimsDeskPeriod(
   } else if (key === "today") {
     start = easternDate(easternDay(now));
     previousStart = easternDate(shiftDay(easternDay(now), -7));
-    previousEnd = new Date(
-      previousStart.getTime() + (now.getTime() - start.getTime())
+    const duration = Math.min(
+      now.getTime() - start.getTime(),
+      easternDate(shiftDay(easternDay(now), -6)).getTime() -
+        previousStart.getTime()
     );
+    previousEnd = new Date(previousStart.getTime() + duration);
+    comparisonCurrentEnd = new Date(start.getTime() + duration);
     label = "Today";
-  } else {
+    scheduledEnd = easternDate(shiftDay(easternDay(now), 1));
+  } else if (key === "week") {
+    const monday = weekOf(now);
+    start = easternDate(monday);
+    scheduledEnd = easternDate(shiftDay(monday, 7));
+    previousStart = easternDate(shiftDay(monday, -7));
+    const duration = Math.min(
+      now.getTime() - start.getTime(),
+      start.getTime() - previousStart.getTime()
+    );
+    previousEnd = new Date(previousStart.getTime() + duration);
+    label = "This week (Monday to date)";
+    return {
+      key,
+      label,
+      start,
+      end,
+      scheduledEnd,
+      partial: end < scheduledEnd,
+      temporalStatus: end <= start ? "future" : "elapsed",
+      comparison: {
+        available: duration > 0,
+        reason: duration > 0 ? null : "No elapsed period yet",
+        currentStart: start,
+        currentEnd: new Date(start.getTime() + duration),
+        previousStart,
+        previousEnd,
+      },
+    };
+  } else if (["q1", "q2", "q3", "q4", "h1", "h2", "ytd"].includes(key)) {
+    const year = input.year ?? easternParts(now).year;
+    const firstMonth = key.startsWith("q")
+      ? (Number(key.slice(1)) - 1) * 3 + 1
+      : key === "h2"
+        ? 7
+        : 1;
+    const months = key.startsWith("q") ? 3 : key === "ytd" ? 12 : 6;
+    const month = `${year}-${String(firstMonth).padStart(2, "0")}`;
+    start = monthStart(month);
+    scheduledEnd = monthStart(shiftedMonth(month, months));
+    end = new Date(Math.min(now.getTime(), scheduledEnd.getTime()));
+    // Quarter compares with preceding quarter, H2 with H1, H1 with prior H2;
+    // YTD compares against prior-year equal real elapsed time (leap-year safe).
+    previousStart = monthStart(shiftedMonth(month, -months));
+    const duration = Math.max(
+      0,
+      Math.min(
+        end.getTime() - start.getTime(),
+        start.getTime() - previousStart.getTime()
+      )
+    );
+    previousEnd = new Date(previousStart.getTime() + duration);
+    label = `${year} ${key.toUpperCase()}${end > start && end < scheduledEnd ? " to date" : ""}`;
+    reason = end <= start ? "No elapsed period yet" : null;
+    return {
+      key,
+      label,
+      start,
+      end,
+      scheduledEnd,
+      partial: end < scheduledEnd,
+      temporalStatus: end <= start ? "future" : "elapsed",
+      comparison: {
+        available: !reason,
+        reason,
+        currentStart: start,
+        currentEnd: new Date(start.getTime() + duration),
+        previousStart,
+        previousEnd,
+      },
+    };
+  } else if (key === "7d" || key === "30d") {
     const days = key === "7d" ? 7 : 30;
     start = new Date(now.getTime() - days * DAY);
     previousEnd = new Date(start);
     previousStart = new Date(start.getTime() - days * DAY);
     label = `Last ${days} days`;
-  }
+  } else throw new RangeError("Invalid reporting period");
   return {
     key,
     label,
     start,
     end,
+    scheduledEnd,
+    partial: end < scheduledEnd,
+    temporalStatus: start && end <= start ? "future" : "elapsed",
     comparison: {
       available: !reason,
       reason,
       currentStart: start,
-      currentEnd: end,
+      currentEnd: comparisonCurrentEnd ?? end,
       previousStart,
       previousEnd,
     },
@@ -257,6 +362,9 @@ export type MetricCall = {
   callSummary: string | null;
   callSource: string | null;
   durationSeconds?: number | null;
+  waitTimeSeconds?: number | null;
+  /** Only explicitly verified upstream wait semantics; persisted column alone is not provenance. */
+  waitTimeProvenance?: "verified_source_wait" | null;
 };
 export type MetricIntake = {
   id: number;
@@ -478,6 +586,7 @@ export async function collectClaimsDeskEvidence(
           >`LEFT(${callHistory.callSummary}, 800)`,
           callSource: callHistory.callSource,
           durationSeconds: callHistory.durationSeconds,
+          waitTimeSeconds: callHistory.waitTimeSeconds,
         })
         .from(callHistory)
         .where(callScope);
@@ -661,6 +770,10 @@ export function normalizeClaimsDeskEvidence(
       callerOrg: i?.callerOrg ?? c?.callerOrg ?? null,
       category: i?.callerType ?? c?.callerType ?? "unknown",
       summary: (i?.message ?? c?.callSummary ?? null)?.slice(0, 800) ?? null,
+      receivedTimeWindow: claimsDeskReceivedTimeWindow(received),
+      waitTimeSeconds: verifiedClaimsDeskWait(c),
+      waitTimeEvidence:
+        verifiedClaimsDeskWait(c) !== null ? "verified_source_wait" : "unknown",
       handlerId: identity?.id ?? null,
       handlerName:
         identity?.name ??
@@ -802,7 +915,6 @@ function publicRecord(
     callbackRequired,
     hasCall,
     hasIntake,
-    callStatus,
     ...row
   } = r;
   if (CALL_SELECTIONS.has(selection)) {
@@ -1044,15 +1156,25 @@ export function deriveClaimsDeskSnapshot(
   }
   const selected = select(selection, start, end)
     .filter(r => !input.assignment || r.assignment === input.assignment)
-    .filter(r => input.hour === undefined || easternParts(r.receivedAt).hour === input.hour)
-    .filter(r => input.dayOfWeek === undefined || weekday(easternDay(r.receivedAt)) + 1 === input.dayOfWeek)
+    .filter(
+      r =>
+        input.hour === undefined ||
+        easternParts(r.receivedAt).hour === input.hour
+    )
+    .filter(
+      r =>
+        input.dayOfWeek === undefined ||
+        weekday(easternDay(r.receivedAt)) + 1 === input.dayOfWeek
+    )
     .filter(r => !input.callStatus || r.callStatus === input.callStatus)
+    .filter(
+      r =>
+        !input.waitBucket ||
+        claimsDeskWaitBucket(r.waitTimeSeconds) === input.waitBucket
+    )
     .filter(r => {
       if (!input.timeWindow) return true;
-      const hour = easternParts(r.receivedAt).hour;
-      const weekend = [0, 6].includes(weekday(easternDay(r.receivedAt)));
-      const window = weekend ? "weekend" : hour < 9 ? "before_hours" : hour >= 18 ? "after_hours" : "business_hours";
-      return window === input.timeWindow;
+      return claimsDeskReceivedTimeWindow(r.receivedAt) === input.timeWindow;
     })
     .sort((a, b) =>
       selection === "overdue" ||
@@ -1077,17 +1199,59 @@ export function deriveClaimsDeskSnapshot(
   const missedRows = select("inbound_missed");
   const missedBreakdown: NonNullable<ClaimsDeskSnapshot["missedBreakdown"]> = {
     total: missedRows.length,
-    businessHours: missedRows.filter(r => isEasternBusinessTime(r.receivedAt)).length,
-    byHour: Array.from({ length: 24 }, (_, hour) => ({ hour, missed: missedRows.filter(r => easternParts(r.receivedAt).hour === hour).length })),
-    byDayOfWeek: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map((label, index) => ({ dayOfWeek: index + 1, label, missed: missedRows.filter(r => weekday(easternDay(r.receivedAt)) === index).length })),
-    byTimeWindow: ([
-      ["business_hours", "Business hours"], ["before_hours", "Before 9am"], ["after_hours", "After 6pm"], ["weekend", "Weekend"],
-    ] as const).map(([timeWindow, label]) => ({ timeWindow, label, missed: missedRows.filter(r => {
-      const hour = easternParts(r.receivedAt).hour;
-      const weekend = [0, 6].includes(weekday(easternDay(r.receivedAt)));
-      return (weekend ? "weekend" : hour < 9 ? "before_hours" : hour >= 18 ? "after_hours" : "business_hours") === timeWindow;
-    }).length })),
-    byStatus: Array.from(new Set(missedRows.map(r => r.callStatus ?? "unknown"))).map(status => ({ status, missed: missedRows.filter(r => (r.callStatus ?? "unknown") === status).length })),
+    businessHours: missedRows.filter(r => isEasternBusinessTime(r.receivedAt))
+      .length,
+    byHour: Array.from({ length: 24 }, (_, hour) => ({
+      hour,
+      missed: missedRows.filter(r => easternParts(r.receivedAt).hour === hour)
+        .length,
+    })),
+    byDayOfWeek: [
+      "Sunday",
+      "Monday",
+      "Tuesday",
+      "Wednesday",
+      "Thursday",
+      "Friday",
+      "Saturday",
+    ].map((label, index) => ({
+      dayOfWeek: index + 1,
+      label,
+      missed: missedRows.filter(
+        r => weekday(easternDay(r.receivedAt)) === index
+      ).length,
+    })),
+    byTimeWindow: (
+      [
+        ["business_hours", "Business hours"],
+        ["before_hours", "Before 9am"],
+        ["after_hours", "After 6pm"],
+        ["weekend", "Weekend"],
+      ] as const
+    ).map(([timeWindow, label]) => ({
+      timeWindow,
+      label,
+      missed: missedRows.filter(r => {
+        const hour = easternParts(r.receivedAt).hour;
+        const weekend = [0, 6].includes(weekday(easternDay(r.receivedAt)));
+        return (
+          (weekend
+            ? "weekend"
+            : hour < 9
+              ? "before_hours"
+              : hour >= 18
+                ? "after_hours"
+                : "business_hours") === timeWindow
+        );
+      }).length,
+    })),
+    byStatus: Array.from(
+      new Set(missedRows.map(r => r.callStatus ?? "unknown"))
+    ).map(status => ({
+      status,
+      missed: missedRows.filter(r => (r.callStatus ?? "unknown") === status)
+        .length,
+    })),
   };
   const handlerMetrics = groups
     .filter(h => scope.kind === "all" || h.id === scope.handlerId)
@@ -1102,7 +1266,8 @@ export function deriveClaimsDeskSnapshot(
         handlerId: h.id,
         name: h.name,
         sourceHandlerIds: h.sourceHandlerIds,
-        inboundUnanswered: missedRows.filter(r => r.callHandlerId === h.id).length,
+        inboundUnanswered: missedRows.filter(r => r.callHandlerId === h.id)
+          .length,
         inboundAnswered: records.filter(
           r =>
             claimsDeskSelectionMatches(r, "answered") &&
@@ -1172,6 +1337,16 @@ export function deriveClaimsDeskSnapshot(
       code: "business_calendar",
       message:
         "SLA uses Monday–Friday 09:00–18:00 America/New_York with DST. Holidays are not excluded without an approved holiday calendar.",
+    },
+    {
+      code: "historical_availability_unavailable",
+      message:
+        "Historical user availability and reason-coded away intervals are not retained in this snapshot. Call gaps do not prove lunch, extended away time, or which agents were offered a call.",
+    },
+    {
+      code: "wait_time_provenance",
+      message:
+        "Only finite positive wait times with verified upstream wait provenance are included. Stored default zero, missing or unverified waits are unknown. Total call duration is not wait time; abandoned is a recorded outcome, not a proven cause.",
     },
   ];
   if (
@@ -1244,6 +1419,17 @@ export function deriveClaimsDeskSnapshot(
     },
     handlerMetrics,
     limitations,
+    performance: deriveClaimsDeskPerformance(
+      records.filter(
+        r =>
+          claimsDeskSelectionMatches(r, "inbound") &&
+          scopeMatches(r, "inbound", scope)
+      ),
+      input,
+      now,
+      scope,
+      period
+    ),
   };
 }
 

@@ -74,6 +74,7 @@ describe("Claims Desk sidebar navigation", () => {
         "Intake Records",
         "Call Performance",
         "Document Generator",
+        "Pro Rata Calculator",
         "Reference Hub",
         "Training",
       ]);
@@ -89,6 +90,7 @@ describe("Claims Desk sidebar navigation", () => {
         "/intake?return=1",
         "/call-tracking",
         "/doc-generator",
+        "/pro-rata",
         "/reference-hub",
         "/training",
       ]);
@@ -113,7 +115,6 @@ describe("Claims Desk sidebar navigation", () => {
       "/tickets",
       "/claims-qa",
       "/loss-intake",
-      "/pro-rata",
       "/medical-bill-review",
       "/kb/liability-guide",
       "/kb/denied-escalation",
@@ -233,11 +234,21 @@ describe("resource permissions and interim count contract", () => {
       isImpersonating: false,
     });
     expect(allowed.map(item => item.href)).toEqual([
+      "/pro-rata",
+      "/doc-generator?tab=lou-calculator",
+      "https://dvcalc-unkzbfqd.manus.space/agent-login",
+      "/doc-generator?tab=subro-demand",
+      "/doc-generator?tab=tl-settlement",
       "/kb/markets",
       "/kb/reference-hub",
       "/kb/glossary",
       "/kb/vehicle-anatomy",
       "/kb/resources",
+      "/kb/liability-guide",
+      "/kb/denied-escalation",
+      "/kb/total-recon",
+      "/loss-intake",
+      "/medical-bill-review",
       "/rental-handoff",
       "/claims-workspace",
     ]);
@@ -245,7 +256,7 @@ describe("resource permissions and interim count contract", () => {
       expect(allowed.map(item => item.href)).not.toContain(path);
     expect(
       allowed.some(item =>
-        /mailroom|mail-bot|pro-rata|medical-bill-review|liability-guide|denied-escalation|total-recon|claims-qa|tickets|loss-intake/.test(
+        /mailroom|mail-bot|claims-qa|tickets/.test(
           item.href
         )
       )

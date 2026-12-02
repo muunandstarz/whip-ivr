@@ -12,7 +12,8 @@ export type ClaimsDeskNavItem = {
     | "performance"
     | "document"
     | "reference"
-    | "training";
+    | "training"
+    | "calculator";
 };
 
 export function claimsDeskGroups(admin: boolean, isImpersonating: boolean) {
@@ -45,6 +46,7 @@ export function claimsDeskGroups(admin: boolean, isImpersonating: boolean) {
           label: "Document Generator",
           icon: "document",
         },
+        { href: "/pro-rata", label: "Pro Rata Calculator", icon: "calculator" },
         { href: REFERENCE_HUB_PATH, label: "Reference Hub", icon: "reference" },
       ],
     },
@@ -112,15 +114,53 @@ export type ReferenceResource = {
     | "links"
     | "workspace"
     | "performance"
-    | "settings";
-  group: "Knowledge & policies" | "Workspaces" | "Administration";
+    | "settings"
+    | "calculator";
+  group: "Featured calculators" | "Knowledge & policies" | "Workspaces" | "Administration";
   adminOnly?: boolean;
+  external?: boolean;
 };
 
-// Five rebuilding tools, Tickets, Claims QA and Loss Intake deliberately have no
-// discoverable entries. Their original code, routes and stored data are retained.
+// All calculators are featured in the Hub; Pro Rata also keeps its sidebar link.
+// Unselected Tickets and Claims QA remain hidden with their code/data retained.
 // Mailroom and Mail Bot stay indefinitely paused, even if old feature flags exist.
 const REFERENCE_RESOURCES: readonly ReferenceResource[] = [
+  {
+    href: "/pro-rata",
+    label: "Pro Rata Calculator",
+    description: "Allocate available limits across claimants and prepare the associated letters.",
+    icon: "calculator",
+    group: "Featured calculators",
+  },
+  {
+    href: "/doc-generator?tab=lou-calculator",
+    label: "Loss of Use Calculator",
+    description: "Calculate documented loss of use and create the Insurance Direct LOU/DV demand with supporting schedules.",
+    icon: "calculator",
+    group: "Featured calculators",
+  },
+  {
+    href: "https://dvcalc-unkzbfqd.manus.space/agent-login",
+    label: "Diminished Value Calculator",
+    description: "Open the dedicated DV appraisal system in a new tab, then attach the completed report to Insurance Direct.",
+    icon: "calculator",
+    group: "Featured calculators",
+    external: true,
+  },
+  {
+    href: "/doc-generator?tab=subro-demand",
+    label: "Subrogation LOU & Demand Calculations",
+    description: "Use the embedded LOU calculator and itemized settlement amounts in the subrogation demand packet.",
+    icon: "calculator",
+    group: "Featured calculators",
+  },
+  {
+    href: "/doc-generator?tab=tl-settlement",
+    label: "Total Loss Settlement Calculations",
+    description: "Review valuation, taxes, fees and deductions in the existing claimant settlement and release workspace.",
+    icon: "calculator",
+    group: "Featured calculators",
+  },
   {
     href: "/kb/markets",
     label: "Market and Policy Directory",
@@ -157,6 +197,41 @@ const REFERENCE_RESOURCES: readonly ReferenceResource[] = [
       "Existing claim systems, team channels and reference documents.",
     icon: "links",
     group: "Knowledge & policies",
+  },
+  {
+    href: "/kb/liability-guide",
+    label: "Liability Guide",
+    description: "Organize loss facts, review liability analysis and document the decision.",
+    icon: "book",
+    group: "Knowledge & policies",
+  },
+  {
+    href: "/kb/denied-escalation",
+    label: "Denied Claim Escalation",
+    description: "Find escalation guidance, contacts and the next steps for a denied claim.",
+    icon: "links",
+    group: "Knowledge & policies",
+  },
+  {
+    href: "/kb/total-recon",
+    label: "Total Recon Repairs",
+    description: "Find repair shops, compare locations and prepare the claimant repair follow-up email.",
+    icon: "car",
+    group: "Knowledge & policies",
+  },
+  {
+    href: "/loss-intake",
+    label: "Loss Intake",
+    description: "Open the Intake and Processors queues, contact priorities and SLA tracking.",
+    icon: "workspace",
+    group: "Workspaces",
+  },
+  {
+    href: "/medical-bill-review",
+    label: "Medical / PIP Bill Review",
+    description: "Review medical bills and prepare supported PIP payment or exhaustion letters.",
+    icon: "document",
+    group: "Workspaces",
   },
   {
     href: "/rental-handoff",

@@ -17,6 +17,8 @@ vi.mock("@/lib/trpc", () => ({ trpc: {} }));
 
 import ReferenceHub, {
   STATE_DATA,
+  ORIGINAL_STATE_DATA,
+  ORIGINAL_TL_DATA,
   TL_DATA,
   WHIP_STATES,
   UNAUTH_EXTEND,
@@ -107,13 +109,21 @@ afterEach(async () => {
 
 describe("Coverage Reference: preserved facts and actual read-only interactions", () => {
   it("preserves every original coverage, fee, state-rule, process and static routing fact", () => {
-    expect(STATE_DATA).toEqual(baseline.states);
-    expect(TL_DATA).toEqual(baseline.totalLoss);
+    expect(ORIGINAL_STATE_DATA).toEqual(baseline.states);
+    expect(STATE_DATA.CA).toMatchObject({ bi: "30/60", pd: "15" });
+    expect(STATE_DATA.HI).toMatchObject({ bi: "40/80", pd: "20" });
+    expect(STATE_DATA.NJ.bi).toBe("35/70");
+    expect(STATE_DATA.VT.bi).toBeNull();
+    expect(ORIGINAL_TL_DATA).toEqual(baseline.totalLoss);
+    expect(TL_DATA.WI.titleAmt).toBe("$214.50");
+    expect(TL_DATA.NV.titleAmt).toBeNull();
+    expect(TL_DATA.MD.reg).toBeNull();
     expect(WHIP_STATES).toEqual(baseline.operating);
     expect(UNAUTH_EXTEND).toEqual(baseline.extend);
     expect(UNAUTH_DENY).toEqual(baseline.deny);
     expect(DENIAL_NOTICE).toEqual(baseline.denial);
-    expect(TOTAL_LOSS_NOTICE).toEqual(baseline.totalLossNotice);
+    expect(TOTAL_LOSS_NOTICE).not.toEqual(baseline.totalLossNotice);
+    expect(TOTAL_LOSS_NOTICE).toContain("not automatically reimbursable");
     expect(MAIL_NOTICE).toEqual(baseline.mailNotice);
     expect(UNAUTH_STEPS).toEqual(baseline.steps);
     expect(MAIL_CARDS).toEqual(baseline.mailCards);
@@ -129,19 +139,27 @@ describe("Coverage Reference: preserved facts and actual read-only interactions"
     expect(stateCodes("data-coverage-state")).toHaveLength(51);
     expect(stateCodes("data-coverage-state", "tr")).toHaveLength(51);
     expect(status()).toBe("Showing 51 of 51 state entries");
-    for (const [code, fact] of Object.entries(baseline.states)) {
+    for (const [code, fact] of Object.entries(STATE_DATA)) {
       const card = node(`article[data-coverage-state="${code}"]`);
       const row = node(`tr[data-coverage-state="${code}"]`);
       for (const entry of [card, row]) {
         expect(entry.textContent).toContain(fact.name);
-        expect(entry.textContent).toContain(fact.bi);
-        expect(entry.textContent).toContain(`$${fact.pd}k`);
-        expect(entry.textContent).toContain(fact.umNotes);
+        if (fact.bi) expect(entry.textContent).toContain(fact.bi);
+        if (fact.pd) expect(entry.textContent).toContain(fact.pd);
+        if (fact.umNotes) expect(entry.textContent).toContain(fact.umNotes);
         if (fact.notes) expect(entry.textContent).toContain(fact.notes);
       }
     }
     expect(node('article[data-coverage-state="MI"]').textContent).toContain(
-      "Unlim (unlimited)"
+      "Needs verification"
+    );
+    expect(
+      node('article[data-coverage-state="VT"]').querySelector(
+        '[data-reference-status="needs-verification"]'
+      )
+    ).not.toBeNull();
+    expect(node("[data-source-quality]").textContent).toContain(
+      "51 partial jurisdictions"
     );
     expect(container.textContent).not.toContain("$Unlimk");
   });
@@ -186,7 +204,9 @@ describe("Coverage Reference: preserved facts and actual read-only interactions"
         node(`article[data-coverage-state="${code}"]`).textContent
       ).toContain("Whip operating state");
     await fill("#reference-coverage-filter", "no-um");
-    expect(stateCodes("data-coverage-state").sort()).toEqual(["FL", "GA"]);
+    expect(stateCodes("data-coverage-state").sort()).toEqual(
+      WHIP_STATES.filter(code => STATE_DATA[code].um === false).sort()
+    );
   });
 
   it("resets query, state, operating-state and section filters from an actionable empty state and restores search focus", async () => {
@@ -221,7 +241,7 @@ describe("Coverage Reference: preserved facts and actual read-only interactions"
     expect(node<HTMLSelectElement>("#reference-state").value).toBe("VA");
     await fill("#reference-search", "2025");
     expect(node('article[data-coverage-state="VA"]').textContent).toContain(
-      "Limits updated Jan 1 2025 — 50/100/25. Unauth: deny"
+      "Internal baseline (unverified)"
     );
     await click(button("Clear search"));
     expect(document.activeElement).toBe(node("#reference-search"));
@@ -257,21 +277,21 @@ describe("Coverage Reference: preserved facts and actual read-only interactions"
     await tab("tl");
     expect(stateCodes("data-fee-state")).toEqual(["MD"]);
     expect(container.textContent).toContain(TOTAL_LOSS_NOTICE);
-    expect(node('article[data-fee-state="MD"]').textContent).toContain("$100");
+    expect(node('article[data-fee-state="MD"]').textContent).toContain("$200");
     expect(node('article[data-fee-state="MD"]').textContent).toContain(
-      "HOME STATE — title + reg both reimbursable"
+      "Needs verification"
     );
     await click(button("Reset filters"));
     expect(stateCodes("data-fee-state")).toHaveLength(51);
-    for (const [code, fact] of Object.entries(baseline.totalLoss)) {
+    for (const [code, fact] of Object.entries(TL_DATA)) {
       for (const element of [
         node(`article[data-fee-state="${code}"]`),
         node(`tr[data-fee-state="${code}"]`),
       ]) {
         expect(element.textContent).toContain(fact.name);
-        expect(element.textContent).toContain(fact.taxRate);
-        expect(element.textContent).toContain(fact.titleAmt);
-        if (fact.reg) expect(element.textContent).toContain(fact.regAmt);
+        if (fact.taxRate) expect(element.textContent).toContain(fact.taxRate);
+        if (fact.titleAmt) expect(element.textContent).toContain(fact.titleAmt);
+        if (fact.regAmt) expect(element.textContent).toContain(fact.regAmt);
         if (fact.notes) expect(element.textContent).toContain(fact.notes);
       }
     }
@@ -280,16 +300,22 @@ describe("Coverage Reference: preserved facts and actual read-only interactions"
   it("filters total-loss tax and registration facts and searches rate values and notes", async () => {
     await tab("tl");
     await fill("#reference-fee-filter", "no-tax");
-    expect(stateCodes("data-fee-state").sort()).toEqual([
-      "AK",
-      "MT",
-      "NH",
-      "OR",
-    ]);
+    expect(stateCodes("data-fee-state").sort()).toEqual(
+      Object.entries(TL_DATA)
+        .filter(([, fact]) => fact.tax === false)
+        .map(([code]) => code)
+        .sort()
+    );
     await fill("#reference-fee-filter", "registration");
-    expect(stateCodes("data-fee-state").sort()).toEqual(["CA", "MD"]);
+    expect(stateCodes("data-fee-state").sort()).toEqual(
+      Object.entries(TL_DATA)
+        .filter(([, fact]) => fact.reg === true)
+        .map(([code]) => code)
+        .sort()
+    );
     await fill("#reference-search", "prorated");
-    expect(stateCodes("data-fee-state").sort()).toEqual(["CA", "MD"]);
+    expect(stateCodes("data-fee-state")).toContain("CA");
+    expect(stateCodes("data-fee-state")).not.toContain("MD");
     await click(button("Reset filters"));
     await fill("#reference-search", "6.25%");
     expect(stateCodes("data-fee-state").sort()).toEqual(["IL", "MA", "TX"]);
@@ -331,7 +357,7 @@ describe("Coverage Reference: preserved facts and actual read-only interactions"
     expect(node<HTMLSelectElement>("#reference-state").value).toBe("GA");
     expect(document.activeElement).toBe(node("#reference-tab-matrix"));
     expect(node('article[data-coverage-state="GA"]').textContent).toContain(
-      "MD floor applies to BI only. PIP/UM not mandated. Unauth: deny"
+      "Internal baseline (unverified)"
     );
   });
 
@@ -365,6 +391,35 @@ describe("Coverage Reference: preserved facts and actual read-only interactions"
         /send|enable|start mail/i.test(element.textContent ?? "")
       )
     ).toBe(false);
+  });
+
+  it("expands primary source links, effective dates and unknowns for coverage and fee cards", async () => {
+    await fill("#reference-state", "CA");
+    let details = node<HTMLDetailsElement>(
+      'article[data-coverage-state="CA"] details'
+    );
+    await act(async () => {
+      details.open = true;
+      details.dispatchEvent(new Event("toggle"));
+    });
+    expect(details.textContent).toContain("coverage.bi");
+    expect(details.textContent).toContain("2025-01-01");
+    expect(
+      details.querySelector('a[href*="leginfo.legislature.ca.gov"]')
+    ).not.toBeNull();
+    expect(details.textContent).toContain("Known limits / unresolved facts");
+    await tab("tl");
+    details = node<HTMLDetailsElement>('article[data-fee-state="CA"] details');
+    await act(async () => {
+      details.open = true;
+      details.dispatchEvent(new Event("toggle"));
+    });
+    expect(details.textContent).toContain("fees.titleAmt");
+    expect(details.textContent).not.toContain("coverage.bi");
+    expect(details.textContent).toContain("accessed 2026-12-02");
+    expect(
+      details.querySelector('a[rel="noopener noreferrer"]')
+    ).not.toBeNull();
   });
 
   it("includes visible-focus tokens, labelled native controls, mobile card breakpoints, semantic surfaces and readable table semantics", () => {

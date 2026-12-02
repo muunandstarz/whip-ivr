@@ -1,0 +1,1878 @@
+{
+  "checkpoint": "25e8f5ddd74ff07d630a77e40275a2f47c77c111",
+  "synthetic": true,
+  "cases": [
+    {
+      "id": "discussion-0-0",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "",
+        "vehicle": "",
+        "messageContext": "discussion",
+        "locationDetails": "",
+        "rentalNeeded": false,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up\n\nHello [Claimant Name],\n\nThank you for speaking with us about repair options for your vehicle. As discussed, Total Recon is a Maryland repair option we can help coordinate if you choose to use them.\n\nIf you would like to use Total Recon, please reply or call us so we can confirm the location that works best for you.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nIf you need a rental while your vehicle is being repaired, please let us know. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "discussion-0-1",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "",
+        "vehicle": "",
+        "messageContext": "discussion",
+        "locationDetails": "  Synthetic location notes\nAppointment: verify with claim file  ",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up\n\nHello [Claimant Name],\n\nThank you for speaking with us about repair options for your vehicle. As discussed, Total Recon is a Maryland repair option we can help coordinate if you choose to use them.\n\nTotal Recon location details:\n\nSynthetic location notes\nAppointment: verify with claim file\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nYou told us that you need a rental while your vehicle is being repaired. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "discussion-0-2",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "",
+        "vehicle": "",
+        "messageContext": "discussion",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": true
+      },
+      "nearestShop": {
+        "name": "Total Recon — Laurel",
+        "address": "3521 Whiskey Bottom Rd, Laurel, MD 20724",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 2.3
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up\n\nHello [Claimant Name],\n\nThank you for speaking with us about repair options for your vehicle. As discussed, Total Recon is a Maryland repair option we can help coordinate if you choose to use them.\n\nSuggested Total Recon location:\n\nTotal Recon — Laurel\n3521 Whiskey Bottom Rd, Laurel, MD 20724\nPhone: (301) 762-2195\nApproximately 2.3 miles from the address provided.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nYou told us that you need a rental while your vehicle is being repaired. We confirmed comprehensive and collision coverage on the dec page and will coordinate available rental options with the repair schedule.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "discussion-0-3",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "",
+        "vehicle": "",
+        "messageContext": "discussion",
+        "locationDetails": "",
+        "rentalNeeded": false,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": {
+        "name": "Total Recon — Rockville",
+        "address": "627 Southlawn Lane, Rockville, MD 20850",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 4.7
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up\n\nHello [Claimant Name],\n\nThank you for speaking with us about repair options for your vehicle. As discussed, Total Recon is a Maryland repair option we can help coordinate if you choose to use them.\n\nSuggested Total Recon location:\n\nTotal Recon — Rockville\n627 Southlawn Lane, Rockville, MD 20850\nPhone: (301) 762-2195\nApproximately 4.7 miles from the address provided.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nIf you need a rental while your vehicle is being repaired, please let us know. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "discussion-1-0",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "",
+        "vehicle": "",
+        "messageContext": "discussion",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up\n\nHello Synthetic Jamie,\n\nThank you for speaking with us about repair options for your vehicle. As discussed, Total Recon is a Maryland repair option we can help coordinate if you choose to use them.\n\nIf you would like to use Total Recon, please reply or call us so we can confirm the location that works best for you.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nYou told us that you need a rental while your vehicle is being repaired. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "discussion-1-1",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "",
+        "vehicle": "",
+        "messageContext": "discussion",
+        "locationDetails": "  Synthetic location notes\nAppointment: verify with claim file  ",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": true
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up\n\nHello Synthetic Jamie,\n\nThank you for speaking with us about repair options for your vehicle. As discussed, Total Recon is a Maryland repair option we can help coordinate if you choose to use them.\n\nTotal Recon location details:\n\nSynthetic location notes\nAppointment: verify with claim file\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nYou told us that you need a rental while your vehicle is being repaired. We confirmed comprehensive and collision coverage on the dec page and will coordinate available rental options with the repair schedule.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "discussion-1-2",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "",
+        "vehicle": "",
+        "messageContext": "discussion",
+        "locationDetails": "",
+        "rentalNeeded": false,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": {
+        "name": "Total Recon — Laurel",
+        "address": "3521 Whiskey Bottom Rd, Laurel, MD 20724",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 2.3
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up\n\nHello Synthetic Jamie,\n\nThank you for speaking with us about repair options for your vehicle. As discussed, Total Recon is a Maryland repair option we can help coordinate if you choose to use them.\n\nSuggested Total Recon location:\n\nTotal Recon — Laurel\n3521 Whiskey Bottom Rd, Laurel, MD 20724\nPhone: (301) 762-2195\nApproximately 2.3 miles from the address provided.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nIf you need a rental while your vehicle is being repaired, please let us know. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "discussion-1-3",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "",
+        "vehicle": "",
+        "messageContext": "discussion",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": {
+        "name": "Total Recon — Rockville",
+        "address": "627 Southlawn Lane, Rockville, MD 20850",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 4.7
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up\n\nHello Synthetic Jamie,\n\nThank you for speaking with us about repair options for your vehicle. As discussed, Total Recon is a Maryland repair option we can help coordinate if you choose to use them.\n\nSuggested Total Recon location:\n\nTotal Recon — Rockville\n627 Southlawn Lane, Rockville, MD 20850\nPhone: (301) 762-2195\nApproximately 4.7 miles from the address provided.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nYou told us that you need a rental while your vehicle is being repaired. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "discussion-2-0",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "",
+        "messageContext": "discussion",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": true
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello [Claimant Name],\n\nThank you for speaking with us about repair options for your vehicle under claim SYN-TR-0044. As discussed, Total Recon is a Maryland repair option we can help coordinate if you choose to use them.\n\nIf you would like to use Total Recon, please reply or call us so we can confirm the location that works best for you.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nYou told us that you need a rental while your vehicle is being repaired. We confirmed comprehensive and collision coverage on the dec page and will coordinate available rental options with the repair schedule.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "discussion-2-1",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "",
+        "messageContext": "discussion",
+        "locationDetails": "  Synthetic location notes\nAppointment: verify with claim file  ",
+        "rentalNeeded": false,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello [Claimant Name],\n\nThank you for speaking with us about repair options for your vehicle under claim SYN-TR-0044. As discussed, Total Recon is a Maryland repair option we can help coordinate if you choose to use them.\n\nTotal Recon location details:\n\nSynthetic location notes\nAppointment: verify with claim file\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nIf you need a rental while your vehicle is being repaired, please let us know. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "discussion-2-2",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "",
+        "messageContext": "discussion",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": {
+        "name": "Total Recon — Laurel",
+        "address": "3521 Whiskey Bottom Rd, Laurel, MD 20724",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 2.3
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello [Claimant Name],\n\nThank you for speaking with us about repair options for your vehicle under claim SYN-TR-0044. As discussed, Total Recon is a Maryland repair option we can help coordinate if you choose to use them.\n\nSuggested Total Recon location:\n\nTotal Recon — Laurel\n3521 Whiskey Bottom Rd, Laurel, MD 20724\nPhone: (301) 762-2195\nApproximately 2.3 miles from the address provided.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nYou told us that you need a rental while your vehicle is being repaired. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "discussion-2-3",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "",
+        "messageContext": "discussion",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": true
+      },
+      "nearestShop": {
+        "name": "Total Recon — Rockville",
+        "address": "627 Southlawn Lane, Rockville, MD 20850",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 4.7
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello [Claimant Name],\n\nThank you for speaking with us about repair options for your vehicle under claim SYN-TR-0044. As discussed, Total Recon is a Maryland repair option we can help coordinate if you choose to use them.\n\nSuggested Total Recon location:\n\nTotal Recon — Rockville\n627 Southlawn Lane, Rockville, MD 20850\nPhone: (301) 762-2195\nApproximately 4.7 miles from the address provided.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nYou told us that you need a rental while your vehicle is being repaired. We confirmed comprehensive and collision coverage on the dec page and will coordinate available rental options with the repair schedule.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "discussion-3-0",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "",
+        "messageContext": "discussion",
+        "locationDetails": "",
+        "rentalNeeded": false,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello Synthetic Jamie,\n\nThank you for speaking with us about repair options for your vehicle under claim SYN-TR-0044. As discussed, Total Recon is a Maryland repair option we can help coordinate if you choose to use them.\n\nIf you would like to use Total Recon, please reply or call us so we can confirm the location that works best for you.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nIf you need a rental while your vehicle is being repaired, please let us know. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "discussion-3-1",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "",
+        "messageContext": "discussion",
+        "locationDetails": "  Synthetic location notes\nAppointment: verify with claim file  ",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello Synthetic Jamie,\n\nThank you for speaking with us about repair options for your vehicle under claim SYN-TR-0044. As discussed, Total Recon is a Maryland repair option we can help coordinate if you choose to use them.\n\nTotal Recon location details:\n\nSynthetic location notes\nAppointment: verify with claim file\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nYou told us that you need a rental while your vehicle is being repaired. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "discussion-3-2",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "",
+        "messageContext": "discussion",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": true
+      },
+      "nearestShop": {
+        "name": "Total Recon — Laurel",
+        "address": "3521 Whiskey Bottom Rd, Laurel, MD 20724",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 2.3
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello Synthetic Jamie,\n\nThank you for speaking with us about repair options for your vehicle under claim SYN-TR-0044. As discussed, Total Recon is a Maryland repair option we can help coordinate if you choose to use them.\n\nSuggested Total Recon location:\n\nTotal Recon — Laurel\n3521 Whiskey Bottom Rd, Laurel, MD 20724\nPhone: (301) 762-2195\nApproximately 2.3 miles from the address provided.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nYou told us that you need a rental while your vehicle is being repaired. We confirmed comprehensive and collision coverage on the dec page and will coordinate available rental options with the repair schedule.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "discussion-3-3",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "",
+        "messageContext": "discussion",
+        "locationDetails": "",
+        "rentalNeeded": false,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": {
+        "name": "Total Recon — Rockville",
+        "address": "627 Southlawn Lane, Rockville, MD 20850",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 4.7
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello Synthetic Jamie,\n\nThank you for speaking with us about repair options for your vehicle under claim SYN-TR-0044. As discussed, Total Recon is a Maryland repair option we can help coordinate if you choose to use them.\n\nSuggested Total Recon location:\n\nTotal Recon — Rockville\n627 Southlawn Lane, Rockville, MD 20850\nPhone: (301) 762-2195\nApproximately 4.7 miles from the address provided.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nIf you need a rental while your vehicle is being repaired, please let us know. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "discussion-4-0",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "discussion",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up\n\nHello [Claimant Name],\n\nThank you for speaking with us about repair options for your Synthetic 2022 sedan. As discussed, Total Recon is a Maryland repair option we can help coordinate if you choose to use them.\n\nIf you would like to use Total Recon, please reply or call us so we can confirm the location that works best for you.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nYou told us that you need a rental while your vehicle is being repaired. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "discussion-4-1",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "discussion",
+        "locationDetails": "  Synthetic location notes\nAppointment: verify with claim file  ",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": true
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up\n\nHello [Claimant Name],\n\nThank you for speaking with us about repair options for your Synthetic 2022 sedan. As discussed, Total Recon is a Maryland repair option we can help coordinate if you choose to use them.\n\nTotal Recon location details:\n\nSynthetic location notes\nAppointment: verify with claim file\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nYou told us that you need a rental while your vehicle is being repaired. We confirmed comprehensive and collision coverage on the dec page and will coordinate available rental options with the repair schedule.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "discussion-4-2",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "discussion",
+        "locationDetails": "",
+        "rentalNeeded": false,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": {
+        "name": "Total Recon — Laurel",
+        "address": "3521 Whiskey Bottom Rd, Laurel, MD 20724",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 2.3
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up\n\nHello [Claimant Name],\n\nThank you for speaking with us about repair options for your Synthetic 2022 sedan. As discussed, Total Recon is a Maryland repair option we can help coordinate if you choose to use them.\n\nSuggested Total Recon location:\n\nTotal Recon — Laurel\n3521 Whiskey Bottom Rd, Laurel, MD 20724\nPhone: (301) 762-2195\nApproximately 2.3 miles from the address provided.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nIf you need a rental while your vehicle is being repaired, please let us know. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "discussion-4-3",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "discussion",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": {
+        "name": "Total Recon — Rockville",
+        "address": "627 Southlawn Lane, Rockville, MD 20850",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 4.7
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up\n\nHello [Claimant Name],\n\nThank you for speaking with us about repair options for your Synthetic 2022 sedan. As discussed, Total Recon is a Maryland repair option we can help coordinate if you choose to use them.\n\nSuggested Total Recon location:\n\nTotal Recon — Rockville\n627 Southlawn Lane, Rockville, MD 20850\nPhone: (301) 762-2195\nApproximately 4.7 miles from the address provided.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nYou told us that you need a rental while your vehicle is being repaired. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "discussion-5-0",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "discussion",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": true
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up\n\nHello Synthetic Jamie,\n\nThank you for speaking with us about repair options for your Synthetic 2022 sedan. As discussed, Total Recon is a Maryland repair option we can help coordinate if you choose to use them.\n\nIf you would like to use Total Recon, please reply or call us so we can confirm the location that works best for you.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nYou told us that you need a rental while your vehicle is being repaired. We confirmed comprehensive and collision coverage on the dec page and will coordinate available rental options with the repair schedule.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "discussion-5-1",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "discussion",
+        "locationDetails": "  Synthetic location notes\nAppointment: verify with claim file  ",
+        "rentalNeeded": false,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up\n\nHello Synthetic Jamie,\n\nThank you for speaking with us about repair options for your Synthetic 2022 sedan. As discussed, Total Recon is a Maryland repair option we can help coordinate if you choose to use them.\n\nTotal Recon location details:\n\nSynthetic location notes\nAppointment: verify with claim file\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nIf you need a rental while your vehicle is being repaired, please let us know. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "discussion-5-2",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "discussion",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": {
+        "name": "Total Recon — Laurel",
+        "address": "3521 Whiskey Bottom Rd, Laurel, MD 20724",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 2.3
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up\n\nHello Synthetic Jamie,\n\nThank you for speaking with us about repair options for your Synthetic 2022 sedan. As discussed, Total Recon is a Maryland repair option we can help coordinate if you choose to use them.\n\nSuggested Total Recon location:\n\nTotal Recon — Laurel\n3521 Whiskey Bottom Rd, Laurel, MD 20724\nPhone: (301) 762-2195\nApproximately 2.3 miles from the address provided.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nYou told us that you need a rental while your vehicle is being repaired. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "discussion-5-3",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "discussion",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": true
+      },
+      "nearestShop": {
+        "name": "Total Recon — Rockville",
+        "address": "627 Southlawn Lane, Rockville, MD 20850",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 4.7
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up\n\nHello Synthetic Jamie,\n\nThank you for speaking with us about repair options for your Synthetic 2022 sedan. As discussed, Total Recon is a Maryland repair option we can help coordinate if you choose to use them.\n\nSuggested Total Recon location:\n\nTotal Recon — Rockville\n627 Southlawn Lane, Rockville, MD 20850\nPhone: (301) 762-2195\nApproximately 4.7 miles from the address provided.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nYou told us that you need a rental while your vehicle is being repaired. We confirmed comprehensive and collision coverage on the dec page and will coordinate available rental options with the repair schedule.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "discussion-6-0",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "discussion",
+        "locationDetails": "",
+        "rentalNeeded": false,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello [Claimant Name],\n\nThank you for speaking with us about repair options for your Synthetic 2022 sedan under claim SYN-TR-0044. As discussed, Total Recon is a Maryland repair option we can help coordinate if you choose to use them.\n\nIf you would like to use Total Recon, please reply or call us so we can confirm the location that works best for you.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nIf you need a rental while your vehicle is being repaired, please let us know. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "discussion-6-1",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "discussion",
+        "locationDetails": "  Synthetic location notes\nAppointment: verify with claim file  ",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello [Claimant Name],\n\nThank you for speaking with us about repair options for your Synthetic 2022 sedan under claim SYN-TR-0044. As discussed, Total Recon is a Maryland repair option we can help coordinate if you choose to use them.\n\nTotal Recon location details:\n\nSynthetic location notes\nAppointment: verify with claim file\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nYou told us that you need a rental while your vehicle is being repaired. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "discussion-6-2",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "discussion",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": true
+      },
+      "nearestShop": {
+        "name": "Total Recon — Laurel",
+        "address": "3521 Whiskey Bottom Rd, Laurel, MD 20724",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 2.3
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello [Claimant Name],\n\nThank you for speaking with us about repair options for your Synthetic 2022 sedan under claim SYN-TR-0044. As discussed, Total Recon is a Maryland repair option we can help coordinate if you choose to use them.\n\nSuggested Total Recon location:\n\nTotal Recon — Laurel\n3521 Whiskey Bottom Rd, Laurel, MD 20724\nPhone: (301) 762-2195\nApproximately 2.3 miles from the address provided.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nYou told us that you need a rental while your vehicle is being repaired. We confirmed comprehensive and collision coverage on the dec page and will coordinate available rental options with the repair schedule.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "discussion-6-3",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "discussion",
+        "locationDetails": "",
+        "rentalNeeded": false,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": {
+        "name": "Total Recon — Rockville",
+        "address": "627 Southlawn Lane, Rockville, MD 20850",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 4.7
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello [Claimant Name],\n\nThank you for speaking with us about repair options for your Synthetic 2022 sedan under claim SYN-TR-0044. As discussed, Total Recon is a Maryland repair option we can help coordinate if you choose to use them.\n\nSuggested Total Recon location:\n\nTotal Recon — Rockville\n627 Southlawn Lane, Rockville, MD 20850\nPhone: (301) 762-2195\nApproximately 4.7 miles from the address provided.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nIf you need a rental while your vehicle is being repaired, please let us know. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "discussion-7-0",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "discussion",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello Synthetic Jamie,\n\nThank you for speaking with us about repair options for your Synthetic 2022 sedan under claim SYN-TR-0044. As discussed, Total Recon is a Maryland repair option we can help coordinate if you choose to use them.\n\nIf you would like to use Total Recon, please reply or call us so we can confirm the location that works best for you.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nYou told us that you need a rental while your vehicle is being repaired. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "discussion-7-1",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "discussion",
+        "locationDetails": "  Synthetic location notes\nAppointment: verify with claim file  ",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": true
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello Synthetic Jamie,\n\nThank you for speaking with us about repair options for your Synthetic 2022 sedan under claim SYN-TR-0044. As discussed, Total Recon is a Maryland repair option we can help coordinate if you choose to use them.\n\nTotal Recon location details:\n\nSynthetic location notes\nAppointment: verify with claim file\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nYou told us that you need a rental while your vehicle is being repaired. We confirmed comprehensive and collision coverage on the dec page and will coordinate available rental options with the repair schedule.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "discussion-7-2",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "discussion",
+        "locationDetails": "",
+        "rentalNeeded": false,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": {
+        "name": "Total Recon — Laurel",
+        "address": "3521 Whiskey Bottom Rd, Laurel, MD 20724",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 2.3
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello Synthetic Jamie,\n\nThank you for speaking with us about repair options for your Synthetic 2022 sedan under claim SYN-TR-0044. As discussed, Total Recon is a Maryland repair option we can help coordinate if you choose to use them.\n\nSuggested Total Recon location:\n\nTotal Recon — Laurel\n3521 Whiskey Bottom Rd, Laurel, MD 20724\nPhone: (301) 762-2195\nApproximately 2.3 miles from the address provided.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nIf you need a rental while your vehicle is being repaired, please let us know. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "discussion-7-3",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "discussion",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": {
+        "name": "Total Recon — Rockville",
+        "address": "627 Southlawn Lane, Rockville, MD 20850",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 4.7
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello Synthetic Jamie,\n\nThank you for speaking with us about repair options for your Synthetic 2022 sedan under claim SYN-TR-0044. As discussed, Total Recon is a Maryland repair option we can help coordinate if you choose to use them.\n\nSuggested Total Recon location:\n\nTotal Recon — Rockville\n627 Southlawn Lane, Rockville, MD 20850\nPhone: (301) 762-2195\nApproximately 4.7 miles from the address provided.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nYou told us that you need a rental while your vehicle is being repaired. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "referral-0-0",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "",
+        "vehicle": "",
+        "messageContext": "referral",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": true
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up\n\nHello [Claimant Name],\n\nWe have referred your vehicle to Total Recon for repair coordination.\n\nIf you would like to use Total Recon, please reply or call us so we can confirm the location that works best for you.\n\nTotal Recon will reach out within 24–48 hours to discuss next steps and confirm any appointment or drop-off details.\n\nYou told us that you need a rental while your vehicle is being repaired. We confirmed comprehensive and collision coverage on the dec page and will coordinate available rental options with the repair schedule.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "referral-0-1",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "",
+        "vehicle": "",
+        "messageContext": "referral",
+        "locationDetails": "  Synthetic location notes\nAppointment: verify with claim file  ",
+        "rentalNeeded": false,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up\n\nHello [Claimant Name],\n\nWe have referred your vehicle to Total Recon for repair coordination.\n\nTotal Recon location details:\n\nSynthetic location notes\nAppointment: verify with claim file\n\nTotal Recon will reach out within 24–48 hours to discuss next steps and confirm any appointment or drop-off details.\n\nIf you need a rental while your vehicle is being repaired, please let us know. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "referral-0-2",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "",
+        "vehicle": "",
+        "messageContext": "referral",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": {
+        "name": "Total Recon — Laurel",
+        "address": "3521 Whiskey Bottom Rd, Laurel, MD 20724",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 2.3
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up\n\nHello [Claimant Name],\n\nWe have referred your vehicle to Total Recon for repair coordination.\n\nSuggested Total Recon location:\n\nTotal Recon — Laurel\n3521 Whiskey Bottom Rd, Laurel, MD 20724\nPhone: (301) 762-2195\nApproximately 2.3 miles from the address provided.\n\nTotal Recon will reach out within 24–48 hours to discuss next steps and confirm any appointment or drop-off details.\n\nYou told us that you need a rental while your vehicle is being repaired. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "referral-0-3",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "",
+        "vehicle": "",
+        "messageContext": "referral",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": true
+      },
+      "nearestShop": {
+        "name": "Total Recon — Rockville",
+        "address": "627 Southlawn Lane, Rockville, MD 20850",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 4.7
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up\n\nHello [Claimant Name],\n\nWe have referred your vehicle to Total Recon for repair coordination.\n\nSuggested Total Recon location:\n\nTotal Recon — Rockville\n627 Southlawn Lane, Rockville, MD 20850\nPhone: (301) 762-2195\nApproximately 4.7 miles from the address provided.\n\nTotal Recon will reach out within 24–48 hours to discuss next steps and confirm any appointment or drop-off details.\n\nYou told us that you need a rental while your vehicle is being repaired. We confirmed comprehensive and collision coverage on the dec page and will coordinate available rental options with the repair schedule.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "referral-1-0",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "",
+        "vehicle": "",
+        "messageContext": "referral",
+        "locationDetails": "",
+        "rentalNeeded": false,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up\n\nHello Synthetic Jamie,\n\nWe have referred your vehicle to Total Recon for repair coordination.\n\nIf you would like to use Total Recon, please reply or call us so we can confirm the location that works best for you.\n\nTotal Recon will reach out within 24–48 hours to discuss next steps and confirm any appointment or drop-off details.\n\nIf you need a rental while your vehicle is being repaired, please let us know. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "referral-1-1",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "",
+        "vehicle": "",
+        "messageContext": "referral",
+        "locationDetails": "  Synthetic location notes\nAppointment: verify with claim file  ",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up\n\nHello Synthetic Jamie,\n\nWe have referred your vehicle to Total Recon for repair coordination.\n\nTotal Recon location details:\n\nSynthetic location notes\nAppointment: verify with claim file\n\nTotal Recon will reach out within 24–48 hours to discuss next steps and confirm any appointment or drop-off details.\n\nYou told us that you need a rental while your vehicle is being repaired. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "referral-1-2",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "",
+        "vehicle": "",
+        "messageContext": "referral",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": true
+      },
+      "nearestShop": {
+        "name": "Total Recon — Laurel",
+        "address": "3521 Whiskey Bottom Rd, Laurel, MD 20724",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 2.3
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up\n\nHello Synthetic Jamie,\n\nWe have referred your vehicle to Total Recon for repair coordination.\n\nSuggested Total Recon location:\n\nTotal Recon — Laurel\n3521 Whiskey Bottom Rd, Laurel, MD 20724\nPhone: (301) 762-2195\nApproximately 2.3 miles from the address provided.\n\nTotal Recon will reach out within 24–48 hours to discuss next steps and confirm any appointment or drop-off details.\n\nYou told us that you need a rental while your vehicle is being repaired. We confirmed comprehensive and collision coverage on the dec page and will coordinate available rental options with the repair schedule.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "referral-1-3",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "",
+        "vehicle": "",
+        "messageContext": "referral",
+        "locationDetails": "",
+        "rentalNeeded": false,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": {
+        "name": "Total Recon — Rockville",
+        "address": "627 Southlawn Lane, Rockville, MD 20850",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 4.7
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up\n\nHello Synthetic Jamie,\n\nWe have referred your vehicle to Total Recon for repair coordination.\n\nSuggested Total Recon location:\n\nTotal Recon — Rockville\n627 Southlawn Lane, Rockville, MD 20850\nPhone: (301) 762-2195\nApproximately 4.7 miles from the address provided.\n\nTotal Recon will reach out within 24–48 hours to discuss next steps and confirm any appointment or drop-off details.\n\nIf you need a rental while your vehicle is being repaired, please let us know. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "referral-2-0",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "",
+        "messageContext": "referral",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello [Claimant Name],\n\nWe have referred your vehicle under claim SYN-TR-0044 to Total Recon for repair coordination.\n\nIf you would like to use Total Recon, please reply or call us so we can confirm the location that works best for you.\n\nTotal Recon will reach out within 24–48 hours to discuss next steps and confirm any appointment or drop-off details.\n\nYou told us that you need a rental while your vehicle is being repaired. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "referral-2-1",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "",
+        "messageContext": "referral",
+        "locationDetails": "  Synthetic location notes\nAppointment: verify with claim file  ",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": true
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello [Claimant Name],\n\nWe have referred your vehicle under claim SYN-TR-0044 to Total Recon for repair coordination.\n\nTotal Recon location details:\n\nSynthetic location notes\nAppointment: verify with claim file\n\nTotal Recon will reach out within 24–48 hours to discuss next steps and confirm any appointment or drop-off details.\n\nYou told us that you need a rental while your vehicle is being repaired. We confirmed comprehensive and collision coverage on the dec page and will coordinate available rental options with the repair schedule.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "referral-2-2",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "",
+        "messageContext": "referral",
+        "locationDetails": "",
+        "rentalNeeded": false,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": {
+        "name": "Total Recon — Laurel",
+        "address": "3521 Whiskey Bottom Rd, Laurel, MD 20724",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 2.3
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello [Claimant Name],\n\nWe have referred your vehicle under claim SYN-TR-0044 to Total Recon for repair coordination.\n\nSuggested Total Recon location:\n\nTotal Recon — Laurel\n3521 Whiskey Bottom Rd, Laurel, MD 20724\nPhone: (301) 762-2195\nApproximately 2.3 miles from the address provided.\n\nTotal Recon will reach out within 24–48 hours to discuss next steps and confirm any appointment or drop-off details.\n\nIf you need a rental while your vehicle is being repaired, please let us know. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "referral-2-3",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "",
+        "messageContext": "referral",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": {
+        "name": "Total Recon — Rockville",
+        "address": "627 Southlawn Lane, Rockville, MD 20850",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 4.7
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello [Claimant Name],\n\nWe have referred your vehicle under claim SYN-TR-0044 to Total Recon for repair coordination.\n\nSuggested Total Recon location:\n\nTotal Recon — Rockville\n627 Southlawn Lane, Rockville, MD 20850\nPhone: (301) 762-2195\nApproximately 4.7 miles from the address provided.\n\nTotal Recon will reach out within 24–48 hours to discuss next steps and confirm any appointment or drop-off details.\n\nYou told us that you need a rental while your vehicle is being repaired. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "referral-3-0",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "",
+        "messageContext": "referral",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": true
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello Synthetic Jamie,\n\nWe have referred your vehicle under claim SYN-TR-0044 to Total Recon for repair coordination.\n\nIf you would like to use Total Recon, please reply or call us so we can confirm the location that works best for you.\n\nTotal Recon will reach out within 24–48 hours to discuss next steps and confirm any appointment or drop-off details.\n\nYou told us that you need a rental while your vehicle is being repaired. We confirmed comprehensive and collision coverage on the dec page and will coordinate available rental options with the repair schedule.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "referral-3-1",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "",
+        "messageContext": "referral",
+        "locationDetails": "  Synthetic location notes\nAppointment: verify with claim file  ",
+        "rentalNeeded": false,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello Synthetic Jamie,\n\nWe have referred your vehicle under claim SYN-TR-0044 to Total Recon for repair coordination.\n\nTotal Recon location details:\n\nSynthetic location notes\nAppointment: verify with claim file\n\nTotal Recon will reach out within 24–48 hours to discuss next steps and confirm any appointment or drop-off details.\n\nIf you need a rental while your vehicle is being repaired, please let us know. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "referral-3-2",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "",
+        "messageContext": "referral",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": {
+        "name": "Total Recon — Laurel",
+        "address": "3521 Whiskey Bottom Rd, Laurel, MD 20724",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 2.3
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello Synthetic Jamie,\n\nWe have referred your vehicle under claim SYN-TR-0044 to Total Recon for repair coordination.\n\nSuggested Total Recon location:\n\nTotal Recon — Laurel\n3521 Whiskey Bottom Rd, Laurel, MD 20724\nPhone: (301) 762-2195\nApproximately 2.3 miles from the address provided.\n\nTotal Recon will reach out within 24–48 hours to discuss next steps and confirm any appointment or drop-off details.\n\nYou told us that you need a rental while your vehicle is being repaired. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "referral-3-3",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "",
+        "messageContext": "referral",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": true
+      },
+      "nearestShop": {
+        "name": "Total Recon — Rockville",
+        "address": "627 Southlawn Lane, Rockville, MD 20850",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 4.7
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello Synthetic Jamie,\n\nWe have referred your vehicle under claim SYN-TR-0044 to Total Recon for repair coordination.\n\nSuggested Total Recon location:\n\nTotal Recon — Rockville\n627 Southlawn Lane, Rockville, MD 20850\nPhone: (301) 762-2195\nApproximately 4.7 miles from the address provided.\n\nTotal Recon will reach out within 24–48 hours to discuss next steps and confirm any appointment or drop-off details.\n\nYou told us that you need a rental while your vehicle is being repaired. We confirmed comprehensive and collision coverage on the dec page and will coordinate available rental options with the repair schedule.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "referral-4-0",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "referral",
+        "locationDetails": "",
+        "rentalNeeded": false,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up\n\nHello [Claimant Name],\n\nWe have referred your Synthetic 2022 sedan to Total Recon for repair coordination.\n\nIf you would like to use Total Recon, please reply or call us so we can confirm the location that works best for you.\n\nTotal Recon will reach out within 24–48 hours to discuss next steps and confirm any appointment or drop-off details.\n\nIf you need a rental while your vehicle is being repaired, please let us know. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "referral-4-1",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "referral",
+        "locationDetails": "  Synthetic location notes\nAppointment: verify with claim file  ",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up\n\nHello [Claimant Name],\n\nWe have referred your Synthetic 2022 sedan to Total Recon for repair coordination.\n\nTotal Recon location details:\n\nSynthetic location notes\nAppointment: verify with claim file\n\nTotal Recon will reach out within 24–48 hours to discuss next steps and confirm any appointment or drop-off details.\n\nYou told us that you need a rental while your vehicle is being repaired. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "referral-4-2",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "referral",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": true
+      },
+      "nearestShop": {
+        "name": "Total Recon — Laurel",
+        "address": "3521 Whiskey Bottom Rd, Laurel, MD 20724",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 2.3
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up\n\nHello [Claimant Name],\n\nWe have referred your Synthetic 2022 sedan to Total Recon for repair coordination.\n\nSuggested Total Recon location:\n\nTotal Recon — Laurel\n3521 Whiskey Bottom Rd, Laurel, MD 20724\nPhone: (301) 762-2195\nApproximately 2.3 miles from the address provided.\n\nTotal Recon will reach out within 24–48 hours to discuss next steps and confirm any appointment or drop-off details.\n\nYou told us that you need a rental while your vehicle is being repaired. We confirmed comprehensive and collision coverage on the dec page and will coordinate available rental options with the repair schedule.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "referral-4-3",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "referral",
+        "locationDetails": "",
+        "rentalNeeded": false,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": {
+        "name": "Total Recon — Rockville",
+        "address": "627 Southlawn Lane, Rockville, MD 20850",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 4.7
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up\n\nHello [Claimant Name],\n\nWe have referred your Synthetic 2022 sedan to Total Recon for repair coordination.\n\nSuggested Total Recon location:\n\nTotal Recon — Rockville\n627 Southlawn Lane, Rockville, MD 20850\nPhone: (301) 762-2195\nApproximately 4.7 miles from the address provided.\n\nTotal Recon will reach out within 24–48 hours to discuss next steps and confirm any appointment or drop-off details.\n\nIf you need a rental while your vehicle is being repaired, please let us know. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "referral-5-0",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "referral",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up\n\nHello Synthetic Jamie,\n\nWe have referred your Synthetic 2022 sedan to Total Recon for repair coordination.\n\nIf you would like to use Total Recon, please reply or call us so we can confirm the location that works best for you.\n\nTotal Recon will reach out within 24–48 hours to discuss next steps and confirm any appointment or drop-off details.\n\nYou told us that you need a rental while your vehicle is being repaired. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "referral-5-1",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "referral",
+        "locationDetails": "  Synthetic location notes\nAppointment: verify with claim file  ",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": true
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up\n\nHello Synthetic Jamie,\n\nWe have referred your Synthetic 2022 sedan to Total Recon for repair coordination.\n\nTotal Recon location details:\n\nSynthetic location notes\nAppointment: verify with claim file\n\nTotal Recon will reach out within 24–48 hours to discuss next steps and confirm any appointment or drop-off details.\n\nYou told us that you need a rental while your vehicle is being repaired. We confirmed comprehensive and collision coverage on the dec page and will coordinate available rental options with the repair schedule.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "referral-5-2",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "referral",
+        "locationDetails": "",
+        "rentalNeeded": false,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": {
+        "name": "Total Recon — Laurel",
+        "address": "3521 Whiskey Bottom Rd, Laurel, MD 20724",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 2.3
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up\n\nHello Synthetic Jamie,\n\nWe have referred your Synthetic 2022 sedan to Total Recon for repair coordination.\n\nSuggested Total Recon location:\n\nTotal Recon — Laurel\n3521 Whiskey Bottom Rd, Laurel, MD 20724\nPhone: (301) 762-2195\nApproximately 2.3 miles from the address provided.\n\nTotal Recon will reach out within 24–48 hours to discuss next steps and confirm any appointment or drop-off details.\n\nIf you need a rental while your vehicle is being repaired, please let us know. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "referral-5-3",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "referral",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": {
+        "name": "Total Recon — Rockville",
+        "address": "627 Southlawn Lane, Rockville, MD 20850",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 4.7
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up\n\nHello Synthetic Jamie,\n\nWe have referred your Synthetic 2022 sedan to Total Recon for repair coordination.\n\nSuggested Total Recon location:\n\nTotal Recon — Rockville\n627 Southlawn Lane, Rockville, MD 20850\nPhone: (301) 762-2195\nApproximately 4.7 miles from the address provided.\n\nTotal Recon will reach out within 24–48 hours to discuss next steps and confirm any appointment or drop-off details.\n\nYou told us that you need a rental while your vehicle is being repaired. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "referral-6-0",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "referral",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": true
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello [Claimant Name],\n\nWe have referred your Synthetic 2022 sedan under claim SYN-TR-0044 to Total Recon for repair coordination.\n\nIf you would like to use Total Recon, please reply or call us so we can confirm the location that works best for you.\n\nTotal Recon will reach out within 24–48 hours to discuss next steps and confirm any appointment or drop-off details.\n\nYou told us that you need a rental while your vehicle is being repaired. We confirmed comprehensive and collision coverage on the dec page and will coordinate available rental options with the repair schedule.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "referral-6-1",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "referral",
+        "locationDetails": "  Synthetic location notes\nAppointment: verify with claim file  ",
+        "rentalNeeded": false,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello [Claimant Name],\n\nWe have referred your Synthetic 2022 sedan under claim SYN-TR-0044 to Total Recon for repair coordination.\n\nTotal Recon location details:\n\nSynthetic location notes\nAppointment: verify with claim file\n\nTotal Recon will reach out within 24–48 hours to discuss next steps and confirm any appointment or drop-off details.\n\nIf you need a rental while your vehicle is being repaired, please let us know. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "referral-6-2",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "referral",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": {
+        "name": "Total Recon — Laurel",
+        "address": "3521 Whiskey Bottom Rd, Laurel, MD 20724",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 2.3
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello [Claimant Name],\n\nWe have referred your Synthetic 2022 sedan under claim SYN-TR-0044 to Total Recon for repair coordination.\n\nSuggested Total Recon location:\n\nTotal Recon — Laurel\n3521 Whiskey Bottom Rd, Laurel, MD 20724\nPhone: (301) 762-2195\nApproximately 2.3 miles from the address provided.\n\nTotal Recon will reach out within 24–48 hours to discuss next steps and confirm any appointment or drop-off details.\n\nYou told us that you need a rental while your vehicle is being repaired. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "referral-6-3",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "referral",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": true
+      },
+      "nearestShop": {
+        "name": "Total Recon — Rockville",
+        "address": "627 Southlawn Lane, Rockville, MD 20850",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 4.7
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello [Claimant Name],\n\nWe have referred your Synthetic 2022 sedan under claim SYN-TR-0044 to Total Recon for repair coordination.\n\nSuggested Total Recon location:\n\nTotal Recon — Rockville\n627 Southlawn Lane, Rockville, MD 20850\nPhone: (301) 762-2195\nApproximately 4.7 miles from the address provided.\n\nTotal Recon will reach out within 24–48 hours to discuss next steps and confirm any appointment or drop-off details.\n\nYou told us that you need a rental while your vehicle is being repaired. We confirmed comprehensive and collision coverage on the dec page and will coordinate available rental options with the repair schedule.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "referral-7-0",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "referral",
+        "locationDetails": "",
+        "rentalNeeded": false,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello Synthetic Jamie,\n\nWe have referred your Synthetic 2022 sedan under claim SYN-TR-0044 to Total Recon for repair coordination.\n\nIf you would like to use Total Recon, please reply or call us so we can confirm the location that works best for you.\n\nTotal Recon will reach out within 24–48 hours to discuss next steps and confirm any appointment or drop-off details.\n\nIf you need a rental while your vehicle is being repaired, please let us know. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "referral-7-1",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "referral",
+        "locationDetails": "  Synthetic location notes\nAppointment: verify with claim file  ",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello Synthetic Jamie,\n\nWe have referred your Synthetic 2022 sedan under claim SYN-TR-0044 to Total Recon for repair coordination.\n\nTotal Recon location details:\n\nSynthetic location notes\nAppointment: verify with claim file\n\nTotal Recon will reach out within 24–48 hours to discuss next steps and confirm any appointment or drop-off details.\n\nYou told us that you need a rental while your vehicle is being repaired. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "referral-7-2",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "referral",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": true
+      },
+      "nearestShop": {
+        "name": "Total Recon — Laurel",
+        "address": "3521 Whiskey Bottom Rd, Laurel, MD 20724",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 2.3
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello Synthetic Jamie,\n\nWe have referred your Synthetic 2022 sedan under claim SYN-TR-0044 to Total Recon for repair coordination.\n\nSuggested Total Recon location:\n\nTotal Recon — Laurel\n3521 Whiskey Bottom Rd, Laurel, MD 20724\nPhone: (301) 762-2195\nApproximately 2.3 miles from the address provided.\n\nTotal Recon will reach out within 24–48 hours to discuss next steps and confirm any appointment or drop-off details.\n\nYou told us that you need a rental while your vehicle is being repaired. We confirmed comprehensive and collision coverage on the dec page and will coordinate available rental options with the repair schedule.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "referral-7-3",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "referral",
+        "locationDetails": "",
+        "rentalNeeded": false,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": {
+        "name": "Total Recon — Rockville",
+        "address": "627 Southlawn Lane, Rockville, MD 20850",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 4.7
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello Synthetic Jamie,\n\nWe have referred your Synthetic 2022 sedan under claim SYN-TR-0044 to Total Recon for repair coordination.\n\nSuggested Total Recon location:\n\nTotal Recon — Rockville\n627 Southlawn Lane, Rockville, MD 20850\nPhone: (301) 762-2195\nApproximately 4.7 miles from the address provided.\n\nTotal Recon will reach out within 24–48 hours to discuss next steps and confirm any appointment or drop-off details.\n\nIf you need a rental while your vehicle is being repaired, please let us know. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "voicemail-0-0",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "",
+        "vehicle": "",
+        "messageContext": "voicemail",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up\n\nHello [Claimant Name],\n\nWe tried to reach you and left a voicemail about repair options for your vehicle. We are sending the Total Recon information here for your convenience.\n\nIf you would like to use Total Recon, please reply or call us so we can confirm the location that works best for you.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nYou told us that you need a rental while your vehicle is being repaired. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "voicemail-0-1",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "",
+        "vehicle": "",
+        "messageContext": "voicemail",
+        "locationDetails": "  Synthetic location notes\nAppointment: verify with claim file  ",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": true
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up\n\nHello [Claimant Name],\n\nWe tried to reach you and left a voicemail about repair options for your vehicle. We are sending the Total Recon information here for your convenience.\n\nTotal Recon location details:\n\nSynthetic location notes\nAppointment: verify with claim file\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nYou told us that you need a rental while your vehicle is being repaired. We confirmed comprehensive and collision coverage on the dec page and will coordinate available rental options with the repair schedule.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "voicemail-0-2",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "",
+        "vehicle": "",
+        "messageContext": "voicemail",
+        "locationDetails": "",
+        "rentalNeeded": false,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": {
+        "name": "Total Recon — Laurel",
+        "address": "3521 Whiskey Bottom Rd, Laurel, MD 20724",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 2.3
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up\n\nHello [Claimant Name],\n\nWe tried to reach you and left a voicemail about repair options for your vehicle. We are sending the Total Recon information here for your convenience.\n\nSuggested Total Recon location:\n\nTotal Recon — Laurel\n3521 Whiskey Bottom Rd, Laurel, MD 20724\nPhone: (301) 762-2195\nApproximately 2.3 miles from the address provided.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nIf you need a rental while your vehicle is being repaired, please let us know. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "voicemail-0-3",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "",
+        "vehicle": "",
+        "messageContext": "voicemail",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": {
+        "name": "Total Recon — Rockville",
+        "address": "627 Southlawn Lane, Rockville, MD 20850",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 4.7
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up\n\nHello [Claimant Name],\n\nWe tried to reach you and left a voicemail about repair options for your vehicle. We are sending the Total Recon information here for your convenience.\n\nSuggested Total Recon location:\n\nTotal Recon — Rockville\n627 Southlawn Lane, Rockville, MD 20850\nPhone: (301) 762-2195\nApproximately 4.7 miles from the address provided.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nYou told us that you need a rental while your vehicle is being repaired. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "voicemail-1-0",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "",
+        "vehicle": "",
+        "messageContext": "voicemail",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": true
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up\n\nHello Synthetic Jamie,\n\nWe tried to reach you and left a voicemail about repair options for your vehicle. We are sending the Total Recon information here for your convenience.\n\nIf you would like to use Total Recon, please reply or call us so we can confirm the location that works best for you.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nYou told us that you need a rental while your vehicle is being repaired. We confirmed comprehensive and collision coverage on the dec page and will coordinate available rental options with the repair schedule.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "voicemail-1-1",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "",
+        "vehicle": "",
+        "messageContext": "voicemail",
+        "locationDetails": "  Synthetic location notes\nAppointment: verify with claim file  ",
+        "rentalNeeded": false,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up\n\nHello Synthetic Jamie,\n\nWe tried to reach you and left a voicemail about repair options for your vehicle. We are sending the Total Recon information here for your convenience.\n\nTotal Recon location details:\n\nSynthetic location notes\nAppointment: verify with claim file\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nIf you need a rental while your vehicle is being repaired, please let us know. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "voicemail-1-2",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "",
+        "vehicle": "",
+        "messageContext": "voicemail",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": {
+        "name": "Total Recon — Laurel",
+        "address": "3521 Whiskey Bottom Rd, Laurel, MD 20724",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 2.3
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up\n\nHello Synthetic Jamie,\n\nWe tried to reach you and left a voicemail about repair options for your vehicle. We are sending the Total Recon information here for your convenience.\n\nSuggested Total Recon location:\n\nTotal Recon — Laurel\n3521 Whiskey Bottom Rd, Laurel, MD 20724\nPhone: (301) 762-2195\nApproximately 2.3 miles from the address provided.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nYou told us that you need a rental while your vehicle is being repaired. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "voicemail-1-3",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "",
+        "vehicle": "",
+        "messageContext": "voicemail",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": true
+      },
+      "nearestShop": {
+        "name": "Total Recon — Rockville",
+        "address": "627 Southlawn Lane, Rockville, MD 20850",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 4.7
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up\n\nHello Synthetic Jamie,\n\nWe tried to reach you and left a voicemail about repair options for your vehicle. We are sending the Total Recon information here for your convenience.\n\nSuggested Total Recon location:\n\nTotal Recon — Rockville\n627 Southlawn Lane, Rockville, MD 20850\nPhone: (301) 762-2195\nApproximately 4.7 miles from the address provided.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nYou told us that you need a rental while your vehicle is being repaired. We confirmed comprehensive and collision coverage on the dec page and will coordinate available rental options with the repair schedule.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "voicemail-2-0",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "",
+        "messageContext": "voicemail",
+        "locationDetails": "",
+        "rentalNeeded": false,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello [Claimant Name],\n\nWe tried to reach you and left a voicemail about repair options for your vehicle under claim SYN-TR-0044. We are sending the Total Recon information here for your convenience.\n\nIf you would like to use Total Recon, please reply or call us so we can confirm the location that works best for you.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nIf you need a rental while your vehicle is being repaired, please let us know. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "voicemail-2-1",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "",
+        "messageContext": "voicemail",
+        "locationDetails": "  Synthetic location notes\nAppointment: verify with claim file  ",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello [Claimant Name],\n\nWe tried to reach you and left a voicemail about repair options for your vehicle under claim SYN-TR-0044. We are sending the Total Recon information here for your convenience.\n\nTotal Recon location details:\n\nSynthetic location notes\nAppointment: verify with claim file\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nYou told us that you need a rental while your vehicle is being repaired. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "voicemail-2-2",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "",
+        "messageContext": "voicemail",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": true
+      },
+      "nearestShop": {
+        "name": "Total Recon — Laurel",
+        "address": "3521 Whiskey Bottom Rd, Laurel, MD 20724",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 2.3
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello [Claimant Name],\n\nWe tried to reach you and left a voicemail about repair options for your vehicle under claim SYN-TR-0044. We are sending the Total Recon information here for your convenience.\n\nSuggested Total Recon location:\n\nTotal Recon — Laurel\n3521 Whiskey Bottom Rd, Laurel, MD 20724\nPhone: (301) 762-2195\nApproximately 2.3 miles from the address provided.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nYou told us that you need a rental while your vehicle is being repaired. We confirmed comprehensive and collision coverage on the dec page and will coordinate available rental options with the repair schedule.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "voicemail-2-3",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "",
+        "messageContext": "voicemail",
+        "locationDetails": "",
+        "rentalNeeded": false,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": {
+        "name": "Total Recon — Rockville",
+        "address": "627 Southlawn Lane, Rockville, MD 20850",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 4.7
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello [Claimant Name],\n\nWe tried to reach you and left a voicemail about repair options for your vehicle under claim SYN-TR-0044. We are sending the Total Recon information here for your convenience.\n\nSuggested Total Recon location:\n\nTotal Recon — Rockville\n627 Southlawn Lane, Rockville, MD 20850\nPhone: (301) 762-2195\nApproximately 4.7 miles from the address provided.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nIf you need a rental while your vehicle is being repaired, please let us know. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "voicemail-3-0",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "",
+        "messageContext": "voicemail",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello Synthetic Jamie,\n\nWe tried to reach you and left a voicemail about repair options for your vehicle under claim SYN-TR-0044. We are sending the Total Recon information here for your convenience.\n\nIf you would like to use Total Recon, please reply or call us so we can confirm the location that works best for you.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nYou told us that you need a rental while your vehicle is being repaired. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "voicemail-3-1",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "",
+        "messageContext": "voicemail",
+        "locationDetails": "  Synthetic location notes\nAppointment: verify with claim file  ",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": true
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello Synthetic Jamie,\n\nWe tried to reach you and left a voicemail about repair options for your vehicle under claim SYN-TR-0044. We are sending the Total Recon information here for your convenience.\n\nTotal Recon location details:\n\nSynthetic location notes\nAppointment: verify with claim file\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nYou told us that you need a rental while your vehicle is being repaired. We confirmed comprehensive and collision coverage on the dec page and will coordinate available rental options with the repair schedule.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "voicemail-3-2",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "",
+        "messageContext": "voicemail",
+        "locationDetails": "",
+        "rentalNeeded": false,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": {
+        "name": "Total Recon — Laurel",
+        "address": "3521 Whiskey Bottom Rd, Laurel, MD 20724",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 2.3
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello Synthetic Jamie,\n\nWe tried to reach you and left a voicemail about repair options for your vehicle under claim SYN-TR-0044. We are sending the Total Recon information here for your convenience.\n\nSuggested Total Recon location:\n\nTotal Recon — Laurel\n3521 Whiskey Bottom Rd, Laurel, MD 20724\nPhone: (301) 762-2195\nApproximately 2.3 miles from the address provided.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nIf you need a rental while your vehicle is being repaired, please let us know. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "voicemail-3-3",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "",
+        "messageContext": "voicemail",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": {
+        "name": "Total Recon — Rockville",
+        "address": "627 Southlawn Lane, Rockville, MD 20850",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 4.7
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello Synthetic Jamie,\n\nWe tried to reach you and left a voicemail about repair options for your vehicle under claim SYN-TR-0044. We are sending the Total Recon information here for your convenience.\n\nSuggested Total Recon location:\n\nTotal Recon — Rockville\n627 Southlawn Lane, Rockville, MD 20850\nPhone: (301) 762-2195\nApproximately 4.7 miles from the address provided.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nYou told us that you need a rental while your vehicle is being repaired. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "voicemail-4-0",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "voicemail",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": true
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up\n\nHello [Claimant Name],\n\nWe tried to reach you and left a voicemail about repair options for your Synthetic 2022 sedan. We are sending the Total Recon information here for your convenience.\n\nIf you would like to use Total Recon, please reply or call us so we can confirm the location that works best for you.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nYou told us that you need a rental while your vehicle is being repaired. We confirmed comprehensive and collision coverage on the dec page and will coordinate available rental options with the repair schedule.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "voicemail-4-1",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "voicemail",
+        "locationDetails": "  Synthetic location notes\nAppointment: verify with claim file  ",
+        "rentalNeeded": false,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up\n\nHello [Claimant Name],\n\nWe tried to reach you and left a voicemail about repair options for your Synthetic 2022 sedan. We are sending the Total Recon information here for your convenience.\n\nTotal Recon location details:\n\nSynthetic location notes\nAppointment: verify with claim file\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nIf you need a rental while your vehicle is being repaired, please let us know. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "voicemail-4-2",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "voicemail",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": {
+        "name": "Total Recon — Laurel",
+        "address": "3521 Whiskey Bottom Rd, Laurel, MD 20724",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 2.3
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up\n\nHello [Claimant Name],\n\nWe tried to reach you and left a voicemail about repair options for your Synthetic 2022 sedan. We are sending the Total Recon information here for your convenience.\n\nSuggested Total Recon location:\n\nTotal Recon — Laurel\n3521 Whiskey Bottom Rd, Laurel, MD 20724\nPhone: (301) 762-2195\nApproximately 2.3 miles from the address provided.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nYou told us that you need a rental while your vehicle is being repaired. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "voicemail-4-3",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "voicemail",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": true
+      },
+      "nearestShop": {
+        "name": "Total Recon — Rockville",
+        "address": "627 Southlawn Lane, Rockville, MD 20850",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 4.7
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up\n\nHello [Claimant Name],\n\nWe tried to reach you and left a voicemail about repair options for your Synthetic 2022 sedan. We are sending the Total Recon information here for your convenience.\n\nSuggested Total Recon location:\n\nTotal Recon — Rockville\n627 Southlawn Lane, Rockville, MD 20850\nPhone: (301) 762-2195\nApproximately 4.7 miles from the address provided.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nYou told us that you need a rental while your vehicle is being repaired. We confirmed comprehensive and collision coverage on the dec page and will coordinate available rental options with the repair schedule.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "voicemail-5-0",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "voicemail",
+        "locationDetails": "",
+        "rentalNeeded": false,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up\n\nHello Synthetic Jamie,\n\nWe tried to reach you and left a voicemail about repair options for your Synthetic 2022 sedan. We are sending the Total Recon information here for your convenience.\n\nIf you would like to use Total Recon, please reply or call us so we can confirm the location that works best for you.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nIf you need a rental while your vehicle is being repaired, please let us know. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "voicemail-5-1",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "voicemail",
+        "locationDetails": "  Synthetic location notes\nAppointment: verify with claim file  ",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up\n\nHello Synthetic Jamie,\n\nWe tried to reach you and left a voicemail about repair options for your Synthetic 2022 sedan. We are sending the Total Recon information here for your convenience.\n\nTotal Recon location details:\n\nSynthetic location notes\nAppointment: verify with claim file\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nYou told us that you need a rental while your vehicle is being repaired. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "voicemail-5-2",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "voicemail",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": true
+      },
+      "nearestShop": {
+        "name": "Total Recon — Laurel",
+        "address": "3521 Whiskey Bottom Rd, Laurel, MD 20724",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 2.3
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up\n\nHello Synthetic Jamie,\n\nWe tried to reach you and left a voicemail about repair options for your Synthetic 2022 sedan. We are sending the Total Recon information here for your convenience.\n\nSuggested Total Recon location:\n\nTotal Recon — Laurel\n3521 Whiskey Bottom Rd, Laurel, MD 20724\nPhone: (301) 762-2195\nApproximately 2.3 miles from the address provided.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nYou told us that you need a rental while your vehicle is being repaired. We confirmed comprehensive and collision coverage on the dec page and will coordinate available rental options with the repair schedule.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "voicemail-5-3",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "voicemail",
+        "locationDetails": "",
+        "rentalNeeded": false,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": {
+        "name": "Total Recon — Rockville",
+        "address": "627 Southlawn Lane, Rockville, MD 20850",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 4.7
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up\n\nHello Synthetic Jamie,\n\nWe tried to reach you and left a voicemail about repair options for your Synthetic 2022 sedan. We are sending the Total Recon information here for your convenience.\n\nSuggested Total Recon location:\n\nTotal Recon — Rockville\n627 Southlawn Lane, Rockville, MD 20850\nPhone: (301) 762-2195\nApproximately 4.7 miles from the address provided.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nIf you need a rental while your vehicle is being repaired, please let us know. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "voicemail-6-0",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "voicemail",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello [Claimant Name],\n\nWe tried to reach you and left a voicemail about repair options for your Synthetic 2022 sedan under claim SYN-TR-0044. We are sending the Total Recon information here for your convenience.\n\nIf you would like to use Total Recon, please reply or call us so we can confirm the location that works best for you.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nYou told us that you need a rental while your vehicle is being repaired. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "voicemail-6-1",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "voicemail",
+        "locationDetails": "  Synthetic location notes\nAppointment: verify with claim file  ",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": true
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello [Claimant Name],\n\nWe tried to reach you and left a voicemail about repair options for your Synthetic 2022 sedan under claim SYN-TR-0044. We are sending the Total Recon information here for your convenience.\n\nTotal Recon location details:\n\nSynthetic location notes\nAppointment: verify with claim file\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nYou told us that you need a rental while your vehicle is being repaired. We confirmed comprehensive and collision coverage on the dec page and will coordinate available rental options with the repair schedule.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "voicemail-6-2",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "voicemail",
+        "locationDetails": "",
+        "rentalNeeded": false,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": {
+        "name": "Total Recon — Laurel",
+        "address": "3521 Whiskey Bottom Rd, Laurel, MD 20724",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 2.3
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello [Claimant Name],\n\nWe tried to reach you and left a voicemail about repair options for your Synthetic 2022 sedan under claim SYN-TR-0044. We are sending the Total Recon information here for your convenience.\n\nSuggested Total Recon location:\n\nTotal Recon — Laurel\n3521 Whiskey Bottom Rd, Laurel, MD 20724\nPhone: (301) 762-2195\nApproximately 2.3 miles from the address provided.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nIf you need a rental while your vehicle is being repaired, please let us know. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "voicemail-6-3",
+      "emailForm": {
+        "claimantName": "",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "voicemail",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": {
+        "name": "Total Recon — Rockville",
+        "address": "627 Southlawn Lane, Rockville, MD 20850",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 4.7
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello [Claimant Name],\n\nWe tried to reach you and left a voicemail about repair options for your Synthetic 2022 sedan under claim SYN-TR-0044. We are sending the Total Recon information here for your convenience.\n\nSuggested Total Recon location:\n\nTotal Recon — Rockville\n627 Southlawn Lane, Rockville, MD 20850\nPhone: (301) 762-2195\nApproximately 4.7 miles from the address provided.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nYou told us that you need a rental while your vehicle is being repaired. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "voicemail-7-0",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "voicemail",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": true
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello Synthetic Jamie,\n\nWe tried to reach you and left a voicemail about repair options for your Synthetic 2022 sedan under claim SYN-TR-0044. We are sending the Total Recon information here for your convenience.\n\nIf you would like to use Total Recon, please reply or call us so we can confirm the location that works best for you.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nYou told us that you need a rental while your vehicle is being repaired. We confirmed comprehensive and collision coverage on the dec page and will coordinate available rental options with the repair schedule.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "voicemail-7-1",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "voicemail",
+        "locationDetails": "  Synthetic location notes\nAppointment: verify with claim file  ",
+        "rentalNeeded": false,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": null,
+      "origin": null,
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello Synthetic Jamie,\n\nWe tried to reach you and left a voicemail about repair options for your Synthetic 2022 sedan under claim SYN-TR-0044. We are sending the Total Recon information here for your convenience.\n\nTotal Recon location details:\n\nSynthetic location notes\nAppointment: verify with claim file\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nIf you need a rental while your vehicle is being repaired, please let us know. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "voicemail-7-2",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "voicemail",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": false
+      },
+      "nearestShop": {
+        "name": "Total Recon — Laurel",
+        "address": "3521 Whiskey Bottom Rd, Laurel, MD 20724",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 2.3
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello Synthetic Jamie,\n\nWe tried to reach you and left a voicemail about repair options for your Synthetic 2022 sedan under claim SYN-TR-0044. We are sending the Total Recon information here for your convenience.\n\nSuggested Total Recon location:\n\nTotal Recon — Laurel\n3521 Whiskey Bottom Rd, Laurel, MD 20724\nPhone: (301) 762-2195\nApproximately 2.3 miles from the address provided.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nYou told us that you need a rental while your vehicle is being repaired. We will need confirmation of comprehensive and collision coverage on the dec page before coordinating rental options.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    },
+    {
+      "id": "voicemail-7-3",
+      "emailForm": {
+        "claimantName": "Synthetic Jamie",
+        "claimNumber": "SYN-TR-0044",
+        "vehicle": "Synthetic 2022 sedan",
+        "messageContext": "voicemail",
+        "locationDetails": "",
+        "rentalNeeded": true,
+        "coverageConfirmedOnDecPage": true
+      },
+      "nearestShop": {
+        "name": "Total Recon — Rockville",
+        "address": "627 Southlawn Lane, Rockville, MD 20850",
+        "phone": "(301) 762-2195",
+        "distanceMiles": 4.7
+      },
+      "origin": {
+        "lat": 39.1,
+        "lng": -77,
+        "label": "Synthetic mock location"
+      },
+      "expected": "Subject: Total Recon repair follow-up — Claim SYN-TR-0044\n\nHello Synthetic Jamie,\n\nWe tried to reach you and left a voicemail about repair options for your Synthetic 2022 sedan under claim SYN-TR-0044. We are sending the Total Recon information here for your convenience.\n\nSuggested Total Recon location:\n\nTotal Recon — Rockville\n627 Southlawn Lane, Rockville, MD 20850\nPhone: (301) 762-2195\nApproximately 4.7 miles from the address provided.\n\nIf you would like us to make a referral to Total Recon, reply to this message or call us. Once referred, their team will reach out within 24–48 hours to discuss next steps and scheduling.\n\nYou told us that you need a rental while your vehicle is being repaired. We confirmed comprehensive and collision coverage on the dec page and will coordinate available rental options with the repair schedule.\n\nPlease reply to this email or call us if you have questions, would like us to proceed with Total Recon, or prefer to discuss another repair option.\n\nSincerely,\nWhip Claims Management\n(855) 906-5949 | claims@drivewhip.com"
+    }
+  ]
+}

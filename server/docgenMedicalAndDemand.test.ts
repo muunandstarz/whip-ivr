@@ -30,19 +30,18 @@ describe("Medical Bill Review and total-loss subrogation demand", () => {
     expect(clientSource).toContain("PIP bill review & exhaustion workflow");
   });
 
-  it("hides Medical Bill and PIP Review from navigation without deleting their routes or workflow", () => {
+  it("restores Medical/PIP in Reference Hub without adding sidebar shortcuts or deleting routes", () => {
     expect(appSource).toContain('<Route path="/medical-bill-review" component={MedicalBillReviewRoute} />');
     expect(appSource).toContain('<Route path="/pip-bill-review" component={MedicalBillReviewRoute} />');
     expect(appSource).toContain('return <DocGenerator initialTab="pip-bill-review" />;');
     expect(clientSource).toContain('case "pip-bill-review": return <MedicalReviewWorkspace />;');
     expect(clientSource).toContain('<PipBillReviewWorkflow addLetterhead={addPipLetterhead} addFooter={addPipLetterFooter} />');
     for (const [admin, isImpersonating] of [[true, false], [true, true], [false, false]]) {
-      const destinations = [
-        ...claimsDeskGroups(admin, isImpersonating).flatMap(group => group.items),
-        ...referenceResources({ authenticated: true, admin, isImpersonating }),
-      ].map(item => item.href);
-      expect(destinations).not.toContain("/medical-bill-review");
-      expect(destinations).not.toContain("/pip-bill-review");
+      const sidebarDestinations = claimsDeskGroups(admin, isImpersonating).flatMap(group => group.items).map(item => item.href);
+      const resourceDestinations = referenceResources({ authenticated: true, admin, isImpersonating }).map(item => item.href);
+      expect(sidebarDestinations).not.toContain("/medical-bill-review");
+      expect(sidebarDestinations).not.toContain("/pip-bill-review");
+      expect(resourceDestinations).toContain("/medical-bill-review");
     }
     expect(layoutSource).toContain('<ClaimsDeskSidebar');
     expect(layoutSource).not.toMatch(/href[:=]\s*["']\/(medical-bill-review|pip-bill-review)/);

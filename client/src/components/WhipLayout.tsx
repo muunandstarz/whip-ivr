@@ -2,6 +2,7 @@ import { Link, useLocation } from "wouter";
 import { useEffect, useMemo, useRef, useState } from "react";
 import OnboardingModal from "@/components/OnboardingModal";
 import ClaimsDeskSidebar from "@/components/ClaimsDeskSidebar";
+import AskClaimsDesk from "@/components/AskClaimsDesk";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -233,6 +234,12 @@ export default function WhipLayout({
           >
             <X className="h-5 w-5" aria-hidden="true" />
           </button>
+        </div>
+        <div className="shrink-0 px-3 pt-3">
+          <AskClaimsDesk
+            triggerClassName="border-white/25 bg-white/5 text-white hover:bg-white/10 hover:text-white focus-visible:ring-white"
+            onOpen={() => setMobileOpen(false)}
+          />
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3 pb-8">
           <ClaimsDeskSidebar

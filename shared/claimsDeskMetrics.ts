@@ -16,9 +16,36 @@ export type ClaimsDeskSelection =
   | "intake_received"
   | "business_inbound"
   | "business_answered";
+export type ClaimsDeskPeriodKey =
+  | "today"
+  | "week"
+  | "7d"
+  | "30d"
+  | "month"
+  | "q1"
+  | "q2"
+  | "q3"
+  | "q4"
+  | "h1"
+  | "h2"
+  | "ytd"
+  | "all";
+export type ClaimsDeskTimeWindow =
+  | "business_hours"
+  | "before_hours"
+  | "after_hours"
+  | "weekend";
+export type ClaimsDeskWaitBucket =
+  | "under_15s"
+  | "15_29s"
+  | "30_59s"
+  | "60_119s"
+  | "120s_plus"
+  | "unknown";
 export type ClaimsDeskSnapshotInput = {
-  period?: "today" | "7d" | "30d" | "month" | "all";
+  period?: ClaimsDeskPeriodKey;
   month?: string;
+  year?: number;
   handlerId?: number;
   selection?: ClaimsDeskSelection;
   day?: string;
@@ -28,6 +55,7 @@ export type ClaimsDeskSnapshotInput = {
   callStatus?: string;
   timeWindow?: "business_hours" | "before_hours" | "after_hours" | "weekend";
   assignment?: "automatic" | "manual" | "unknown";
+  waitBucket?: ClaimsDeskWaitBucket;
   offset?: number;
   limit?: number;
 };
@@ -42,6 +70,9 @@ export type ClaimsDeskPeriod = {
   label: string;
   start: Date | null;
   end: Date;
+  scheduledEnd?: Date;
+  partial?: boolean;
+  temporalStatus?: "elapsed" | "future";
   comparison: {
     available: boolean;
     reason: string | null;
@@ -81,6 +112,10 @@ export type ClaimsDeskRecord = {
   localNoteState: "present" | "missing" | "unavailable";
   snapsheetNoteState: "unavailable";
   assignment: "automatic" | "manual" | "unknown";
+  callStatus?: string | null;
+  receivedTimeWindow?: ClaimsDeskTimeWindow;
+  waitTimeSeconds?: number | null;
+  waitTimeEvidence?: "verified_source_wait" | "unknown";
 };
 export type ClaimsDeskComparison = {
   current: number | null;
@@ -124,6 +159,97 @@ export type ClaimsDeskHandlerMetric = {
   };
   answeredSelection: { selection: "answered"; handlerId: number };
   backlogSelection: { selection: "intake_to_return"; handlerId: number };
+};
+/** Counts describe retained inbound history, never verified offered-call coverage. */
+export type ClaimsDeskPerformanceWindow = {
+  key: string;
+  label: string;
+  start: Date | null;
+  end: Date;
+  scheduledEnd: Date;
+  status: "recorded" | "no_records" | "future";
+  partial: boolean;
+  elapsedSeconds: number;
+  coverage: "unverified";
+  coverageReason: string;
+  inboundReceived: number | null;
+  inboundAnswered: number | null;
+  inboundUnanswered: number | null;
+  answerRate: number | null;
+  businessHoursReceived: number | null;
+  businessHoursAnswered: number | null;
+  businessHoursAnswerRate: number | null;
+  selection?: ClaimsDeskSnapshotInput;
+};
+export type ClaimsDeskPerformanceComparison = {
+  available: boolean;
+  basis: "equal_elapsed" | "unavailable";
+  label: string;
+  reason: string | null;
+  current: ClaimsDeskPerformanceWindow;
+  previous: ClaimsDeskPerformanceWindow | null;
+  receivedChange: number | null;
+  answeredChange: number | null;
+  unansweredChange: number | null;
+  answerRateChangePoints: number | null;
+  percentReceivedChange: number | null;
+};
+export type ClaimsDeskPerformance = {
+  selected: ClaimsDeskPerformanceWindow;
+  comparison: ClaimsDeskPerformanceComparison;
+  halfYearComparison: ClaimsDeskPerformanceComparison;
+  calendarPeriods: ClaimsDeskPerformanceWindow[];
+  ytdProgress: {
+    year: number;
+    calendarElapsedPercent: number;
+    elapsedDays: number;
+    daysInYear: number;
+    targetStatus: "not_configured";
+    current: ClaimsDeskPerformanceWindow;
+    comparison: ClaimsDeskPerformanceComparison;
+    months: ClaimsDeskPerformanceWindow[];
+  };
+  unanswered: {
+    total: number;
+    denominator: number;
+    percentOfInbound: number | null;
+    byTimeWindow: {
+      timeWindow: ClaimsDeskTimeWindow;
+      label: string;
+      count: number;
+      percentOfUnanswered: number | null;
+      selection: {
+        selection: "inbound_missed";
+        timeWindow: ClaimsDeskTimeWindow;
+      };
+    }[];
+    byOutcome: {
+      status: string;
+      count: number;
+      percentOfUnanswered: number | null;
+      selection: { selection: "inbound_missed"; callStatus: string };
+    }[];
+    abandonedWait: {
+      status: "available" | "partial" | "unavailable";
+      totalAbandoned: number;
+      knownWaitCount: number;
+      unknownWaitCount: number;
+      medianSeconds: number | null;
+      buckets: {
+        key: ClaimsDeskWaitBucket;
+        label: string;
+        count: number;
+        percentOfKnown: number | null;
+        selection: {
+          selection: "inbound_missed";
+          callStatus: "abandoned";
+          waitBucket: ClaimsDeskWaitBucket;
+        };
+      }[];
+      reason: string;
+    };
+  };
+  historicalAvailability: { status: "unavailable"; reason: string };
 };
 export type ClaimsDeskSnapshot = {
   now: Date;
@@ -178,7 +304,11 @@ export type ClaimsDeskSnapshot = {
     businessHours: number;
     byHour: { hour: number; missed: number }[];
     byDayOfWeek: { dayOfWeek: number; label: string; missed: number }[];
-    byTimeWindow: { timeWindow: "business_hours" | "before_hours" | "after_hours" | "weekend"; label: string; missed: number }[];
+    byTimeWindow: {
+      timeWindow: "business_hours" | "before_hours" | "after_hours" | "weekend";
+      label: string;
+      missed: number;
+    }[];
     byStatus: { status: string; missed: number }[];
   };
   reconciliation: {
@@ -197,4 +327,5 @@ export type ClaimsDeskSnapshot = {
   };
   handlerMetrics: ClaimsDeskHandlerMetric[];
   limitations: { code: string; message: string }[];
+  performance?: ClaimsDeskPerformance;
 };

@@ -7,6 +7,42 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-ask-claims-desk-20261202', publishedAt: Date.parse('2026-12-02T13:03:00Z'), source: 'release',
+    title: 'Ask Claims Desk adds explicit, sourced questions',
+    message: 'Use Ask Claims Desk below the sidebar logo for authorized aggregate data and audited reference questions. Each question requires an explicit Claude run; unavailable Claude is reported without substituting another model. Answers show source dates, limitations and human-review requirements. No records are changed or messages sent.',
+    actionLabel: 'Open Claims Desk', actionHref: '/my-dashboard',
+  },
+  {
+    id: 'release-featured-calculators-20261202', publishedAt: Date.parse('2026-12-02T13:02:00Z'), source: 'release',
+    title: 'Calculators are featured in Reference Hub',
+    message: 'Find Pro Rata, Insurance Direct LOU/DV, the separate DV calculator, Subro Demand and TL Settlement calculations first. Pro Rata keeps its sidebar shortcut. Loss Intake, Medical/PIP, Liability Guide, Denied Escalation and Total Recon remain resources in the hub, with clearer filters, inputs and reset controls.',
+    actionLabel: 'Explore featured resources', actionHref: '/reference-hub',
+  },
+  {
+    id: 'release-performance-periods-20261202', publishedAt: Date.parse('2026-12-02T13:01:00Z'), source: 'release',
+    title: 'Call Performance adds calendar periods and evidence',
+    message: 'Choose week, quarter, half-year or YTD and compare equal elapsed periods. See answered and unanswered counts against the same inbound denominator, with exact supported record filters. YTD calendar progress is not a performance target. Missing wait, offered-call and historical availability evidence remains unavailable; the view refreshes while open.',
+    actionLabel: 'Review Call Performance', actionHref: '/call-tracking',
+  },
+  {
+    id: 'release-medical-pip-letters-20261202', publishedAt: Date.parse('2026-12-02T13:00:00Z'), source: 'release',
+    title: 'Medical/PIP review repairs letter previews and downloads',
+    message: 'Review editable bill lines, provider-specific payment letters and exhaustion notices with explicit prior-payment totals. Medical response drafts can be edited before PDF output. Optional Claude advice uses recorded injury, mechanism and source evidence; missing licensed pricing benchmarks remain unknown and advice never changes calculated payment amounts.',
+    actionLabel: 'Open Medical / PIP Review', actionHref: '/medical-bill-review',
+  },
+  {
+    id: 'release-reference-audit-20261202', publishedAt: Date.parse('2026-12-02T12:59:00Z'), source: 'release',
+    title: 'Coverage Reference shows source dates and verification gaps',
+    message: 'All 50 states and D.C. now expose qualified source-linked limits, requirements, taxes and fees from the December 1 audit snapshot. Every jurisdiction remains partial; unresolved fields say Needs verification. Vehicle acquisition charges do not automatically establish total-loss reimbursement or actual policy coverage.',
+    actionLabel: 'Review jurisdiction sources', actionHref: '/kb/reference-hub',
+  },
+  {
+    id: 'release-claims-guidance-20261202', publishedAt: Date.parse('2026-12-02T12:58:00Z'), source: 'release',
+    title: 'Decision guides and rebuttal evidence are easier to review',
+    message: 'Liability Guide and Denied Escalation add if-then evidence matrices and explicit Claude case review with editable or copyable drafts. Carrier Rebuttal pairs claim exhibits with exact supported Tesla collision-procedure sections, not a claim that all manuals were read. Source applicability, missing diagrams and Claude availability stay visible.',
+    actionLabel: 'Open Liability Guide', actionHref: '/kb/liability-guide',
+  },
+  {
     id: 'release-claims-desk-navigation-usability-20261201', publishedAt: Date.parse('2026-12-02T02:47:00Z'), source: 'release',
     title: 'Documents are grouped; Reference Hub is easier to use',
     message: 'Find Klutch Policy Documents and certificates under Document Generator. Reference pages now have clearer search, filters and reset controls; Vehicle Anatomy has working component selection. IVR Setup is in admin Settings. The separate Reports button and floating workspace shortcut are removed.',

@@ -1,58 +1,221 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import WhipLayout from "@/components/WhipLayout";
+import ResourcePageFrame from "@/components/ResourcePageFrame";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Badge } from "@/components/ui/badge";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
-import { AlertTriangle, Ban, Info, Plus, Trash2, Copy, Check, Calculator, Download } from "lucide-react";
+import {
+  Info,
+  Plus,
+  Trash2,
+  Copy,
+  Check,
+  Calculator,
+  Download,
+} from "lucide-react";
 import { toast } from "sonner";
 import { jsPDF } from "jspdf";
+import {
+  createClaimantDraft,
+  validateAllocationDraft,
+  type AllocationDraft,
+  type ClaimantDraft,
+  type InputIssue,
+} from "./proRataInputs";
 
 // ─── State Data (exact from HTML spec) ────────────────────────────────────────
-const STATES: Record<string, {
-  name: string; biPP: number; biOcc: number; pd: number;
-  doctrine: "contributory" | "mod50" | "mod51"; bar: number;
-  noFault: boolean; notes: string[];
-}> = {
-  MD: { name: "Maryland",      biPP: 30000,  biOcc: 60000,  pd: 15000, doctrine: "contributory", bar: 0,  noFault: false, notes: ["Pure contributory negligence — any claimant fault bars BI recovery entirely.", "Last clear chance exception may apply — flag for outside counsel if disputed."] },
-  GA: { name: "Georgia",       biPP: 25000,  biOcc: 50000,  pd: 25000, doctrine: "mod50",        bar: 50, noFault: false, notes: ["Modified comparative negligence — 50% bar.", "Georgia follows first-come, first-served for BI. Once the per-occurrence limit is exhausted, remaining claimants receive $0."] },
-  IL: { name: "Illinois",      biPP: 25000,  biOcc: 50000,  pd: 20000, doctrine: "mod51",        bar: 51, noFault: false, notes: ["Modified comparative negligence — 51% bar."] },
-  FL: { name: "Florida",       biPP: 10000,  biOcc: 20000,  pd: 10000, doctrine: "mod51",        bar: 51, noFault: true,  notes: ["Florida has no statutory BI minimum. BI limits shown are statutory PIP minimums only.", "Verify member's actual BI policy limit before calculating. No-fault state — PIP pays medical regardless of fault."] },
-  VA: { name: "Virginia",      biPP: 50000,  biOcc: 100000, pd: 25000, doctrine: "contributory", bar: 0,  noFault: false, notes: ["Pure contributory negligence — any claimant fault bars BI recovery entirely.", "Last clear chance exception may apply — flag for outside counsel if disputed."] },
-  PA: { name: "Pennsylvania",  biPP: 15000,  biOcc: 30000,  pd: 5000,  doctrine: "mod51",        bar: 51, noFault: true,  notes: ["Choice no-fault state. PIP required. BI claim viability depends on tort election — verify with claimant's carrier."] },
-  NJ: { name: "New Jersey",    biPP: 35000,  biOcc: 70000,  pd: 25000, doctrine: "mod51",        bar: 51, noFault: true,  notes: ["Choice no-fault (updated Jan 1, 2026). Basic policy holders may not have BI coverage — verify policy tier before making BI payment."] },
-  MA: { name: "Massachusetts", biPP: 25000,  biOcc: 50000,  pd: 30000, doctrine: "mod51",        bar: 51, noFault: true,  notes: ["No-fault / PIP state. PIP ($8,000) pays medical first regardless of fault.", "BI serious injury threshold applies before tort recovery is available."] },
-  TX: { name: "Texas",         biPP: 30000,  biOcc: 60000,  pd: 25000, doctrine: "mod51",        bar: 51, noFault: false, notes: [] },
+export const STATES: Record<
+  string,
+  {
+    name: string;
+    biPP: number;
+    biOcc: number;
+    pd: number;
+    doctrine: "contributory" | "mod50" | "mod51";
+    bar: number;
+    noFault: boolean;
+    notes: string[];
+  }
+> = {
+  MD: {
+    name: "Maryland",
+    biPP: 30000,
+    biOcc: 60000,
+    pd: 15000,
+    doctrine: "contributory",
+    bar: 0,
+    noFault: false,
+    notes: [
+      "Pure contributory negligence — any claimant fault bars BI recovery entirely.",
+      "Last clear chance exception may apply — flag for outside counsel if disputed.",
+    ],
+  },
+  GA: {
+    name: "Georgia",
+    biPP: 25000,
+    biOcc: 50000,
+    pd: 25000,
+    doctrine: "mod50",
+    bar: 50,
+    noFault: false,
+    notes: [
+      "Modified comparative negligence — 50% bar.",
+      "Georgia follows first-come, first-served for BI. Once the per-occurrence limit is exhausted, remaining claimants receive $0.",
+    ],
+  },
+  IL: {
+    name: "Illinois",
+    biPP: 25000,
+    biOcc: 50000,
+    pd: 20000,
+    doctrine: "mod51",
+    bar: 51,
+    noFault: false,
+    notes: ["Modified comparative negligence — 51% bar."],
+  },
+  FL: {
+    name: "Florida",
+    biPP: 10000,
+    biOcc: 20000,
+    pd: 10000,
+    doctrine: "mod51",
+    bar: 51,
+    noFault: true,
+    notes: [
+      "Florida has no statutory BI minimum. BI limits shown are statutory PIP minimums only.",
+      "Verify member's actual BI policy limit before calculating. No-fault state — PIP pays medical regardless of fault.",
+    ],
+  },
+  VA: {
+    name: "Virginia",
+    biPP: 50000,
+    biOcc: 100000,
+    pd: 25000,
+    doctrine: "contributory",
+    bar: 0,
+    noFault: false,
+    notes: [
+      "Pure contributory negligence — any claimant fault bars BI recovery entirely.",
+      "Last clear chance exception may apply — flag for outside counsel if disputed.",
+    ],
+  },
+  PA: {
+    name: "Pennsylvania",
+    biPP: 15000,
+    biOcc: 30000,
+    pd: 5000,
+    doctrine: "mod51",
+    bar: 51,
+    noFault: true,
+    notes: [
+      "Choice no-fault state. PIP required. BI claim viability depends on tort election — verify with claimant's carrier.",
+    ],
+  },
+  NJ: {
+    name: "New Jersey",
+    biPP: 35000,
+    biOcc: 70000,
+    pd: 25000,
+    doctrine: "mod51",
+    bar: 51,
+    noFault: true,
+    notes: [
+      "Choice no-fault (updated Jan 1, 2026). Basic policy holders may not have BI coverage — verify policy tier before making BI payment.",
+    ],
+  },
+  MA: {
+    name: "Massachusetts",
+    biPP: 25000,
+    biOcc: 50000,
+    pd: 30000,
+    doctrine: "mod51",
+    bar: 51,
+    noFault: true,
+    notes: [
+      "No-fault / PIP state. PIP ($8,000) pays medical first regardless of fault.",
+      "BI serious injury threshold applies before tort recovery is available.",
+    ],
+  },
+  TX: {
+    name: "Texas",
+    biPP: 30000,
+    biOcc: 60000,
+    pd: 25000,
+    doctrine: "mod51",
+    bar: 51,
+    noFault: false,
+    notes: [],
+  },
 };
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
-interface Claimant {
-  id: string; name: string; carrier: string; fault: number;
-  pd: number; pdDed: number; pdOop: number; bi: number; biOop: number; demandDate: string;
+export interface Claimant {
+  id: string;
+  name: string;
+  carrier: string;
+  fault: number;
+  pd: number;
+  pdDed: number;
+  pdOop: number;
+  bi: number;
+  biOop: number;
+  demandDate: string;
 }
 interface PDResult extends Claimant {
-  total: number; firstDollarPayment: number; dedPayment: number; oopPayment: number;
-  damagesShare: number; damagesPayment: number; payment: number;
-  blocked: boolean; reason: string; firstDollarProRataApplied: boolean;
+  total: number;
+  firstDollarPayment: number;
+  dedPayment: number;
+  oopPayment: number;
+  damagesShare: number;
+  damagesPayment: number;
+  payment: number;
+  blocked: boolean;
+  reason: string;
+  firstDollarProRataApplied: boolean;
 }
 interface BIResult extends Claimant {
-  total: number; payment: number; blocked: boolean; reason: string; exhaustedNow: boolean;
+  total: number;
+  payment: number;
+  blocked: boolean;
+  reason: string;
+  exhaustedNow: boolean;
 }
-interface CalcResult {
-  stateCode: string; s: typeof STATES[string]; memberFault: number;
-  pdLimit: number; biLimitPP: number; biLimitOcc: number;
-  availPD: number; availBIPP: number; availBIOcc: number;
-  calcType: string; claimNum: string;
-  pdResults: PDResult[]; biResults: BIResult[];
-  biExhausted: boolean; biExhaustedAt: string | null;
+export interface CalcResult {
+  stateCode: string;
+  s: (typeof STATES)[string];
+  memberFault: number;
+  pdLimit: number;
+  biLimitPP: number;
+  biLimitOcc: number;
+  availPD: number;
+  availBIPP: number;
+  availBIOcc: number;
+  calcType: string;
+  claimNum: string;
+  pdResults: PDResult[];
+  biResults: BIResult[];
+  biExhausted: boolean;
+  biExhaustedAt: string | null;
 }
 
 // ─── Helpers ───────────────────────────────────────────────────────────────────
 function fmt(n: number): string {
-  return "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return (
+    "$" +
+    n.toLocaleString("en-US", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })
+  );
 }
 function doctrineLabel(d: string): string {
   if (d === "contributory") return "Pure Contributory Negligence";
@@ -61,80 +224,220 @@ function doctrineLabel(d: string): string {
   return d;
 }
 function newClaimant(): Claimant {
-  return { id: crypto.randomUUID(), name: "", carrier: "", fault: 0, pd: 0, pdDed: 0, pdOop: 0, bi: 0, biOop: 0, demandDate: "" };
+  return {
+    id: crypto.randomUUID(),
+    name: "",
+    carrier: "",
+    fault: 0,
+    pd: 0,
+    pdDed: 0,
+    pdOop: 0,
+    bi: 0,
+    biOop: 0,
+    demandDate: "",
+  };
 }
 
 // ─── Core Calculation (exact port of HTML logic) ───────────────────────────────
-function runCalc(stateCode: string, memberFault: number, pdLimit: number, biLimitPP: number, biLimitOcc: number, calcType: string, claimNum: string, claimants: Claimant[]): CalcResult {
+export function runCalc(
+  stateCode: string,
+  memberFault: number,
+  pdLimit: number,
+  biLimitPP: number,
+  biLimitOcc: number,
+  calcType: string,
+  claimNum: string,
+  claimants: Claimant[]
+): CalcResult {
   const s = STATES[stateCode];
   const availPD = pdLimit * (memberFault / 100);
   const availBIPP = biLimitPP * (memberFault / 100);
   const availBIOcc = biLimitOcc * (memberFault / 100);
   const pdResults: PDResult[] = [];
   if (calcType !== "bi") {
-    const totalFirstDollar = claimants.reduce((sum, c) => sum + (c.pdDed || 0) + (c.pdOop || 0), 0);
+    const totalFirstDollar = claimants.reduce(
+      (sum, c) => sum + (c.pdDed || 0) + (c.pdOop || 0),
+      0
+    );
     if (memberFault === 0) {
-      claimants.forEach(c => pdResults.push({ ...c, total: c.pd + (c.pdDed||0) + c.pdOop, firstDollarPayment: 0, dedPayment: 0, oopPayment: 0, damagesShare: 0, damagesPayment: 0, payment: 0, blocked: true, reason: "Member has 0% fault — no payment available.", firstDollarProRataApplied: false }));
+      claimants.forEach(c =>
+        pdResults.push({
+          ...c,
+          total: c.pd + (c.pdDed || 0) + c.pdOop,
+          firstDollarPayment: 0,
+          dedPayment: 0,
+          oopPayment: 0,
+          damagesShare: 0,
+          damagesPayment: 0,
+          payment: 0,
+          blocked: true,
+          reason: "Member has 0% fault — no payment available.",
+          firstDollarProRataApplied: false,
+        })
+      );
     } else if (totalFirstDollar >= availPD) {
       claimants.forEach(c => {
-        const fd = (c.pdDed||0) + (c.pdOop||0);
+        const fd = (c.pdDed || 0) + (c.pdOop || 0);
         const share = totalFirstDollar > 0 ? fd / totalFirstDollar : 0;
         const fdPayment = Math.min(availPD * share, fd);
-        pdResults.push({ ...c, total: c.pd + (c.pdDed||0) + c.pdOop, firstDollarPayment: fdPayment, dedPayment: c.pdDed||0, oopPayment: c.pdOop||0, damagesShare: 0, damagesPayment: 0, payment: fdPayment, blocked: false, reason: "", firstDollarProRataApplied: true });
+        pdResults.push({
+          ...c,
+          total: c.pd + (c.pdDed || 0) + c.pdOop,
+          firstDollarPayment: fdPayment,
+          dedPayment: c.pdDed || 0,
+          oopPayment: c.pdOop || 0,
+          damagesShare: 0,
+          damagesPayment: 0,
+          payment: fdPayment,
+          blocked: false,
+          reason: "",
+          firstDollarProRataApplied: true,
+        });
       });
     } else {
       const pool = availPD - totalFirstDollar;
       const totalRepairs = claimants.reduce((sum, c) => sum + c.pd, 0);
       claimants.forEach(c => {
-        const fd = (c.pdDed||0) + (c.pdOop||0);
+        const fd = (c.pdDed || 0) + (c.pdOop || 0);
         const repShare = totalRepairs > 0 ? c.pd / totalRepairs : 0;
         const repPmt = Math.min(pool * repShare, c.pd);
-        pdResults.push({ ...c, total: c.pd + (c.pdDed||0) + c.pdOop, firstDollarPayment: fd, dedPayment: c.pdDed||0, oopPayment: c.pdOop||0, damagesShare: repShare, damagesPayment: repPmt, payment: fd + repPmt, blocked: false, reason: "", firstDollarProRataApplied: false });
+        pdResults.push({
+          ...c,
+          total: c.pd + (c.pdDed || 0) + c.pdOop,
+          firstDollarPayment: fd,
+          dedPayment: c.pdDed || 0,
+          oopPayment: c.pdOop || 0,
+          damagesShare: repShare,
+          damagesPayment: repPmt,
+          payment: fd + repPmt,
+          blocked: false,
+          reason: "",
+          firstDollarProRataApplied: false,
+        });
       });
     }
   }
   const biResults: BIResult[] = [];
-  let biExhausted = false, biExhaustedAt: string | null = null;
+  let biExhausted = false,
+    biExhaustedAt: string | null = null;
   if (calcType !== "pd") {
     let remaining = availBIOcc;
-    const sorted = stateCode === "GA" ? [...claimants].sort((a, b) => { if (!a.demandDate && !b.demandDate) return 0; if (!a.demandDate) return 1; if (!b.demandDate) return -1; return new Date(a.demandDate).getTime() - new Date(b.demandDate).getTime(); }) : [...claimants];
+    const sorted =
+      stateCode === "GA"
+        ? [...claimants].sort((a, b) => {
+            if (!a.demandDate && !b.demandDate) return 0;
+            if (!a.demandDate) return 1;
+            if (!b.demandDate) return -1;
+            return (
+              new Date(a.demandDate).getTime() -
+              new Date(b.demandDate).getTime()
+            );
+          })
+        : [...claimants];
     if (stateCode === "GA") {
       sorted.forEach(c => {
         const total = c.bi + c.biOop;
-        let payment = 0, blocked = false, reason = "", exhaustedNow = false;
-        if (memberFault === 0) { blocked = true; reason = "Member has 0% fault."; }
-        else if (s.doctrine === "contributory" && c.fault > 0) { blocked = true; reason = `Claimant has ${c.fault}% fault — bars recovery (contributory negligence).`; }
-        else if (s.doctrine !== "contributory" && c.fault >= s.bar) { blocked = true; reason = `Claimant's ${c.fault}% fault meets or exceeds the ${s.bar}% bar.`; }
-        else if (remaining <= 0) { blocked = true; reason = "BI per-occurrence limit exhausted (GA first-come rule)."; biExhausted = true; }
-        else { payment = Math.min(availBIPP, total, remaining); if (remaining - payment <= 0) { exhaustedNow = true; biExhaustedAt = c.name; } remaining -= payment; if (remaining < 0) remaining = 0; }
+        let payment = 0,
+          blocked = false,
+          reason = "",
+          exhaustedNow = false;
+        if (memberFault === 0) {
+          blocked = true;
+          reason = "Member has 0% fault.";
+        } else if (s.doctrine === "contributory" && c.fault > 0) {
+          blocked = true;
+          reason = `Claimant has ${c.fault}% fault — bars recovery (contributory negligence).`;
+        } else if (s.doctrine !== "contributory" && c.fault >= s.bar) {
+          blocked = true;
+          reason = `Claimant's ${c.fault}% fault meets or exceeds the ${s.bar}% bar.`;
+        } else if (remaining <= 0) {
+          blocked = true;
+          reason = "BI per-occurrence limit exhausted (GA first-come rule).";
+          biExhausted = true;
+        } else {
+          payment = Math.min(availBIPP, total, remaining);
+          if (remaining - payment <= 0) {
+            exhaustedNow = true;
+            biExhaustedAt = c.name;
+          }
+          remaining -= payment;
+          if (remaining < 0) remaining = 0;
+        }
         biResults.push({ ...c, total, payment, blocked, reason, exhaustedNow });
       });
     } else {
       const totalClaimed = sorted.reduce((sum, c) => sum + c.bi + c.biOop, 0);
       sorted.forEach(c => {
         const total = c.bi + c.biOop;
-        let payment = 0, blocked = false, reason = "";
-        if (memberFault === 0) { blocked = true; reason = "Member has 0% fault."; }
-        else if (s.doctrine === "contributory" && c.fault > 0) { blocked = true; reason = `Claimant has ${c.fault}% fault — bars recovery (contributory negligence).`; }
-        else if (s.doctrine !== "contributory" && c.fault >= s.bar) { blocked = true; reason = `Claimant's ${c.fault}% fault meets or exceeds the ${s.bar}% bar.`; }
-        else { const share = totalClaimed > 0 ? total / totalClaimed : 0; payment = Math.min(availBIPP, Math.min(availBIOcc * share, total)); }
-        biResults.push({ ...c, total, payment, blocked, reason, exhaustedNow: false });
+        let payment = 0,
+          blocked = false,
+          reason = "";
+        if (memberFault === 0) {
+          blocked = true;
+          reason = "Member has 0% fault.";
+        } else if (s.doctrine === "contributory" && c.fault > 0) {
+          blocked = true;
+          reason = `Claimant has ${c.fault}% fault — bars recovery (contributory negligence).`;
+        } else if (s.doctrine !== "contributory" && c.fault >= s.bar) {
+          blocked = true;
+          reason = `Claimant's ${c.fault}% fault meets or exceeds the ${s.bar}% bar.`;
+        } else {
+          const share = totalClaimed > 0 ? total / totalClaimed : 0;
+          payment = Math.min(availBIPP, Math.min(availBIOcc * share, total));
+        }
+        biResults.push({
+          ...c,
+          total,
+          payment,
+          blocked,
+          reason,
+          exhaustedNow: false,
+        });
       });
     }
   }
-  return { stateCode, s, memberFault, pdLimit, biLimitPP, biLimitOcc, availPD, availBIPP, availBIOcc, calcType, claimNum, pdResults, biResults, biExhausted, biExhaustedAt };
+  return {
+    stateCode,
+    s,
+    memberFault,
+    pdLimit,
+    biLimitPP,
+    biLimitOcc,
+    availPD,
+    availBIPP,
+    availBIOcc,
+    calcType,
+    claimNum,
+    pdResults,
+    biResults,
+    biExhausted,
+    biExhaustedAt,
+  };
 }
 
 // ─── Snapsheet Note ────────────────────────────────────────────────────────────
-function genSnapsheet(r: CalcResult): string {
-  const today = new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
+export function genSnapsheet(r: CalcResult): string {
+  const today = new Date().toLocaleDateString("en-US", {
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+  });
   let t = `PRO RATA CALC — ${today}\nClaim: ${r.claimNum} | State: ${r.s.name} | Member Fault: ${r.memberFault}%\nDoctrine: ${doctrineLabel(r.s.doctrine)}\n─────────────────────────────────────\n`;
   if (r.calcType !== "bi" && r.pdResults.length > 0) {
-    const allFD = r.pdResults.reduce((s, x) => s + (x.pdDed||0) + (x.pdOop||0), 0);
+    const allFD = r.pdResults.reduce(
+      (s, x) => s + (x.pdDed || 0) + (x.pdOop || 0),
+      0
+    );
     const pool = Math.max(0, r.availPD - allFD);
     const totalPD = r.pdResults.reduce((s, x) => s + x.payment, 0);
     t += `PROPERTY DAMAGE\nLimit: ${fmt(r.pdLimit)} | Available (${r.memberFault}%): ${fmt(r.availPD)}\nTotal First-Dollar: ${fmt(allFD)} | Pool for Repairs: ${fmt(pool)}\n\n`;
-    r.pdResults.forEach((c, i) => { t += `  Claimant ${i+1}: ${c.name||"Unnamed"}\n  Repairs: ${fmt(c.pd||0)} | Ded: ${fmt(c.pdDed||0)} | OOP: ${fmt(c.pdOop||0)}\n`; if (c.blocked) t += `  Payment: $0.00 — ${c.reason}\n`; else t += `  First-Dollar: ${fmt(c.firstDollarPayment||0)}\n  Repairs Pro Rata (${((c.damagesShare||0)*100).toFixed(1)}%): ${fmt(c.damagesPayment||0)}\n  TOTAL: ${fmt(c.payment)}\n`; t += "\n"; });
+    r.pdResults.forEach((c, i) => {
+      t += `  Claimant ${i + 1}: ${c.name || "Unnamed"}\n  Repairs: ${fmt(c.pd || 0)} | Ded: ${fmt(c.pdDed || 0)} | OOP: ${fmt(c.pdOop || 0)}\n`;
+      if (c.blocked) t += `  Payment: $0.00 — ${c.reason}\n`;
+      else
+        t += `  First-Dollar: ${fmt(c.firstDollarPayment || 0)}\n  Repairs Pro Rata (${((c.damagesShare || 0) * 100).toFixed(1)}%): ${fmt(c.damagesPayment || 0)}\n  TOTAL: ${fmt(c.payment)}\n`;
+      t += "\n";
+    });
     t += `Total PD Issued: ${fmt(totalPD)}\n─────────────────────────────────────\n`;
   }
   if (r.calcType !== "pd" && r.biResults.length > 0) {
@@ -142,19 +445,28 @@ function genSnapsheet(r: CalcResult): string {
     t += `BODILY INJURY\nLimits: ${fmt(r.biLimitPP)}/person | ${fmt(r.biLimitOcc)}/occ\nAvailable: ${fmt(r.availBIPP)}/pp | ${fmt(r.availBIOcc)}/occ\n`;
     if (r.stateCode === "GA") t += `Rule: First-come, first-served (GA)\n`;
     t += "\n";
-    r.biResults.forEach((c, i) => { t += `  Claimant ${i+1}: ${c.name||"Unnamed"}${c.demandDate ? ` | Demand: ${c.demandDate}` : ""}\n  BI Claimed: ${fmt(c.total)}\n`; if (c.blocked) t += `  Payment: $0.00 — ${c.reason}\n`; else t += `  TOTAL: ${fmt(c.payment)}\n`; t += "\n"; });
+    r.biResults.forEach((c, i) => {
+      t += `  Claimant ${i + 1}: ${c.name || "Unnamed"}${c.demandDate ? ` | Demand: ${c.demandDate}` : ""}\n  BI Claimed: ${fmt(c.total)}\n`;
+      if (c.blocked) t += `  Payment: $0.00 — ${c.reason}\n`;
+      else t += `  TOTAL: ${fmt(c.payment)}\n`;
+      t += "\n";
+    });
     t += `Total BI Issued: ${fmt(totalBI)}\n─────────────────────────────────────\n`;
   }
   return t + `Calculated by Whip Claims Pro Rata Calculator`;
 }
 
 // ─── Letter Generator ──────────────────────────────────────────────────────────
-function genLetter(r: CalcResult, idx: number): string {
-  const today = new Date().toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
+export function genLetter(r: CalcResult, idx: number): string {
+  const today = new Date().toLocaleDateString("en-US", {
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+  });
   const c = r.pdResults[idx] ?? r.biResults[idx];
   if (!c) return "Select a claimant to generate a letter.";
   const pdR = r.pdResults[idx];
-  const biR = r.biResults[idx];
+  const biR = r.biResults.find(result => result.id === c.id);
   const carrier = c.carrier || "Claimant / Claimant's Representative";
   const vehicle = c.name || "[Claimant]";
   const claim = r.claimNum || "[Claim Number]";
@@ -167,52 +479,175 @@ function genLetter(r: CalcResult, idx: number): string {
   }
   let body = `${today}\nRE: Claim No. ${claim}\nClaimant: ${vehicle}${c.carrier ? `\n${carrier}` : ""}\nDear ${carrier},\n\n`;
   if (pdR && !pdR.blocked && pdR.total > 0) {
-    const allFD = r.pdResults.reduce((s, x) => s + (x.pdDed||0) + (x.pdOop||0), 0);
+    const allFD = r.pdResults.reduce(
+      (s, x) => s + (x.pdDed || 0) + (x.pdOop || 0),
+      0
+    );
     body += `Please accept this letter as confirmation of our property damage evaluation and payment calculation for the above-referenced loss.\n\nFollowing completion of our investigation, liability for this loss was accepted on behalf of our driver. However, the total property damage exposure arising from this loss exceeds the available property damage limits applicable to the claim. As a result, payments are being issued on a pro rata basis among all involved claimants.\n\nThe applicable property damage limit available for this loss is ${fmt(r.availPD)}.\n\nAs part of our evaluation, documented out-of-pocket expenses — including deductibles and any applicable rental, storage, or towing costs — were reimbursed first as fixed, verifiable losses. Following reimbursement of these first-dollar expenses for all affected parties, the remaining available limits were distributed proportionally based on each claimant's repair damages.\n\n`;
     if (pdR.firstDollarProRataApplied) {
-      body += `Please note that in this instance, the combined total of all claimant deductibles and out-of-pocket expenses (${fmt(allFD)}) exceeded the available limit. As a result, first-dollar reimbursements were themselves distributed on a pro rata basis, and no funds remained for repair damages.\n\nYour first-dollar reimbursement (deductible: ${fmt(pdR.pdDed||0)} + OOP: ${fmt(pdR.pdOop||0)}): ${fmt(pdR.firstDollarPayment||0)}\n\n`;
+      body += `Please note that in this instance, the combined total of all claimant deductibles and out-of-pocket expenses (${fmt(allFD)}) exceeded the available limit. As a result, first-dollar reimbursements were themselves distributed on a pro rata basis, and no funds remained for repair damages.\n\nYour first-dollar reimbursement (deductible: ${fmt(pdR.pdDed || 0)} + OOP: ${fmt(pdR.pdOop || 0)}): ${fmt(pdR.firstDollarPayment || 0)}\n\n`;
     } else {
-      body += `Your insured's documented repair damages totaled ${fmt(pdR.pd||0)}, representing approximately ${((pdR.damagesShare||0)*100).toFixed(1)}% of the total repair damages for all claimants involved in this loss.\n\nBased on that proportional allocation, payment has been calculated as follows:\n\n  • Deductible Reimbursement: ${fmt(pdR.dedPayment||0)}\n  • Out-of-Pocket Reimbursement: ${fmt(pdR.oopPayment||0)}\n  • Repair Damages (Pro Rata): ${fmt(pdR.damagesPayment||0)}\n  • TOTAL PAYMENT: ${fmt(pdR.payment)}\n\n`;
+      body += `Your insured's documented repair damages totaled ${fmt(pdR.pd || 0)}, representing approximately ${((pdR.damagesShare || 0) * 100).toFixed(1)}% of the total repair damages for all claimants involved in this loss.\n\nBased on that proportional allocation, payment has been calculated as follows:\n\n  • Deductible Reimbursement: ${fmt(pdR.dedPayment || 0)}\n  • Out-of-Pocket Reimbursement: ${fmt(pdR.oopPayment || 0)}\n  • Repair Damages (Pro Rata): ${fmt(pdR.damagesPayment || 0)}\n  • TOTAL PAYMENT: ${fmt(pdR.payment)}\n\n`;
     }
   }
   if (biR && !biR.blocked && biR.total > 0) {
     body += `Regarding the bodily injury claim: based on our investigation, liability was accepted at ${r.memberFault}% on behalf of our insured. The available bodily injury limit per person is ${fmt(r.availBIPP)} and ${fmt(r.availBIOcc)} per occurrence.\n\nYour total bodily injury damages claimed: ${fmt(biR.total)}\nPayment calculated: ${fmt(biR.payment)}\n\n`;
   }
-  return body + `This calculation is for internal claims handling purposes and does not constitute legal advice. Handler should consult with defense counsel for any dispute involving contributory negligence, comparative fault bars, or contested liability.\n\nSincerely,\n\n[Handler Name]\nWhip / MetroCars Leasing Corporation — Claims Department`;
+  return (
+    body +
+    `This calculation is for internal claims handling purposes and does not constitute legal advice. Handler should consult with defense counsel for any dispute involving contributory negligence, comparative fault bars, or contested liability.\n\nSincerely,\n\n[Handler Name]\nWhip / MetroCars Leasing Corporation — Claims Department`
+  );
 }
 
-// ─── Claimant Card ─────────────────────────────────────────────────────────────
-function ClaimantCard({ c, idx, stateCode, calcType, onChange, onRemove }: { c: Claimant; idx: number; stateCode: string; calcType: string; onChange: (id: string, f: keyof Claimant, v: string | number) => void; onRemove: (id: string) => void; }) {
+// ─── Claimant inputs ───────────────────────────────────────────────────────────
+function ClaimantCard({
+  c,
+  idx,
+  stateCode,
+  calcType,
+  issues,
+  onChange,
+  onRemove,
+  canRemove,
+}: {
+  c: ClaimantDraft;
+  idx: number;
+  stateCode: string;
+  calcType: string;
+  issues: InputIssue[];
+  onChange: (id: string, field: keyof ClaimantDraft, value: string) => void;
+  onRemove: (id: string) => void;
+  canRemove: boolean;
+}) {
+  const prefix = `claimant-${c.id}`;
+  const field = (
+    key: keyof ClaimantDraft,
+    label: string,
+    money = false,
+    date = false
+  ) => (
+    <DraftField
+      key={key}
+      id={`${prefix}-${key}`}
+      label={label}
+      value={c[key]}
+      money={money}
+      type={date ? "date" : "text"}
+      issue={issues.find(i => i.field === `${prefix}-${key}`)?.message}
+      onChange={value => onChange(c.id, key, value)}
+      hint={key === "fault" ? "0–100%" : undefined}
+    />
+  );
   return (
-    <div className="border border-border rounded-xl p-4 bg-card/50">
-      <div className="flex items-center justify-between mb-3">
-        <span className="font-semibold text-sm">Claimant {idx + 1}</span>
-        {idx > 0 && <Button variant="ghost" size="sm" onClick={() => onRemove(c.id)} className="h-7 text-destructive hover:text-destructive"><Trash2 className="h-3.5 w-3.5 mr-1" />Remove</Button>}
+    <fieldset className="min-w-0 rounded-xl border border-border bg-card p-4 text-card-foreground">
+      <legend className="max-w-full break-words px-1 text-base font-semibold">
+        Claimant {idx + 1}
+        {c.name ? ` · ${c.name}` : ""}
+      </legend>
+      <div className="mb-3 flex justify-end">
+        <Button
+          type="button"
+          variant="outline"
+          disabled={!canRemove}
+          onClick={() => onRemove(c.id)}
+          aria-label={`Remove claimant ${idx + 1}`}
+          className="min-h-10"
+        >
+          <Trash2 aria-hidden="true" className="h-4 w-4" />
+          Remove
+        </Button>
       </div>
-      <div className="grid grid-cols-2 gap-3 mb-3">
-        <div><Label className="text-xs text-muted-foreground">Claimant Name</Label><Input value={c.name} onChange={e => onChange(c.id, "name", e.target.value)} placeholder="Name" className="mt-1 h-8 text-sm" /></div>
-        <div><Label className="text-xs text-muted-foreground">Carrier / Rep</Label><Input value={c.carrier} onChange={e => onChange(c.id, "carrier", e.target.value)} placeholder="Carrier name" className="mt-1 h-8 text-sm" /></div>
-        <div><Label className="text-xs text-muted-foreground">Claimant Fault %</Label><Input type="number" min={0} max={100} value={c.fault} onChange={e => onChange(c.id, "fault", parseFloat(e.target.value)||0)} className="mt-1 h-8 text-sm" /></div>
-        {stateCode === "GA" && calcType !== "pd" && <div><Label className="text-xs text-muted-foreground">Demand Date (GA — FCFS)</Label><Input type="date" value={c.demandDate} onChange={e => onChange(c.id, "demandDate", e.target.value)} className="mt-1 h-8 text-sm" /></div>}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        {field("name", "Claimant Name (optional)")}
+        {field("carrier", "Carrier / Rep (optional)")}
+        {field("fault", "Claimant Fault %")}
+        {stateCode === "GA" &&
+          calcType !== "pd" &&
+          field("demandDate", "Demand Date (GA — FCFS)", false, true)}
       </div>
       {calcType !== "bi" && (
-        <div className="mb-3">
-          <p className="text-xs font-medium text-muted-foreground mb-2 uppercase tracking-wide">Property Damage</p>
-          <div className="grid grid-cols-3 gap-3">
-            <div><Label className="text-xs text-muted-foreground">Repair Damages</Label><Input type="number" min={0} value={c.pd} onChange={e => onChange(c.id, "pd", parseFloat(e.target.value)||0)} className="mt-1 h-8 text-sm" /></div>
-            <div><Label className="text-xs text-muted-foreground">Deductible</Label><Input type="number" min={0} value={c.pdDed} onChange={e => onChange(c.id, "pdDed", parseFloat(e.target.value)||0)} className="mt-1 h-8 text-sm" /></div>
-            <div><Label className="text-xs text-muted-foreground">OOP (rental/tow)</Label><Input type="number" min={0} value={c.pdOop} onChange={e => onChange(c.id, "pdOop", parseFloat(e.target.value)||0)} className="mt-1 h-8 text-sm" /></div>
+        <section
+          className="mt-4 space-y-3"
+          aria-label={`Claimant ${idx + 1} property damage`}
+        >
+          <h3 className="font-semibold">Property damage</h3>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            {field("pd", "Repair Damages", true)}
+            {field("pdDed", "Deductible", true)}
+            {field("pdOop", "OOP (rental/tow)", true)}
           </div>
-        </div>
+        </section>
       )}
       {calcType !== "pd" && (
-        <div>
-          <p className="text-xs font-medium text-muted-foreground mb-2 uppercase tracking-wide">Bodily Injury</p>
-          <div className="grid grid-cols-2 gap-3">
-            <div><Label className="text-xs text-muted-foreground">BI Claimed</Label><Input type="number" min={0} value={c.bi} onChange={e => onChange(c.id, "bi", parseFloat(e.target.value)||0)} className="mt-1 h-8 text-sm" /></div>
-            <div><Label className="text-xs text-muted-foreground">BI OOP (medical)</Label><Input type="number" min={0} value={c.biOop} onChange={e => onChange(c.id, "biOop", parseFloat(e.target.value)||0)} className="mt-1 h-8 text-sm" /></div>
+        <section
+          className="mt-4 space-y-3"
+          aria-label={`Claimant ${idx + 1} bodily injury`}
+        >
+          <h3 className="font-semibold">Bodily injury</h3>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {field("bi", "BI Claimed", true)}
+            {field("biOop", "BI OOP (medical)", true)}
           </div>
-        </div>
+        </section>
+      )}
+    </fieldset>
+  );
+}
+
+function DraftField({
+  id,
+  label,
+  value,
+  onChange,
+  issue,
+  hint,
+  money = false,
+  type = "text",
+}: {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  issue?: string;
+  hint?: string;
+  money?: boolean;
+  type?: string;
+}) {
+  return (
+    <div className="min-w-0">
+      <Label htmlFor={id} className="text-sm leading-5">
+        {label}
+      </Label>
+      <Input
+        id={id}
+        type={type}
+        inputMode={
+          type === "date" ? undefined : money || hint ? "decimal" : undefined
+        }
+        value={value}
+        onChange={e => onChange(e.target.value)}
+        aria-invalid={!!issue}
+        aria-describedby={
+          issue
+            ? `${id}-error`
+            : hint
+              ? `${id}-hint`
+              : money
+                ? "amount-guidance"
+                : undefined
+        }
+        className="mt-1 min-h-11 bg-background text-foreground"
+        placeholder={money ? "0.00" : undefined}
+      />
+      {hint && (
+        <p id={`${id}-hint`} className="mt-1 text-xs text-muted-foreground">
+          {hint}
+        </p>
+      )}
+      {issue && (
+        <p id={`${id}-error`} className="mt-1 text-sm text-destructive">
+          {issue}
+        </p>
       )}
     </div>
   );
@@ -220,222 +655,878 @@ function ClaimantCard({ c, idx, stateCode, calcType, onChange, onRemove }: { c: 
 
 // ─── Main Component ────────────────────────────────────────────────────────────
 export default function ProRataCalc() {
-  const [stateCode, setStateCode] = useState("MD");
-  const [memberFault, setMemberFault] = useState(100);
-  const [pdLimit, setPdLimit] = useState(STATES["MD"].pd);
-  const [biLimitPP, setBiLimitPP] = useState(STATES["MD"].biPP);
-  const [biLimitOcc, setBiLimitOcc] = useState(STATES["MD"].biOcc);
-  const [calcType, setCalcType] = useState("both");
-  const [claimNum, setClaimNum] = useState("");
-  const [claimants, setClaimants] = useState<Claimant[]>([newClaimant()]);
+  const initialDraft = (): AllocationDraft => ({
+    stateCode: "MD",
+    memberFault: "100",
+    pdLimit: String(STATES.MD.pd),
+    biLimitPP: String(STATES.MD.biPP),
+    biLimitOcc: String(STATES.MD.biOcc),
+    calcType: "both",
+    claimNum: "",
+    claimants: [createClaimantDraft()],
+  });
+  const [draft, setDraft] = useState<AllocationDraft>(initialDraft);
+  const { stateCode, calcType, claimants } = draft;
   const [result, setResult] = useState<CalcResult | null>(null);
-	  const [activeLetterIdx, setActiveLetterIdx] = useState(0);
-	  const [copiedSnap, setCopiedSnap] = useState(false);
-	  const [copiedLetter, setCopiedLetter] = useState(false);
-	  const [letterPdfUrl, setLetterPdfUrl] = useState<string | null>(null);
-
-
-  const handleStateChange = useCallback((code: string) => {
-    setStateCode(code); const s = STATES[code];
-    setPdLimit(s.pd); setBiLimitPP(s.biPP); setBiLimitOcc(s.biOcc); setResult(null);
+  const [issues, setIssues] = useState<InputIssue[]>([]);
+  const [activeLetterIdx, setActiveLetterIdx] = useState(0);
+  const [copiedSnap, setCopiedSnap] = useState(false);
+  const [copiedLetter, setCopiedLetter] = useState(false);
+  const [letterPdfUrl, setLetterPdfUrl] = useState<string | null>(null);
+  const [outputError, setOutputError] = useState<string | null>(null);
+  const [outputBusy, setOutputBusy] = useState<
+    "snap" | "letter" | "pdf" | null
+  >(null);
+  const [retryAction, setRetryAction] = useState<(() => void) | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const resultsRef = useRef<HTMLHeadingElement>(null);
+  const outputRevision = useRef(0);
+  useEffect(
+    () => () => {
+      if (letterPdfUrl) URL.revokeObjectURL(letterPdfUrl);
+    },
+    [letterPdfUrl]
+  );
+  useEffect(() => {
+    if (result) resultsRef.current?.focus();
+  }, [result]);
+  useEffect(() => {
+    if (confirmReset) document.getElementById("keep-working")?.focus();
+  }, [confirmReset]);
+  const dismissReset = () => {
+    setConfirmReset(false);
+    document.getElementById("reset-calculator")?.focus();
+  };
+  const clearOutput = useCallback(() => {
+    outputRevision.current += 1;
+    setLetterPdfUrl(null);
+    setCopiedSnap(false);
+    setCopiedLetter(false);
+    setOutputError(null);
+    setRetryAction(null);
+    setOutputBusy(null);
   }, []);
-
-  const handleClaimantChange = useCallback((id: string, f: keyof Claimant, v: string | number) => {
-    setClaimants(prev => prev.map(c => c.id === id ? { ...c, [f]: v } : c)); setResult(null);
-  }, []);
-
-  const handleCalculate = useCallback(() => {
-    if (!stateCode) { toast.error("Select a state"); return; }
-    if (claimants.length === 0) { toast.error("Add at least one claimant"); return; }
-    setResult(runCalc(stateCode, memberFault, pdLimit, biLimitPP, biLimitOcc, calcType, claimNum, claimants));
+  const invalidate = useCallback(() => {
+    setResult(null);
+    clearOutput();
+    setIssues([]);
+  }, [clearOutput]);
+  const updateDraft = (
+    key: keyof Omit<AllocationDraft, "claimants">,
+    value: string
+  ) => {
+    invalidate();
+    setDraft(prev => ({ ...prev, [key]: value }));
+  };
+  const handleStateChange = (code: string) => {
+    invalidate();
+    const s = STATES[code];
+    setDraft(prev => ({
+      ...prev,
+      stateCode: code,
+      pdLimit: String(s.pd),
+      biLimitPP: String(s.biPP),
+      biLimitOcc: String(s.biOcc),
+    }));
+  };
+  const handleClaimantChange = (
+    id: string,
+    field: keyof ClaimantDraft,
+    value: string
+  ) => {
+    invalidate();
+    setDraft(prev => ({
+      ...prev,
+      claimants: prev.claimants.map(c =>
+        c.id === id ? { ...c, [field]: value } : c
+      ),
+    }));
+  };
+  const handleCalculate = () => {
+    clearOutput();
+    const parsed = validateAllocationDraft(draft, Object.keys(STATES));
+    setIssues(parsed.issues);
+    if (parsed.issues.length) {
+      document.getElementById(parsed.issues[0].field)?.focus();
+      return;
+    }
+    setResult(
+      runCalc(
+        stateCode,
+        parsed.memberFault,
+        parsed.pdLimit,
+        parsed.biLimitPP,
+        parsed.biLimitOcc,
+        calcType,
+        draft.claimNum,
+        parsed.claimants
+      )
+    );
     setActiveLetterIdx(0);
-  }, [stateCode, memberFault, pdLimit, biLimitPP, biLimitOcc, calcType, claimNum, claimants]);
+  };
+  const handleReset = () => {
+    invalidate();
+    setDraft(initialDraft());
+    setActiveLetterIdx(0);
+    setConfirmReset(false);
+    document.getElementById("stateCode")?.focus();
+  };
+  const copyText = async (kind: "snap" | "letter") => {
+    if (!result) return;
+    const revision = outputRevision.current;
+    setOutputBusy(kind);
+    setOutputError(null);
+    setRetryAction(null);
+    if (kind === "snap") setCopiedSnap(false);
+    else setCopiedLetter(false);
+    try {
+      if (!navigator.clipboard?.writeText)
+        throw new Error("Clipboard unavailable");
+      await navigator.clipboard.writeText(
+        kind === "snap"
+          ? genSnapsheet(result)
+          : genLetter(result, activeLetterIdx)
+      );
+      if (revision === outputRevision.current) {
+        if (kind === "snap") setCopiedSnap(true);
+        else setCopiedLetter(true);
+      }
+    } catch {
+      if (revision === outputRevision.current) {
+        setOutputError(
+          "Clipboard copy failed. Retry, or select and copy the displayed text manually."
+        );
+        setRetryAction(() => () => {
+          void copyText(kind);
+        });
+      }
+    } finally {
+      if (revision === outputRevision.current) setOutputBusy(null);
+    }
+  };
 
-	  const handleReset = useCallback(() => {
-    setResult(null); setClaimants([newClaimant()]); setStateCode("MD"); setMemberFault(100);
-    const s = STATES["MD"]; setPdLimit(s.pd); setBiLimitPP(s.biPP); setBiLimitOcc(s.biOcc);
-    setCalcType("both"); setClaimNum("");
-	  }, []);
-
-	  const buildLetterPdf = useCallback((shouldDownload: boolean) => {
-	    if (!result) { toast.error("Calculate the allocation before creating a letter"); return null; }
-	    const doc = new jsPDF();
-	    const W = doc.internal.pageSize.getWidth();
-	    const H = doc.internal.pageSize.getHeight();
-	    const addLetterhead = () => {
-	      // Preserve a restrained colored Whip mark while all correspondence text,
-	      // rules, and panels remain black/gray for clean printing.
-	      doc.setTextColor(255, 98, 33);
-	      doc.setFont("helvetica", "bolditalic");
-	      doc.setFontSize(17);
-	      doc.text("whip", 14, 18);
-	      doc.setTextColor(20, 20, 20);
-	      doc.setFont("helvetica", "bold");
-	      doc.setFontSize(10);
-	      doc.text("Whip Claims Management", 46, 13);
-	      doc.setFont("helvetica", "normal");
-	      doc.setFontSize(8);
-	      doc.setTextColor(85, 85, 85);
-	      doc.text("P.O. Box 10622 · Rockville, MD 20849 · (855) 906-5949", 46, 18);
-	      doc.setDrawColor(180, 180, 180);
-	      doc.line(14, 26, W - 14, 26);
-	      doc.setTextColor(30, 30, 30);
-	      return 35;
-	    };
-	    let y = addLetterhead();
-	    doc.setFont("helvetica", "normal");
-	    doc.setFontSize(9.5);
-	    for (const paragraph of genLetter(result, activeLetterIdx).split(/\n\s*\n/)) {
-	      const lines = doc.splitTextToSize(paragraph.trim() || " ", W - 28) as string[];
-	      const needed = Math.max(6, lines.length * 5.5 + 4);
-	      if (y + needed > H - 23) { doc.addPage(); y = addLetterhead(); doc.setFont("helvetica", "normal"); doc.setFontSize(9.5); }
-	      if (paragraph.trim()) doc.text(lines, 14, y);
-	      y += needed;
-	    }
-	    doc.setDrawColor(180, 180, 180);
-	    doc.line(14, H - 12, W - 14, H - 12);
-	    doc.setTextColor(100, 100, 100);
-	    doc.setFontSize(7);
-	    doc.text("Whip Claims Management · Internal claims handling document", W / 2, H - 7, { align: "center" });
-	    const url = URL.createObjectURL(doc.output("blob"));
-	    setLetterPdfUrl(url);
-	    if (shouldDownload) doc.save(`Whip_ProRata_${result.claimNum || "Draft"}.pdf`);
-	    return url;
-	  }, [activeLetterIdx, result]);
+  const buildLetterPdf = useCallback(
+    (shouldDownload: boolean) => {
+      if (!result) {
+        toast.error("Calculate the allocation before creating a letter");
+        return null;
+      }
+      setOutputBusy("pdf");
+      setOutputError(null);
+      setRetryAction(null);
+      try {
+        const doc = new jsPDF();
+        const W = doc.internal.pageSize.getWidth();
+        const H = doc.internal.pageSize.getHeight();
+        const addLetterhead = () => {
+          // Preserve a restrained colored Whip mark while all correspondence text,
+          // rules, and panels remain black/gray for clean printing.
+          doc.setTextColor(255, 98, 33);
+          doc.setFont("helvetica", "bolditalic");
+          doc.setFontSize(17);
+          doc.text("whip", 14, 18);
+          doc.setTextColor(20, 20, 20);
+          doc.setFont("helvetica", "bold");
+          doc.setFontSize(10);
+          doc.text("Whip Claims Management", 46, 13);
+          doc.setFont("helvetica", "normal");
+          doc.setFontSize(8);
+          doc.setTextColor(85, 85, 85);
+          doc.text(
+            "P.O. Box 10622 · Rockville, MD 20849 · (855) 906-5949",
+            46,
+            18
+          );
+          doc.setDrawColor(180, 180, 180);
+          doc.line(14, 26, W - 14, 26);
+          doc.setTextColor(30, 30, 30);
+          return 35;
+        };
+        let y = addLetterhead();
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(9.5);
+        for (const paragraph of genLetter(result, activeLetterIdx).split(
+          /\n\s*\n/
+        )) {
+          const lines = doc.splitTextToSize(
+            paragraph.trim() || " ",
+            W - 28
+          ) as string[];
+          const needed = Math.max(6, lines.length * 5.5 + 4);
+          if (y + needed > H - 23) {
+            doc.addPage();
+            y = addLetterhead();
+            doc.setFont("helvetica", "normal");
+            doc.setFontSize(9.5);
+          }
+          if (paragraph.trim()) doc.text(lines, 14, y);
+          y += needed;
+        }
+        doc.setDrawColor(180, 180, 180);
+        doc.line(14, H - 12, W - 14, H - 12);
+        doc.setTextColor(100, 100, 100);
+        doc.setFontSize(7);
+        doc.text(
+          "Whip Claims Management · Internal claims handling document",
+          W / 2,
+          H - 7,
+          { align: "center" }
+        );
+        const url = URL.createObjectURL(doc.output("blob"));
+        setLetterPdfUrl(url);
+        if (shouldDownload)
+          doc.save(`Whip_ProRata_${result.claimNum || "Draft"}.pdf`);
+        return url;
+      } catch {
+        setOutputError(
+          "PDF creation failed. Retry the PDF action; the allocation and letter text are still available."
+        );
+        setRetryAction(() => () => {
+          buildLetterPdf(shouldDownload);
+        });
+        return null;
+      } finally {
+        setOutputBusy(null);
+      }
+    },
+    [activeLetterIdx, result]
+  );
 
   const s = STATES[stateCode];
-
+  const field = (
+    key: keyof Omit<AllocationDraft, "claimants">,
+    label: string,
+    money = false,
+    hint?: string
+  ) => (
+    <DraftField
+      id={key}
+      label={label}
+      value={draft[key]}
+      onChange={value => updateDraft(key, value)}
+      money={money}
+      hint={hint}
+      issue={issues.find(i => i.field === key)?.message}
+    />
+  );
+  const letterClaimants = result
+    ? result.pdResults.length
+      ? result.pdResults
+      : result.biResults
+    : [];
+  const roundingNote = (payments: number[]) => {
+    const roundedRows = payments.reduce(
+      (sum, payment) => sum + Math.round(payment * 100),
+      0
+    );
+    const roundedTotal = Math.round(
+      payments.reduce((sum, payment) => sum + payment, 0) * 100
+    );
+    return roundedRows !== roundedTotal
+      ? "Displayed claimant payments are rounded independently; their sum may differ from the rounded total. No rounding adjustment has been applied."
+      : null;
+  };
   return (
     <WhipLayout>
-      <div className="document-neutral max-w-5xl mx-auto py-6 px-4 space-y-6">
-        <div className="flex items-center justify-between">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight flex items-center gap-2">
-              <Calculator className="h-6 w-6 text-[#ff6221]" /> PD / BI Pro Rata Calculator
-            </h1>
-            <p className="text-sm text-muted-foreground mt-1">State-aware liability payment calculator for Whip / MetroCars claims</p>
-          </div>
-          {result && <Button variant="outline" size="sm" onClick={handleReset}>Reset Calculator</Button>}
-        </div>
-
-        {!result ? (
-          <div className="space-y-4">
-            <Card>
-              <CardHeader className="pb-3"><CardTitle className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Claim Setup</CardTitle></CardHeader>
-              <CardContent className="space-y-4">
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <Label className="text-xs text-muted-foreground">State of Loss</Label>
-                    <Select value={stateCode} onValueChange={handleStateChange}>
-                      <SelectTrigger className="mt-1 h-9"><SelectValue /></SelectTrigger>
-                      <SelectContent>{Object.entries(STATES).map(([code, st]) => <SelectItem key={code} value={code}>{st.name}</SelectItem>)}</SelectContent>
-                    </Select>
-                    {s.notes.length > 0 && (
-                      <div className={`mt-2 p-2.5 rounded-lg text-xs flex gap-2 ${s.doctrine === "contributory" ? "bg-destructive/10 text-destructive border border-destructive/20" : "bg-amber-500/10 text-amber-600 border border-amber-500/20"}`}>
-                        <span className="flex-shrink-0">{s.doctrine === "contributory" ? "🚫" : "⚠️"}</span>
-                        <div><strong>{s.name} — {doctrineLabel(s.doctrine)}</strong><ul className="mt-1 space-y-0.5">{s.notes.map((n, i) => <li key={i}>• {n}</li>)}</ul></div>
-                      </div>
-                    )}
-                  </div>
-                  <div className="space-y-3">
-                    <div><Label className="text-xs text-muted-foreground">Claim Number</Label><Input value={claimNum} onChange={e => setClaimNum(e.target.value)} placeholder="e.g. MD-6178755821" className="mt-1 h-9 text-sm" /></div>
-                    <div>
-                      <Label className="text-xs text-muted-foreground">Calculation Type</Label>
-                      <Select value={calcType} onValueChange={v => { setCalcType(v); setResult(null); }}>
-                        <SelectTrigger className="mt-1 h-9"><SelectValue /></SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="both">PD + BI (Both)</SelectItem>
-                          <SelectItem value="pd">PD Only</SelectItem>
-                          <SelectItem value="bi">BI Only</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  </div>
-                </div>
-                <Separator />
-                <div>
-                  <p className="text-xs font-medium text-muted-foreground mb-3 uppercase tracking-wide">Member Fault & Policy Limits</p>
-                  <div className="grid grid-cols-4 gap-3">
-                    <div><Label className="text-xs text-muted-foreground">Member Fault %</Label><Input type="number" min={0} max={100} value={memberFault} onChange={e => { setMemberFault(parseFloat(e.target.value)||0); setResult(null); }} className="mt-1 h-9 text-sm" /></div>
-                    {calcType !== "bi" && <div><Label className="text-xs text-muted-foreground">PD Limit</Label><Input type="number" min={0} value={pdLimit} onChange={e => { setPdLimit(parseFloat(e.target.value)||0); setResult(null); }} className="mt-1 h-9 text-sm" /></div>}
-                    {calcType !== "pd" && <>
-                      <div><Label className="text-xs text-muted-foreground">BI / Person</Label><Input type="number" min={0} value={biLimitPP} onChange={e => { setBiLimitPP(parseFloat(e.target.value)||0); setResult(null); }} className="mt-1 h-9 text-sm" /></div>
-                      <div><Label className="text-xs text-muted-foreground">BI / Occurrence</Label><Input type="number" min={0} value={biLimitOcc} onChange={e => { setBiLimitOcc(parseFloat(e.target.value)||0); setResult(null); }} className="mt-1 h-9 text-sm" /></div>
-                    </>}
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader className="pb-3"><CardTitle className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Claimants</CardTitle></CardHeader>
-              <CardContent className="space-y-3">
-                {claimants.map((cl, i) => <ClaimantCard key={cl.id} c={cl} idx={i} stateCode={stateCode} calcType={calcType} onChange={handleClaimantChange} onRemove={id => setClaimants(prev => prev.filter(c => c.id !== id))} />)}
-                <Button variant="outline" className="w-full border-dashed" onClick={() => setClaimants(prev => [...prev, newClaimant()])}><Plus className="h-4 w-4 mr-2" />Add Claimant</Button>
-              </CardContent>
-            </Card>
-            <Button className="w-full bg-[#ff6221] hover:bg-[#e5571d] text-white font-semibold py-3" onClick={handleCalculate}>Calculate Pro Rata Payments</Button>
-          </div>
-        ) : (
-          <div className="space-y-4">
-            {/* Summary Tiles */}
-            <div className="grid grid-cols-3 gap-4">
-              <Card className="border-[#ff6221]/30 bg-[#ff6221]/5"><CardContent className="pt-4 pb-3"><p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">Member Fault</p><p className="text-3xl font-black">{result.memberFault}%</p><p className="text-xs text-muted-foreground mt-1">{doctrineLabel(result.s.doctrine)}</p></CardContent></Card>
-              <Card className="border-green-500/30 bg-green-500/5"><CardContent className="pt-4 pb-3"><p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">Total PD Payment</p><p className="text-3xl font-black text-green-600">{fmt(result.pdResults.reduce((s, c) => s + c.payment, 0))}</p><p className="text-xs text-muted-foreground mt-1">of {fmt(result.availPD)} available</p></CardContent></Card>
-              <Card className="border-blue-500/30 bg-blue-500/5"><CardContent className="pt-4 pb-3"><p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">Total BI Payment</p><p className="text-3xl font-black text-blue-600">{fmt(result.biResults.reduce((s, c) => s + c.payment, 0))}</p><p className="text-xs text-muted-foreground mt-1">of {fmt(result.availBIOcc)} occ. available</p></CardContent></Card>
+      <ResourcePageFrame
+        title="PD / BI Pro Rata Calculator"
+        description="Set up the loss, enter claimant amounts, then review allocations and associated explanation letters. Nothing is saved or sent from this calculator."
+        icon={Calculator}
+        className="max-w-6xl"
+        actions={
+          <Button
+            type="button"
+            variant="outline"
+            id="reset-calculator"
+            onClick={() => setConfirmReset(true)}
+            className="min-h-11"
+          >
+            Reset Calculator
+          </Button>
+        }
+      >
+        {confirmReset && (
+          <section
+            role="alertdialog"
+            aria-modal="false"
+            aria-labelledby="reset-title"
+            aria-describedby="reset-description"
+            onKeyDown={event => {
+              if (event.key === "Escape") dismissReset();
+            }}
+            className="rounded-xl border border-border bg-card p-4 text-card-foreground space-y-3"
+          >
+            <h2 id="reset-title" className="font-semibold">
+              Clear this calculation?
+            </h2>
+            <p id="reset-description" className="text-sm">
+              Reset removes entered claimants, allocations and PDF previews and
+              restores Maryland reference limits.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button onClick={handleReset} className="min-h-11">
+                Reset all inputs
+              </Button>
+              <Button
+                variant="outline"
+                id="keep-working"
+                onClick={dismissReset}
+                className="min-h-11"
+              >
+                Keep working
+              </Button>
             </div>
-            {/* Alerts */}
-            {result.s.doctrine === "contributory" && result.pdResults.some(c => c.fault > 0) && (
-              <div className="flex gap-2 p-3 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-sm"><Ban className="h-4 w-4 flex-shrink-0 mt-0.5" /><div><strong>Contributory Negligence Block</strong> — {result.s.name}: any claimant with assigned fault is barred from BI recovery. Review claimant fault percentages carefully. Last clear chance exception may apply — consult outside counsel if disputed.</div></div>
+          </section>
+        )}
+        <form
+          noValidate
+          onSubmit={e => {
+            e.preventDefault();
+            handleCalculate();
+          }}
+          className="space-y-5"
+          aria-label="Pro rata allocation inputs"
+        >
+          <Card>
+            <CardHeader>
+              <CardTitle>1. Claim setup</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <Label htmlFor="stateCode">State of Loss</Label>
+                  <Select value={stateCode} onValueChange={handleStateChange}>
+                    <SelectTrigger id="stateCode" className="mt-1 min-h-11">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {Object.entries(STATES).map(([code, st]) => (
+                        <SelectItem key={code} value={code}>
+                          {st.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                {field("claimNum", "Claim Number (optional for draft)")}
+                <div>
+                  <Label htmlFor="calcType">Calculation Type</Label>
+                  <Select
+                    value={calcType}
+                    onValueChange={value => updateDraft("calcType", value)}
+                  >
+                    <SelectTrigger id="calcType" className="mt-1 min-h-11">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="both">PD + BI (Both)</SelectItem>
+                      <SelectItem value="pd">PD Only</SelectItem>
+                      <SelectItem value="bi">BI Only</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+              {s.notes.length > 0 && (
+                <aside
+                  className="rounded-lg border border-border bg-muted p-3 text-muted-foreground text-sm leading-6"
+                  aria-label="State guidance"
+                >
+                  <p className="font-semibold text-foreground">
+                    {s.name} — {doctrineLabel(s.doctrine)}
+                  </p>
+                  <ul className="mt-1 list-disc pl-5 space-y-1">
+                    {s.notes.map((note, i) => (
+                      <li key={i}>{note}</li>
+                    ))}
+                  </ul>
+                </aside>
+              )}
+              <Separator />
+              <section aria-labelledby="limits-title" className="space-y-3">
+                <h2 id="limits-title" className="font-semibold">
+                  Member fault & policy limits
+                </h2>
+                <p className="text-sm text-muted-foreground leading-6">
+                  Limits start with this tool's existing state reference values,
+                  not verified policy coverage. Changing state replaces the
+                  limits. Verify actual coverage and limits before relying on
+                  the allocation.
+                </p>
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  {field(
+                    "memberFault",
+                    "Member Fault %",
+                    false,
+                    "0–100%; enter 0 explicitly for no member fault"
+                  )}
+                  {calcType !== "bi" && field("pdLimit", "PD Limit", true)}
+                  {calcType !== "pd" && (
+                    <>
+                      {field("biLimitPP", "BI / Person", true)}
+                      {field("biLimitOcc", "BI / Occurrence", true)}
+                    </>
+                  )}
+                </div>
+              </section>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle>2. Claimants & claimed amounts</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <p
+                id="amount-guidance"
+                className="text-sm text-muted-foreground leading-6"
+              >
+                Enter at least one claimed amount for each claimant, including
+                an explicit 0 when there are no damages. Other blank amount
+                fields count as 0. Amounts accept decimals, dollar signs and
+                grouped commas. Fault must be explicit; names and carrier
+                details can be added before final correspondence.
+              </p>
+              {stateCode === "GA" && calcType !== "pd" && (
+                <p className="text-sm font-medium">
+                  Enter actual demand dates for claimants with BI amounts;
+                  Georgia BI results are ordered by demand date.
+                </p>
+              )}
+              {claimants.map((c, idx) => (
+                <ClaimantCard
+                  key={c.id}
+                  c={c}
+                  idx={idx}
+                  stateCode={stateCode}
+                  calcType={calcType}
+                  issues={issues}
+                  canRemove={claimants.length > 1}
+                  onChange={handleClaimantChange}
+                  onRemove={id => {
+                    invalidate();
+                    const next = claimants.filter(c => c.id !== id);
+                    setDraft(prev => ({ ...prev, claimants: next }));
+                    queueMicrotask(() =>
+                      document
+                        .getElementById(`claimant-${next[0].id}-name`)
+                        ?.focus()
+                    );
+                  }}
+                />
+              ))}
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-11 w-full"
+                onClick={() => {
+                  invalidate();
+                  const c = createClaimantDraft();
+                  setDraft(prev => ({
+                    ...prev,
+                    claimants: [...prev.claimants, c],
+                  }));
+                  queueMicrotask(() =>
+                    document.getElementById(`claimant-${c.id}-name`)?.focus()
+                  );
+                }}
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                Add Claimant
+              </Button>
+            </CardContent>
+          </Card>
+          {issues.length > 0 && (
+            <div
+              role="alert"
+              className="rounded-xl border border-destructive p-4 space-y-2"
+            >
+              <h2 className="font-semibold">
+                Review {issues.length} input{" "}
+                {issues.length === 1 ? "issue" : "issues"}
+              </h2>
+              <ul className="list-disc pl-5 text-sm space-y-1">
+                {issues.map((issue, i) => (
+                  <li key={i}>{issue.message}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <Button type="submit" className="w-full min-h-11 whitespace-normal">
+            {result
+              ? "Recalculate Pro Rata Payments"
+              : "Calculate Pro Rata Payments"}
+          </Button>
+        </form>
+        {!result ? (
+          <section
+            role="status"
+            className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground"
+          >
+            No current allocation. Complete the inputs and calculate. Changes to
+            inputs clear previous results and PDF previews.
+          </section>
+        ) : (
+          <section aria-labelledby="results-title" className="space-y-5">
+            <h2
+              id="results-title"
+              ref={resultsRef}
+              tabIndex={-1}
+              className="rounded-md text-xl font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              3. Review allocation
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              {result.claimNum || "Draft — no claim number"} · {result.s.name} ·
+              Member fault {result.memberFault}% ·{" "}
+              {doctrineLabel(result.s.doctrine)}
+            </p>
+            {(result.pdResults.length
+              ? result.pdResults
+              : result.biResults
+            ).some(c => !c.name || !c.carrier) && (
+              <p className="rounded-lg border border-border bg-muted p-3 text-sm text-muted-foreground">
+                Correspondence is a draft: missing claimant or carrier details
+                use the existing template placeholders. Review those details and
+                replace [Handler Name] before use. PDF and clipboard actions do
+                not send letters.
+              </p>
             )}
-            {result.s.noFault && <div className="flex gap-2 p-3 rounded-lg bg-blue-500/10 border border-blue-500/20 text-blue-700 text-sm"><Info className="h-4 w-4 flex-shrink-0 mt-0.5" /><div><strong>{result.s.name} — No-Fault / PIP State</strong> — PIP coverage pays medical bills regardless of fault. Confirm PIP has been exhausted before processing BI claims. For PA/NJ, verify tort election on claimant's policy.</div></div>}
-            {result.biExhausted && <div className="flex gap-2 p-3 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-700 text-sm"><AlertTriangle className="h-4 w-4 flex-shrink-0 mt-0.5" /><div><strong>Georgia — BI Limit Exhausted (First-Come, First-Served)</strong> — The per-occurrence BI limit has been exhausted. Remaining claimants receive $0 under GA's first-come rule. Trigger the BI Exhaustion Letter for affected claimants.</div></div>}
-            {/* PD Table */}
-            {result.calcType !== "bi" && result.pdResults.length > 0 && (
+            {result.biResults.some(c => c.blocked) && (
+              <aside className="rounded-lg border border-border p-3 text-sm">
+                <strong>BI recovery restrictions</strong>
+                <p className="mt-1">
+                  Review the reason shown for each blocked claimant. Allocation
+                  and explanation templates retain this tool's existing state
+                  rules.
+                </p>
+              </aside>
+            )}
+            {result.s.noFault && (
+              <aside className="rounded-lg border border-border bg-muted p-3 text-sm text-muted-foreground">
+                <strong>{result.s.name} — No-Fault / PIP State</strong> — PIP
+                coverage pays medical bills regardless of fault. Confirm PIP has
+                been exhausted before processing BI claims. For PA/NJ, verify
+                tort election on claimant's policy.
+              </aside>
+            )}
+            {result.biExhausted && (
+              <aside className="rounded-lg border border-border p-3 text-sm">
+                <strong>
+                  Georgia — BI Limit Exhausted (First-Come, First-Served)
+                </strong>{" "}
+                — The per-occurrence BI limit has been exhausted. Remaining
+                claimants receive $0 under GA's first-come rule. Review the
+                affected claimant results and existing explanation letter.
+              </aside>
+            )}
+            {result.calcType !== "bi" && (
               <Card>
-                <CardHeader className="pb-2"><CardTitle className="text-sm font-semibold flex items-center gap-2">Property Damage Results<Badge variant="outline" className="font-mono text-xs">Limit {fmt(result.pdLimit)} · Available {fmt(result.availPD)}</Badge></CardTitle></CardHeader>
-                <CardContent><div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="border-b text-xs text-muted-foreground">{["Claimant","Repairs","Deductible","OOP","Total Claimed","First-Dollar Pmt","Repairs Pro Rata","Total Payment"].map(h => <th key={h} className="text-left py-2 pr-3 font-medium">{h}</th>)}</tr></thead><tbody>{result.pdResults.map((c, i) => (<tr key={i} className="border-b last:border-0"><td className="py-2 pr-3 font-medium">{c.name||"Unnamed"}<div className="text-xs text-muted-foreground">{c.carrier}</div></td><td className="py-2 pr-3">{fmt(c.pd||0)}</td><td className="py-2 pr-3">{fmt(c.pdDed||0)}</td><td className="py-2 pr-3">{fmt(c.pdOop||0)}</td><td className="py-2 pr-3">{fmt(c.total)}</td><td className="py-2 pr-3">{c.blocked?"—":fmt(c.firstDollarPayment||0)}{c.firstDollarProRataApplied&&<div className="text-xs text-amber-600">Pro rata'd — pool exhausted</div>}</td><td className="py-2 pr-3">{c.blocked?"—":fmt(c.damagesPayment||0)}{!c.blocked&&c.damagesShare>0&&<div className="text-xs text-muted-foreground">{(c.damagesShare*100).toFixed(1)}% share</div>}</td><td className="py-2">{c.blocked?<><span className="font-bold text-destructive">$0.00</span><div className="text-xs text-muted-foreground">{c.reason}</div></>:<span className="font-bold text-green-600">{fmt(c.payment)}</span>}</td></tr>))}</tbody></table></div></CardContent>
+                <CardHeader>
+                  <CardTitle>Property Damage Results</CardTitle>
+                  <p className="text-sm text-muted-foreground">
+                    Limit {fmt(result.pdLimit)} · Available{" "}
+                    {fmt(result.availPD)} · Total payment{" "}
+                    <strong className="text-foreground">
+                      {fmt(
+                        result.pdResults.reduce((sum, c) => sum + c.payment, 0)
+                      )}
+                    </strong>
+                  </p>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  {result.pdResults.map(c => (
+                    <article
+                      key={c.id}
+                      className="rounded-xl border border-border p-4 space-y-3"
+                      aria-label={`Property damage result for ${c.name || "Unnamed"}`}
+                    >
+                      <h3 className="font-semibold break-words">
+                        {c.name || "Unnamed"}
+                        <span className="block text-sm font-normal text-muted-foreground break-words">
+                          {c.carrier}
+                        </span>
+                      </h3>
+                      <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                        {[
+                          ["Repairs", fmt(c.pd)],
+                          ["Deductible", fmt(c.pdDed)],
+                          ["OOP", fmt(c.pdOop)],
+                          ["Total Claimed", fmt(c.total)],
+                          ["First-Dollar Payment", fmt(c.firstDollarPayment)],
+                          ["Repairs Pro Rata", fmt(c.damagesPayment)],
+                          [
+                            "Repair Share",
+                            `${(c.damagesShare * 100).toFixed(1)}%`,
+                          ],
+                          ["Total Payment", fmt(c.payment)],
+                        ].map(([label, value]) => (
+                          <div key={label} className="min-w-0">
+                            <dt className="text-sm text-muted-foreground">
+                              {label}
+                            </dt>
+                            <dd className="font-semibold break-words tabular-nums">
+                              {value}
+                            </dd>
+                          </div>
+                        ))}
+                      </dl>
+                      {c.blocked && <p className="text-sm">{c.reason}</p>}
+                      {c.firstDollarProRataApplied && (
+                        <p className="text-sm text-muted-foreground">
+                          First-dollar pro rata applied — no repair pool
+                          remains.
+                        </p>
+                      )}
+                    </article>
+                  ))}
+                  {roundingNote(result.pdResults.map(c => c.payment)) && (
+                    <p className="text-sm text-muted-foreground">
+                      {roundingNote(result.pdResults.map(c => c.payment))}
+                    </p>
+                  )}
+                </CardContent>
               </Card>
             )}
-            {/* BI Table */}
-            {result.calcType !== "pd" && result.biResults.length > 0 && (
+            {result.calcType !== "pd" && (
               <Card>
-                <CardHeader className="pb-2"><CardTitle className="text-sm font-semibold flex items-center gap-2">Bodily Injury Results<Badge variant="outline" className="font-mono text-xs">{fmt(result.biLimitPP)}/pp · {fmt(result.biLimitOcc)}/occ · Avail {fmt(result.availBIPP)}pp / {fmt(result.availBIOcc)}occ</Badge></CardTitle></CardHeader>
-                <CardContent><div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="border-b text-xs text-muted-foreground">{["Claimant","BI Claimed","BI OOP","Total","Payment"].map(h => <th key={h} className="text-left py-2 pr-3 font-medium">{h}</th>)}</tr></thead><tbody>{result.biResults.map((c, i) => (<tr key={i} className="border-b last:border-0"><td className="py-2 pr-3 font-medium">{c.name||"Unnamed"}{c.demandDate&&<div className="text-xs text-muted-foreground">Demand: {c.demandDate}</div>}<div className="text-xs text-muted-foreground">{c.carrier}</div></td><td className="py-2 pr-3">{fmt(c.bi)}</td><td className="py-2 pr-3">{fmt(c.biOop)}</td><td className="py-2 pr-3">{fmt(c.total)}</td><td className="py-2">{c.blocked?<><span className="font-bold text-destructive">$0.00</span><div className="text-xs text-muted-foreground">{c.reason}</div></>:<><span className="font-bold text-blue-600">{fmt(c.payment)}</span>{c.exhaustedNow&&<div className="text-xs text-destructive">Limit exhausted at this claimant</div>}</>}</td></tr>))}</tbody></table></div></CardContent>
+                <CardHeader>
+                  <CardTitle>Bodily Injury Results</CardTitle>
+                  <p className="text-sm text-muted-foreground">
+                    Available {fmt(result.availBIPP)}/person ·{" "}
+                    {fmt(result.availBIOcc)}/occurrence · Total payment{" "}
+                    <strong className="text-foreground">
+                      {fmt(
+                        result.biResults.reduce((sum, c) => sum + c.payment, 0)
+                      )}
+                    </strong>
+                  </p>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  {result.biResults.map(c => (
+                    <article
+                      key={c.id}
+                      className="rounded-xl border border-border p-4 space-y-3"
+                      aria-label={`Bodily injury result for ${c.name || "Unnamed"}`}
+                    >
+                      <h3 className="font-semibold break-words">
+                        {c.name || "Unnamed"}
+                      </h3>
+                      {c.demandDate && (
+                        <p className="text-sm text-muted-foreground">
+                          Demand: {c.demandDate}
+                        </p>
+                      )}
+                      <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                        {[
+                          ["BI Claimed", fmt(c.bi)],
+                          ["BI OOP", fmt(c.biOop)],
+                          ["Total Claimed", fmt(c.total)],
+                          ["Payment", fmt(c.payment)],
+                        ].map(([label, value]) => (
+                          <div key={label} className="min-w-0">
+                            <dt className="text-sm text-muted-foreground">
+                              {label}
+                            </dt>
+                            <dd className="font-semibold break-words tabular-nums">
+                              {value}
+                            </dd>
+                          </div>
+                        ))}
+                      </dl>
+                      {c.blocked && <p className="text-sm">{c.reason}</p>}
+                      {c.exhaustedNow && (
+                        <p className="text-sm">
+                          Limit exhausted at this claimant
+                        </p>
+                      )}
+                    </article>
+                  ))}
+                  {roundingNote(result.biResults.map(c => c.payment)) && (
+                    <p className="text-sm text-muted-foreground">
+                      {roundingNote(result.biResults.map(c => c.payment))}
+                    </p>
+                  )}
+                </CardContent>
               </Card>
             )}
-            {/* Snapsheet */}
             <Card>
-              <CardHeader className="pb-2"><CardTitle className="text-sm font-semibold">Copy to Snapsheet Notes</CardTitle></CardHeader>
+              <CardHeader>
+                <CardTitle>Copy to Snapsheet Notes</CardTitle>
+              </CardHeader>
               <CardContent>
-                <p className="text-xs text-muted-foreground mb-3">Plain-text summary formatted for paste into Snapsheet claim history.</p>
-                <pre className="text-xs font-mono bg-muted/50 rounded-lg p-3 whitespace-pre-wrap overflow-x-auto">{genSnapsheet(result)}</pre>
-                <Button size="sm" variant="outline" className="mt-3" onClick={() => { navigator.clipboard.writeText(genSnapsheet(result)).then(() => { setCopiedSnap(true); setTimeout(() => setCopiedSnap(false), 2000); }); }}>
-                  {copiedSnap ? <><Check className="h-3.5 w-3.5 mr-1.5 text-green-600" />Copied</> : <><Copy className="h-3.5 w-3.5 mr-1.5" />Copy to Clipboard</>}
+                <p className="mb-3 text-sm text-muted-foreground">
+                  Plain-text summary for manual paste into claim history.
+                </p>
+                <pre
+                  id="snapsheet-note"
+                  className="rounded-lg bg-muted p-3 text-muted-foreground text-sm leading-6 whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
+                >
+                  {genSnapsheet(result)}
+                </pre>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="mt-3 min-h-11"
+                  disabled={!!outputBusy}
+                  onClick={() => {
+                    void copyText("snap");
+                  }}
+                >
+                  {copiedSnap ? (
+                    <>
+                      <Check aria-hidden="true" />
+                      Notes copied
+                    </>
+                  ) : outputBusy === "snap" ? (
+                    "Copying notes…"
+                  ) : (
+                    <>
+                      <Copy aria-hidden="true" />
+                      Copy to Clipboard
+                    </>
+                  )}
                 </Button>
               </CardContent>
             </Card>
-            {/* Letters */}
             <Card>
-	              <CardHeader className="pb-2"><CardTitle className="text-sm font-semibold">Explanation Letter</CardTitle></CardHeader>
-              <CardContent>
-                <div className="flex flex-wrap gap-2 mb-3">
-                  {claimants.map((cl, i) => <Button key={i} size="sm" variant={activeLetterIdx === i ? "default" : "outline"} onClick={() => setActiveLetterIdx(i)} className={activeLetterIdx === i ? "bg-[#ff6221] hover:bg-[#e5571d]" : ""}>{cl.name || `Claimant ${i + 1}`}</Button>)}
+              <CardHeader>
+                <CardTitle>Explanation Letter</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <div
+                  className="flex flex-wrap gap-2"
+                  role="group"
+                  aria-label="Letter claimant"
+                >
+                  {letterClaimants.map((c, idx) => (
+                    <Button
+                      type="button"
+                      key={c.id}
+                      variant={activeLetterIdx === idx ? "default" : "outline"}
+                      aria-pressed={activeLetterIdx === idx}
+                      className="min-h-11 h-auto whitespace-normal break-words"
+                      onClick={() => {
+                        clearOutput();
+                        setActiveLetterIdx(idx);
+                      }}
+                    >
+                      {c.name || `Claimant ${idx + 1}`}
+                    </Button>
+                  ))}
                 </div>
-                <pre className="text-xs font-mono bg-muted/50 rounded-lg p-3 whitespace-pre-wrap overflow-x-auto min-h-[200px]">{genLetter(result, activeLetterIdx)}</pre>
-	                <div className="mt-3 flex flex-wrap gap-2">
-	                  <Button size="sm" variant="outline" onClick={() => { const url = buildLetterPdf(false); if (url) window.open(url, "_blank", "noopener,noreferrer"); }}><Info className="h-3.5 w-3.5 mr-1.5" />Preview PDF</Button>
-	                  <Button size="sm" variant="outline" onClick={() => { buildLetterPdf(true); }}><Download className="h-3.5 w-3.5 mr-1.5" />Download PDF</Button>
-	                  <Button size="sm" variant="outline" onClick={() => { navigator.clipboard.writeText(genLetter(result, activeLetterIdx)).then(() => { setCopiedLetter(true); setTimeout(() => setCopiedLetter(false), 2000); }); }}>
-	                    {copiedLetter ? <><Check className="h-3.5 w-3.5 mr-1.5 text-green-600" />Copied</> : <><Copy className="h-3.5 w-3.5 mr-1.5" />Copy Letter</>}
-	                  </Button>
-	                </div>
-	                {letterPdfUrl && <a href={letterPdfUrl} target="_blank" rel="noreferrer" className="mt-3 inline-flex text-xs font-medium underline underline-offset-2">Open the current formatted PDF</a>}
+                <pre
+                  id="explanation-letter"
+                  className="rounded-lg bg-muted p-3 text-muted-foreground text-sm leading-6 whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
+                >
+                  {genLetter(result, activeLetterIdx)}
+                </pre>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="min-h-11"
+                    disabled={!!outputBusy}
+                    onClick={() => {
+                      buildLetterPdf(false);
+                    }}
+                  >
+                    <Info aria-hidden="true" />
+                    Preview PDF
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="min-h-11"
+                    disabled={!!outputBusy}
+                    onClick={() => {
+                      buildLetterPdf(true);
+                    }}
+                  >
+                    <Download aria-hidden="true" />
+                    Download PDF
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="min-h-11"
+                    disabled={!!outputBusy}
+                    onClick={() => {
+                      void copyText("letter");
+                    }}
+                  >
+                    {copiedLetter ? (
+                      <>
+                        <Check aria-hidden="true" />
+                        Letter copied
+                      </>
+                    ) : outputBusy === "letter" ? (
+                      "Copying letter…"
+                    ) : (
+                      <>
+                        <Copy aria-hidden="true" />
+                        Copy Letter
+                      </>
+                    )}
+                  </Button>
+                </div>
+                {letterPdfUrl && (
+                  <div className="space-y-3">
+                    <a
+                      href={letterPdfUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-11 items-center rounded-md text-sm underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      Open the current formatted PDF
+                    </a>
+                    <iframe
+                      src={letterPdfUrl}
+                      title="Current claimant explanation PDF preview"
+                      className="w-full h-[480px] rounded-lg border border-border"
+                    />
+                  </div>
+                )}
               </CardContent>
             </Card>
-            <p className="text-xs text-muted-foreground text-center">This calculation is for internal claims handling purposes and does not constitute legal advice. Handler should consult with defense counsel for any dispute involving contributory negligence, comparative fault bars, or contested liability.</p>
-          </div>
+            {outputBusy && (
+              <p role="status" className="text-sm">
+                {outputBusy === "pdf"
+                  ? "Creating PDF…"
+                  : "Copying to clipboard…"}
+              </p>
+            )}
+            {(copiedSnap || copiedLetter) && (
+              <p role="status" className="text-sm">
+                {copiedLetter
+                  ? "Letter copied to clipboard."
+                  : "Notes copied to clipboard."}
+              </p>
+            )}
+            {outputError && (
+              <div
+                role="alert"
+                className="rounded-lg border border-destructive p-4 space-y-3"
+              >
+                <p className="text-sm">{outputError}</p>
+                {retryAction && (
+                  <Button
+                    variant="outline"
+                    className="min-h-11"
+                    onClick={retryAction}
+                  >
+                    Retry output action
+                  </Button>
+                )}
+              </div>
+            )}
+            <p className="text-sm text-muted-foreground leading-6">
+              This calculation is for internal claims handling purposes and does
+              not constitute legal advice. Handler should consult with defense
+              counsel for any dispute involving contributory negligence,
+              comparative fault bars, or contested liability.
+            </p>
+          </section>
         )}
-      </div>
+      </ResourcePageFrame>
     </WhipLayout>
   );
 }

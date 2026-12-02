@@ -32,6 +32,19 @@ async function render(node: React.ReactNode) { await act(async () => root.render
 async function click(node: HTMLElement | null) { expect(node).not.toBeNull(); await act(async () => node!.click()); }
 const sidebar = () => React.createElement(ClaimsDeskSidebar, { admin: f.user?.role === "admin", isImpersonating: !!f.preview, location: f.path, navigate: f.navigate, onNavigate: f.closed, intakeCount: 4, countLoading: false });
 describe("Document tools nested in actual Claims Desk navigation", () => {
+  it.each(["admin", "handler", "preview"])("restores only Pro Rata directly for %s", async kind => {
+    if (kind === "handler") f.user = { id: 124, role: "user" };
+    if (kind === "preview") f.preview = { id: 7 };
+    f.path = "/pro-rata"; await render(sidebar());
+    const nav = container.querySelector('nav[aria-label="Claims Desk navigation"]')!;
+    const calculator = nav.querySelector('a[href="/pro-rata"]')!;
+    expect(calculator.textContent).toContain("Pro Rata Calculator");
+    expect(calculator.getAttribute("aria-current")).toBe("page");
+    for (const href of ["/loss-intake", "/medical-bill-review", "/kb/liability-guide", "/kb/denied-escalation", "/kb/total-recon", "/claims-qa", "/tickets", "/mailroom", "/mail-bot"])
+      expect(nav.querySelector(`a[href="${href}"]`)).toBeNull();
+    expect(nav.querySelector('a[href="/reference-hub"]')).not.toBeNull();
+    await click(calculator); expect(f.closed).toHaveBeenCalledOnce();
+  });
   it("opens and closes the document subtree without nested anchors and keeps Training reachable", async () => {
     await render(sidebar());
     const toggle = container.querySelector<HTMLButtonElement>('[aria-controls="claims-desk-document-tools"]')!;

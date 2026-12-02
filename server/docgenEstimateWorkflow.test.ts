@@ -32,7 +32,7 @@ describe('estimate workflow fields and previews', () => {
     expect(pageSource).toContain('adjusterName: parsed.adjusterName || p.adjusterName');
     expect(pageSource).toContain('claimantName: parsed.claimantName || p.claimantName');
     expect(pageSource).toContain('Preview formatted demand PDF');
-    expect(pageSource).toContain('Preview formatted PDF');
+    expect(pageSource).toContain('onPreview={() => writePdf(false)} pdfUrl={previewPdfUrl}');
   });
 
   it('keeps adverse claim references out of our-estimate fields and supports a complete recipient address', () => {
@@ -49,7 +49,9 @@ describe('estimate workflow fields and previews', () => {
     expect(pageSource).toContain('analyzed transiently and are never saved');
     expect(pageSource).toContain('no source file, storage key, or uploaded document is retained');
     expect(carrierAnalyzerSource).toContain('finally {\n    upload.bytes.fill(0);');
-    expect(carrierAnalyzerSource.indexOf('try {\n    if (!isPdf && !isImage)')).toBeGreaterThan(-1);
+    expect(carrierAnalyzerSource).toContain('if (!isPdf || upload.bytes.length > 4 * 1024 * 1024');
+    expect(carrierAnalyzerSource).toContain('invokeClaimsAdviceClaude');
+    expect(carrierAnalyzerSource).not.toContain('image_url');
   });
 
   it('requires exact Tesla year/model selection, an official source key, and handler verification per disputed operation', () => {
@@ -60,7 +62,8 @@ describe('estimate workflow fields and previews', () => {
     expect(pageSource).toContain('evidenceConfirmed');
     expect(pageSource).toContain('Do not use a generic Tesla citation');
     expect(pageSource).toContain('Owner-manual reference status');
-    expect(pageSource).toContain('cannot be selected as repair-operation support');
+    expect(pageSource).toContain('Owner manuals provide operational/safety context only, not collision methodology');
+    expect(pageSource).toContain('Fetch section text');
   });
 
   it('keeps source records and team review audit entries metadata-only while retaining no raw manuals or analyzer uploads', () => {
@@ -78,40 +81,37 @@ describe('estimate workflow fields and previews', () => {
     expect(claudeReviewSegment).toContain('CARRIER_REBUTTAL_CLAUDE_MODEL');
     expect(claudeReviewSegment).toContain('claude_unavailable');
     expect(claudeReviewSegment).toContain('No substitute model was used');
-    expect(claudeReviewSegment).toContain('thinking: { type: "enabled", budget_tokens: 1_024 }');
-    expect(claudeReviewSegment).toContain('maxTokens: 2_200');
+    expect(claudeReviewSegment).toContain('invokeClaimsAdviceClaude');
+    expect(claudeReviewSegment).toContain('retained: false');
+    expect(claudeReviewSegment).not.toContain('await createCarrierRebuttalAiReview');
     expect(claudeReviewSegment).not.toContain('model: "gpt');
     expect(claudeReviewSegment).not.toContain('model: "gemini');
   });
 
   it('automatically re-enables guarded Claude review when the live catalog again supports the selected Claude model', () => {
     expect(routerSource).toContain('async function carrierRebuttalClaudeAvailability()');
-    expect(routerSource).toContain('Claude is currently listed as unsupported by the live project catalog. This page will automatically re-enable review when the catalog changes');
+    expect(routerSource).toContain('await requireClaimsAdviceClaude()');
     expect(pageSource).toContain('carrierRebuttalClaudeAvailability.useQuery');
     expect(pageSource).toContain('refetchInterval: 60_000');
-    expect(pageSource).toContain('Claude review auto-enables');
-    expect(pageSource).toContain('disabled={claudeReviewMutation.isPending || !claudeAvailabilityQuery.data?.available}');
+    expect(pageSource).toContain('Claude unavailable — see reason');
+    expect(pageSource).toContain('!claudeAvailabilityQuery.data?.available || !ourEstimate || !carrierResponse');
   });
 
-  it('uses authorized existing claim exhibits and correspondence only in request memory without exposing file keys or copying source content', () => {
+  it('keeps mail disabled and passes only local PDF evidence plus actual retrieved section context', () => {
     expect(routerSource).toContain('carrierRebuttalClaimSources: protectedProcedure');
     expect(routerSource).toContain('analyzeCarrierRebuttalClaimSource: protectedProcedure');
-    expect(routerSource).toContain('getCarrierRebuttalClaimSourceMaterial');
-    expect(routerSource).toContain('bytes?.fill(0);');
+    expect(routerSource).toContain('Mailroom/MailBot source ingestion is disabled');
+    expect(routerSource).toContain('finally { bytes.fill(0); document.pdfBase64 = ""; }');
     expect(routerSource).toContain('selectedClaimSourceIds: z.array');
-    expect(routerSource).toContain('SELECTED CLAIM EXHIBIT / SOURCE-MATERIAL METADATA');
-    expect(dbSource).toContain('listCarrierRebuttalClaimSources');
-    expect(dbSource).toContain('getCarrierRebuttalClaimSourceMaterial');
-    expect(dbSource).toContain('if (!input.isAdmin)');
-    expect(dbSource).toContain('eq(mailItems.assignedHandlerId, input.handlerProfileId)');
-    expect(dbSource).toContain('reads existing claim correspondence only');
+    expect(routerSource).toContain('ACTUAL SERVER-RETRIEVED OFFICIAL TESLA SECTION TEXT');
+    expect(routerSource).toContain('LOCAL TEXT-PDF EXHIBITS');
     expect(schemaSource).toContain('selectedClaimSourceIds: json("selected_claim_source_ids")');
     expect(schemaSource).not.toContain('selectedClaimSourceText');
     expect(schemaSource).not.toContain('selectedClaimSourceStorageKey');
-    expect(pageSource).toContain('Existing claim exhibits &amp; source material');
-    expect(pageSource).toContain('Read as Whip estimate');
-    expect(pageSource).toContain('Read as carrier response');
-    expect(pageSource).toContain('Read as support');
+    const carrierPage = pageSource.slice(pageSource.indexOf('function CarrierRebuttalTab()'), pageSource.indexOf('// ─── Tab: Towing Invoice'));
+    expect(carrierPage).toContain('selectedClaimSourceIds: []');
+    expect(carrierPage).not.toContain('Read as Whip estimate');
+    expect(carrierPage).not.toContain('carrierRebuttalClaimSources.useQuery');
   });
 
   it('requires accepted or not-disputed liability and reconciles the full estimate totals to the line variance', () => {

@@ -4788,6 +4788,7 @@ type CarrierRebuttalLine = {
   exhibitMarkedPage: string;
   basis: string;
   sourceKey: string;
+  sectionUrl: string;
   evidenceConfirmed: boolean;
 };
 type CarrierRebuttalExhibit = {
@@ -4841,7 +4842,7 @@ const carrierCategories: Array<{ value: CarrierRebuttalCategory; label: string }
   { value: "other", label: "Other operation" },
 ];
 const emptyCarrierLine = (): CarrierRebuttalLine => ({
-  id: crypto.randomUUID(), category: "other", item: "", ours: "", theirs: "", carrierReason: "", ourLine: "", carrierLine: "", exhibitLetter: "", exhibitMarkedPage: "", basis: "", sourceKey: "", evidenceConfirmed: false,
+  id: crypto.randomUUID(), category: "other", item: "", ours: "", theirs: "", carrierReason: "", ourLine: "", carrierLine: "", exhibitLetter: "", exhibitMarkedPage: "", basis: "", sourceKey: "", sectionUrl: "", evidenceConfirmed: false,
 });
 const emptyCarrierExhibit = (): CarrierRebuttalExhibit => ({
   id: crypto.randomUUID(), letter: "", title: "", source: "", revisionDate: "", markedPage: "",
@@ -4872,13 +4873,14 @@ function CarrierRebuttalTab() {
   const [carrierResponse, setCarrierResponse] = useState<File | null>(null);
   const [analysisLoading, setAnalysisLoading] = useState(false);
   const [analysisWarnings, setAnalysisWarnings] = useState<string[]>([]);
-  const [selectedClaimSourceIds, setSelectedClaimSourceIds] = useState<string[]>([]);
+  const [analysisReady, setAnalysisReady] = useState(false);
   const [previewPdfUrl, setPreviewPdfUrl] = useState<string | null>(null);
-  const [polishLoading, setPolishLoading] = useState(false);
-  const [claudeReview, setClaudeReview] = useState<{ reviewId: number; status: string; modelId: string; output: { factGaps?: Array<{ field: string; message: string }>; citationApplicabilityWarnings?: string[]; neutralDisputeRows?: Array<{ lineId: string; wording: string }>; draftNarrative?: string; handlerVerificationRequired?: boolean } } | null>(null);
-  const polishMutation = trpc.docgen.polishRebuttal.useMutation();
+  const [generationBusy, setGenerationBusy] = useState(false);
+  const [reviewBusy, setReviewBusy] = useState(false);
+  const [sourceSections, setSourceSections] = useState<Record<string, { title: string; sourceUrl: string; retrievedAt: string; status: string; warning: string }>>({});
+  const [claudeReview, setClaudeReview] = useState<{ reviewId: number; status: string; modelId: string; sourceBasis?: Array<{ title: string; sourceUrl: string; retrievedAt: string; warning: string }>; output: { factGaps?: Array<{ field: string; message: string }>; citationApplicabilityWarnings?: string[]; neutralDisputeRows?: Array<{ lineId: string; wording: string }>; draftNarrative?: string; handlerVerificationRequired?: boolean } } | null>(null);
   const claudeReviewMutation = trpc.docgen.reviewCarrierRebuttalWithClaude.useMutation();
-  const claimSourceAnalysisMutation = trpc.docgen.analyzeCarrierRebuttalClaimSource.useMutation();
+  const sourceSectionMutation = trpc.docgen.carrierRebuttalRetrieveOemSection.useMutation();
   const vehicleYearNumber = Number(form.vehicleYear);
   const sourceQueryInput = useMemo(() => ({
     vehicleYear: Number.isInteger(vehicleYearNumber) ? vehicleYearNumber : 1900,
@@ -4889,14 +4891,10 @@ function CarrierRebuttalTab() {
     enabled: form.oem === "tesla" && Number.isInteger(vehicleYearNumber) && vehicleYearNumber >= 2017 && Boolean(form.vehicleMake.trim()) && Boolean(form.vehicleModel.trim()),
     staleTime: 5 * 60_000,
   });
-  const claimSourcesQuery = trpc.docgen.carrierRebuttalClaimSources.useQuery({ claimNumber: form.claimNumber.trim() }, {
-    enabled: Boolean(form.claimNumber.trim()),
-    staleTime: 30_000,
-  });
   const claudeAvailabilityQuery = trpc.docgen.carrierRebuttalClaudeAvailability.useQuery(undefined, {
     staleTime: 30_000,
     refetchInterval: 60_000,
-    refetchIntervalInBackground: true,
+    refetchIntervalInBackground: false,
   });
 
   useEffect(() => {
@@ -4906,15 +4904,15 @@ function CarrierRebuttalTab() {
       if (Array.isArray(saved.lineItems) && saved.lineItems.length) setLineItems(saved.lineItems.map((line) => ({ ...emptyCarrierLine(), ...line })));
       if (Array.isArray(saved.exhibits)) setExhibits(saved.exhibits);
       if (typeof saved.narrative === "string") setNarrative(saved.narrative);
-      if (Array.isArray(saved.selectedClaimSourceIds)) setSelectedClaimSourceIds(saved.selectedClaimSourceIds.filter((id) => /^mail:\d+:(body|file:\d+)$/.test(id)).slice(0, 12));
     } catch { /* malformed local draft is safely ignored */ }
   }, []);
   useEffect(() => {
-    localStorage.setItem(CARRIER_REBUTTAL_STORAGE_KEY, JSON.stringify({ form, lineItems, exhibits, narrative, selectedClaimSourceIds }));
-  }, [form, lineItems, exhibits, narrative, selectedClaimSourceIds]);
+    localStorage.setItem(CARRIER_REBUTTAL_STORAGE_KEY, JSON.stringify({ form, lineItems, exhibits, narrative }));
+    setClaudeReview(null); setPreviewPdfUrl(null);
+  }, [form, lineItems, exhibits, narrative, ourEstimate, supportingEvidence, carrierResponse]);
 
   const set = <K extends keyof CarrierRebuttalForm>(key: K) => (value: CarrierRebuttalForm[K]) => setForm((current) => ({ ...current, [key]: value }));
-  const updateLine = <K extends keyof CarrierRebuttalLine>(id: string, key: K, value: CarrierRebuttalLine[K]) => setLineItems((current) => current.map((line) => line.id === id ? { ...line, [key]: value } : line));
+  const updateLine = <K extends keyof CarrierRebuttalLine>(id: string, key: K, value: CarrierRebuttalLine[K]) => setLineItems((current) => current.map((line) => line.id === id ? { ...line, [key]: value, ...(key !== "evidenceConfirmed" ? { evidenceConfirmed: false } : {}) } : line));
   const updateExhibit = (id: string, key: keyof CarrierRebuttalExhibit, value: string) => setExhibits((current) => current.map((exhibit) => exhibit.id === id ? { ...exhibit, [key]: value } : exhibit));
   const disputedLines = lineItems.filter((line) => Number(line.ours) > Number(line.theirs));
   const lineWhipTotal = disputedLines.reduce((sum, line) => sum + (Number(line.ours) || 0), 0);
@@ -4934,6 +4932,9 @@ function CarrierRebuttalTab() {
     if (form.liabilityStatus !== "accepted" && form.liabilityStatus !== "not_disputed") return ["This letter is available only when liability is accepted or not disputed. Route all other liability positions to the liability desk."];
     if (form.oem !== "tesla") return ["The current source-aware Carrier Rebuttal library is limited to Tesla Model 3 and Model Y. Toyota/TIS remains pending authorized source material."];
     if (!estimateTotalsValid) return ["Enter valid full carrier and Whip repair-estimate totals."];
+    if (lineItems.some(line => line.item.trim() && (!line.ours.trim() || !line.theirs.trim() || !Number.isFinite(Number(line.ours)) || !Number.isFinite(Number(line.theirs)) || Number(line.ours) < 0 || Number(line.theirs) < 0))) return ["Enter an explicit nonnegative amount on both sides of each operation. A missing carrier allowance is not automatically zero."];
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.handlerEmail) || !/^[A-HJ-NPR-Z0-9]{17}$/i.test(form.vin)) return ["Enter a valid handler email and 17-character VIN."];
+    if (!Number.isInteger(Number(form.responseDays)) || Number(form.responseDays) < 1 || Number(form.responseDays) > 90) return ["Requested response days must be a whole number from 1 to 90."];
     if (!disputedLines.length) return ["Add at least one disputed operation with our amount greater than the carrier allowance."];
     const lineGaps = disputedLines.filter((line) => !line.item || !line.ourLine || !line.carrierLine || !line.exhibitLetter || !line.exhibitMarkedPage || !line.basis);
     if (lineGaps.length) return ["Each disputed operation needs both estimate-line references, an exhibit letter/marked page, and a factual basis."];
@@ -4949,6 +4950,7 @@ function CarrierRebuttalTab() {
       if (disputedLines.some((line) => !line.sourceKey || !line.evidenceConfirmed)) return ["Each disputed Tesla operation requires an exact official procedure source and the handler verification checkbox."];
       const applicableKeys = new Set(oemSourcesQuery.data.applicableSources.map((source) => source.sourceKey));
       if (disputedLines.some((line) => !applicableKeys.has(line.sourceKey))) return ["A selected procedure source no longer matches the confirmed vehicle. Re-select the exact year/model family source and verify the marked evidence again."];
+      if (disputedLines.some(line => !line.sectionUrl || sourceSections[line.sectionUrl]?.status !== "retrieved")) return ["Fetch the exact official procedure section for each disputed line; links/indexes alone do not provide source content."];
     }
     return [];
   };
@@ -4960,28 +4962,24 @@ function CarrierRebuttalTab() {
     toast.success("Verified line-specific notes prepared — review before previewing.");
   };
 
-  const polishNarrative = async () => {
-    if (!narrative.trim()) { toast.error("Generate or enter a claim-specific narrative first."); return; }
-    setPolishLoading(true);
-    try {
-      const result = await polishMutation.mutateAsync({ draft: narrative, claimNumber: form.claimNumber, vehicle: form.vehicle, carrier: form.carrier, adjuster: form.adjuster, dateOfLoss: form.dateOfLoss });
-      setNarrative(result.polished);
-      toast.success("Narrative polished without adding unsupported authority.");
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not polish the narrative. Keep or edit it manually.");
-    } finally { setPolishLoading(false); }
-  };
-
   const setVehicleSourceField = (key: "vehicleYear" | "vehicleMake" | "vehicleModel") => (value: string) => {
     setForm((current) => ({ ...current, [key]: value }));
-    setLineItems((current) => current.map((line) => ({ ...line, sourceKey: "", evidenceConfirmed: false })));
+    setLineItems((current) => current.map((line) => ({ ...line, sourceKey: "", sectionUrl: "", evidenceConfirmed: false })));
+    setSourceSections({});
     setClaudeReview(null);
   };
 
   const requestClaudeReview = async () => {
+    if (reviewBusy || analysisLoading || generationBusy) return;
     const errors = validationErrors();
     if (errors.length) { toast.error(errors[0]); return; }
+    if (!ourEstimate || !carrierResponse) { toast.error("Select the local repair estimate and carrier response PDFs so Claude can read their actual text."); return; }
+    setReviewBusy(true); setClaudeReview(null);
     try {
+      const localDocuments = await Promise.all(([{ kind: "ourEstimate" as const, file: ourEstimate }, { kind: "carrierResponse" as const, file: carrierResponse }, ...(supportingEvidence ? [{ kind: "supportingEvidence" as const, file: supportingEvidence }] : [])]).map(async ({ kind, file }) => {
+        const pdfBase64 = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onerror = () => reject(new Error("Could not read the selected local PDF.")); reader.onload = () => resolve(String(reader.result).split(",")[1] || ""); reader.readAsDataURL(file); });
+        return { kind, fileName: file.name, pdfBase64 };
+      }));
       const result = await claudeReviewMutation.mutateAsync({
         claimNumber: form.claimNumber,
         vehicleYear: vehicleYearNumber,
@@ -4992,14 +4990,21 @@ function CarrierRebuttalTab() {
         adjuster: form.adjuster,
         dateOfLoss: form.dateOfLoss,
         selectedSourceKeys: Array.from(new Set(disputedLines.map((line) => line.sourceKey))),
-        selectedClaimSourceIds,
+        selectedClaimSourceIds: [],
+        ourEstimateTotal: whipTotal,
+        carrierEstimateTotal: carrierTotal,
+        exhibits: exhibits.map(({ letter, title, source, markedPage, revisionDate }) => ({ letter, title, source, markedPage, revisionDate })),
+        localDocuments,
         disputedLines: disputedLines.map((line) => ({
           id: line.id,
           item: line.item,
           carrierReason: line.carrierReason,
+          ours: Number(line.ours),
+          theirs: Number(line.theirs),
           ourLine: line.ourLine,
           carrierLine: line.carrierLine,
           sourceKey: line.sourceKey,
+          sectionUrl: line.sectionUrl,
           exhibitLetter: line.exhibitLetter,
           exhibitMarkedPage: line.exhibitMarkedPage,
           basis: line.basis,
@@ -5008,10 +5013,11 @@ function CarrierRebuttalTab() {
         existingNarrative: narrative,
       });
       setClaudeReview(result);
-      toast.success(result.status === "claude_completed" ? "Claude review saved for team verification." : "Manual-review fallback saved; no substitute model was used.");
+      if (result.status === "claude_completed") toast.success("Claude analysis ready for handler review. No claim/review record was saved.");
+      else toast.error("Claude review did not complete. Review the failure/source warning; no substitute model or draft was applied.");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not save the source-aware review.");
-    }
+      toast.error(error instanceof Error ? error.message : "Could not complete the source-aware review.");
+    } finally { setReviewBusy(false); }
   };
 
   const applyCarrierAnalysis = (data: {
@@ -5046,8 +5052,8 @@ function CarrierRebuttalTab() {
     const ourLines = data.estimate?.lineItems || [];
     const carrierLines = data.carrier?.lineItems || [];
     if (ourLines.length || carrierLines.length) {
-      const rows = ourLines.length ? ourLines.map((line, index) => {
-        const match = carrierLines.find((carrier) => carrier.description.toLowerCase() === line.description.toLowerCase()) || carrierLines[index];
+      const rows = ourLines.length ? ourLines.map((line) => {
+        const match = carrierLines.find((carrier) => carrier.description.trim().toLowerCase() === line.description.trim().toLowerCase());
         return { ...emptyCarrierLine(), item: line.description, ours: line.amount, theirs: match?.offer || "", carrierReason: match?.reason || data.carrier?.denialReasons || "", ourLine: line.estimateLine, carrierLine: match?.estimateLine || "" };
       }) : carrierLines.map((line) => ({ ...emptyCarrierLine(), item: line.description, theirs: line.offer, carrierReason: line.reason, carrierLine: line.estimateLine }));
       setLineItems(rows.length ? rows : [emptyCarrierLine()]);
@@ -5058,8 +5064,9 @@ function CarrierRebuttalTab() {
   };
 
   const analyzeSources = async () => {
+    if (analysisLoading || reviewBusy || generationBusy) return;
     if (!ourEstimate && !supportingEvidence && !carrierResponse) { toast.error("Add at least one supported source document first."); return; }
-    setAnalysisLoading(true); setAnalysisWarnings([]);
+    setAnalysisLoading(true); setAnalysisWarnings([]); setAnalysisReady(false); setClaudeReview(null);
     try {
       const payload = new FormData();
       if (ourEstimate) payload.append("ourEstimate", ourEstimate);
@@ -5073,24 +5080,26 @@ function CarrierRebuttalTab() {
         warnings?: string[]; error?: string;
       };
       if (!response.ok) throw new Error(data.error || "Could not analyze sources.");
-      applyCarrierAnalysis(data);
-      toast.success("Source facts were read in memory. Verify every field, line reference, exhibit, and marked page before generating.");
+      const ready = Boolean(data.estimate || data.carrier || data.evidenceSuggestions?.length);
+      setAnalysisReady(ready);
+      if (ready) { applyCarrierAnalysis(data); toast.success("Claude source extraction ready. Verify facts and exact line matching; unmatched allowances remain blank."); }
+      else { setAnalysisWarnings(data.warnings?.length ? data.warnings : ["No usable source facts were read; existing handler fields were preserved."]); toast.error("Source analysis did not complete. Existing fields were preserved."); }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not analyze the source documents.");
     } finally { setAnalysisLoading(false); }
   };
 
-  const analyzeClaimSource = async (sourceId: string, kind: "ourEstimate" | "supportingEvidence" | "carrierResponse") => {
-    if (!form.claimNumber.trim()) { toast.error("Enter the Whip claim number before selecting claim source material."); return; }
-    setAnalysisLoading(true); setAnalysisWarnings([]);
+  const fetchLineSection = async (line: CarrierRebuttalLine) => {
+    if (sourceSectionMutation.isPending || analysisLoading || reviewBusy || generationBusy) return;
+    if (!line.sourceKey || !line.sectionUrl) { toast.error("Choose the vehicle-matched source family and paste its exact procedure-section URL."); return; }
     try {
-      const data = await claimSourceAnalysisMutation.mutateAsync({ claimNumber: form.claimNumber.trim(), sourceId, kind });
-      applyCarrierAnalysis(data);
-      setSelectedClaimSourceIds((current) => current.includes(sourceId) ? current : [...current, sourceId].slice(0, 12));
-      toast.success("Selected claim source was read in request memory. Verify every field, line reference, exhibit, and marked page before generating.");
+      const data = await sourceSectionMutation.mutateAsync({ ...sourceQueryInput, sourceKey: line.sourceKey, sectionUrl: line.sectionUrl });
+      setSourceSections(current => ({ ...current, [line.sectionUrl]: data }));
+      if (data.status === "retrieved") toast.success(`Source text ready: ${data.title}. Verify the exact component/build and marked exhibit before checking the row.`);
+      else toast.error(data.warning);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Could not analyze the selected claim source.");
-    } finally { setAnalysisLoading(false); }
+      toast.error(error instanceof Error ? error.message : "Could not fetch the exact official section.");
+    }
   };
 
   const oemStandard = (): string => "The disputed lines below identify the handler-selected, vehicle-matched Tesla procedure-family source and the marked case exhibit supporting the stated factual basis. This request is limited to those identified lines and exhibits; please address each line in writing if a reduction is maintained.";
@@ -5260,13 +5269,21 @@ function CarrierRebuttalTab() {
   };
 
   const writePdf = (download: boolean) => {
-    const doc = createLetterPdf(); if (!doc) return;
-    setPreviewPdfUrl(getPDFDataUrl(doc));
-    if (download) downloadPDF(doc, `Whip Carrier Reconsideration - ${form.claimNumber} - ${form.carrier || "Carrier"}.pdf`);
+    if (generationBusy || analysisLoading || reviewBusy) return;
+    setGenerationBusy(true);
+    try {
+      const doc = createLetterPdf(); if (!doc) return;
+      setPreviewPdfUrl(getPDFDataUrl(doc));
+      if (download) downloadPDF(doc, `Whip Carrier Reconsideration - ${form.claimNumber} - ${form.carrier || "Carrier"}.pdf`);
+    } catch { toast.error("Could not generate the PDF. Your verified inputs were preserved; retry after reviewing them."); }
+    finally { setGenerationBusy(false); }
   };
 
   const downloadWord = async () => {
+    if (generationBusy || analysisLoading || reviewBusy) return;
     const errors = validationErrors(); if (errors.length) { toast.error(errors[0]); return; }
+    setGenerationBusy(true);
+    try {
     const wordRun = (text: string, bold = false, size = 20, color = "1A1A1A") => new TextRun({ text, bold, font: "Arial", size, color });
     const para = (children: TextRun[], options: { after?: number; before?: number; pageBreakBefore?: boolean; bold?: boolean } = {}) => new Paragraph({ children, spacing: { after: options.after ?? 120, before: options.before ?? 0, line: 360 }, pageBreakBefore: options.pageBreakBefore, alignment: AlignmentType.LEFT });
     const plain = (text: string, after = 120) => para([wordRun(text)], { after });
@@ -5307,22 +5324,30 @@ function CarrierRebuttalTab() {
       para([wordRun("Enclosures: ", true), wordRun(`${exhibitRange}${referenceLines.length ? "; " : ""}${form.repairFacility} estimate and photos${form.dopAttached ? "; Direction of Pay and Vehicle Ownership Notice" : ""}`)], { after: 0 }),
     ] }] });
     const blob = await Packer.toBlob(word); const href = URL.createObjectURL(blob); const anchor = document.createElement("a"); anchor.href = href; anchor.download = `Whip Carrier Reconsideration - ${form.claimNumber} - ${form.carrier || "Carrier"}.docx`; anchor.click(); URL.revokeObjectURL(href); toast.success("Word letter downloaded.");
+    } catch { toast.error("Could not export Word. Your verified inputs were preserved; retry."); }
+    finally { setGenerationBusy(false); }
   };
 
   const clearAll = () => {
-    setForm(initialCarrierForm()); setLineItems([emptyCarrierLine()]); setExhibits([]); setNarrative(""); setOurEstimate(null); setSupportingEvidence(null); setCarrierResponse(null); setSelectedClaimSourceIds([]); setPreviewPdfUrl(null); setAnalysisWarnings([]); setClaudeReview(null); localStorage.removeItem(CARRIER_REBUTTAL_STORAGE_KEY); toast.success("Carrier Rebuttal inputs cleared. Uploaded source files were never retained.");
+    setForm(initialCarrierForm()); setLineItems([emptyCarrierLine()]); setExhibits([]); setNarrative(""); setOurEstimate(null); setSupportingEvidence(null); setCarrierResponse(null); setAnalysisReady(false); setSourceSections({}); setPreviewPdfUrl(null); setAnalysisWarnings([]); setClaudeReview(null); localStorage.removeItem(CARRIER_REBUTTAL_STORAGE_KEY); toast.success("Carrier Rebuttal inputs cleared. Uploaded source files were never retained.");
   };
   const uploadCard = (label: string, id: string, file: File | null, setter: (file: File | null) => void, required?: boolean) => (
-    <label htmlFor={id} className="block rounded-lg border border-dashed border-border bg-muted/20 p-3 cursor-pointer hover:border-primary/50 transition-colors">
-      <input id={id} className="hidden" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp" onChange={(event) => setter(event.target.files?.[0] || null)} />
-      <div className="flex items-start gap-2"><Upload className="mt-0.5 h-4 w-4 text-muted-foreground" /><div className="min-w-0"><p className="text-xs font-semibold text-foreground">{label}{required ? " *" : ""}</p><p className="mt-0.5 truncate text-[11px] text-muted-foreground">{file ? file.name : "PDF, PNG, JPG, or WEBP — analyzed in memory only"}</p></div></div>
-      {file && <Button type="button" variant="ghost" size="sm" className="mt-1 h-6 px-1.5 text-[11px]" onClick={(event) => { event.preventDefault(); setter(null); }}><X className="mr-1 h-3 w-3" />Remove</Button>}
-    </label>
+    <div className="block rounded-lg border border-dashed border-border bg-muted/20 p-3">
+      <input id={id} className="hidden" type="file" accept="application/pdf,.pdf" disabled={analysisLoading || reviewBusy || generationBusy} onChange={(event) => {
+        const next = event.target.files?.[0] || null; event.target.value = "";
+        if (next && (!/\.pdf$/i.test(next.name) || next.size > 4 * 1024 * 1024)) { toast.error("Choose a text PDF up to 4 MB; screenshots/images are not accepted."); return; }
+        setter(next); setAnalysisReady(false); setAnalysisWarnings([]); setClaudeReview(null);
+      }} />
+      <label htmlFor={id} className="block cursor-pointer">
+      <div className="flex items-start gap-2"><Upload className="mt-0.5 h-4 w-4 text-muted-foreground" /><div className="min-w-0"><p className="text-xs font-semibold text-foreground">{label}{required ? " *" : ""}</p><p className="mt-0.5 truncate text-[11px] text-muted-foreground">{file ? file.name : "Text PDF up to 4 MB — request memory only"}</p></div></div>
+      </label>
+      {file && <Button type="button" variant="ghost" size="sm" disabled={analysisLoading || reviewBusy || generationBusy} className="mt-1 h-6 px-1.5 text-[11px]" onClick={() => { setter(null); setAnalysisReady(false); setClaudeReview(null); }}><X className="mr-1 h-3 w-3" />Remove</Button>}
+    </div>
   );
 
-  return <div className="space-y-5">
+  return <fieldset disabled={reviewBusy || analysisLoading || generationBusy} className="space-y-5 min-w-0">
     <div className="rounded-lg border border-slate-300 bg-slate-50 px-4 py-3">
-      <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-base font-bold text-slate-900">Carrier Rebuttal — Evidence-First Repair Estimate Reconsideration</h2><p className="mt-1 max-w-4xl text-xs leading-5 text-slate-700">Use only verified claim facts, estimate lines, marked exhibits, and vehicle-specific procedure support. This workflow does not make blanket OEM, legal, or coverage claims. Uploaded source files are analyzed transiently and are never saved.</p></div><Button type="button" variant="outline" size="sm" onClick={clearAll}><RotateCcw className="mr-1.5 h-3.5 w-3.5" />Clear rebuttal</Button></div>
+      <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-base font-bold text-slate-900">Carrier Rebuttal — Evidence-First Repair Estimate Reconsideration</h2><p className="mt-1 max-w-4xl text-xs leading-5 text-slate-700">Use only verified claim facts, estimate lines, marked exhibits, and vehicle-specific procedure support. This workflow does not make blanket OEM, legal, or coverage claims. Uploaded source files are analyzed transiently and are never saved.</p></div><Button type="button" variant="outline" size="sm" disabled={analysisLoading || reviewBusy || generationBusy} onClick={clearAll}><RotateCcw className="mr-1.5 h-3.5 w-3.5" />Clear rebuttal</Button></div>
     </div>
     <Panel title="1. Case identity and liability position" tag="REQUIRED">
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
@@ -5344,48 +5369,52 @@ function CarrierRebuttalTab() {
     <Panel title="2. Transient source analysis" tag="VERIFY EVERY FIELD">
       <p className="mb-3 text-xs leading-5 text-muted-foreground">Add the repair estimate, optional marked support, and the carrier response. This action reads source bytes in memory; no source file, storage key, or uploaded document is retained.</p>
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3">{uploadCard("Our repair estimate", "rb-our-estimate", ourEstimate, setOurEstimate, true)}{uploadCard("Marked supporting evidence", "rb-support", supportingEvidence, setSupportingEvidence)}{uploadCard("Carrier estimate / response", "rb-carrier-response", carrierResponse, setCarrierResponse, true)}</div>
-      <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
-        <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="text-xs font-semibold text-slate-900">Existing claim exhibits &amp; source material</p><p className="mt-1 max-w-3xl text-[11px] leading-4 text-slate-600">For the Whip claim number above, select only the existing correspondence or attachment you are using. The selected source is read in request memory only; this workflow retains only its opaque claim-record ID in the team review audit, never its bytes, body, URL, or storage key.</p></div><span className="rounded bg-white px-2 py-1 text-[10px] font-semibold text-slate-600">{selectedClaimSourceIds.length}/12 selected</span></div>
-        {!form.claimNumber.trim() ? <p className="mt-3 text-xs text-slate-600">Enter the Whip claim number to load claim-linked source material available to you.</p> : claimSourcesQuery.isFetching ? <p className="mt-3 text-xs text-slate-600">Loading claim-linked source material…</p> : claimSourcesQuery.data?.length ? <div className="mt-3 space-y-2">{claimSourcesQuery.data.map((source) => <div key={source.sourceId} className="rounded border border-slate-200 bg-white p-2.5"><div className="flex flex-wrap items-start justify-between gap-2"><label className="flex min-w-0 flex-1 items-start gap-2 text-xs"><Checkbox checked={selectedClaimSourceIds.includes(source.sourceId)} onCheckedChange={(checked) => setSelectedClaimSourceIds((current) => checked ? (current.includes(source.sourceId) ? current : [...current, source.sourceId].slice(0, 12)) : current.filter((id) => id !== source.sourceId))} aria-label={`Select ${source.title} as claim source material`} /><span><span className="font-semibold text-slate-900">{source.title}</span><span className="mt-0.5 block text-[11px] text-slate-600">{source.sourceLabel} · {source.kind === "attachment" ? source.fileName || "Attachment" : "Message body"} · {new Date(source.receivedAt).toLocaleDateString()}</span></span></label><div className="flex shrink-0 flex-wrap gap-1"><Button type="button" size="sm" variant="outline" className="h-7 px-2 text-[10px]" disabled={analysisLoading || claimSourceAnalysisMutation.isPending} onClick={() => void analyzeClaimSource(source.sourceId, "ourEstimate")}>Read as Whip estimate</Button><Button type="button" size="sm" variant="outline" className="h-7 px-2 text-[10px]" disabled={analysisLoading || claimSourceAnalysisMutation.isPending} onClick={() => void analyzeClaimSource(source.sourceId, "carrierResponse")}>Read as carrier response</Button><Button type="button" size="sm" variant="outline" className="h-7 px-2 text-[10px]" disabled={analysisLoading || claimSourceAnalysisMutation.isPending} onClick={() => void analyzeClaimSource(source.sourceId, "supportingEvidence")}>Read as support</Button></div></div><p className="mt-1.5 line-clamp-2 text-[11px] leading-4 text-slate-600">{source.summary || "No summary is available. Confirm the source and marked page manually."}</p></div>)}</div> : <p className="mt-3 text-xs text-slate-600">No claim-linked source material available to your profile was found for this exact claim number. You may use the transient upload controls above.</p>}
-      </div>
-      <div className="mt-3 flex flex-wrap gap-2"><Button type="button" size="sm" onClick={() => void analyzeSources()} disabled={analysisLoading} className="bg-slate-900 text-white hover:bg-slate-800">{analysisLoading ? <RefreshCw className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Sparkles className="mr-1.5 h-3.5 w-3.5" />}{analysisLoading ? "Reading in memory…" : "Read sources & pre-fill facts"}</Button><span className="self-center text-[11px] text-muted-foreground">Always verify ownership of claim numbers, estimate lines, exhibit titles, and marked pages.</span></div>
+      <p className="mt-3 rounded border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">Mailroom and MailBot are off. No claim-linked email, mailbox attachment, or selected mail-source ID is ingested. Use only local text PDFs explicitly selected above.</p>
+      <div className="mt-3 flex flex-wrap gap-2"><Button type="button" size="sm" onClick={() => void analyzeSources()} disabled={analysisLoading || reviewBusy || generationBusy || !claudeAvailabilityQuery.data?.available || (!ourEstimate && !supportingEvidence && !carrierResponse)} className="bg-slate-900 text-white hover:bg-slate-800">{analysisLoading ? <RefreshCw className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Sparkles className="mr-1.5 h-3.5 w-3.5" />}{analysisLoading ? "Reading in memory…" : "Read sources & pre-fill facts"}</Button><span className="self-center text-[11px] text-muted-foreground">Always verify ownership of claim numbers, estimate lines, exhibit titles, and marked pages.</span></div>
+      {analysisReady && <p role="status" className="mt-3 text-xs font-semibold text-emerald-700">Claude extraction ready — human field and exhibit verification still required.</p>}
       {analysisWarnings.length > 0 && <div className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">{analysisWarnings.map((warning) => <p key={warning}>{warning}</p>)}</div>}
     </Panel>
     <Panel title="3. Repair estimate and carrier response" tag="REQUIRED">
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3"><Field label="Repair Facility" id="rb-facility" value={form.repairFacility} onChange={set("repairFacility")} placeholder="Repair facility" required /><Field label="Facility Location" id="rb-facility-location" value={form.repairFacilityLocation} onChange={set("repairFacilityLocation")} placeholder="City, State" /><Field label="RO #" id="rb-ro" value={form.roNumber} onChange={set("roNumber")} placeholder="Repair order number" required /><Field label="Whip Estimate Date" id="rb-our-est-date" value={form.ourEstimateDate} onChange={set("ourEstimateDate")} type="date" required /><Field label="Carrier Estimate / Response Date" id="rb-carrier-est-date" value={form.carrierEstimateDate} onChange={set("carrierEstimateDate")} type="date" required /><Field label="Whip Estimate Total" id="rb-whip-total" value={form.whipEstimateTotal} onChange={set("whipEstimateTotal")} placeholder="0.00" type="number" required /><Field label="Carrier Estimate Total" id="rb-carrier-total" value={form.carrierEstimateTotal} onChange={set("carrierEstimateTotal")} placeholder="0.00" type="number" required /><div className="rounded-md border border-slate-200 bg-slate-50 px-3 py-2"><p className="text-xs font-semibold text-slate-800">Tesla procedure support</p><p className="mt-1 text-[11px] leading-4 text-slate-600">Current safe scope: confirmed Model 3 or Model Y only. Toyota/TIS stays unavailable until authorized materials are supplied.</p></div></div>
     </Panel>
-    <Panel title="4. Vehicle-matched Tesla procedure library" tag="OUTBOUND LINKS · NO SOURCE CONTENT STORED">
-      <p className="mb-3 text-xs leading-5 text-muted-foreground">Confirm the exact year, make, and model above. The library provides live Tesla links and catalog metadata only — it does not store or reproduce Tesla manuals. Select a source only after reviewing the current live page and marking the case-specific evidence.</p>
+    <Panel title="4. Vehicle-matched Tesla procedure library" tag="EXACT SECTION TEXT · BOUNDED RETRIEVAL">
+      <p className="mb-3 text-xs leading-5 text-muted-foreground">Confirm the exact year, make, and model above. Open the matching collision manual, copy the specific component/procedure GUID URL, and fetch its text in the line controls below. Only fetched section text becomes Claude context; not all manuals are loaded. Text has a 10-minute bounded memory cache, with no bulk crawl, screenshots, login bypass, or persistent manual storage.</p>
       {oemSourcesQuery.isFetching && <p className="text-xs text-muted-foreground">Checking the vehicle-matched source family…</p>}
       {oemSourcesQuery.data?.coverageGap && <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">{oemSourcesQuery.data.coverageGap}</div>}
       {oemSourcesQuery.data?.applicableSources?.length ? <div className="space-y-2">{oemSourcesQuery.data.applicableSources.map((source) => <div key={source.sourceKey} className="rounded-md border border-slate-200 bg-white p-3"><div className="flex flex-wrap items-start justify-between gap-2"><div><p className="text-xs font-semibold text-slate-900">{source.title}</p><p className="mt-1 text-[11px] text-slate-600">{source.revisionDisplay} · {source.topic}</p></div>{source.sourceUrl && <a href={source.sourceUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 rounded border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-800 hover:bg-slate-50"><ExternalLink className="h-3 w-3" />Open live Tesla source</a>}</div><p className="mt-2 text-[11px] leading-4 text-slate-600">{source.relevanceNote}</p></div>)}</div> : !oemSourcesQuery.isFetching && <p className="rounded-md border border-dashed border-slate-300 bg-slate-50 p-3 text-xs text-slate-600">Enter a confirmed Tesla year, make, and model to view a matching source family.</p>}
-      {oemSourcesQuery.data?.referenceSources?.length ? <div className="mt-3 rounded-md border border-slate-200 bg-slate-50 p-3"><p className="text-xs font-semibold text-slate-800">Owner-manual reference status</p><p className="mt-1 text-[11px] leading-4 text-slate-600">The supplied owner manual for this year/model bucket is reference-only and non-exportable. It is not a collision-repair procedure and cannot be selected as repair-operation support.</p></div> : null}
+      {oemSourcesQuery.data?.referenceSources?.length ? <div className="mt-3 rounded-md border border-slate-200 bg-slate-50 p-3"><p className="text-xs font-semibold text-slate-800">Owner-manual reference status</p><p className="mt-1 text-[11px] leading-4 text-slate-600">Owner manuals provide operational/safety context only, not collision methodology. The supplied PDFs are not automatically loaded. Use the official reference link or a local text PDF; never treat owner-facing advice as an OEM repair procedure.</p></div> : null}
     </Panel>
     <Panel title="5. Disputed operations matrix" tag="ESTIMATE LINES + MATCHED SOURCE + EXHIBIT REQUIRED">
       <p className="mb-3 text-xs text-muted-foreground">Only operations with a difference are requested. Every row must cite the printed line on both estimates plus a matching exhibit letter and marked page.</p>
       <div className="overflow-x-auto"><table className="min-w-[1450px] w-full text-xs"><thead><tr className="border-b border-border text-left text-muted-foreground"><th className="pb-2 pr-2">Operation</th><th className="pb-2 pr-2">Category</th><th className="pb-2 pr-2">Our $</th><th className="pb-2 pr-2">Carrier $</th><th className="pb-2 pr-2">Carrier reason</th><th className="pb-2 pr-2">Our line</th><th className="pb-2 pr-2">Carrier line</th><th className="pb-2 pr-2">Exhibit / p.</th><th className="pb-2 pr-2">Tesla source</th><th className="pb-2 pr-2">Checked</th><th className="pb-2 pr-2">Factual basis</th><th /></tr></thead><tbody>{lineItems.map((line) => <tr key={line.id} className="border-b border-border/60 align-top"><td className="py-2 pr-2"><Input value={line.item} onChange={(event) => updateLine(line.id, "item", event.target.value)} className="h-8 min-w-[150px] text-xs" /></td><td className="py-2 pr-2"><Select value={line.category} onValueChange={(value) => updateLine(line.id, "category", value as CarrierRebuttalCategory)}><SelectTrigger className="h-8 w-[125px] text-xs"><SelectValue /></SelectTrigger><SelectContent>{carrierCategories.map((category) => <SelectItem key={category.value} value={category.value}>{category.label}</SelectItem>)}</SelectContent></Select></td><td className="py-2 pr-2"><Input value={line.ours} onChange={(event) => updateLine(line.id, "ours", event.target.value)} type="number" className="h-8 w-[78px] text-xs" /></td><td className="py-2 pr-2"><Input value={line.theirs} onChange={(event) => updateLine(line.id, "theirs", event.target.value)} type="number" className="h-8 w-[78px] text-xs" /></td><td className="py-2 pr-2"><Input value={line.carrierReason} onChange={(event) => updateLine(line.id, "carrierReason", event.target.value)} className="h-8 min-w-[145px] text-xs" /></td><td className="py-2 pr-2"><Input value={line.ourLine} onChange={(event) => updateLine(line.id, "ourLine", event.target.value)} className="h-8 w-[75px] text-xs" /></td><td className="py-2 pr-2"><Input value={line.carrierLine} onChange={(event) => updateLine(line.id, "carrierLine", event.target.value)} className="h-8 w-[75px] text-xs" /></td><td className="py-2 pr-2"><div className="flex gap-1"><Input value={line.exhibitLetter} onChange={(event) => updateLine(line.id, "exhibitLetter", event.target.value.toUpperCase().slice(0, 1))} placeholder="A" className="h-8 w-10 text-xs" /><Input value={line.exhibitMarkedPage} onChange={(event) => updateLine(line.id, "exhibitMarkedPage", event.target.value)} placeholder="p. 1" className="h-8 w-[56px] text-xs" /></div></td><td className="py-2 pr-2"><Select value={line.sourceKey || "__unselected"} onValueChange={(value) => updateLine(line.id, "sourceKey", value === "__unselected" ? "" : value)}><SelectTrigger className="h-8 w-[180px] text-xs"><SelectValue placeholder="Select source" /></SelectTrigger><SelectContent><SelectItem value="__unselected">Select exact source</SelectItem>{(oemSourcesQuery.data?.applicableSources || []).map((source) => <SelectItem key={source.sourceKey} value={source.sourceKey}>{source.title}</SelectItem>)}</SelectContent></Select></td><td className="py-2 pr-2"><label className="flex w-[100px] items-center gap-1.5 text-[10px] leading-3 text-muted-foreground"><Checkbox checked={line.evidenceConfirmed} onCheckedChange={(value) => updateLine(line.id, "evidenceConfirmed", Boolean(value))} aria-label={`I verified the marked evidence for ${line.item || "this operation"}`} />I verified</label></td><td className="py-2 pr-2"><Input value={line.basis} onChange={(event) => updateLine(line.id, "basis", event.target.value)} placeholder="Specific fact supported by the marked exhibit" className="h-8 min-w-[220px] text-xs" /></td><td className="py-2"><Button type="button" variant="ghost" size="sm" className="h-8 w-8 p-0 text-destructive" onClick={() => setLineItems((current) => current.length > 1 ? current.filter((row) => row.id !== line.id) : current)}><Trash2 className="h-3.5 w-3.5" /></Button></td></tr>)}</tbody></table></div>
+      <div className="mt-3 space-y-3" aria-label="Exact OEM section source basis">{lineItems.map(line => <div key={`source-${line.id}`} className="rounded border border-slate-200 bg-slate-50 p-3">
+        <Label htmlFor={`rb-section-${line.id}`} className="text-xs font-semibold">{line.item || "Operation"} — exact collision procedure section URL</Label>
+        <div className="mt-1 flex gap-2"><Input id={`rb-section-${line.id}`} value={line.sectionUrl} onChange={event => updateLine(line.id, "sectionUrl", event.target.value)} placeholder="https://service.tesla.com/docs/.../GUID-....html" className="h-8 text-xs" /><Button type="button" size="sm" variant="outline" disabled={sourceSectionMutation.isPending || analysisLoading || reviewBusy || generationBusy || !line.sourceKey || !line.sectionUrl} onClick={() => void fetchLineSection(line)}>{sourceSectionMutation.isPending ? "Fetching…" : "Fetch section text"}</Button></div>
+        {sourceSections[line.sectionUrl] && <p role="status" className={`mt-2 text-[11px] leading-4 ${sourceSections[line.sectionUrl].status === "retrieved" ? "text-emerald-800" : "text-amber-800"}`}><strong>{sourceSections[line.sectionUrl].status === "retrieved" ? "Source text ready: " : "Not loaded: "}{sourceSections[line.sectionUrl].title}</strong> · Retrieved {sourceSections[line.sectionUrl].retrievedAt}. {sourceSections[line.sectionUrl].warning}</p>}
+      </div>)}</div>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3"><Button type="button" variant="outline" size="sm" onClick={() => setLineItems((current) => [...current, emptyCarrierLine()])}><Plus className="mr-1 h-3.5 w-3.5" />Add operation</Button><div className="flex flex-wrap gap-4 text-xs"><span>Line total — Whip <strong>{carrierMoney(lineWhipTotal.toFixed(2))}</strong></span><span>Line total — carrier <strong>{carrierMoney(lineCarrierTotal.toFixed(2))}</strong></span><span>Full Whip estimate <strong>{carrierMoney(whipTotal.toFixed(2))}</strong></span><span>Full carrier estimate <strong>{carrierMoney(carrierTotal.toFixed(2))}</strong></span><span className={Math.abs(lineGap - gap) > 0.01 ? "font-semibold text-rose-700" : "font-semibold text-emerald-700"}>{Math.abs(lineGap - gap) > 0.01 ? "Reconciliation required" : `Reconciled difference ${carrierMoney(gap.toFixed(2))}`}</span></div></div>
     </Panel>
     <Panel title="6. Claude evidence review" tag="DRAFT ONLY · HANDLER VERIFICATION REQUIRED">
-      <div className="flex flex-wrap items-start justify-between gap-3"><div className="max-w-3xl"><p className="text-xs leading-5 text-muted-foreground">Claude receives only the entered case facts, selected official-source metadata/links, handler-marked evidence fields, and selected claim-record descriptors. It cannot create citations, sections, pages, repair methods, legal authority, coverage conclusions, or final facts. Existing claim-source attachments/bodies are analyzed only in request memory; user uploads and owner-manual content are never sent or retained here.</p><p className={`mt-2 text-[11px] leading-4 ${claudeAvailabilityQuery.data?.available ? "text-emerald-700" : "text-amber-800"}`}>{claudeAvailabilityQuery.isFetching && !claudeAvailabilityQuery.data ? "Checking live Claude availability…" : claudeAvailabilityQuery.data?.detail || "Claude availability has not yet been verified."}</p></div><Button type="button" size="sm" variant="outline" onClick={() => void requestClaudeReview()} disabled={claudeReviewMutation.isPending || !claudeAvailabilityQuery.data?.available}>{claudeReviewMutation.isPending ? <RefreshCw className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Sparkles className="mr-1.5 h-3.5 w-3.5" />}{claudeReviewMutation.isPending ? "Reviewing…" : claudeAvailabilityQuery.data?.available ? "Run Claude evidence review" : "Claude review auto-enables"}</Button></div>
-      {claudeReview && <div className="mt-3 rounded-md border border-slate-200 bg-slate-50 p-3 text-xs"><div className="flex flex-wrap items-center justify-between gap-2"><p className="font-semibold text-slate-900">Review #{claudeReview.reviewId} · {claudeReview.modelId}</p><span className={claudeReview.status === "claude_completed" ? "rounded bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800" : "rounded bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900"}>{claudeReview.status === "claude_completed" ? "Claude draft saved" : "Manual review fallback"}</span></div>{claudeReview.output.citationApplicabilityWarnings?.length ? <div className="mt-3"><p className="font-semibold text-slate-800">Citation / availability warnings</p><ul className="mt-1 list-disc space-y-1 pl-4 text-slate-700">{claudeReview.output.citationApplicabilityWarnings.map((warning, index) => <li key={`${warning}-${index}`}>{warning}</li>)}</ul></div> : null}{claudeReview.output.factGaps?.length ? <div className="mt-3"><p className="font-semibold text-slate-800">Fact gaps</p><ul className="mt-1 list-disc space-y-1 pl-4 text-slate-700">{claudeReview.output.factGaps.map((gap, index) => <li key={`${gap.field}-${index}`}><strong>{gap.field}:</strong> {gap.message}</li>)}</ul></div> : null}{claudeReview.output.neutralDisputeRows?.length ? <div className="mt-3"><p className="font-semibold text-slate-800">Suggested neutral row wording</p><ul className="mt-1 space-y-1 text-slate-700">{claudeReview.output.neutralDisputeRows.map((row) => <li key={row.lineId}><strong>Line:</strong> {row.wording}</li>)}</ul></div> : null}{claudeReview.output.draftNarrative ? <div className="mt-3 rounded border border-slate-200 bg-white p-2"><p className="font-semibold text-slate-800">Suggested draft — review before use</p><p className="mt-1 whitespace-pre-wrap leading-5 text-slate-700">{claudeReview.output.draftNarrative}</p><Button type="button" size="sm" variant="outline" className="mt-2" disabled={Boolean(narrative.trim())} onClick={() => { if (!narrative.trim()) { setNarrative(claudeReview.output.draftNarrative || ""); toast.success("Suggested draft copied into the empty notes field. Review and edit before generating."); } }}>Use in empty notes field</Button>{narrative.trim() ? <p className="mt-2 text-[11px] text-slate-500">Existing handler notes are preserved and cannot be overwritten by this review.</p> : null}</div> : null}</div>}
+      <div className="flex flex-wrap items-start justify-between gap-3"><div className="max-w-3xl"><p className="text-xs leading-5 text-muted-foreground">Claude reads the actual submitted repair estimate, carrier offer/reasons, optional local marked exhibit text, and fetched official collision-procedure section text alongside your verified lines. It compares existing charges only, identifies missing vehicle/build/component facts, and cites the exact supplied sections. It cannot invent OEM quotes, new costs, legal conclusions, or payment facts. Review results stay in tab memory; no database/source/claim write or mail ingestion occurs.</p><p className={`mt-2 text-[11px] leading-4 ${claudeAvailabilityQuery.data?.available ? "text-emerald-700" : "text-amber-800"}`}>{claudeAvailabilityQuery.isFetching && !claudeAvailabilityQuery.data ? "Checking live Claude availability…" : claudeAvailabilityQuery.data?.detail || "Claude availability has not yet been verified."}</p></div><Button type="button" size="sm" variant="outline" onClick={() => void requestClaudeReview()} disabled={reviewBusy || analysisLoading || generationBusy || !claudeAvailabilityQuery.data?.available || !ourEstimate || !carrierResponse}>{reviewBusy ? <RefreshCw className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Sparkles className="mr-1.5 h-3.5 w-3.5" />}{reviewBusy ? "Reviewing documents and OEM text…" : claudeAvailabilityQuery.data?.available ? "Run Claude evidence review" : "Claude unavailable — see reason"}</Button></div>
+      {claudeReview?.sourceBasis?.length ? <div className="mt-3 rounded border border-slate-200 p-3 text-xs"><p className="font-semibold">Actual source basis sent to Claude</p>{claudeReview.sourceBasis.map(source => <p key={source.sourceUrl} className="mt-2"><a href={source.sourceUrl} target="_blank" rel="noopener noreferrer" className="underline">{source.title}</a> · {source.retrievedAt}<span className="block text-[11px] text-muted-foreground">{source.warning}</span></p>)}</div> : null}
+      {claudeReview && <div className="mt-3 rounded-md border border-slate-200 bg-slate-50 p-3 text-xs"><div className="flex flex-wrap items-center justify-between gap-2"><p className="font-semibold text-slate-900">Session-only review · {claudeReview.modelId}</p><span className={claudeReview.status === "claude_completed" ? "rounded bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800" : "rounded bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900"}>{claudeReview.status === "claude_completed" ? "Claude analysis ready" : "Review not completed"}</span></div>{claudeReview.output.citationApplicabilityWarnings?.length ? <div className="mt-3"><p className="font-semibold text-slate-800">Citation / availability warnings</p><ul className="mt-1 list-disc space-y-1 pl-4 text-slate-700">{claudeReview.output.citationApplicabilityWarnings.map((warning, index) => <li key={`${warning}-${index}`}>{warning}</li>)}</ul></div> : null}{claudeReview.output.factGaps?.length ? <div className="mt-3"><p className="font-semibold text-slate-800">Fact gaps</p><ul className="mt-1 list-disc space-y-1 pl-4 text-slate-700">{claudeReview.output.factGaps.map((gap, index) => <li key={`${gap.field}-${index}`}><strong>{gap.field}:</strong> {gap.message}</li>)}</ul></div> : null}{claudeReview.output.neutralDisputeRows?.length ? <div className="mt-3"><p className="font-semibold text-slate-800">Suggested neutral row wording</p><ul className="mt-1 space-y-1 text-slate-700">{claudeReview.output.neutralDisputeRows.map((row) => <li key={row.lineId}><strong>Line:</strong> {row.wording}</li>)}</ul></div> : null}{claudeReview.output.draftNarrative ? <div className="mt-3 rounded border border-slate-200 bg-white p-2"><p className="font-semibold text-slate-800">Suggested draft — review before use</p><p className="mt-1 whitespace-pre-wrap leading-5 text-slate-700">{claudeReview.output.draftNarrative}</p><Button type="button" size="sm" variant="outline" className="mt-2" disabled={Boolean(narrative.trim()) || claudeReview.status !== "claude_completed"} onClick={() => { if (!narrative.trim()) { setNarrative(claudeReview.output.draftNarrative || ""); toast.success("Suggested draft copied into the empty notes field. Review and edit before generating."); } }}>Use in empty notes field</Button>{narrative.trim() ? <p className="mt-2 text-[11px] text-slate-500">Existing handler notes are preserved and cannot be overwritten by this review.</p> : null}</div> : null}</div>}
     </Panel>
     <Panel title="7. Exhibit schedule" tag="ATTACH ONLY WHAT YOU CAN IDENTIFY">
       <div className="space-y-2">{exhibits.map((exhibit) => <div key={exhibit.id} className="grid grid-cols-1 gap-2 rounded-md border border-border/70 p-2 md:grid-cols-[52px_1.4fr_1fr_100px_90px_34px]"><Input value={exhibit.letter} onChange={(event) => updateExhibit(exhibit.id, "letter", event.target.value.toUpperCase().slice(0, 1))} placeholder="A" className="h-8 text-xs" /><Input value={exhibit.title} onChange={(event) => updateExhibit(exhibit.id, "title", event.target.value)} placeholder="Document title" className="h-8 text-xs" /><Input value={exhibit.source} onChange={(event) => updateExhibit(exhibit.id, "source", event.target.value)} placeholder="Source / publisher" className="h-8 text-xs" /><Input value={exhibit.revisionDate} onChange={(event) => updateExhibit(exhibit.id, "revisionDate", event.target.value)} placeholder="Revision/date" className="h-8 text-xs" /><Input value={exhibit.markedPage} onChange={(event) => updateExhibit(exhibit.id, "markedPage", event.target.value)} placeholder="Marked p." className="h-8 text-xs" /><Button type="button" variant="ghost" size="sm" className="h-8 w-8 p-0 text-destructive" onClick={() => setExhibits((current) => current.filter((row) => row.id !== exhibit.id))}><Trash2 className="h-3.5 w-3.5" /></Button></div>)}</div>
       <Button type="button" variant="outline" size="sm" className="mt-3" onClick={() => setExhibits((current) => [...current, emptyCarrierExhibit()])}><Plus className="mr-1 h-3.5 w-3.5" />Add exhibit</Button>
     </Panel>
-    <Panel title="6. Optional state-rule paragraph" tag="THIRD-PARTY VERIFICATION REQUIRED">
+    <Panel title="8. Optional state-rule paragraph" tag="THIRD-PARTY VERIFICATION REQUIRED">
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2"><Field label="Verified state-rule citation" id="rb-state-citation" value={form.stateRuleCitation} onChange={set("stateRuleCitation")} placeholder="e.g. State regulation / section" /><TextareaField label="Exact verified rule text" id="rb-state-text" value={form.stateRuleText} onChange={set("stateRuleText")} placeholder="Paste only the text independently confirmed for the state of loss." rows={3} /></div>
       <label className="mt-3 flex items-start gap-2 text-xs text-muted-foreground"><Checkbox checked={form.stateRuleVerified} onCheckedChange={(value) => set("stateRuleVerified")(Boolean(value))} /><span>I independently confirmed this citation and exact text against an authoritative third-party source for the state of loss. Leave the fields blank if not verified.</span></label>
     </Panel>
-    <Panel title="7. Response, payment direction, and signature" tag="REQUIRED">
+    <Panel title="9. Response, payment direction, and signature" tag="REQUIRED">
       <div className="grid grid-cols-1 gap-3 md:grid-cols-3"><Field label="Requested response days" id="rb-response-days" value={form.responseDays} onChange={set("responseDays")} type="number" /><Field label="Handler name" id="rb-handler" value={form.handlerName} onChange={set("handlerName")} required /><Field label="Handler title" id="rb-handler-title" value={form.handlerTitle} onChange={set("handlerTitle")} required /><Field label="Handler email" id="rb-handler-email" value={form.handlerEmail} onChange={set("handlerEmail")} type="email" required /><Field label="Phone extension" id="rb-handler-extension" value={form.handlerExt} onChange={set("handlerExt")} placeholder="Optional" /></div>
       <label className="mt-3 flex items-start gap-2 text-xs text-muted-foreground"><Checkbox checked={form.dopAttached} onCheckedChange={(value) => set("dopAttached")(Boolean(value))} /><span>Direction of Pay is attached. The letter will direct payment according to the enclosed direction and documented vehicle-owner interest.</span></label>
     </Panel>
-    <div className="grid grid-cols-1 gap-5 xl:grid-cols-2"><Panel title="Optional verified case-specific notes" tag="SEPARATE FROM FIXED LETTER LANGUAGE"><p className="mb-2 text-xs text-muted-foreground">The required thesis, repair standard, table, revised-payment, payment, reservation, signature, and enclosures sections are generated in their required order. Use this optional field only for verified facts that are not already captured elsewhere.</p><Textarea value={narrative} onChange={(event) => setNarrative(event.target.value)} rows={12} className="font-mono text-xs leading-5" placeholder="Optional verified claim-specific facts only. Do not add legal conclusions, unverified procedures, or URLs." /><div className="mt-3 flex flex-wrap gap-2"><Button type="button" size="sm" onClick={buildNarrative} className="bg-slate-900 text-white hover:bg-slate-800"><FileCheck className="mr-1.5 h-3.5 w-3.5" />Prepare verified notes</Button><Button type="button" size="sm" variant="outline" onClick={() => void polishNarrative()} disabled={polishLoading || !narrative.trim()}>{polishLoading ? <RefreshCw className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Sparkles className="mr-1.5 h-3.5 w-3.5" />}{polishLoading ? "Polishing…" : "AI polish without new authority"}</Button><Button type="button" size="sm" variant="outline" onClick={() => writePdf(false)}><Eye className="mr-1.5 h-3.5 w-3.5" />Preview formatted PDF</Button><Button type="button" size="sm" variant="outline" onClick={() => void downloadWord()}><Download className="mr-1.5 h-3.5 w-3.5" />Download Word</Button></div></Panel>
-      <PreviewPanel text={narrative || "Complete verified case facts, the line-by-line evidence matrix, and exhibits to prepare the Carrier Rebuttal."} onCopy={() => { navigator.clipboard.writeText(narrative); toast.success("Narrative copied"); }} onDownload={() => writePdf(true)} onPreview={() => writePdf(false)} pdfUrl={previewPdfUrl} />
+    <div className="grid grid-cols-1 gap-5 xl:grid-cols-2"><Panel title="Optional verified case-specific notes" tag="SEPARATE FROM FIXED LETTER LANGUAGE"><p className="mb-2 text-xs text-muted-foreground">The required thesis, repair standard, table, revised-payment, payment, reservation, signature, and enclosures sections are generated in their required order. Use this optional field only for verified facts that are not already captured elsewhere.</p><Textarea value={narrative} onChange={(event) => setNarrative(event.target.value)} rows={12} className="font-mono text-xs leading-5" placeholder="Optional verified claim-specific facts only. Do not add legal conclusions, unverified procedures, or URLs." /><div className="mt-3 flex flex-wrap gap-2"><Button type="button" size="sm" disabled={generationBusy || analysisLoading || reviewBusy || Boolean(narrative.trim())} onClick={buildNarrative} className="bg-slate-900 text-white hover:bg-slate-800"><FileCheck className="mr-1.5 h-3.5 w-3.5" />Prepare verified notes</Button><Button type="button" size="sm" variant="outline" disabled={generationBusy || analysisLoading || reviewBusy} onClick={() => void downloadWord()}><Download className="mr-1.5 h-3.5 w-3.5" />Download Word</Button></div></Panel>
+      <div className={generationBusy || analysisLoading || reviewBusy ? "pointer-events-none opacity-60" : ""} aria-busy={generationBusy || analysisLoading || reviewBusy}><PreviewPanel text={narrative || "Complete verified case facts, the line-by-line evidence matrix, and exhibits to prepare the Carrier Rebuttal."} onCopy={() => { navigator.clipboard.writeText(narrative); toast.success("Narrative copied"); }} onDownload={() => writePdf(true)} onPreview={() => writePdf(false)} pdfUrl={previewPdfUrl} /></div>
     </div>
-  </div>;
+  </fieldset>;
 }
 
 // ─── Tab: Towing Invoice (Multi-Provider) ────────────────────────────────────
@@ -5790,14 +5819,18 @@ Whip Claims Management`;
 // ─── PIP Exhaustion Tab ───────────────────────────────────────────────────────
 function MedicalReviewWorkspace() {
   const [workspace, setWorkspace] = useState<"pip" | "demand">("pip");
+  const [demandOpened, setDemandOpened] = useState(false);
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card p-2">
-        <Button size="sm" variant={workspace === "pip" ? "default" : "outline"} onClick={() => setWorkspace("pip")}>PIP Bill Review</Button>
-        <Button size="sm" variant={workspace === "demand" ? "default" : "outline"} onClick={() => setWorkspace("demand")}>Medical Demand Review</Button>
-        <p className="ml-1 text-xs text-muted-foreground">Switching workspaces does not remove the broader medical-record and demand analysis tools.</p>
+    <div className="min-w-0 space-y-4" aria-label="Medical and PIP workspace">
+      <div className="rounded-lg border border-border bg-card p-3 text-card-foreground">
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Choose medical review workspace">
+          <Button size="sm" aria-pressed={workspace === "pip"} variant={workspace === "pip" ? "default" : "outline"} onClick={() => setWorkspace("pip")}>PIP Bill Review</Button>
+          <Button size="sm" aria-pressed={workspace === "demand"} variant={workspace === "demand" ? "default" : "outline"} onClick={() => { setDemandOpened(true); setWorkspace("demand"); }}>Medical Demand Review</Button>
+        </div>
+        <p className="mt-2 text-sm leading-6 text-muted-foreground">PIP: editable bill lines, payment letters and exhaustion notices. Medical Demand: supporting records, injury evaluation and response letter. Switching retains work in this visit; leaving this page does not save a draft.</p>
       </div>
-      {workspace === "pip" ? <PipBillReviewWorkflow addLetterhead={addPipLetterhead} addFooter={addPipLetterFooter} /> : <MedicalBillReviewTab />}
+      <div hidden={workspace !== "pip"}><PipBillReviewWorkflow addLetterhead={addPipLetterhead} addFooter={addPipLetterFooter} /></div>
+      {demandOpened && <div hidden={workspace !== "demand"}><MedicalBillReviewTab /></div>}
     </div>
   );
 }
@@ -7070,44 +7103,84 @@ function MedicalBillReviewTab() {
     injuryDescription: "",
     liabilityPercent: "100",
   });
-  const [uploads, setUploads] = React.useState<Record<string, { file: File; url: string; uploading: boolean } | null>>({});
-	  const [analysisResult, setAnalysisResult] = React.useState<MBRAnalysis | null>(null);
+  const [uploads, setUploads] = React.useState<Record<string, { file: File; url: string; uploading: boolean; error?: string } | null>>({});
+	  const [analysisResult, setAnalysisResult] = React.useState<(Omit<MBRAnalysis, "bills"> & { bills: Array<MBRAnalysis["bills"][number] & { revenueCode?: string; units?: number | null; benchmarkAmount?: number | null; benchmarkSource?: string; sourceReference?: string; sourceQuote?: string; rangeStatus?: string; lossRelation?: string; uncertainty?: string }> }) | null>(null);
 	  const [rawResult, setRawResult] = React.useState<string | null>(null);
 	  const [responsePdfUrl, setResponsePdfUrl] = React.useState<string | null>(null);
 	  const [analyzing, setAnalyzing] = React.useState(false);
   const [activeResultTab, setActiveResultTab] = React.useState<"bills" | "diagnoses" | "timeline" | "pip" | "bi" | "expert" | "letter">("expert");
   const [copiedLetter, setCopiedLetter] = React.useState(false);
 
+  const [reviewError, setReviewError] = React.useState("");
+  const [letterDraft, setLetterDraft] = React.useState("");
+  const [letterError, setLetterError] = React.useState("");
+  const requestVersion = React.useRef(0);
+  const reviewBusy = React.useRef(false);
+  const uploadVersions = React.useRef<Record<string, number>>({});
+  const pendingUploads = React.useRef(new Set<string>());
+  const mounted = React.useRef(true);
+  React.useEffect(() => { mounted.current = true; return () => { mounted.current = false; requestVersion.current++; }; }, []);
+  const invalidateMedicalResult = () => {
+    requestVersion.current++; reviewBusy.current = false;
+    setAnalyzing(false); setAnalysisResult(null); setRawResult(null); setResponsePdfUrl(null);
+    setLetterDraft(""); setReviewError(""); setCopiedLetter(false);
+  };
+  const removeUpload = (slotKey: string) => {
+    if (reviewBusy.current) return;
+    pendingUploads.current.delete(slotKey);
+    uploadVersions.current[slotKey] = (uploadVersions.current[slotKey] || 0) + 1;
+    setUploads(prev => ({ ...prev, [slotKey]: null })); invalidateMedicalResult();
+  };
   const analyzeMutation = trpc.docgen.analyzeMedicalDemand.useMutation();
   const pipRules = MBR_STATE_PIP[state] ?? { limit: 0, pct: 0, feeSchedule: "N/A", statute: "N/A", hasPIP: false };
 
-  const setField = (k: keyof typeof form) => (v: string) => setForm(p => ({ ...p, [k]: v }));
+  const setField = (k: keyof typeof form) => (v: string) => { if (reviewBusy.current) return; invalidateMedicalResult(); setForm(p => ({ ...p, [k]: v })); };
 
   const handleUpload = async (slotKey: string, file: File, _isImage: boolean) => {
+    const slot = MBR_UPLOAD_SLOTS.find(item => item.key === slotKey);
+    if (!slot || uploads[slotKey]?.uploading || pendingUploads.current.has(slotKey) || reviewBusy.current) return;
+    const version = (uploadVersions.current[slotKey] || 0) + 1;
+    uploadVersions.current[slotKey] = version;
+    invalidateMedicalResult();
+    const supported = slot.accept.split(",").some(item => item.startsWith(".") ? file.name.toLowerCase().endsWith(item) : item.endsWith("/*") ? file.type.startsWith(item.slice(0, -1)) : file.type === item);
+    const problem = !file.size ? "This file is empty. Choose a readable source." : file.size > 50 * 1024 * 1024 ? "This file exceeds the existing 50 MB per-file limit." : /\.docx?$/i.test(file.name) ? "Word document extraction is not supported by this medical API payload. Export a readable PDF and choose that file." : slot.key.includes("Photos") && /\.pdf$/i.test(file.name) ? "Photo slots require an image for this medical API payload. Choose an image; include PDF evidence in the demand package or medical records." : !supported ? "This file type is not supported for this document slot." : "";
+    if (problem) { setUploads(prev => ({ ...prev, [slotKey]: { file, url: "", uploading: false, error: problem } })); return; }
+    pendingUploads.current.add(slotKey);
     setUploads(prev => ({ ...prev, [slotKey]: { file, url: "", uploading: true } }));
     try {
       const fd = new FormData();
       fd.append("file", file);
-      // Use the document endpoint: it stores the file and returns a short-lived,
-      // model-readable signed URL. /api/upload does not exist in this project.
+      // Preserve the existing document storage/signed URL wiring.
       const res = await fetch("/api/upload/document", { method: "POST", body: fd });
       const data = await res.json().catch(() => ({})) as { url?: string; signedUrl?: string; error?: string };
+      if (!mounted.current || uploadVersions.current[slotKey] !== version) return;
       if (!res.ok) throw new Error(data.error || `Upload failed (${res.status})`);
       const fileUrl = data.signedUrl || data.url;
       if (!fileUrl || !/^https?:\/\//i.test(fileUrl)) throw new Error("Upload did not return a readable document URL");
       setUploads(prev => ({ ...prev, [slotKey]: { file, url: fileUrl, uploading: false } }));
     } catch (error: unknown) {
-      toast.error((error as Error).message || `Failed to upload ${file.name}`);
-      setUploads(prev => ({ ...prev, [slotKey]: null }));
+      if (!mounted.current || uploadVersions.current[slotKey] !== version) return;
+      const message = (error as Error).message || `Failed to upload ${file.name}`;
+      toast.error(message);
+      setUploads(prev => ({ ...prev, [slotKey]: { file, url: "", uploading: false, error: message } }));
+    } finally {
+      if (uploadVersions.current[slotKey] === version) pendingUploads.current.delete(slotKey);
     }
   };
 
   const handleAnalyze = async () => {
+    if (reviewBusy.current || pendingUploads.current.size || Object.values(uploads).some(upload => upload?.uploading)) return;
+    const liability = form.liabilityPercent.trim() ? Number(form.liabilityPercent) : undefined;
+    if (liability !== undefined && (!Number.isFinite(liability) || liability < 0 || liability > 100)) {
+      setReviewError("Liability must be a number from 0 to 100 before running the review."); return;
+    }
     const demandUpload = uploads["demand"];
     if (!demandUpload?.url) {
       toast.error("Please upload the Demand Package first (required)");
       return;
     }
+    const version = ++requestVersion.current;
+    reviewBusy.current = true; setReviewError(""); setLetterError(""); setLetterDraft(""); setResponsePdfUrl(null);
     setAnalyzing(true);
     setAnalysisResult(null);
     setRawResult(null);
@@ -7126,34 +7199,42 @@ function MedicalBillReviewTab() {
         injuryDescription: form.injuryDescription || undefined,
         factsOfLoss: form.factsOfLoss || undefined,
         coverageType,
-        liabilityPercent: form.liabilityPercent ? parseFloat(form.liabilityPercent) : undefined,
+        liabilityPercent: liability,
         claimNumber: form.claimNumber || undefined,
         claimantName: form.claimantName || undefined,
         vehicleDescription: form.vehicleDescription || undefined,
       });
+      if (!mounted.current || requestVersion.current !== version) return;
       if (result.analysis) {
         setAnalysisResult(result.analysis as MBRAnalysis);
+        setLetterDraft((result.analysis as MBRAnalysis).responseLetter || "");
         setActiveResultTab("expert");
         toast.success("Medical review complete");
       } else if (result.raw) {
         setRawResult(result.raw);
-        toast.success("Review complete — raw output");
+        toast.warning("Structured review unavailable. Raw output requires manual verification; no response PDF is ready.");
+      } else {
+        setReviewError("No review content was returned. Your documents are retained; retry the review or replace an unreadable source.");
       }
     } catch (e: unknown) {
-      toast.error((e as Error).message || "Analysis failed");
+      if (!mounted.current || requestVersion.current !== version) return;
+      const message = (e as Error).message || "Analysis failed";
+      setReviewError(message); toast.error(message);
     } finally {
-      setAnalyzing(false);
+      if (mounted.current && requestVersion.current === version) { reviewBusy.current = false; setAnalyzing(false); }
     }
   };
 
   const fmt = (n: number) => `$${(n || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
+  const uploadsPending = Object.values(uploads).some(upload => upload?.uploading);
+  const canAnalyze = !analyzing && !uploadsPending && Boolean(uploads["demand"]?.url);
   const uploadedCount = Object.values(uploads).filter(u => u?.url).length;
   const totalBilled = analysisResult?.bills.reduce((s, b) => s + (b.amount || 0), 0) ?? 0;
 	  const totalAllowed = analysisResult?.bills.reduce((s, b) => s + (b.allowedAmount || 0), 0) ?? 0;
 
 	  const buildResponseLetterPdf = (shouldDownload: boolean) => {
-	    if (!analysisResult?.responseLetter) {
+	    if (!letterDraft.trim()) {
 	      toast.error("Run the medical review before creating the response letter");
 	      return null;
 	    }
@@ -7164,7 +7245,7 @@ function MedicalBillReviewTab() {
 	    doc.setFont("helvetica", "normal");
 	    doc.setFontSize(9.5);
 	    doc.setTextColor(30, 30, 30);
-	    for (const paragraph of analysisResult.responseLetter.split(/\n\s*\n/)) {
+	    for (const paragraph of letterDraft.split(/\n\s*\n/)) {
 	      const lines = doc.splitTextToSize(paragraph.trim() || " ", W - 28) as string[];
 	      const needed = Math.max(6, lines.length * 5.5 + 4);
 	      if (y + needed > H - 23) {
@@ -7185,26 +7266,29 @@ function MedicalBillReviewTab() {
 	  };
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-6 text-foreground" aria-label="Medical demand review workflow">
       {/* Header */}
-      <div className="flex items-start justify-between gap-4">
+      <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h2 className="text-lg font-bold text-foreground">Medical Bill Review</h2>
-          <p className="text-xs text-muted-foreground mt-0.5">AI-powered medical and injury evaluation — PIP compensability, BI valuation, and expert summary</p>
+          <p className="mt-0.5 break-all text-sm text-muted-foreground">Claude medical and injury advisory review — source evidence, PIP applicability, BI valuation and a verified draft response</p>
         </div>
         <Button
           onClick={handleAnalyze}
-          disabled={analyzing || !uploads["demand"]?.url}
-          className="gap-2 bg-[#171b31] hover:bg-[#171b31]/90 text-white shrink-0"
+          disabled={!canAnalyze}
+          className="gap-2 bg-primary hover:bg-primary/90 text-primary-foreground shrink-0"
         >
           {analyzing ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-          {analyzing ? "Analyzing…" : "Run Medical Review"}
+          {analyzing ? "Analyzing…" : reviewError ? "Retry Medical Review" : "Run Medical Review"}
         </Button>
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+      <p role="status" className="rounded-lg border border-border bg-muted p-3 text-sm leading-6 text-muted-foreground">{uploadsPending ? "Uploading source documents. Wait for all selected uploads before running the review." : !uploads["demand"]?.url ? "Start with the required demand package. Optional records and vehicle evidence can be added before analysis." : analyzing ? "Medical review is running. No determination is confirmed yet." : "Demand package ready. Review claim details and supporting evidence, then run the review."} Medical Demand uploads use the existing document storage endpoint. Removing a source here does not delete stored bytes. No letter is sent.</p>
+      {reviewError && <div role="alert" className="rounded-lg border border-destructive bg-card p-3 text-sm text-card-foreground"><p>Review unavailable: {reviewError}</p><Button className="mt-2" variant="outline" disabled={!canAnalyze} onClick={handleAnalyze}>Retry Medical Review</Button></div>}
+      <div className="grid min-w-0 grid-cols-1 xl:grid-cols-2 gap-6">
         {/* LEFT COLUMN: Setup */}
-        <div className="space-y-4">
+        <fieldset disabled={analyzing} className="min-w-0 space-y-4">
+          <legend className="sr-only">Medical review inputs and source documents</legend>
           {/* State + Coverage Type */}
           <Panel title="Jurisdiction & Coverage">
             <div className="space-y-3">
@@ -7212,15 +7296,15 @@ function MedicalBillReviewTab() {
                 <label className="text-xs font-semibold text-foreground/70 mb-1.5 block">State of Loss</label>
                 <div className="flex flex-wrap gap-1.5">
                   {MBR_STATES.map(s => (
-                    <button key={s} type="button" onClick={() => setState(s)}
-                      className={`px-2.5 py-1 rounded text-xs font-semibold border transition-colors ${state === s ? "bg-[#171b31] text-white border-[#171b31]" : "bg-muted text-foreground border-border hover:border-[#171b31]/40"}`}>
+                    <button key={s} type="button" aria-pressed={state === s} disabled={analyzing} onClick={() => { invalidateMedicalResult(); setState(s); }}
+                      className={`px-2.5 py-1 rounded min-h-9 text-sm font-semibold border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${state === s ? "bg-primary text-primary-foreground border-primary" : "bg-muted text-foreground border-border hover:border-ring"}`}>
                       {s}
                     </button>
                   ))}
                 </div>
               </div>
               {/* PIP info badge */}
-              <div className={`rounded-md px-3 py-2 text-xs ${pipRules.hasPIP ? "bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-800 text-blue-800 dark:text-blue-200" : "bg-muted border border-border text-muted-foreground"}`}>
+              <div className={`rounded-md px-3 py-2 text-xs ${pipRules.hasPIP ? "bg-muted border border-border text-foreground" : "bg-muted border border-border text-muted-foreground"}`}>
                 {pipRules.hasPIP
                   ? <><span className="font-semibold">PIP:</span> ${pipRules.limit.toLocaleString()} limit · {pipRules.pct}% reimbursement · {pipRules.feeSchedule} · {pipRules.statute}</>
                   : <><span className="font-semibold">{state}</span> — No mandatory PIP. All injury claims on tort/BI basis.</>}
@@ -7229,8 +7313,8 @@ function MedicalBillReviewTab() {
                 <label className="text-xs font-semibold text-foreground/70 mb-1.5 block">Coverage Focus</label>
                 <div className="flex gap-1.5">
                   {(["all","pip","bi","umbi"] as const).map(ct => (
-                    <button key={ct} type="button" onClick={() => setCoverageType(ct)}
-                      className={`px-3 py-1 rounded text-xs font-semibold border transition-colors ${coverageType === ct ? "bg-[#ff6221] text-white border-[#ff6221]" : "bg-muted text-foreground border-border hover:border-[#ff6221]/40"}`}>
+                    <button key={ct} type="button" aria-pressed={coverageType === ct} disabled={analyzing} onClick={() => { invalidateMedicalResult(); setCoverageType(ct); }}
+                      className={`px-3 py-1 rounded min-h-9 text-sm font-semibold border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${coverageType === ct ? "bg-primary text-primary-foreground border-primary" : "bg-muted text-foreground border-border hover:border-ring"}`}>
                       {ct === "all" ? "All" : ct.toUpperCase()}
                     </button>
                   ))}
@@ -7258,39 +7342,39 @@ function MedicalBillReviewTab() {
           <Panel title="Mechanism of Loss & Facts">
             <div className="space-y-2">
               <div>
-                <label className="text-xs font-semibold text-foreground/70 mb-1 block">Impact Type</label>
+                <label htmlFor="mbr-impact" className="text-sm font-semibold text-foreground mb-1 block">Impact Type</label>
                 <div className="flex flex-wrap gap-1.5">
                   {["Rear-end", "T-bone / Side", "Head-on", "Sideswipe", "Parking lot", "Pedestrian", "Rollover", "Multi-vehicle"].map(t => (
-                    <button key={t} type="button" onClick={() => setField("impactType")(t)}
-                      className={`px-2.5 py-1 rounded text-xs font-medium border transition-colors ${form.impactType === t ? "bg-[#171b31] text-white border-[#171b31]" : "bg-muted text-foreground border-border hover:border-[#171b31]/30"}`}>
+                    <button key={t} type="button" aria-pressed={form.impactType === t} onClick={() => setField("impactType")(t)}
+                      className={`px-2.5 py-1 rounded min-h-9 text-sm font-medium border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${form.impactType === t ? "bg-primary text-primary-foreground border-primary" : "bg-muted text-foreground border-border hover:border-ring"}`}>
                       {t}
                     </button>
                   ))}
                 </div>
                 <input
-                  className="mt-1.5 w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-xs placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-[#171b31]"
+                  className="mt-1.5 w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-xs placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
                   placeholder="Or describe custom impact type…"
-                  value={form.impactType}
+                  id="mbr-impact" value={form.impactType}
                   onChange={e => setField("impactType")(e.target.value)}
                 />
               </div>
               <div>
-                <label className="text-xs font-semibold text-foreground/70 mb-1 block">Facts of Loss</label>
+                <label htmlFor="mbr-facts" className="text-sm font-semibold text-foreground mb-1 block">Facts of Loss</label>
                 <textarea
-                  className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-xs placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-[#171b31] resize-none"
+                  className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-xs placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring resize-none"
                   rows={3}
                   placeholder="Describe how the accident occurred, speed, direction, road conditions, etc."
-                  value={form.factsOfLoss}
+                  id="mbr-facts" value={form.factsOfLoss}
                   onChange={e => setField("factsOfLoss")(e.target.value)}
                 />
               </div>
               <div>
-                <label className="text-xs font-semibold text-foreground/70 mb-1 block">Reported Injuries (if known)</label>
+                <label htmlFor="mbr-injuries" className="text-sm font-semibold text-foreground mb-1 block">Reported Injuries (if known)</label>
                 <textarea
-                  className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-xs placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-[#171b31] resize-none"
+                  className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-xs placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring resize-none"
                   rows={2}
                   placeholder="e.g. Cervical strain, lumbar strain, headaches, shoulder pain…"
-                  value={form.injuryDescription}
+                  id="mbr-injuries" value={form.injuryDescription}
                   onChange={e => setField("injuryDescription")(e.target.value)}
                 />
               </div>
@@ -7303,33 +7387,28 @@ function MedicalBillReviewTab() {
               {MBR_UPLOAD_SLOTS.map(slot => {
                 const up = uploads[slot.key];
                 return (
-                  <div key={slot.key} className={`rounded-md border p-2.5 transition-colors ${up?.url ? "border-green-500/50 bg-green-50/30 dark:bg-green-950/20" : "border-border bg-muted/20"}`}>
-                    <div className="flex items-center gap-2">
+                  <div key={slot.key} className={`rounded-md border p-2.5 transition-colors ${up?.url ? "border-border bg-muted " : "border-border bg-muted/20"}`}>
+                    <div className="flex flex-wrap items-center gap-2">
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-1.5">
                           <span className="text-xs font-semibold text-foreground">{slot.label}</span>
-                          {slot.key === "demand" && <span className="text-[10px] bg-red-100 dark:bg-red-950 text-red-600 dark:text-red-400 px-1.5 py-0.5 rounded font-semibold">Required</span>}
-                          {up?.url && <CheckCircle className="w-3.5 h-3.5 text-green-500 shrink-0" />}
-                          {up?.uploading && <RefreshCw className="w-3.5 h-3.5 text-[#ff6221] animate-spin shrink-0" />}
+                          {slot.key === "demand" && <span className="text-xs bg-muted  text-foreground px-1.5 py-0.5 rounded font-semibold">Required</span>}
+                          {up?.url && <CheckCircle className="w-3.5 h-3.5 text-foreground shrink-0" />}
+                          {up?.uploading && <RefreshCw className="w-3.5 h-3.5 text-foreground animate-spin shrink-0" />}
                         </div>
-                        <p className="text-[10px] text-muted-foreground mt-0.5">{up?.url ? up.file.name : slot.hint}</p>
+                        <p className="mt-0.5 break-all text-sm text-muted-foreground">{up?.url ? up.file.name : slot.hint}</p>
                       </div>
-                      <div className="flex gap-1 shrink-0">
-                        <label className="cursor-pointer">
-                          <input type="file" accept={slot.accept} className="hidden"
-                            onChange={e => { const f = e.target.files?.[0]; if (f) handleUpload(slot.key, f, !!slot.isImage); e.target.value = ""; }} />
-                          <span className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs font-medium border border-border bg-background hover:bg-muted transition-colors cursor-pointer">
-                            <Upload className="w-3 h-3" />{up?.url ? "Replace" : "Upload"}
-                          </span>
-                        </label>
-                        {up?.url && (
-                          <button type="button" onClick={() => setUploads(prev => ({ ...prev, [slot.key]: null }))}
-                            className="p-1 rounded border border-border hover:bg-destructive/10 hover:border-destructive/40 transition-colors">
-                            <X className="w-3 h-3 text-muted-foreground" />
-                          </button>
-                        )}
+                      <div className="flex flex-wrap gap-2">
+                        {up?.error && <Button variant="outline" size="sm" disabled={analyzing || up.uploading} onClick={() => handleUpload(slot.key, up.file, !!slot.isImage)}>Retry {slot.label}</Button>}
+                        {up && <Button type="button" size="sm" variant="ghost" disabled={analyzing} aria-label={`Remove ${slot.label}`} onClick={() => removeUpload(slot.key)}><X className="h-4 w-4" aria-hidden="true" />Remove</Button>}
                       </div>
+
                     </div>
+                    <label htmlFor={`mbr-upload-${slot.key}`} className="mt-2 block text-sm font-medium">{up?.url ? "Replace" : "Choose"} {slot.label}</label>
+                    <input id={`mbr-upload-${slot.key}`} type="file" accept={slot.accept} disabled={analyzing || up?.uploading} className="mt-1 block w-full min-w-0 rounded border border-input bg-background p-2 text-sm text-foreground file:mr-2 file:rounded file:border-0 file:bg-secondary file:px-2 file:py-1 file:text-secondary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onChange={e => { const file = e.target.files?.[0]; if (file) void handleUpload(slot.key, file, !!slot.isImage); e.target.value = ""; }} />
+                    {up?.uploading && <p role="status" className="mt-2 text-sm text-muted-foreground">Uploading {up.file.name}…</p>}
+                    {up?.error && <p role="alert" className="mt-2 text-sm text-foreground">Upload failed: {up.error} Retry or choose a different file.</p>}
+                    {up?.url && <p className="mt-2 text-sm text-muted-foreground">Uploaded and ready for analysis. Extraction is not confirmed yet.</p>}
                   </div>
                 );
               })}
@@ -7337,39 +7416,39 @@ function MedicalBillReviewTab() {
             <div className="mt-3 pt-3 border-t border-border">
               <Button
                 onClick={handleAnalyze}
-                disabled={analyzing || !uploads["demand"]?.url}
-                className="w-full gap-2 bg-[#171b31] hover:bg-[#171b31]/90 text-white"
+                disabled={!canAnalyze}
+                className="w-full gap-2 bg-primary hover:bg-primary/90 text-primary-foreground"
               >
                 {analyzing ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-                {analyzing ? "Analyzing documents… (this may take 30–60 seconds)" : `Run Medical Review${uploadedCount > 1 ? ` (${uploadedCount} documents)` : ""}`}
+                {analyzing ? "Analyzing documents…" : `Run Medical Review${uploadedCount > 1 ? ` (${uploadedCount} documents)` : ""}`}
               </Button>
             </div>
           </Panel>
-        </div>
+        </fieldset>
 
         {/* RIGHT COLUMN: Results */}
         <div className="space-y-4">
           {!analysisResult && !rawResult && !analyzing && (
-            <div className="rounded-xl border border-dashed border-border bg-muted/20 p-10 text-center">
-              <Stethoscope className="w-10 h-10 text-muted-foreground/40 mx-auto mb-3" />
+            <div className="rounded-xl border border-dashed border-border bg-muted p-5 text-center text-muted-foreground sm:p-10">
+              <Stethoscope className="w-10 h-10 text-muted-foreground mx-auto mb-3" />
               <p className="text-sm font-medium text-muted-foreground">Upload the demand package and run the review</p>
-              <p className="text-xs text-muted-foreground/60 mt-1">The AI will analyze medical bills, diagnoses, treatment timeline, and provide PIP compensability and BI valuation</p>
+              <p className="text-xs text-muted-foreground mt-1">The AI will analyze medical bills, diagnoses, treatment timeline, and provide PIP compensability and BI valuation</p>
             </div>
           )}
           {analyzing && (
-            <div className="rounded-xl border border-[#171b31]/20 bg-[#171b31]/5 p-10 text-center">
-              <RefreshCw className="w-8 h-8 text-[#171b31] animate-spin mx-auto mb-3" />
+            <div role="status" aria-live="polite" aria-busy="true" className="rounded-xl border border-border bg-muted p-5 text-center text-muted-foreground sm:p-10">
+              <RefreshCw className="w-8 h-8 text-foreground animate-spin mx-auto mb-3" />
               <p className="text-sm font-semibold text-foreground">Analyzing medical documents…</p>
               <p className="text-xs text-muted-foreground mt-1">Extracting bills, diagnoses, evaluating causation, calculating PIP and BI exposure</p>
             </div>
           )}
           {rawResult && !analysisResult && (
-            <Panel title="Raw AI Output">
-              <pre className="text-xs font-mono whitespace-pre-wrap text-foreground/80 max-h-[600px] overflow-y-auto">{rawResult}</pre>
+            <Panel title="Raw AI Output"><p className="mb-3 text-sm text-muted-foreground">No structured results or letter are ready. Verify this raw output manually or retry the review.</p>
+              <pre className="break-words break-words text-sm font-mono whitespace-pre-wrap text-foreground">{rawResult}</pre>
             </Panel>
           )}
           {analysisResult && (
-            <div className="space-y-4">
+            <div className="space-y-4"><p className="rounded border border-border bg-muted p-3 text-sm leading-6 text-muted-foreground">Claude advisory analysis · Human review required. Bill amounts and valuations are returned analysis, not a paid ledger or licensed pricing database. Open each bill's Evidence & Claude advice for basis and uncertainty.</p>
               {/* Summary Cards */}
               <div className="grid grid-cols-2 gap-3">
                 <div className="rounded-lg border border-border bg-card p-3">
@@ -7378,34 +7457,34 @@ function MedicalBillReviewTab() {
                 </div>
                 <div className="rounded-lg border border-border bg-card p-3">
                   <div className="text-xs text-muted-foreground">Total Applicable</div>
-                  <div className="text-lg font-bold text-green-600 dark:text-green-400">{fmt(analysisResult.totalApplicable)}</div>
+                  <div className="text-lg font-bold text-foreground">{fmt(analysisResult.totalApplicable)}</div>
                 </div>
                 {pipRules.hasPIP && (
                   <>
-                    <div className="rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50/50 dark:bg-blue-950/20 p-3">
-                      <div className="text-xs text-blue-600 dark:text-blue-400">PIP Payable</div>
-                      <div className="text-lg font-bold text-blue-700 dark:text-blue-300">{fmt(analysisResult.pipAllowed)}</div>
-                      <div className="text-[10px] text-blue-500 dark:text-blue-400">of {fmt(pipRules.limit)} limit · {fmt(analysisResult.pipRemaining)} remaining</div>
+                    <div className="rounded-lg border border-border bg-muted p-3">
+                      <div className="text-xs text-foreground">PIP Payable</div>
+                      <div className="text-lg font-bold text-foreground">{fmt(analysisResult.pipAllowed)}</div>
+                      <div className="text-xs text-foreground">of {fmt(pipRules.limit)} limit · {fmt(analysisResult.pipRemaining)} remaining</div>
                     </div>
                   </>
                 )}
-                <div className="rounded-lg border border-orange-200 dark:border-orange-800 bg-orange-50/50 dark:bg-orange-950/20 p-3">
-                  <div className="text-xs text-orange-600 dark:text-orange-400">BI Settlement Range</div>
-                  <div className="text-base font-bold text-orange-700 dark:text-orange-300">{fmt(analysisResult.biSettlementLow)} – {fmt(analysisResult.biSettlementHigh)}</div>
-                  <div className="text-[10px] text-orange-500 dark:text-orange-400">Opening: {fmt(analysisResult.biOpeningOffer)} · Authority: {fmt(analysisResult.biAuthority)}</div>
+                <div className="rounded-lg border border-border bg-muted p-3">
+                  <div className="text-xs text-foreground">BI Settlement Range</div>
+                  <div className="text-base font-bold text-foreground">{fmt(analysisResult.biSettlementLow)} – {fmt(analysisResult.biSettlementHigh)}</div>
+                  <div className="text-xs text-foreground">Opening: {fmt(analysisResult.biOpeningOffer)} · Authority: {fmt(analysisResult.biAuthority)}</div>
                 </div>
               </div>
 
               {/* Red Flags */}
               {analysisResult.redFlags.length > 0 && (
-                <div className="rounded-md border border-red-200 dark:border-red-800 bg-red-50/50 dark:bg-red-950/20 p-3">
+                <div className="rounded-md border border-border bg-muted p-3">
                   <div className="flex items-center gap-1.5 mb-2">
-                    <AlertTriangle className="w-3.5 h-3.5 text-red-500" />
-                    <span className="text-xs font-semibold text-red-700 dark:text-red-300">Red Flags ({analysisResult.redFlags.length})</span>
+                    <AlertTriangle className="w-3.5 h-3.5 text-foreground" />
+                    <span className="text-xs font-semibold text-foreground">Red Flags ({analysisResult.redFlags.length})</span>
                   </div>
                   <ul className="space-y-1">
                     {analysisResult.redFlags.map((f, i) => (
-                      <li key={i} className="text-xs text-red-700 dark:text-red-300 flex gap-1.5"><span className="shrink-0">•</span>{f}</li>
+                      <li key={i} className="text-xs text-foreground flex gap-1.5"><span className="shrink-0">•</span>{f}</li>
                     ))}
                   </ul>
                 </div>
@@ -7413,7 +7492,7 @@ function MedicalBillReviewTab() {
 
               {/* Result Tabs */}
               <div className="rounded-xl border border-border overflow-hidden">
-                <div className="flex overflow-x-auto border-b border-border bg-muted/30">
+                <div className="flex flex-wrap border-b border-border bg-muted" role="group" aria-label="Choose medical result section">
                   {([
                     { id: "expert", label: "Expert Summary" },
                     { id: "bills", label: `Bills (${analysisResult.bills.length})` },
@@ -7424,27 +7503,27 @@ function MedicalBillReviewTab() {
                     { id: "letter", label: "Response Letter" },
                   ] as { id: string; label: string }[]).map(tab => (
                     <button key={tab.id} type="button"
-                      onClick={() => setActiveResultTab(tab.id as typeof activeResultTab)}
-                      className={`px-3 py-2 text-xs font-semibold whitespace-nowrap border-b-2 transition-colors ${activeResultTab === tab.id ? "border-[#ff6221] text-[#ff6221]" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
+                      aria-pressed={activeResultTab === tab.id} onClick={() => setActiveResultTab(tab.id as typeof activeResultTab)}
+                      className={`px-3 py-2 min-h-10 text-sm font-semibold whitespace-nowrap border-b-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${activeResultTab === tab.id ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
                       {tab.label}
                     </button>
                   ))}
                 </div>
-                <div className="p-4 max-h-[500px] overflow-y-auto">
+                <div className="min-w-0 p-3 sm:p-4" role="region" aria-label="Medical review results">
                   {activeResultTab === "expert" && (
                     <div className="prose prose-sm dark:prose-invert max-w-none">
-                      <p className="text-xs leading-relaxed whitespace-pre-wrap text-foreground/80">{analysisResult.expertSummary}</p>
+                      <p className="text-sm leading-6 whitespace-pre-wrap text-foreground/80">{analysisResult.expertSummary}</p>
                       {analysisResult.mechanismAssessment && (
                         <div className="mt-4 pt-3 border-t border-border">
                           <div className="text-xs font-semibold text-foreground mb-1">Mechanism of Loss Assessment</div>
-                          <p className="text-xs leading-relaxed whitespace-pre-wrap text-foreground/80">{analysisResult.mechanismAssessment}</p>
+                          <p className="text-sm leading-6 whitespace-pre-wrap text-foreground/80">{analysisResult.mechanismAssessment}</p>
                         </div>
                       )}
                     </div>
                   )}
                   {activeResultTab === "bills" && (
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-xs">
+                    <div className="overflow-x-auto rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" tabIndex={0} role="region" aria-label="Medical bill details; scroll horizontally on small screens">
+                      <table className="min-w-[660px] w-full text-sm"><caption className="pb-2 text-left text-sm text-muted-foreground">Extracted medical bill evidence. These amounts are the returned analysis, not a payment ledger.</caption>
                         <thead>
                           <tr className="border-b border-border">
                             <th className="text-left py-1.5 pr-2 font-semibold text-muted-foreground">Provider</th>
@@ -7457,17 +7536,17 @@ function MedicalBillReviewTab() {
                           </tr>
                         </thead>
                         <tbody>
-                          {analysisResult.bills.map((b, i) => (
+                          {!analysisResult.bills.length && <tr><td colSpan={7} className="py-3 text-muted-foreground">No bill lines were returned. Verify the source documents before using amounts or letters.</td></tr>}{analysisResult.bills.map((b, i) => (
                             <tr key={i} className="border-b border-border/50 hover:bg-muted/20">
                               <td className="py-1.5 pr-2 text-foreground/80">{b.provider}</td>
                               <td className="py-1.5 pr-2 text-foreground/70 whitespace-nowrap">{b.date}</td>
                               <td className="py-1.5 pr-2 font-mono text-foreground/80">{b.cptCode}</td>
-                              <td className="py-1.5 pr-2 text-foreground/70">{b.description}</td>
+                              <td className="py-1.5 pr-2 text-foreground/70">{b.description}<details className="mt-2 min-w-[220px] rounded border border-border p-2"><summary className="cursor-pointer font-semibold focus-visible:ring-2 focus-visible:ring-ring">Evidence & Claude advice</summary><p><strong>Revenue code:</strong> {b.revenueCode || "Not provided"} · <strong>Units:</strong> {b.units ?? "Unknown"}</p><p><strong>Range:</strong> {(b.rangeStatus || "insufficient_source").replaceAll("_", " ")}</p><p><strong>Benchmark:</strong> {b.benchmarkAmount == null ? "Unknown — no verified rate supplied" : fmt(b.benchmarkAmount)} {b.benchmarkSource || ""}</p><p><strong>Loss / injury relation:</strong> {(b.lossRelation || "insufficient_source").replaceAll("_", " ")}</p><p><strong>Reason:</strong> {b.reason || "No line-level rationale returned"}</p><p><strong>Source:</strong> {b.sourceReference || "No source reference returned"}</p><p className="whitespace-pre-wrap"><strong>Evidence:</strong> {b.sourceQuote || "No source quote returned"}</p><p><strong>Uncertainty:</strong> {b.uncertainty || "Verify medical records, mechanism and coverage; no automatic denial."}</p></details></td>
                               <td className="py-1.5 pr-2 text-right font-mono">{fmt(b.amount)}</td>
                               <td className="py-1.5 pr-2 text-right font-mono">{fmt(b.allowedAmount)}</td>
                               <td className="py-1.5 text-center">
-                                <span className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold ${b.applicable ? "bg-green-100 dark:bg-green-950 text-green-700 dark:text-green-300" : "bg-red-100 dark:bg-red-950 text-red-700 dark:text-red-300"}`}>
-                                  {b.applicable ? "✓ OK" : "✗ No"}
+                                <span title="Claude applicability assessment; human review required" className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-xs font-semibold ${b.applicable ? "bg-muted  text-foreground" : "bg-muted  text-foreground"}`}>
+                                  {b.applicable ? "Advisory applicable" : "Review disputed"}
                                 </span>
                               </td>
                             </tr>
@@ -7477,7 +7556,7 @@ function MedicalBillReviewTab() {
                           <tr className="border-t-2 border-border font-semibold">
                             <td colSpan={4} className="py-2 text-xs">Totals</td>
                             <td className="py-2 text-right font-mono text-xs">{fmt(totalBilled)}</td>
-                            <td className="py-2 text-right font-mono text-xs text-green-600 dark:text-green-400">{fmt(totalAllowed)}</td>
+                            <td className="py-2 text-right font-mono text-xs text-foreground">{fmt(totalAllowed)}</td>
                             <td />
                           </tr>
                         </tfoot>
@@ -7486,20 +7565,20 @@ function MedicalBillReviewTab() {
                   )}
                   {activeResultTab === "diagnoses" && (
                     <div className="space-y-2">
-                      {analysisResult.diagnoses.map((d, i) => (
-                        <div key={i} className={`flex items-start gap-2 p-2 rounded border ${d.causallyRelated ? "border-green-200 dark:border-green-800 bg-green-50/30 dark:bg-green-950/20" : "border-red-200 dark:border-red-800 bg-red-50/30 dark:bg-red-950/20"}`}>
-                          <span className={`text-xs font-mono font-semibold shrink-0 ${d.causallyRelated ? "text-green-700 dark:text-green-300" : "text-red-700 dark:text-red-300"}`}>{d.code}</span>
+                      {!analysisResult.diagnoses.length && <p className="text-sm text-muted-foreground">No diagnoses were returned. Verify the records.</p>}{analysisResult.diagnoses.map((d, i) => (
+                        <div key={i} className={`flex items-start gap-2 p-2 rounded border ${d.causallyRelated ? "border-border  bg-muted " : "border-border  bg-muted "}`}>
+                          <span className={`text-xs font-mono font-semibold shrink-0 ${d.causallyRelated ? "text-foreground" : "text-foreground"}`}>{d.code}</span>
                           <span className="text-xs text-foreground/80 flex-1">{d.description}</span>
-                          <span className={`text-[10px] font-semibold shrink-0 ${d.causallyRelated ? "text-green-600 dark:text-green-400" : "text-red-600 dark:text-red-400"}`}>{d.causallyRelated ? "Related" : "Unrelated"}</span>
+                          <span className={`text-xs font-semibold shrink-0 ${d.causallyRelated ? "text-foreground" : "text-foreground"}`}>{d.causallyRelated ? "Related" : "Unrelated"}</span>
                         </div>
                       ))}
                       {analysisResult.treatmentGaps.length > 0 && (
                         <div className="mt-4 pt-3 border-t border-border">
                           <div className="text-xs font-semibold text-foreground mb-2">Treatment Gaps</div>
                           {analysisResult.treatmentGaps.map((g, i) => (
-                            <div key={i} className="flex items-center gap-2 p-2 rounded border border-yellow-200 dark:border-yellow-800 bg-yellow-50/30 dark:bg-yellow-950/20 mb-1">
-                              <AlertTriangle className="w-3 h-3 text-yellow-500 shrink-0" />
-                              <span className="text-xs text-foreground/80">{g.from} → {g.to} <span className="font-semibold text-yellow-700 dark:text-yellow-300">({g.days} days)</span></span>
+                            <div key={i} className="flex items-center gap-2 p-2 rounded border border-border bg-muted mb-1">
+                              <AlertTriangle className="w-3 h-3 text-foreground shrink-0" />
+                              <span className="text-xs text-foreground/80">{g.from} → {g.to} <span className="font-semibold text-foreground">({g.days} days)</span></span>
                             </div>
                           ))}
                         </div>
@@ -7509,10 +7588,10 @@ function MedicalBillReviewTab() {
                   {activeResultTab === "timeline" && (
                     <div className="relative pl-4">
                       <div className="absolute left-1.5 top-0 bottom-0 w-0.5 bg-border" />
-                      {analysisResult.treatmentTimeline.map((t, i) => (
+                      {!analysisResult.treatmentTimeline.length && <p className="text-sm text-muted-foreground">No treatment timeline was returned.</p>}{analysisResult.treatmentTimeline.map((t, i) => (
                         <div key={i} className="relative mb-3 pl-4">
-                          <div className="absolute left-[-7px] top-1 w-2.5 h-2.5 rounded-full bg-[#171b31] border-2 border-background" />
-                          <div className="text-[10px] font-mono text-muted-foreground">{t.date}</div>
+                          <div className="absolute left-[-7px] top-1 w-2.5 h-2.5 rounded-full bg-primary border-2 border-background" />
+                          <div className="text-xs font-mono text-muted-foreground">{t.date}</div>
                           <div className="text-xs font-semibold text-foreground">{t.provider}</div>
                           <div className="text-xs text-foreground/70">{t.treatment}</div>
                         </div>
@@ -7521,8 +7600,8 @@ function MedicalBillReviewTab() {
                   )}
 	                  {activeResultTab === "pip" && pipRules.hasPIP && (
 	                    <div className="space-y-3">
-	                      <div className="rounded-md bg-blue-50/50 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-800 p-3">
-	                        <div className="text-xs font-semibold text-blue-700 dark:text-blue-300 mb-2">{state} PIP Rules</div>
+	                      <div className="rounded-md bg-muted border border-border  p-3">
+	                        <div className="text-xs font-semibold text-foreground mb-2">{state} PIP Rules</div>
 	                        <div className="grid grid-cols-2 gap-2 text-xs">
 	                          <div><span className="text-muted-foreground">Limit:</span> <span className="font-semibold">{fmt(pipRules.limit)}</span></div>
 	                          <div><span className="text-muted-foreground">Rate:</span> <span className="font-semibold">{pipRules.pct}%</span></div>
@@ -7530,23 +7609,23 @@ function MedicalBillReviewTab() {
 	                          <div className="col-span-2"><span className="text-muted-foreground">Statute:</span> <span className="font-semibold">{pipRules.statute}</span></div>
 	                        </div>
 	                      </div>
-	                      <div className="grid grid-cols-3 gap-2">
+	                      <div className="grid gap-2 sm:grid-cols-3">
 	                        <div className="rounded-md border border-border p-2 text-center">
-	                          <div className="text-[10px] text-muted-foreground">Total Billed</div>
+	                          <div className="text-xs text-muted-foreground">Total Billed</div>
 	                          <div className="text-sm font-bold">{fmt(totalBilled)}</div>
 	                        </div>
-	                        <div className="rounded-md border border-blue-200 dark:border-blue-800 bg-blue-50/30 dark:bg-blue-950/20 p-2 text-center">
-	                          <div className="text-[10px] text-blue-600 dark:text-blue-400">PIP Payable</div>
-	                          <div className="text-sm font-bold text-blue-700 dark:text-blue-300">{fmt(analysisResult.pipAllowed)}</div>
+	                        <div className="rounded-md border border-border bg-muted p-2 text-center">
+	                          <div className="text-xs text-foreground">PIP Payable</div>
+	                          <div className="text-sm font-bold text-foreground">{fmt(analysisResult.pipAllowed)}</div>
 	                        </div>
 	                        <div className="rounded-md border border-border p-2 text-center">
-	                          <div className="text-[10px] text-muted-foreground">Remaining Limit</div>
+	                          <div className="text-xs text-muted-foreground">Remaining Limit</div>
 	                          <div className="text-sm font-bold">{fmt(analysisResult.pipRemaining)}</div>
 	                        </div>
 	                      </div>
 	                      <div className="rounded-md border border-border bg-muted/25 p-3">
 	                        <div className="text-xs font-semibold text-foreground">PIP bill review & exhaustion workflow</div>
-	                        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">This review calculates bill-level PIP applicability and payable amounts. Use the state-specific exhaustion notice after confirming the ledger, benefit limit, and paid total.</p>
+	                        <p className="mt-1 text-sm leading-6 text-muted-foreground">This review calculates bill-level PIP applicability and payable amounts. Use the state-specific exhaustion notice after confirming the ledger, benefit limit, and paid total.</p>
 	                        {(["FL", "PA", "VA", "MA"].includes(state)) ? (
 	                          <Button asChild variant="outline" size="sm" className="mt-2 h-8 text-xs">
 	                            <a href={`/doc-generator?tab=pip-exhaustion&memberState=${state}`}>Create {state} PIP exhaustion notice</a>
@@ -7561,30 +7640,30 @@ function MedicalBillReviewTab() {
                     <div className="space-y-3">
                       <div className="grid grid-cols-2 gap-2">
                         <div className="rounded-md border border-border p-2">
-                          <div className="text-[10px] text-muted-foreground">Special Damages</div>
+                          <div className="text-xs text-muted-foreground">Special Damages</div>
                           <div className="text-sm font-bold">{fmt(analysisResult.totalApplicable)}</div>
                         </div>
                         <div className="rounded-md border border-border p-2">
-                          <div className="text-[10px] text-muted-foreground">BI Exposure</div>
+                          <div className="text-xs text-muted-foreground">BI Exposure</div>
                           <div className="text-sm font-bold">{fmt(analysisResult.biExposure)}</div>
                         </div>
-                        <div className="rounded-md border border-orange-200 dark:border-orange-800 bg-orange-50/30 dark:bg-orange-950/20 p-2">
-                          <div className="text-[10px] text-orange-600 dark:text-orange-400">Settlement Range</div>
-                          <div className="text-sm font-bold text-orange-700 dark:text-orange-300">{fmt(analysisResult.biSettlementLow)} – {fmt(analysisResult.biSettlementHigh)}</div>
+                        <div className="rounded-md border border-border bg-muted p-2">
+                          <div className="text-xs text-foreground">Settlement Range</div>
+                          <div className="text-sm font-bold text-foreground">{fmt(analysisResult.biSettlementLow)} – {fmt(analysisResult.biSettlementHigh)}</div>
                         </div>
                         <div className="rounded-md border border-border p-2">
-                          <div className="text-[10px] text-muted-foreground">Opening Offer</div>
+                          <div className="text-xs text-muted-foreground">Opening Offer</div>
                           <div className="text-sm font-bold">{fmt(analysisResult.biOpeningOffer)}</div>
                         </div>
                         <div className="rounded-md border border-border p-2 col-span-2">
-                          <div className="text-[10px] text-muted-foreground">Recommended Authority</div>
+                          <div className="text-xs text-muted-foreground">Recommended Authority</div>
                           <div className="text-sm font-bold">{fmt(analysisResult.biAuthority)}</div>
                         </div>
                       </div>
                       {analysisResult.biRationale && (
                         <div className="rounded-md border border-border p-3">
                           <div className="text-xs font-semibold text-foreground mb-1.5">Valuation Rationale</div>
-                          <p className="text-xs leading-relaxed text-foreground/80 whitespace-pre-wrap">{analysisResult.biRationale}</p>
+                          <p className="text-sm leading-6 text-foreground/80 whitespace-pre-wrap">{analysisResult.biRationale}</p>
                         </div>
                       )}
                     </div>
@@ -7594,17 +7673,22 @@ function MedicalBillReviewTab() {
 	                      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
 	                        <span className="text-xs font-semibold text-foreground">Response Letter Draft</span>
 	                        <div className="flex flex-wrap gap-1.5">
-	                          <Button variant="outline" size="sm" className="h-6 gap-1 text-xs" onClick={() => { const url = buildResponseLetterPdf(false); if (url) window.open(url, "_blank", "noopener,noreferrer"); }}><Eye className="w-3 h-3" />Preview PDF</Button>
-	                          <Button variant="outline" size="sm" className="h-6 gap-1 text-xs" onClick={() => { buildResponseLetterPdf(true); }}><Download className="w-3 h-3" />Download PDF</Button>
-	                          <Button variant="outline" size="sm" className="h-6 gap-1 text-xs"
-	                            onClick={() => { navigator.clipboard.writeText(analysisResult.responseLetter); setCopiedLetter(true); setTimeout(() => setCopiedLetter(false), 2000); toast.success("Copied"); }}>
-	                            {copiedLetter ? <CheckCircle className="w-3 h-3 text-green-500" /> : <Copy className="w-3 h-3" />}
+	                          <Button variant="outline" size="sm" className="min-h-9 gap-1 text-sm" disabled={!letterDraft.trim()} onClick={() => { try { setLetterError(""); buildResponseLetterPdf(false); } catch { setLetterError("PDF preview failed. Retry Preview PDF."); } }}><Eye className="w-3 h-3" />Preview PDF</Button>
+	                          <Button variant="outline" size="sm" className="min-h-9 gap-1 text-sm" disabled={!letterDraft.trim()} onClick={() => { try { setLetterError(""); buildResponseLetterPdf(true); } catch { setLetterError("PDF download failed. Retry Download PDF."); } }}><Download className="w-3 h-3" />Download PDF</Button>
+	                          <Button variant="outline" size="sm" className="min-h-9 gap-1 text-sm"
+	                            disabled={!letterDraft.trim()} onClick={async () => { try { await navigator.clipboard.writeText(letterDraft); setCopiedLetter(true); setLetterError(""); toast.success("Copied"); } catch { setLetterError("Clipboard unavailable. Select and copy the draft text manually."); } }}>
+	                            {copiedLetter ? <CheckCircle className="w-3 h-3 text-foreground" /> : <Copy className="w-3 h-3" />}
 	                            {copiedLetter ? "Copied" : "Copy"}
 	                          </Button>
 	                        </div>
 	                      </div>
-	                      <pre className="text-xs font-mono whitespace-pre-wrap text-foreground/80 leading-relaxed">{analysisResult.responseLetter}</pre>
-	                      {responsePdfUrl && <a href={responsePdfUrl} target="_blank" rel="noreferrer" className="mt-3 inline-flex text-xs font-medium underline underline-offset-2">Open the current formatted PDF</a>}
+	                      <label htmlFor="mbr-letter-draft" className="block text-sm font-semibold">Editable response letter draft</label>
+                          <p className="mb-2 text-sm leading-6 text-muted-foreground">Verify every statement against source evidence. Edits affect the draft PDF only, not the extracted analysis. No letter is sent.</p>
+                          {!letterDraft.trim() && <p role="status" className="mb-2 text-sm">No response letter was returned. A PDF is unavailable until a verified draft is present.</p>}
+                          <textarea id="mbr-letter-draft" rows={14} className="w-full rounded-lg border border-input bg-background p-3 text-sm leading-6 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" value={letterDraft} onChange={event => { setLetterDraft(event.target.value); setResponsePdfUrl(null); setCopiedLetter(false); setLetterError(""); }} />
+                          <Button variant="outline" size="sm" className="mt-2" disabled={letterDraft === analysisResult.responseLetter} onClick={() => { setLetterDraft(analysisResult.responseLetter || ""); setResponsePdfUrl(null); setCopiedLetter(false); }}>Restore returned letter</Button>
+                          {letterError && <p role="alert" className="mt-3 rounded border border-destructive p-3 text-sm">{letterError}</p>}
+	                      {responsePdfUrl && <div className="mt-3"><iframe title="Medical response letter PDF preview" src={responsePdfUrl} className="h-[360px] w-full rounded border border-border sm:h-[520px]" /><a href={responsePdfUrl} target="_blank" rel="noreferrer" className="mt-3 inline-flex text-xs font-medium underline underline-offset-2">Open the current formatted PDF</a></div>}
 	                    </div>
 	                  )}
                 </div>
@@ -9340,9 +9424,18 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
           {/* Tab Content */}
           <div className="flex-1 overflow-y-auto">
             <div className="p-3 sm:p-6">
-              <div key={`${activeTab}-${formResetKey}`}>
-                {renderTab()}
-              </div>
+              {directInitialTab === "pip-bill-review" && activeTab === "pip-bill-review" ? (
+                <div className="space-y-4">
+                  <header className="rounded-2xl border border-border bg-card p-4 text-card-foreground shadow-sm sm:p-5">
+                    <a href="/reference-hub" className="inline-flex min-h-8 items-center rounded-md text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Back to Reference Hub</a>
+                    <h1 className="mt-3 text-xl font-semibold tracking-tight sm:text-2xl">Medical / PIP Bill Review</h1>
+                    <p className="mt-2 text-sm leading-6 text-muted-foreground">Review bill lines and source evidence, document loss and injury context, then prepare payment or exhaustion letters. Claude advice is explicit and advisory; unavailable benchmarks remain unknown.</p>
+                  </header>
+                  <div key={`${activeTab}-${formResetKey}`}>{renderTab()}</div>
+                </div>
+              ) : (
+                <div key={`${activeTab}-${formResetKey}`}>{renderTab()}</div>
+              )}
             </div>
           </div>
         </div>

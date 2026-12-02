@@ -23,7 +23,7 @@ describe("Reference Hub practical discovery", () => {
     expect(filterReferenceResources(resources, "not a match")).toEqual([]);
   });
   it("filters resources, announces counts and recovers from an empty result", async () => {
-    await render(); await click("Workspaces"); expect(node.textContent).toContain("2 of 8 resources");
+    await render(); await click("Workspaces"); expect(node.textContent).toContain("4 of 18 resources");
     expect(node.querySelector('a[href="/kb/glossary"]')).toBeNull(); await search("zzzzz");
     expect(node.textContent).toContain("No reference resources match"); await click("Reset search and category");
     expect(node.querySelector('a[href="/kb/glossary"]')).not.toBeNull(); expect(node.querySelector("input")?.value).toBe("");
@@ -35,6 +35,14 @@ describe("Reference Hub practical discovery", () => {
   });
   it("drops an admin category immediately on handler preview without hiding shared tools", async () => {
     await render(); await click("Administration"); expect(node.querySelector('a[href="/analytics"]')).not.toBeNull();
-    f.preview = true; await render(); expect(node.querySelector('a[href="/analytics"]')).toBeNull(); expect(node.querySelector('a[href="/claims-workspace"]')).not.toBeNull(); expect(node.textContent).toContain("7 of 7 resources");
+    f.preview = true; await render(); expect(node.querySelector('a[href="/analytics"]')).toBeNull(); expect(node.querySelector('a[href="/claims-workspace"]')).not.toBeNull(); expect(node.textContent).toContain("17 of 17 resources");
+  });
+  it("features all calculators first and narrows them by multi-word search", async () => {
+    await render(); await click("Featured calculators"); expect(node.textContent).toContain("5 of 18 resources");
+    await search("diminished value");
+    expect(node.querySelector('a[href="https://dvcalc-unkzbfqd.manus.space/agent-login"]')).not.toBeNull();
+    expect(node.querySelector('a[href="/pro-rata"]')).toBeNull();
+    await click("All"); await search("zzzzz"); await click("Reset search and category");
+    expect(node.querySelector('a[href="/pro-rata"]')).not.toBeNull();
   });
 });

@@ -9,22 +9,22 @@ const appSource = readFileSync(resolve(root, "client/src/App.tsx"), "utf8");
 const navSource = readFileSync(resolve(root, "client/src/components/WhipLayout.tsx"), "utf8");
 
 describe("Total Recon repair workspace", () => {
-  it("retains the direct Total Recon route while hiding it from sidebar and Reference Hub navigation", () => {
+  it("retains the direct Total Recon route, discovers it in Reference Hub only, and keeps it out of the sidebar", () => {
     expect(appSource).toContain('<Route path="/kb/total-recon" component={MarketsAndPolicy} />');
     expect(appSource).toContain('import MarketsAndPolicy from "./pages/kb/MarketsAndPolicy"');
     for (const [admin, isImpersonating] of [[true, false], [true, true], [false, false]]) {
-      const destinations = [
-        ...claimsDeskGroups(admin, isImpersonating).flatMap(group => group.items),
-        ...referenceResources({ authenticated: true, admin, isImpersonating }),
-      ].map(item => item.href);
-      expect(destinations).not.toContain("/kb/total-recon");
+      const sidebar = claimsDeskGroups(admin, isImpersonating).flatMap(group => group.items).map(item => item.href);
+      const resources = referenceResources({ authenticated: true, admin, isImpersonating }).map(item => item.href);
+      expect(sidebar).not.toContain("/kb/total-recon");
+      expect(resources).toContain("/kb/total-recon");
     }
     expect(navSource).toContain('<ClaimsDeskSidebar');
     expect(navSource).not.toMatch(/href[:=]\s*["']\/kb\/total-recon/);
   });
 
   it("opens the direct route on the repair tab and renders the claimant pitch and finder", () => {
-    expect(source).toMatch(/location === "\/kb\/total-recon"\s*\? "repair"\s*: "directory"/);
+    expect(source).toContain('const totalReconEntry = isTotalReconResourceRoute(location)');
+    expect(source).toMatch(/totalReconEntry\s*\? "repair"\s*: "directory"/);
     expect(source).toContain('<TotalReconRepairGuide />');
     expect(source).toContain('Find nearest Total Recon shop');
     expect(source).toContain('Scheduling & claim-file safeguards');

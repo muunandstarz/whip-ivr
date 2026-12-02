@@ -1,7 +1,29 @@
 import type { CallPerformanceDashboard } from "../../../server/callPerformance";
-import type { ClaimsDeskSnapshotInput } from "@shared/claimsDeskMetrics";
+import type {
+  ClaimsDeskRecord,
+  ClaimsDeskSnapshotInput,
+} from "@shared/claimsDeskMetrics";
 
-export type PerformancePeriod = "month" | "30d" | "90d" | "all";
+export type LegacyPerformancePeriod = "month" | "30d" | "90d" | "all";
+export type PerformancePeriod =
+  | LegacyPerformancePeriod
+  | "today"
+  | "week"
+  | "q1"
+  | "q2"
+  | "q3"
+  | "q4"
+  | "h1"
+  | "h2"
+  | "ytd";
+export function isLegacyPerformancePeriod(
+  period: PerformancePeriod
+): period is LegacyPerformancePeriod {
+  return ["month", "30d", "90d", "all"].includes(period);
+}
+export function performanceUsesYear(period: PerformancePeriod) {
+  return ["month", "q1", "q2", "q3", "q4", "h1", "h2", "ytd"].includes(period);
+}
 export const CLAIMS_PULSE_URL =
   "https://claude.ai/artifact/D4cSrZQwaMKCtiooyq8EQg";
 export const PERFORMANCE_ROSTER = [
@@ -66,6 +88,17 @@ export function performanceRate(value: number | null | undefined) {
     ? "Unavailable"
     : `${value.toLocaleString("en-US", { maximumFractionDigits: 1 })}%`;
 }
+export function performanceQueueWait(
+  record: Pick<ClaimsDeskRecord, "waitTimeSeconds" | "waitTimeEvidence">
+) {
+  const seconds = record.waitTimeSeconds;
+  return record.waitTimeEvidence === "verified_source_wait" &&
+    typeof seconds === "number" &&
+    Number.isFinite(seconds) &&
+    seconds > 0
+    ? `${seconds.toLocaleString("en-US", { maximumFractionDigits: 1 })}s verified source queue wait`
+    : "Queue wait unavailable · unknown source evidence";
+}
 export function performanceChange(value: number | null, suffix = " calls") {
   return value == null
     ? "Comparison unavailable"
@@ -75,12 +108,20 @@ export function performanceChange(value: number | null, suffix = " calls") {
 }
 export function snapshotPeriod(
   period: PerformancePeriod,
-  month: string
-): Pick<ClaimsDeskSnapshotInput, "period" | "month"> | null {
+  month: string,
+  year = Number(month.slice(0, 4))
+): Pick<ClaimsDeskSnapshotInput, "period" | "month" | "year"> | null {
   // The canonical record contract has no 90-day selection. Never substitute 30 days.
   return period === "90d"
     ? null
-    : { period, ...(period === "month" ? { month } : {}) };
+    : {
+        period,
+        ...(period === "month"
+          ? { month }
+          : performanceUsesYear(period)
+            ? { year }
+            : {}),
+      };
 }
 export function scopedPerformance(
   data: CallPerformanceDashboard,
