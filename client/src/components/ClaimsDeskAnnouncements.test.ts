@@ -1,0 +1,167 @@
+// @vitest-environment happy-dom
+import React, { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { DashboardAnnouncement } from '../../../drizzle/schema';
+import { buildTeamUpdates, type TeamUpdate } from '@shared/teamUpdates';
+const mocks = vi.hoisted(() => ({
+  user: { id: 41, role: 'admin' } as any, preview: null as { id: number; name: string } | null,
+  feed: vi.fn(), list: vi.fn(), prefs: vi.fn(), save: vi.fn(), archive: vi.fn(), birthday: vi.fn(),
+  saveHook: vi.fn(), archiveHook: vi.fn(), birthdayHook: vi.fn(), invalidateFeed: vi.fn(), invalidateList: vi.fn(), invalidatePrefs: vi.fn(),
+  toastSuccess: vi.fn(), toastError: vi.fn(), refetch: vi.fn(), savePending: false, archivePending: false, listError: null as any, feedError: null as any,
+}));
+vi.mock('@/_core/hooks/useAuth', () => ({ useAuth: () => ({ user: mocks.user }) }));
+vi.mock('@/contexts/ImpersonationContext', () => ({ useImpersonation: () => ({ impersonating: mocks.preview, isImpersonating: !!mocks.preview }) }));
+vi.mock('sonner', () => ({ toast: { success: mocks.toastSuccess, error: mocks.toastError } }));
+vi.mock('@/components/ui/dialog', async () => {
+  const R = await import('react');
+  return {
+    Dialog: ({ open, children }: any) => open ? R.createElement('div', { role: 'dialog' }, children) : null,
+    DialogContent: ({ children }: any) => R.createElement('div', null, children),
+    DialogHeader: ({ children }: any) => R.createElement('header', null, children),
+    DialogTitle: ({ children }: any) => R.createElement('h2', null, children),
+    DialogDescription: ({ children }: any) => R.createElement('p', null, children),
+  };
+});
+vi.mock('@/lib/trpc', () => ({ trpc: {
+  useUtils: () => ({ announcements: { getDashboardMessage: { invalidate: mocks.invalidateFeed }, list: { invalidate: mocks.invalidateList }, getBirthdayPreference: { invalidate: mocks.invalidatePrefs } } }),
+  announcements: {
+    getDashboardMessage: { useQuery: mocks.feed }, list: { useQuery: mocks.list }, getBirthdayPreference: { useQuery: mocks.prefs },
+    save: { useMutation: (options: any) => { mocks.saveHook(options); return { mutate: mocks.save, isPending: mocks.savePending }; } },
+    archive: { useMutation: (options: any) => { mocks.archiveHook(options); return { mutate: mocks.archive, isPending: mocks.archivePending }; } },
+    setBirthdayPreference: { useMutation: (options: any) => { mocks.birthdayHook(options); return { mutate: mocks.birthday, isPending: false }; } },
+  },
+} }));
+import ClaimsDeskAnnouncements from './ClaimsDeskAnnouncements';
+const now = new Date('2026-12-08T18:00:00Z');
+function announcement(id: number, changes: Partial<DashboardAnnouncement> = {}): DashboardAnnouncement {
+  return { id, title: `Fixture announcement ${id}`, message: `Genuine queried fixture message ${id}`, kind: 'feature', category: 'whats_new', actionHref: '/intake?view=by-handler', actionLabel: 'Open intake', isActive: true, isAutomated: false, automatedForDate: null, startsAt: new Date('2026-12-07T18:00:00Z'), endsAt: new Date('2026-12-09T18:00:00Z'), createdAt: new Date('2026-12-07T18:00:00Z'), updatedAt: new Date('2026-12-07T18:00:00Z'), createdByUserId: 41, ...changes };
+}
+let list: DashboardAnnouncement[];
+let releases: TeamUpdate[];
+let feed: any;
+let preference: any;
+let root: Root;
+let container: HTMLDivElement;
+async function render() { await act(async () => root.render(React.createElement(ClaimsDeskAnnouncements))); }
+async function click(element: HTMLElement) { await act(async () => element.click()); }
+function aria(label: string) { return Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(b => b.getAttribute('aria-label') === label)!; }
+function button(text: string) { return Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find(b => b.textContent === text)!; }
+function labelled(label: string) { const l = Array.from(container.querySelectorAll<HTMLLabelElement>('label')).find(l => l.firstChild?.textContent === label)!; return l.querySelector<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>('input, textarea, select')!; }
+async function fill(label: string, value: string) {
+  const element = labelled(label);
+  await act(async () => {
+    const prototype = element.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : element.tagName === 'SELECT' ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(prototype, 'value')!.set!.call(element, value);
+    element.dispatchEvent(new Event(element.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
+  });
+}
+async function submit() { await act(async () => container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))); }
+function rebuildFeed() {
+  feed = { activeAnnouncements: list.filter(a => a.isActive && !a.isAutomated && (!a.startsAt || a.startsAt <= now) && (!a.endsAt || a.endsAt >= now)), teamUpdates: buildTeamUpdates(releases, list, now), birthdayNames: [], upcomingBirthdays: [], fallback: { message: null }, viewer: { name: 'Fixture Admin', isHandlerPreview: false } };
+}
+beforeEach(() => {
+  vi.clearAllMocks(); vi.stubGlobal('React', React); vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  mocks.user = { id: 41, role: 'admin' }; mocks.preview = null; mocks.listError = mocks.feedError = null; mocks.savePending = mocks.archivePending = false;
+  list = [announcement(1), announcement(2, { title: 'Expired recap manual entry', startsAt: new Date('2026-12-01T18:00:00Z'), endsAt: new Date('2026-12-03T18:00:00Z') }), announcement(3, { title: 'Archived fixture entry', isActive: false }), announcement(4, { title: 'Automated fixture entry', isAutomated: true, kind: 'message', category: 'daily' })];
+  releases = [{ id: 'release:fixture', source: 'release', title: 'Code-owned fixture release', message: 'Read-only deployment evidence', publishedAt: Date.parse('2026-12-08T16:00:00Z'), actionHref: '/training', actionLabel: 'Open Training' }];
+  preference = null; rebuildFeed();
+  mocks.feed.mockImplementation(() => ({ data: feed, isLoading: false, error: mocks.feedError, refetch: mocks.refetch }));
+  mocks.list.mockImplementation(() => ({ data: list, error: mocks.listError }));
+  mocks.prefs.mockImplementation(() => ({ data: { preference }, error: null }));
+  container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
+});
+afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals(); });
+describe('Claims Desk announcements actual rendered native integration', () => {
+  it('renders five real categories with genuine 48h highlight and 30-day recap; release notes stay read-only', async () => {
+    await render();
+    expect(Array.from(container.querySelectorAll('.cd-announcement-section')).map(s => s.getAttribute('aria-label'))).toEqual(['What’s new', 'Birthdays', 'U.S. holidays and time off', 'New hire welcomes', 'Team MVP']);
+    const release = container.querySelector('[data-team-update="release:fixture"]')!;
+    expect(release.textContent).toContain('New · 48 hr highlight'); expect(release.querySelector('button')).toBeNull();
+    expect(container.querySelector('[data-team-update="announcement:2"]')?.textContent).toContain('Expired recap manual entry');
+    expect(container.querySelector('[data-team-update="announcement:2"]')?.textContent).not.toContain('48 hr highlight');
+    expect(feed.activeAnnouncements.some((a: any) => a.id === 2)).toBe(false);
+    expect(container.textContent).not.toContain('Archived fixture entry'); expect(container.textContent).not.toContain('Automated fixture entry');
+    expect(mocks.list).toHaveBeenCalledWith(undefined, expect.objectContaining({ refetchOnMount: 'always', retry: false }));
+  });
+  it('native admin can edit an expired recap entry using the actual protected-list ID and original window', async () => {
+    await render(); await click(aria('Edit Expired recap manual entry'));
+    expect(labelled('Title').value).toBe('Expired recap manual entry'); expect(labelled('Message').value).toBe(list[1].message);
+    await fill('Title', 'Edited genuine recap'); await fill('Message', 'Updated actual manual entry'); await submit();
+    expect(mocks.save).toHaveBeenCalledWith(expect.objectContaining({ id: 2, title: 'Edited genuine recap', message: 'Updated actual manual entry', kind: 'feature', category: 'whats_new', isActive: true, startsAt: list[1].startsAt, endsAt: list[1].endsAt }));
+    await act(async () => mocks.saveHook.mock.calls.at(-1)![0].onSuccess());
+    expect(container.querySelector('[role="dialog"]')).toBeNull(); expect(mocks.invalidateFeed).toHaveBeenCalled(); expect(mocks.invalidateList).toHaveBeenCalled();
+  });
+  it('archives genuine expired recap entries without deleting or mutating release notes', async () => {
+    await render(); await click(aria('Remove Expired recap manual entry'));
+    expect(mocks.archive).toHaveBeenCalledWith({ id: 2 }); expect(mocks.save).not.toHaveBeenCalled();
+    list[1].isActive = false; rebuildFeed(); await act(async () => mocks.archiveHook.mock.calls.at(-1)![0].onSuccess()); await render();
+    expect(container.querySelector('[data-team-update="announcement:2"]')).toBeNull();
+    expect(container.querySelector('[data-team-update="release:fixture"]')).not.toBeNull();
+    expect(mocks.invalidateFeed).toHaveBeenCalled(); expect(mocks.invalidateList).toHaveBeenCalled();
+  });
+  it('creates only user-entered announcements in any of the five categories', async () => {
+    await render(); await click(aria('Add Team MVP announcement'));
+    expect(labelled('Category').value).toBe('mvp');
+    await fill('Title', 'Actual MVP recognition'); await fill('Message', 'Actual approved team recognition'); await fill('Page link (optional)', ''); await submit();
+    expect(mocks.save).toHaveBeenCalledWith({ id: undefined, title: 'Actual MVP recognition', message: 'Actual approved team recognition', category: 'mvp', kind: 'message', actionHref: null, actionLabel: 'Open updated page', isActive: true });
+    expect(mocks.save.mock.calls[0][0]).not.toHaveProperty('startsAt');
+    expect(mocks.save.mock.calls[0][0]).not.toHaveProperty('endsAt');
+  });
+  it('rejects unsafe links and shows mutation errors without pretending persistence succeeded', async () => {
+    await render(); await click(aria('Add announcement')); await fill('Title', 'Entered announcement'); await fill('Message', 'Entered message'); await fill('Page link (optional)', '//outside.example'); await submit();
+    expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.toastError).toHaveBeenCalledWith('Use an internal page link beginning with /.');
+    await fill('Page link (optional)', '/training'); await submit(); expect(mocks.save).toHaveBeenCalled();
+    await act(async () => mocks.saveHook.mock.calls.at(-1)![0].onError(new Error('Storage unavailable')));
+    expect(mocks.toastError).toHaveBeenCalledWith('Storage unavailable'); expect(container.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(mocks.invalidateFeed).not.toHaveBeenCalled();
+  });
+  it('never mounts the protected list or exposes CRUD in handler preview, even with cached native feed data', async () => {
+    mocks.preview = { id: 7, name: 'Fixture Handler' }; await render();
+    expect(mocks.list).not.toHaveBeenCalled(); expect(container.querySelector('.cd-announcement-actions')).toBeNull(); expect(aria('Add announcement')).toBeUndefined();
+    expect(mocks.feed).toHaveBeenLastCalledWith({ previewHandlerId: 7 }, expect.objectContaining({ refetchOnMount: 'always' }));
+    expect(container.textContent).toContain('Expired recap manual entry'); expect(button('Share your birthday (optional)')).toBeUndefined();
+    expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.archive).not.toHaveBeenCalled();
+  });
+  it('preview switches unmount admin controls/editor and return immediately remounts protected list', async () => {
+    await render(); await click(aria('Edit Expired recap manual entry')); expect(container.querySelector('[role="dialog"]')).not.toBeNull();
+    const calls = mocks.list.mock.calls.length;
+    mocks.preview = { id: 7, name: 'Fixture Handler' }; await render();
+    expect(mocks.list.mock.calls).toHaveLength(calls); expect(container.querySelector('[role="dialog"]')).toBeNull(); expect(container.querySelector('.cd-announcement-actions')).toBeNull();
+    mocks.preview = null; await render(); expect(mocks.list.mock.calls.length).toBeGreaterThan(calls);
+    expect(aria('Edit Expired recap manual entry')).toBeDefined(); expect(container.querySelector('[role="dialog"]')).toBeNull();
+  });
+  it('ordinary users never mount the protected admin list and receive only genuine public announcements', async () => {
+    mocks.user = { id: 42, role: 'user' }; await render(); expect(mocks.list).not.toHaveBeenCalled();
+    expect(container.querySelector('.cd-announcement-actions')).toBeNull(); expect(container.textContent).toContain('No announcements posted.');
+    expect(container.textContent).not.toContain('Happy birthday');
+    expect(mocks.feed).toHaveBeenLastCalledWith({ previewHandlerId: null }, expect.anything());
+  });
+  it('preserves genuine opt-in birthdays and month/day-only preferences without a birth year', async () => {
+    mocks.user = { id: 42, role: 'user' }; feed.birthdayNames = ['Queried birthday teammate']; feed.upcomingBirthdays = [{ name: 'Queried upcoming teammate', dateLabel: 'Dec 9', daysAway: 1 }];
+    await render(); expect(container.textContent).toContain('Happy birthday, Queried birthday teammate!'); expect(container.textContent).toContain('Queried upcoming teammate · Dec 9 · tomorrow');
+    await click(button('Share your birthday (optional)'));
+    expect(container.querySelector('[role="dialog"]')?.textContent).toContain('no birth year is collected');
+    await click(container.querySelector<HTMLInputElement>('input[type="checkbox"]')!); await fill('Month', '12'); await fill('Day', '8'); await submit();
+    expect(mocks.birthday).toHaveBeenCalledWith({ isOptedIn: true, birthMonth: 12, birthDay: 8 });
+    await act(async () => mocks.birthdayHook.mock.calls.at(-1)![0].onSuccess()); expect(mocks.invalidatePrefs).toHaveBeenCalled();
+  });
+  it('retains recap expansion and hides controls for unknown/manual IDs rather than inventing a target', async () => {
+    list.push(announcement(5, { startsAt: new Date('2026-12-05T18:00:00Z'), endsAt: new Date('2026-12-07T18:00:00Z') })); rebuildFeed();
+    feed.teamUpdates.items.push({ ...releases[0], id: 'announcement:999', source: 'announcement', title: 'Unavailable manual source' });
+    await render(); expect(container.querySelectorAll('[data-team-update]')).toHaveLength(3);
+    await click(button('View all 5 updates')); expect(container.querySelectorAll('[data-team-update]')).toHaveLength(5);
+    expect(container.querySelector('[data-team-update="announcement:999"] button')).toBeNull();
+    await click(button('Show fewer updates')); expect(container.querySelectorAll('[data-team-update]')).toHaveLength(3);
+  });
+  it('list failure keeps public recap honest and editable-source controls unavailable', async () => {
+    mocks.listError = new Error('No admin list'); await render();
+    expect(container.textContent).toContain('Recap editing is unavailable'); expect(container.querySelector('[data-team-update="announcement:2"] button')).toBeNull();
+    expect(container.querySelector('[data-team-update="announcement:2"]')?.textContent).toContain('Expired recap manual entry');
+    expect(mocks.archive).not.toHaveBeenCalled();
+  });
+  it('query failure shows retry rather than made-up announcements', async () => {
+    mocks.feedError = new Error('No public feed'); await render(); expect(container.textContent).toContain('Announcements could not load'); expect(container.querySelectorAll('[data-team-update]')).toHaveLength(0);
+    await click(button('Try again')); expect(mocks.refetch).toHaveBeenCalled();
+  });
+});

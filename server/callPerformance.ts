@@ -1,15 +1,17 @@
-import { sql } from 'drizzle-orm';
 import { getDb } from './db.js';
+import { callHistory, handlers } from '../drizzle/schema';
+import { sql } from 'drizzle-orm';
+import {
+  canonicalClaimsDeskName, claimsDeskPeriod, easternDay, isEasternBusinessTime,
+  metricPercent, normalizeClaimsDeskEvidence, type ClaimsDeskEvidence,
+} from './claimsDeskMetrics';
+import { CLAIMS_DESK_TIME_ZONE } from '../shared/claimsDeskMetrics';
 
 export type PerformancePeriod = '30d' | '90d' | 'all' | 'month';
-
 type TeamDefinition = { name: string; members: string[]; aliases: string[] };
 
-/**
- * The operating roster deliberately contains only the team the user asked to
- * manage in Call Performance. Raw Aircall records are retained elsewhere, but
- * they are never credited to this view's claims-team metrics.
- */
+/** Named operational roster only. Overall metrics retain every captured call,
+ * including unassigned queue calls and other agents, just like Claims Desk. */
 export const PERFORMANCE_TEAMS: TeamDefinition[] = [
   { name: 'Processors', members: ['Daryl Ochate', 'MJ Badua'], aliases: ['daryl ochate', 'mj badua', 'mary joy badua'] },
   { name: 'Subrogation', members: ['Tim Chan', 'Daniel Giono'], aliases: ['tim chan', 'daniel giono'] },
@@ -17,278 +19,185 @@ export const PERFORMANCE_TEAMS: TeamDefinition[] = [
   { name: 'First Party', members: ['Jovel Villa', 'Annie Ortiz', 'Natashia Edulan', 'Lorraine Tria'], aliases: ['jovel villa', 'annie ortiz', 'natashia edulan', 'lorraine tria'] },
   { name: 'Liability', members: ['Giovanni Cabrera', 'Jayla Bernard'], aliases: ['giovanni cabrera', 'geovanni cabrera', 'jayla bernard'] },
 ];
-
 const DISPLAY_ALIASES: Record<string, string> = {
-  'mary joy badua': 'MJ Badua',
-  'mj badua': 'MJ Badua',
-  'carlito legarde jr': 'Carlito Legarde',
-  'carlito legarde': 'Carlito Legarde',
-  'geovanni cabrera': 'Giovanni Cabrera',
-  'giovanni cabrera': 'Giovanni Cabrera',
+  'mary joy badua': 'MJ Badua', 'mj badua': 'MJ Badua',
+  'carlito legarde jr': 'Carlito Legarde', 'carlito legarde': 'Carlito Legarde',
+  'geovanni cabrera': 'Giovanni Cabrera', 'giovanni cabrera': 'Giovanni Cabrera',
 };
-
-const TRACKED_ROSTER = new Set(PERFORMANCE_TEAMS.flatMap((team) => team.members));
-
+const TRACKED_ROSTER = new Set(PERFORMANCE_TEAMS.flatMap(team => team.members));
 export function normalizePerformanceAgent(name: string | null | undefined) {
-  const normalized = (name ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
-  if (!normalized) return 'Unassigned';
-  return DISPLAY_ALIASES[normalized] ?? (name ?? '').trim();
+  const value = (name ?? '').trim().replace(/\s+/g, ' ');
+  if (!value) return 'Unassigned';
+  const key = value.toLowerCase();
+  return DISPLAY_ALIASES[key] ?? PERFORMANCE_TEAMS.flatMap(team => team.members).find(member => member.toLowerCase() === key) ?? canonicalClaimsDeskName(value);
 }
-
 export function teamForAgent(name: string) {
-  const normalized = name.trim().toLowerCase();
-  return PERFORMANCE_TEAMS.find((team) => team.aliases.includes(normalized))?.name ?? 'Other';
+  return PERFORMANCE_TEAMS.find(team => team.aliases.includes(name.trim().toLowerCase()))?.name ?? 'Other';
 }
-
 export function isTrackedPerformanceAgent(name: string | null | undefined) {
   return TRACKED_ROSTER.has(normalizePerformanceAgent(name));
 }
-
+/** Legacy helper retained; rates below use the canonical nullable precision. */
 export function percentage(numerator: number, denominator: number) {
   return denominator > 0 ? Math.round((numerator / denominator) * 100) : 0;
 }
+export function change(current: number, previous: number) { return current - previous; }
 
-export function change(current: number, previous: number) {
-  return current - previous;
-}
-
-type AggregateRow = {
-  agent: string | null;
-  total: number | string;
-  inbound: number | string;
-  outbound: number | string;
-  answered: number | string;
-  missed: number | string;
-  voicemail: number | string;
-  averageDuration: number | string | null;
+const RATE_REASON = 'No durable per-user ringing attempts or actual routed-queue membership are stored. Answering-agent attribution is not offered-call evidence.';
+const unavailableRate = {
+  offeredCalls: null, answerRate: null, answerRateAvailable: false,
+  denominatorStatus: 'unavailable' as const, denominatorReason: RATE_REASON,
 };
-
-type AgentMetrics = {
-  agent: string;
-  team: string;
-  total: number;
-  inbound: number;
-  outbound: number;
-  answered: number;
-  missed: number;
-  voicemail: number;
-  answerRate: number;
-  averageDurationSeconds: number;
-  previousTotal: number;
-  totalChange: number;
-  previousAnswerRate: number;
-  answerRateChange: number;
+type PerformanceCall = {
+  agent: string; startedAt: Date; direction: string; status: string; duration: number; hasVoicemail: boolean;
 };
-
-type DateWindow = {
-  currentStart: Date | null;
-  currentEnd: Date | null;
-  previousStart: Date | null;
-  previousEnd: Date | null;
-  label: string;
-  previousLabel: string;
-};
-
-function rollupRows(rows: AggregateRow[]) {
-  const map = new Map<string, Omit<AgentMetrics, 'team' | 'answerRate' | 'previousTotal' | 'totalChange' | 'previousAnswerRate' | 'answerRateChange'>>();
-  for (const row of rows) {
-    const agent = normalizePerformanceAgent(row.agent);
-    const existing = map.get(agent) ?? { agent, total: 0, inbound: 0, outbound: 0, answered: 0, missed: 0, voicemail: 0, averageDurationSeconds: 0 };
-    const total = Number(row.total ?? 0);
-    const previousWeight = existing.total;
-    existing.total += total;
-    existing.inbound += Number(row.inbound ?? 0);
-    existing.outbound += Number(row.outbound ?? 0);
-    existing.answered += Number(row.answered ?? 0);
-    existing.missed += Number(row.missed ?? 0);
-    existing.voicemail += Number(row.voicemail ?? 0);
-    const duration = Number(row.averageDuration ?? 0);
-    existing.averageDurationSeconds = existing.total > 0
-      ? Math.round(((existing.averageDurationSeconds * previousWeight) + (duration * total)) / existing.total)
-      : 0;
-    map.set(agent, existing);
-  }
-  return map;
-}
-
-function calendarMonthStart(month: string): Date | null {
-  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return null;
-  const [year, monthIndex] = month.split('-').map(Number);
-  return new Date(Date.UTC(year, monthIndex - 1, 1));
-}
-
-function monthLabel(date: Date) {
-  return date.toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-}
-
-function dateWindow(period: PerformancePeriod, now: Date, selectedMonth?: string): DateWindow {
-  if (period === 'month') {
-    const currentStart = calendarMonthStart(selectedMonth ?? '') ?? new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-    const currentEnd = new Date(Date.UTC(currentStart.getUTCFullYear(), currentStart.getUTCMonth() + 1, 1));
-    const previousStart = new Date(Date.UTC(currentStart.getUTCFullYear(), currentStart.getUTCMonth() - 1, 1));
-    return {
-      currentStart,
-      currentEnd,
-      previousStart,
-      previousEnd: currentStart,
-      label: monthLabel(currentStart),
-      previousLabel: monthLabel(previousStart),
-    };
-  }
-  if (period === 'all') {
-    return { currentStart: null, currentEnd: null, previousStart: null, previousEnd: null, label: 'Since tracking began', previousLabel: 'No prior comparison' };
-  }
-  const days = period === '30d' ? 30 : 90;
-  const currentStart = new Date(now.getTime() - days * 86_400_000);
-  const previousStart = new Date(now.getTime() - days * 2 * 86_400_000);
+function summarize(calls: PerformanceCall[]) {
+  const inbound = calls.filter(call => call.direction === 'inbound');
+  const answered = inbound.filter(call => call.status === 'answered').length;
+  const business = inbound.filter(call => isEasternBusinessTime(call.startedAt));
+  const businessHoursAnswered = business.filter(call => call.status === 'answered').length;
   return {
-    currentStart,
-    currentEnd: null,
-    previousStart,
-    previousEnd: currentStart,
-    label: period === '30d' ? 'Last 30 days' : 'Last 90 days',
-    previousLabel: `Previous ${days} days`,
+    total: calls.length, inbound: inbound.length,
+    outbound: calls.filter(call => call.direction === 'outbound').length,
+    answered, inboundAnswered: answered,
+    missed: inbound.filter(call => call.status === 'missed' && !call.hasVoicemail).length,
+    voicemail: inbound.filter(call => call.status !== 'answered' && (call.status === 'voicemail' || call.hasVoicemail)).length,
+    nonAnsweredInbound: inbound.length - answered,
+    businessHoursReceived: business.length, businessHoursAnswered,
+    averageDurationSeconds: calls.length ? Math.round(calls.reduce((sum, call) => sum + call.duration, 0) / calls.length) : 0,
   };
 }
-
-async function aggregateForWindow(start: Date | null, end: Date | null) {
-  const db = await getDb();
-  if (!db) throw new Error('Database unavailable');
-  const lower = start ? sql`AND startedAt >= ${start}` : sql``;
-  const upper = end ? sql`AND startedAt < ${end}` : sql``;
-  const results = await db.execute<AggregateRow>(sql`
-    SELECT
-      COALESCE(agentName, 'Unassigned') AS agent,
-      CAST(COUNT(*) AS SIGNED) AS total,
-      CAST(SUM(CASE WHEN direction = 'inbound' THEN 1 ELSE 0 END) AS SIGNED) AS inbound,
-      CAST(SUM(CASE WHEN direction = 'outbound' THEN 1 ELSE 0 END) AS SIGNED) AS outbound,
-      CAST(SUM(CASE WHEN status = 'answered' THEN 1 ELSE 0 END) AS SIGNED) AS answered,
-      CAST(SUM(CASE WHEN status = 'missed' THEN 1 ELSE 0 END) AS SIGNED) AS missed,
-      CAST(SUM(CASE WHEN status = 'voicemail' THEN 1 ELSE 0 END) AS SIGNED) AS voicemail,
-      ROUND(AVG(COALESCE(durationSeconds, 0))) AS averageDuration
-    FROM call_history
-    WHERE 1 = 1 ${lower} ${upper}
-    GROUP BY agentName
-  `);
-  return ((results as unknown as AggregateRow[][])[0] ?? []);
-}
-
-async function monthlyTrend() {
-  const db = await getDb();
-  if (!db) throw new Error('Database unavailable');
-  const results = await db.execute<AggregateRow & { month: string }>(sql`
-    SELECT DATE_FORMAT(startedAt, '%Y-%m') AS month,
-      COALESCE(agentName, 'Unassigned') AS agent,
-      CAST(COUNT(*) AS SIGNED) AS total,
-      CAST(SUM(CASE WHEN direction = 'inbound' THEN 1 ELSE 0 END) AS SIGNED) AS inbound,
-      CAST(SUM(CASE WHEN direction = 'outbound' THEN 1 ELSE 0 END) AS SIGNED) AS outbound,
-      CAST(SUM(CASE WHEN status = 'answered' THEN 1 ELSE 0 END) AS SIGNED) AS answered,
-      CAST(SUM(CASE WHEN status = 'missed' THEN 1 ELSE 0 END) AS SIGNED) AS missed,
-      CAST(SUM(CASE WHEN status = 'voicemail' THEN 1 ELSE 0 END) AS SIGNED) AS voicemail,
-      ROUND(AVG(COALESCE(durationSeconds, 0))) AS averageDuration
-    FROM call_history
-    GROUP BY DATE_FORMAT(startedAt, '%Y-%m'), agentName
-    ORDER BY month ASC
-  `);
-  const raw = (results as unknown as Array<Array<AggregateRow & { month: string }>>)[0] ?? [];
-  const byMonth = new Map<string, AggregateRow[]>();
-  for (const row of raw) {
-    if (!isTrackedPerformanceAgent(row.agent)) continue;
-    const bucket = byMonth.get(row.month) ?? [];
-    bucket.push(row);
-    byMonth.set(row.month, bucket);
-  }
-  return Array.from(byMonth.entries()).map(([month, rows]) => {
-    const agents = Array.from(rollupRows(rows).values()).map((agent) => ({
-      ...agent,
-      team: teamForAgent(agent.agent),
-      answerRate: percentage(agent.answered, agent.total),
-    }));
-    const total = agents.reduce((sum, agent) => sum + agent.total, 0);
-    const answered = agents.reduce((sum, agent) => sum + agent.answered, 0);
-    const missed = agents.reduce((sum, agent) => sum + agent.missed, 0);
-    return { month, total, answered, missed, answerRate: percentage(answered, total), agentTotals: agents };
+function monthLabel(month: string) {
+  return new Date(`${month}-15T12:00:00Z`).toLocaleDateString('en-US', {
+    month: 'long', year: 'numeric', timeZone: CLAIMS_DESK_TIME_ZONE,
   });
 }
-
-export async function getCallPerformanceDashboard(period: PerformancePeriod = '90d', selectedMonth?: string, now = new Date()) {
-  const window = dateWindow(period, now, selectedMonth);
-  const [currentRows, previousRows, trend] = await Promise.all([
-    aggregateForWindow(window.currentStart, window.currentEnd),
-    window.previousStart && window.previousEnd ? aggregateForWindow(window.previousStart, window.previousEnd) : Promise.resolve([]),
-    monthlyTrend(),
-  ]);
-  const current = rollupRows(currentRows);
-  const previous = rollupRows(previousRows);
-  const agents: AgentMetrics[] = Array.from(TRACKED_ROSTER)
-    .map((agent) => {
-      const metrics = current.get(agent) ?? { agent, total: 0, inbound: 0, outbound: 0, answered: 0, missed: 0, voicemail: 0, averageDurationSeconds: 0 };
-      const prior = previous.get(agent);
-      const previousTotal = prior?.total ?? 0;
-      const previousAnswerRate = prior ? percentage(prior.answered, prior.total) : 0;
-      return {
-        ...metrics,
-        agent,
-        team: teamForAgent(agent),
-        answerRate: percentage(metrics.answered, metrics.total),
-        previousTotal,
-        totalChange: change(metrics.total, previousTotal),
-        previousAnswerRate,
-        answerRateChange: change(percentage(metrics.answered, metrics.total), previousAnswerRate),
-      };
-    })
-    .sort((a, b) => {
-      const teamA = PERFORMANCE_TEAMS.findIndex((team) => team.name === a.team);
-      const teamB = PERFORMANCE_TEAMS.findIndex((team) => team.name === b.team);
-      return (teamA === -1 ? 99 : teamA) - (teamB === -1 ? 99 : teamB) || b.total - a.total || a.agent.localeCompare(b.agent);
-    });
-
-  const teamSummaries = PERFORMANCE_TEAMS.map((team) => {
-    const members = agents.filter((agent) => agent.team === team.name);
-    const totals = members.reduce((sum, agent) => ({
-      total: sum.total + agent.total,
-      inbound: sum.inbound + agent.inbound,
-      outbound: sum.outbound + agent.outbound,
-      answered: sum.answered + agent.answered,
-      missed: sum.missed + agent.missed,
-      voicemail: sum.voicemail + agent.voicemail,
-      previousTotal: sum.previousTotal + agent.previousTotal,
-    }), { total: 0, inbound: 0, outbound: 0, answered: 0, missed: 0, voicemail: 0, previousTotal: 0 });
+export function performanceDateWindow(period: PerformancePeriod, now: Date, selectedMonth?: string) {
+  const validMonth = selectedMonth && /^\d{4}-(0[1-9]|1[0-2])$/.test(selectedMonth) ? selectedMonth : undefined;
+  // The retained 90-day choice is a rolling, equal-duration window.
+  if (period === '90d') {
+    const start = new Date(now.getTime() - 90 * 86_400_000);
     return {
-      name: team.name,
-      members: team.members,
-      ...totals,
-      answerRate: percentage(totals.answered, totals.total),
-      volumeChange: change(totals.total, totals.previousTotal),
+      key: period, label: 'Last 90 days', start, end: new Date(now),
+      comparison: {
+        available: true, reason: null, currentStart: start, currentEnd: new Date(now),
+        previousStart: new Date(start.getTime() - 90 * 86_400_000), previousEnd: start,
+      },
+    };
+  }
+  const window = claimsDeskPeriod({ period, ...(validMonth ? { month: validMonth } : {}) }, now);
+  return { ...window, label: period === 'month' ? monthLabel(window.label) : period === 'all' ? 'Since tracking began' : window.label };
+}
+
+/** Pure reporting derivation, also executable against synthetic fixtures. Calls
+ * collapse by canonical Aircall identity before any totals/trends are counted. */
+export function deriveCallPerformanceDashboard(evidence: ClaimsDeskEvidence, period: PerformancePeriod = '90d', selectedMonth?: string, now = new Date()) {
+  const window = performanceDateWindow(period, now, selectedMonth);
+  const normalized = normalizeClaimsDeskEvidence(evidence, now);
+  const byId = new Map(evidence.calls.map(call => [call.id, call]));
+  const calls: PerformanceCall[] = normalized.records.filter(row => row.hasCall).map(row => {
+    const raw = byId.get(row.callHistoryId!)!;
+    const identity = normalized.groups.find(handler => handler.id === row.callHandlerId);
+    return {
+      agent: normalizePerformanceAgent(identity?.name ?? raw.agentName),
+      startedAt: row.receivedAt, direction: row.direction!, status: row.callStatus!,
+      duration: Number(raw.durationSeconds ?? 0),
+      hasVoicemail: row.callVoicemail,
+    };
+  }).filter(call => call.startedAt < now);
+  const inWindow = (start: Date | null, end: Date) => calls.filter(call => (!start || call.startedAt >= start) && call.startedAt < end);
+  const current = inWindow(window.start, window.end);
+  const comparisonCurrent = window.comparison.available ? inWindow(window.comparison.currentStart, window.comparison.currentEnd) : [];
+  const previous = window.comparison.available && window.comparison.previousStart && window.comparison.previousEnd
+    ? inWindow(window.comparison.previousStart, window.comparison.previousEnd) : [];
+  const volumeComparison = (currentCalls: PerformanceCall[], previousCalls: PerformanceCall[]) => ({
+    comparisonCurrentTotal: window.comparison.available ? currentCalls.length : null,
+    previousTotal: window.comparison.available ? previousCalls.length : null,
+    volumeChange: window.comparison.available ? currentCalls.length - previousCalls.length : null,
+  });
+  const agents = Array.from(TRACKED_ROSTER).map(agent => {
+    const scoped = (rows: PerformanceCall[]) => rows.filter(call => call.agent === agent);
+    const comparison = volumeComparison(scoped(comparisonCurrent), scoped(previous));
+    return {
+      agent, team: teamForAgent(agent), ...summarize(scoped(current)), ...unavailableRate,
+      ...comparison, totalChange: comparison.volumeChange,
+      previousAnswerRate: null, answerRateChange: null,
+    };
+  }).sort((a, b) => PERFORMANCE_TEAMS.findIndex(team => team.name === a.team) - PERFORMANCE_TEAMS.findIndex(team => team.name === b.team) || b.total - a.total || a.agent.localeCompare(b.agent));
+  const teams = PERFORMANCE_TEAMS.map(team => {
+    const scoped = (rows: PerformanceCall[]) => rows.filter(call => team.members.includes(call.agent));
+    return {
+      name: team.name, members: team.members, ...summarize(scoped(current)), ...unavailableRate,
+      ...volumeComparison(scoped(comparisonCurrent), scoped(previous)),
     };
   });
-
-  const allCurrent = agents.reduce((sum, agent) => ({ total: sum.total + agent.total, answered: sum.answered + agent.answered, missed: sum.missed + agent.missed, voicemail: sum.voicemail + agent.voicemail, inbound: sum.inbound + agent.inbound, outbound: sum.outbound + agent.outbound, previousTotal: sum.previousTotal + agent.previousTotal }), { total: 0, answered: 0, missed: 0, voicemail: 0, inbound: 0, outbound: 0, previousTotal: 0 });
-  const rawUnassigned = current.get('Unassigned');
-  const unassigned = rawUnassigned ? {
-    total: rawUnassigned.total,
-    missed: rawUnassigned.missed,
-    inbound: rawUnassigned.inbound,
-    answerRate: percentage(rawUnassigned.answered, rawUnassigned.total),
-  } : { total: 0, missed: 0, inbound: 0, answerRate: 0 };
-
+  const overall = (rows: PerformanceCall[]) => {
+    const totals = summarize(rows);
+    return {
+      ...totals, inboundReceived: totals.inbound,
+      answerRate: metricPercent(totals.answered, totals.inbound),
+      businessHoursAnswerRate: metricPercent(totals.businessHoursAnswered, totals.businessHoursReceived),
+    };
+  };
+  const byMonth = new Map<string, PerformanceCall[]>();
+  for (const call of calls) {
+    const month = easternDay(call.startedAt).slice(0, 7);
+    const bucket = byMonth.get(month) ?? [];
+    bucket.push(call);
+    byMonth.set(month, bucket);
+  }
+  const monthlyTrend = Array.from(byMonth.entries()).sort(([a], [b]) => a.localeCompare(b)).map(([month, rows]) => ({
+    month, ...overall(rows),
+    agentTotals: Array.from(TRACKED_ROSTER).map(agent => ({ agent, team: teamForAgent(agent), ...summarize(rows.filter(call => call.agent === agent)), ...unavailableRate })),
+  }));
+  const named = summarize(current.filter(call => TRACKED_ROSTER.has(call.agent)));
+  const unassigned = overall(current.filter(call => call.agent === 'Unassigned'));
+  const other = overall(current.filter(call => call.agent !== 'Unassigned' && !TRACKED_ROSTER.has(call.agent)));
+  const currentComparisonTotals = window.comparison.available ? overall(comparisonCurrent) : null;
+  const previousComparisonTotals = window.comparison.available ? overall(previous) : null;
   return {
-    period,
-    selectedMonth: period === 'month' ? `${window.currentStart!.getUTCFullYear()}-${String(window.currentStart!.getUTCMonth() + 1).padStart(2, '0')}` : null,
+    period, selectedMonth: period === 'month' ? easternDay(window.start!).slice(0, 7) : null,
     periodLabel: window.label,
-    previousPeriodLabel: window.previousLabel,
-    generatedAt: now,
-    earliestMonth: trend[0]?.month ?? null,
-    availableMonths: trend.map((row) => row.month),
-    totals: {
-      ...allCurrent,
-      answerRate: percentage(allCurrent.answered, allCurrent.total),
-      volumeChange: change(allCurrent.total, allCurrent.previousTotal),
+    previousPeriodLabel: period === 'month' ? monthLabel(easternDay(window.comparison.previousStart!).slice(0, 7)) : period === 'all' ? 'No prior comparison' : `Previous ${period === '30d' ? 30 : 90} days`,
+    generatedAt: now, earliestMonth: monthlyTrend[0]?.month ?? null,
+    availableMonths: monthlyTrend.map(row => row.month),
+    comparison: {
+      ...window.comparison, current: currentComparisonTotals, previous: previousComparisonTotals,
+      answerRateChange: currentComparisonTotals?.answerRate != null && previousComparisonTotals?.answerRate != null ? currentComparisonTotals.answerRate - previousComparisonTotals.answerRate : null,
     },
-    unassigned,
-    teams: teamSummaries,
-    agents,
-    monthlyTrend: trend,
-    methodology: 'Claims-team performance includes only the named Processors, Intake, First Party, and Liability roster. Queue calls without a named Aircall agent remain separate. Changes compare the immediately preceding matching period and describe recorded movement, not proof of a specific cause.',
+    totals: { ...overall(current), ...volumeComparison(comparisonCurrent, previous) },
+    unassigned, other, teams, agents, monthlyTrend,
+    reconciliation: { namedRoster: named, unassigned, other, duplicateCallsCollapsed: normalized.duplicateCallsCollapsed },
+    methodology: 'Overall totals use all captured call_history, deduplicated by Aircall call ID with the same completed/latest-row rule as the canonical Claims Desk snapshot. Overall answer rate is inbound answered / inbound received, including unassigned queue calls and other captured agents; outbound volume is separate. Business hours are Monday–Friday 9am–6pm Eastern (DST-aware). Only the configured Processors, Subrogation, Intake, First Party, and Liability roster appears in named team/handler views. Attribution is recorded call ownership, not proof of calls actually offered/rang. Team/handler offered-call denominators and answer rates are unavailable. Month comparisons use equal elapsed durations from Eastern month starts, clamped to the shorter month; days 1–3 of the current month show Not enough data yet. Full selected-period volumes remain intact. Changes describe recorded movement, not a cause.',
+    limitations: [
+      { code: 'ring_data_unavailable', message: RATE_REASON },
+      { code: 'captured_history_only', message: 'Locally captured history only; not a certified full-day reconciliation with Aircall. No queue-call membership is invented or filtered out.' },
+      ...normalized.groups.some(handler => /d'?emily flores/i.test(handler.name)) ? [{ code: 'identity_confirmation_required', message: "D'emily and Demily Flores remain separate identities pending confirmation." }] : [],
+    ],
   };
 }
+
+/** SELECT-only, privacy-minimized, consistent reporting snapshot. No operational
+ * capture/assignment changes and no Aircall requests. */
+export async function getCallPerformanceDashboard(period: PerformancePeriod = '90d', selectedMonth?: string, now = new Date()) {
+  const db = await getDb();
+  if (!db) throw new Error('Database unavailable');
+  const evidence = await db.transaction(async tx => {
+    const roster = await tx.select({ id: handlers.id, name: handlers.name, aircallUserId: handlers.aircallUserId, active: handlers.active }).from(handlers);
+    const calls = await tx.select({
+      id: callHistory.id, aircallCallId: callHistory.aircallCallId, direction: callHistory.direction,
+      status: callHistory.status, startedAt: callHistory.startedAt, endedAt: callHistory.endedAt,
+      handlerId: callHistory.handlerId, agentId: callHistory.agentId, agentName: callHistory.agentName,
+      durationSeconds: callHistory.durationSeconds,
+      hasVoicemail: sql<number>`CASE WHEN ${callHistory.voicemailUrl} IS NOT NULL AND ${callHistory.voicemailUrl} <> '' THEN 1 ELSE 0 END`,
+    }).from(callHistory);
+    return {
+      handlers: roster, calls: calls.map(call => ({
+        ...call, intakeRecordId: null, hasVoicemail: Boolean(call.hasVoicemail), callerName: null, callerPhone: null,
+        callerOrg: null, callerType: null, callSummary: null, callSource: null,
+      })), intakes: [], callbacks: [],
+    };
+  }, { isolationLevel: 'repeatable read', withConsistentSnapshot: true });
+  return deriveCallPerformanceDashboard(evidence, period, selectedMonth, now);
+}
+export type CallPerformanceDashboard = ReturnType<typeof deriveCallPerformanceDashboard>;

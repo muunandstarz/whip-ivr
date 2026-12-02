@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
+import { claimsDeskGroups, referenceResources } from "@shared/claimsDeskNavigation";
 
 const docGenerator = fs.readFileSync(path.resolve(process.cwd(), "client/src/pages/DocGenerator.tsx"), "utf8");
 const app = fs.readFileSync(path.resolve(process.cwd(), "client/src/App.tsx"), "utf8");
-const sidebar = fs.readFileSync(path.resolve(process.cwd(), "client/src/components/WhipLayout.tsx"), "utf8");
+const hub = fs.readFileSync(path.resolve(process.cwd(), "client/src/pages/ReferenceHub.tsx"), "utf8");
 const knowledgeBasePage = fs.readFileSync(path.resolve(process.cwd(), "client/src/pages/kb/KlutchPolicyDocuments.tsx"), "utf8");
 const sourcePage = fs.readFileSync(path.resolve(process.cwd(), "client/public/klutch-policy-documents.html"), "utf8");
 const legacyWorkspace = fs.readFileSync(path.resolve(process.cwd(), "client/src/components/KlutchPolicyDocumentsWorkspace.tsx"), "utf8");
@@ -12,7 +13,7 @@ const api = fs.readFileSync(path.resolve(process.cwd(), "server/klutchPolicyApi.
 const contract = fs.readFileSync(path.resolve(process.cwd(), "shared/klutchPolicy.ts"), "utf8");
 
 describe("Klutch policy documents source integration", () => {
-  it("gives Klutch its own Knowledge Base route instead of a Document Generator tab", () => {
+  it("retains Klutch's dedicated route and original workspace under Reference Hub instead of a direct sidebar entry", () => {
     expect(docGenerator).not.toContain('{ id: "klutch-policy-documents", label: "Klutch Policy Documents"');
     expect(docGenerator).not.toContain('case "klutch-policy-documents": return <iframe');
     expect(docGenerator).toContain('navigate("/kb/klutch-policy-documents")');
@@ -21,7 +22,16 @@ describe("Klutch policy documents source integration", () => {
 
     expect(app).toContain('import KlutchPolicyDocuments from "./pages/kb/KlutchPolicyDocuments"');
     expect(app).toContain('<Route path="/kb/klutch-policy-documents" component={KlutchPolicyDocuments} />');
-    expect(sidebar).toContain('{ href: "/kb/klutch-policy-documents", label: "Klutch Policy Documents", icon: FileText }');
+    expect(app).toContain('<Route path="/reference-hub" component={ResourceIndex} />');
+    expect(hub).toContain('referenceResources({');
+    expect(hub).toContain('href={item.href}');
+    for (const [admin, isImpersonating] of [[true, false], [true, true], [false, false]]) {
+      expect(claimsDeskGroups(admin, isImpersonating).flatMap(group => group.items).map(item => item.href))
+        .not.toContain("/kb/klutch-policy-documents");
+      expect(referenceResources({ authenticated: true, admin, isImpersonating })).toContainEqual(
+        expect.objectContaining({ href: "/kb/klutch-policy-documents", label: "Klutch Policy Documents", group: "Knowledge & policies" })
+      );
+    }
     expect(knowledgeBasePage).toContain('src="/klutch-policy-documents.html"');
     expect(knowledgeBasePage).toContain('title="Klutch Policy Documents"');
   });

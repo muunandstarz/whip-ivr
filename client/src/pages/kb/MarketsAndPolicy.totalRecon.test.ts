@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { claimsDeskGroups, referenceResources } from "@shared/claimsDeskNavigation";
 
 const root = resolve(__dirname, "../../../..");
 const source = readFileSync(resolve(root, "client/src/pages/kb/MarketsAndPolicy.tsx"), "utf8");
@@ -8,9 +9,18 @@ const appSource = readFileSync(resolve(root, "client/src/App.tsx"), "utf8");
 const navSource = readFileSync(resolve(root, "client/src/components/WhipLayout.tsx"), "utf8");
 
 describe("Total Recon repair workspace", () => {
-  it("exposes a direct Total Recon route and sidebar entry", () => {
+  it("retains the direct Total Recon route while hiding it from sidebar and Reference Hub navigation", () => {
     expect(appSource).toContain('<Route path="/kb/total-recon" component={MarketsAndPolicy} />');
-    expect(navSource).toContain('{ href: "/kb/total-recon", label: "Total Recon Repairs", icon: Wrench }');
+    expect(appSource).toContain('import MarketsAndPolicy from "./pages/kb/MarketsAndPolicy"');
+    for (const [admin, isImpersonating] of [[true, false], [true, true], [false, false]]) {
+      const destinations = [
+        ...claimsDeskGroups(admin, isImpersonating).flatMap(group => group.items),
+        ...referenceResources({ authenticated: true, admin, isImpersonating }),
+      ].map(item => item.href);
+      expect(destinations).not.toContain("/kb/total-recon");
+    }
+    expect(navSource).toContain('<ClaimsDeskSidebar');
+    expect(navSource).not.toMatch(/href[:=]\s*["']\/kb\/total-recon/);
   });
 
   it("opens the direct route on the repair tab and renders the claimant pitch and finder", () => {

@@ -1,47 +1,301 @@
-import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-
-const source = readFileSync(resolve(process.cwd(), "client/src/components/WhipLayout.tsx"), "utf8");
-
-describe("Handler Productivity Dashboard navigation", () => {
-  it("is visible in both admin and handler navigation and opens the Claude source independently", () => {
-    expect(source.match(/label: "Handler Productivity Dashboard"/g)).toHaveLength(1);
-    expect(source).toContain("const RESOURCE_NAV_ITEMS");
-    expect(source).toContain("RESOURCE_NAV_ITEMS.map");
-    expect(source).toContain('href: "https://claude.ai/artifact/D4cSrZQwaMKCtiooyq8EQg"');
-    expect(source).toContain('target="_blank"');
-    expect(source).toContain('rel="noreferrer"');
-    expect(source).toContain("if (external)");
+// @vitest-environment happy-dom
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  CLAIMS_PULSE_URL,
+  claimsDeskGroups,
+  intakeSearchPath,
+  isReturnableIntake,
+  navItemActive,
+  referenceResources,
+  RETURNABLE_INTAKE_QUERY,
+  returnableIntakeCount,
+  softphoneStatus,
+  userInitials,
+} from "@shared/claimsDeskNavigation";
+const fixture = vi.hoisted(() => ({
+  sdkReady: false,
+  sdkError: null as string | null,
+  callState: "idle" as any,
+}));
+vi.mock("@/contexts/SoftphoneContext", () => ({ useSoftphone: () => fixture }));
+vi.mock("wouter", () => ({
+  Link: ({ href, children, ...props }: any) =>
+    React.createElement("a", { href, ...props }, children),
+}));
+import ClaimsDeskSidebar from "./ClaimsDeskSidebar";
+vi.stubGlobal("React", React);
+vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+const defaultProps = {
+  admin: true,
+  isImpersonating: false,
+  location: "/",
+  navigate: vi.fn(),
+  onNavigate: vi.fn(),
+  intakeCount: 12 as number | null,
+  countLoading: false,
+};
+function sidebar(props: Partial<typeof defaultProps> = {}) {
+  const node = document.createElement("div");
+  node.innerHTML = renderToStaticMarkup(
+    React.createElement(ClaimsDeskSidebar, { ...defaultProps, ...props })
+  );
+  return node;
+}
+beforeEach(() => {
+  Object.assign(fixture, {
+    sdkReady: false,
+    sdkError: null,
+    callState: "idle",
   });
-
-  it("groups the three workspace tools under Resources and keeps Softphone first for both roles", () => {
-    const resources = source.split("const RESOURCE_NAV_ITEMS = [")[1].split("];", 1)[0];
-    for (const label of ["Rental Handoff", "Claims Workspace", "Handler Productivity Dashboard"]) {
-      expect(resources).toContain(`label: "${label}"`);
-      expect(source.match(new RegExp(`label: "${label}"`, "g"))).toHaveLength(1);
+  vi.clearAllMocks();
+});
+describe("Claims Desk sidebar navigation", () => {
+  it.each([
+    [true, false, "/"],
+    [true, true, "/my-dashboard"],
+    [false, false, "/my-dashboard"],
+  ] as const)(
+    "orders the exact groups and routes for admin=%s preview=%s",
+    (admin, isImpersonating, home) => {
+      const groups = claimsDeskGroups(admin, isImpersonating);
+      expect(groups.map(group => group.label)).toEqual([
+        "WORK",
+        "TOOLS",
+        "LEARN",
+      ]);
+      expect(
+        groups.flatMap(group => group.items.map(item => item.label))
+      ).toEqual([
+        "Home",
+        "Intake Records",
+        "Call Performance",
+        "Document Generator",
+        "Reference Hub",
+        "Training",
+      ]);
+      expect(groups[0].items[0].href).toBe(home);
+      expect(
+        Array.from(
+          sidebar({ admin, isImpersonating }).querySelectorAll("a")
+        ).map(a => a.getAttribute("href"))
+      ).toEqual([
+        CLAIMS_PULSE_URL,
+        "/softphone",
+        home,
+        "/intake?return=1",
+        "/call-tracking",
+        "/doc-generator",
+        "/reference-hub",
+        "/training",
+      ]);
     }
-    const admin = source.split("const ADMIN_NAV_ITEMS = [")[1].split("];", 1)[0];
-    const handler = source.split("const HANDLER_NAV_ITEMS_BASE = [")[1].split("];", 1)[0];
-    expect(admin.trimStart()).toMatch(/^\{ href: "\/softphone"/);
-    expect(handler.trimStart()).toMatch(/^\{ href: "\/softphone"/);
-    expect(source).toContain("Resources");
+  );
+  it("opens only the exact Claims Pulse artifact independently with opener protection", () => {
+    const link = sidebar().querySelector<HTMLAnchorElement>(
+      `a[href="${CLAIMS_PULSE_URL}"]`
+    )!;
+    expect(link.target).toBe("_blank");
+    expect(link.rel).toContain("noopener");
+    expect(link.rel).toContain("noreferrer");
+    expect(link.textContent).toContain("Claims Pulse");
+    expect(link.textContent).toContain("Dashboards and reports");
+    expect(sidebar().textContent).not.toContain(
+      "Handler Productivity Dashboard"
+    );
   });
-
-  it("keeps the primary MetroCars ACORD COI limited to the active Liability handler context", () => {
-    const certificates = readFileSync(resolve(process.cwd(), "client/src/components/CertificateNavigation.tsx"), "utf8");
-    expect(source).toContain("<CertificateNavigation sidebar />");
-    expect(certificates).toContain('audience: "Liability Team + Admin"');
-    expect(certificates).toContain("LIABILITY_COI_HANDLER_IDS");
-    expect(certificates).toContain("impersonating?.id");
-    expect(certificates).toContain("viewer.admin && !viewer.isImpersonating");
+  it("does not put hidden or relocated tools in the sidebar", () => {
+    const content = sidebar().innerHTML;
+    for (const path of [
+      "/tickets",
+      "/claims-qa",
+      "/loss-intake",
+      "/pro-rata",
+      "/medical-bill-review",
+      "/kb/liability-guide",
+      "/kb/denied-escalation",
+      "/kb/total-recon",
+      "/handler-queue",
+      "/callback-log",
+      "/mailroom",
+      "/mail-bot",
+      "/kb/acord-coi",
+      "/rental-handoff",
+      "/claims-workspace",
+      "/kb/glossary",
+    ])
+      expect(content).not.toContain(`href="${path}`);
+    expect(content).not.toContain("Submit ticket");
   });
-
-  it("adds the universally visible Training group as a new-window Claude artifact link", () => {
-    expect(source).toContain('const TRAINING_NAV_ITEMS');
-    expect(source).toContain('href: "https://claude.ai/artifact/HB6kQcvrK6H1KA2Xw2xcTJ"');
-    expect(source).toContain('label: "Loss of Use & DV Training"');
-    expect(source).toContain('Training');
-    expect(source).toContain('GraduationCap');
+  it("shows a named count, including zero, but never a fake count during loading or failure", () => {
+    expect(
+      sidebar().querySelector('[aria-label="12 records to return"]')
+        ?.textContent
+    ).toBe("12");
+    expect(
+      sidebar().querySelector('[aria-label="12 records to return"]')
+        ?.closest("a")?.getAttribute("href")
+    ).toBe("/intake?return=1");
+    expect(
+      sidebar({ intakeCount: 0 }).querySelector(
+        '[aria-label="0 records to return"]'
+      )?.textContent
+    ).toBe("0");
+    expect(
+      sidebar({ intakeCount: null }).querySelector(
+        '[aria-label="Records to return count unavailable"]'
+      )?.textContent
+    ).toBe("—");
+    expect(
+      sidebar({ intakeCount: null, countLoading: true }).querySelector(
+        '[aria-label="Loading records to return"]'
+      )?.textContent
+    ).toBe("…");
+  });
+  it("routes a submitted claim search without any softphone action", async () => {
+    const holder = document.createElement("div");
+    document.body.append(holder);
+    const root = createRoot(holder);
+    await act(async () =>
+      root.render(React.createElement(ClaimsDeskSidebar, defaultProps))
+    );
+    const input = holder.querySelector<HTMLInputElement>(
+      'input[type="search"]'
+    )!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )!.set!.call(input, " CLM/123 & Jane ");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () =>
+      holder
+        .querySelector("form")!
+        .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))
+    );
+    expect(defaultProps.navigate).toHaveBeenCalledWith(
+      "/intake?q=CLM%2F123%20%26%20Jane"
+    );
+    expect(defaultProps.onNavigate).toHaveBeenCalledTimes(1);
+    await act(async () => root.unmount());
+    holder.remove();
+  });
+  it("marks intake details active without prefix collisions or nested controls", () => {
+    const node = sidebar({ location: "/intake/17" });
+    expect(
+      node.querySelector('a[aria-current="page"]')?.getAttribute("href")
+    ).toBe("/intake?return=1");
+    expect(node.querySelector("a a, a button")).toBeNull();
+    expect(navItemActive("/intake-unrelated", "/intake")).toBe(false);
+    expect(intakeSearchPath("   ")).toBe("/intake");
+  });
+});
+describe("genuine Aircall status, read-only", () => {
+  it.each([
+    { sdkReady: false, callState: "idle", label: "Not connected" },
+    { sdkReady: false, callState: "active", label: "Not connected" },
+    { sdkReady: true, callState: "idle", label: "Ready" },
+    { sdkReady: true, callState: "ringing", label: "Ringing" },
+    { sdkReady: true, callState: "incoming", label: "Incoming" },
+    { sdkReady: true, callState: "active", label: "In call" },
+    { sdkReady: true, callState: "wrap_up", label: "Wrap-up" },
+  ])("renders $label from sdkReady=$sdkReady / $callState", state => {
+    Object.assign(fixture, state);
+    expect(sidebar().querySelector('[role="status"]')?.textContent).toBe(
+      state.label
+    );
+    expect(softphoneStatus(fixture).label).toBe(state.label);
+    expect(
+      sidebar()
+        .querySelector('a[href="/softphone"]')
+        ?.getAttribute("aria-label")
+    ).toBe(`Softphone — ${state.label}`);
+  });
+  it("fails closed on SDK error even after a Ready session", () => {
+    Object.assign(fixture, {
+      sdkReady: true,
+      sdkError: "SDK initialization failed",
+    });
+    expect(sidebar().querySelector('[role="status"]')?.textContent).toBe(
+      "Unavailable"
+    );
+  });
+});
+describe("resource permissions and interim count contract", () => {
+  it("preserves shared resources without hidden tools or paused mail", () => {
+    const allowed = referenceResources({
+      authenticated: true,
+      admin: false,
+      isImpersonating: false,
+    });
+    expect(allowed.map(item => item.href)).toEqual([
+      "/kb/klutch-policy-documents",
+      "/kb/markets",
+      "/kb/reference-hub",
+      "/kb/glossary",
+      "/kb/vehicle-anatomy",
+      "/kb/resources",
+      "/rental-handoff",
+      "/claims-workspace",
+    ]);
+    expect(
+      allowed.some(item =>
+        /mailroom|mail-bot|pro-rata|medical-bill-review|liability-guide|denied-escalation|total-recon|claims-qa|tickets|loss-intake/.test(
+          item.href
+        )
+      )
+    ).toBe(false);
+  });
+  it("never exposes admin resources to handler preview or an unsigned viewer", () => {
+    expect(
+      referenceResources({
+        authenticated: true,
+        admin: true,
+        isImpersonating: false,
+      })
+        .filter(item => item.adminOnly)
+        .map(item => item.href)
+    ).toEqual(["/analytics", "/reports", "/ivr-setup"]);
+    expect(
+      referenceResources({
+        authenticated: true,
+        admin: true,
+        isImpersonating: true,
+      }).some(item => item.adminOnly)
+    ).toBe(false);
+    expect(
+      referenceResources({
+        authenticated: false,
+        admin: true,
+        isImpersonating: false,
+      })
+    ).toEqual([]);
+  });
+  it("never treats total or page length as the returnable callback count", () => {
+    const open = { status: "open", source: "voicemail", callbackAt: null };
+    const returned = { ...open, callbackAt: new Date() };
+    expect(RETURNABLE_INTAKE_QUERY).toEqual({
+      status: "open",
+      intakeSource: "voicemail",
+      limit: 500,
+      offset: 0,
+    });
+    expect(returnableIntakeCount({ total: 2, records: [open, returned] })).toBe(
+      1
+    );
+    expect(returnableIntakeCount({ total: 680, records: [open] })).toBeNull();
+    expect(returnableIntakeCount(undefined)).toBeNull();
+    expect(returnableIntakeCount({ total: 0, records: [] })).toBe(0);
+    expect(isReturnableIntake({ ...open, status: "closed" })).toBe(false);
+    expect(isReturnableIntake({ ...open, source: "manual" })).toBe(false);
+  });
+  it("uses real multiword initials, not a hard-coded sample", () => {
+    expect(userInitials("Jane Alice Smith")).toBe("JS");
+    expect(userInitials(" Demily Flores ")).toBe("DF");
+    expect(userInitials("Jane")).toBe("J");
+    expect(userInitials("")).toBe("?");
   });
 });

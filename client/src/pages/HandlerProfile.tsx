@@ -170,10 +170,15 @@ export default function HandlerProfile() {
                   <div className="text-xs text-muted-foreground">Total Calls</div>
                 </div>
                 <div className="text-center">
-                  <div className="text-2xl font-bold text-green-600">
-                    {callMetrics.total > 0 ? Math.round((callMetrics.answered / callMetrics.total) * 100) : 0}%
+                  <div className="text-2xl font-bold text-foreground">
+                    {callMetrics.answerRateAvailable && callMetrics.answerRate != null ? `${callMetrics.answerRate}%` : "Unavailable"}
                   </div>
                   <div className="text-xs text-muted-foreground">Answer Rate</div>
+                  {(!callMetrics.answerRateAvailable || callMetrics.answerRate == null) && (
+                    <p className="text-xs text-muted-foreground mt-1">
+                      {callMetrics.answerRateReason ?? "Actual handler ringing/offer/queue denominator is not available."}
+                    </p>
+                  )}
                 </div>
                 <div className="text-center">
                   <div className="text-2xl font-bold text-foreground">{callMetrics.avgDurationMin ?? "—"}m</div>

@@ -1,6 +1,6 @@
 import React from "react";
 import { useState, useMemo, useCallback, useEffect } from "react";
-import { useLocation } from "wouter";
+import { useSearch } from "wouter";
 import WhipLayout from "@/components/WhipLayout";
 import { trpc } from "@/lib/trpc";
 import { useAuth } from "@/_core/hooks/useAuth";
@@ -41,6 +41,33 @@ import {
 import ExtensionCallsTab from "@/components/ExtensionCallsTab";
 import { formatDistanceToNow, format } from "date-fns";
 import { toast } from "sonner";
+import type { ClaimsDeskRecord } from "@shared/claimsDeskMetrics";
+import { deskDate } from "@/components/ClaimsDeskRecordsTable";
+
+export function IntakeCallbackStatus({ record }: { record: {
+  reportingSlaState?: ClaimsDeskRecord["slaState"] | "unavailable";
+  reportingCallbackDueAt?: Date | null;
+  reportingCallbackAt?: Date | null;
+  callbackHandlerName?: string | null;
+} }) {
+  const state = record.reportingSlaState ?? "unavailable";
+  const label = {
+    on_time: "Telephone attempt · within SLA",
+    late: "Telephone attempt · late",
+    overdue: "Overdue · 4 business hours",
+    pending: "Callback due · pending",
+    closed_without_callback: "Closed without telephone attempt · excluded",
+    not_applicable: "SLA not applicable",
+    unavailable: "Callback SLA unavailable",
+  }[state];
+  return <div className="flex flex-col gap-0.5">
+    <Badge variant="outline" className={`text-xs w-fit ${state === "overdue" || state === "late" ? "border-red-300 text-red-700 dark:text-red-400 bg-red-500/15" : state === "on_time" ? "border-green-300 text-green-700 dark:text-green-400 bg-green-500/15" : "text-muted-foreground"}`}>
+      {label}
+    </Badge>
+    {record.reportingCallbackDueAt && <span className="text-xs text-muted-foreground">Due {deskDate(record.reportingCallbackDueAt)} ET</span>}
+    {record.callbackHandlerName && <span className="text-xs text-muted-foreground">Last logged by {record.callbackHandlerName}</span>}
+  </div>;
+}
 
 // Label badge config for after_hours, direct_voicemail, weekend
 const INTAKE_LABEL_CONFIG: Record<string, { label: string; icon: React.ElementType; className: string }> = {
@@ -91,7 +118,8 @@ const PAGE_SIZE = 20;
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
 
-export default function IntakeRecords() {
+/** Shared with the grouped view and workspace badge: do not broaden handler access. */
+export function useIntakeHandlerScope() {
   const { user: authUser } = useAuth();
   const { impersonating, isImpersonating } = useImpersonation();
 
@@ -117,7 +145,7 @@ export default function IntakeRecords() {
   const { data: handlersAll } = trpc.handlers.list.useQuery(undefined, { enabled: isAdmin || isImpersonating });
   const effectiveHandlerId = useMemo(() => {
     if (isImpersonating && impersonating) {
-      return handlersAll?.find((h) => h.name === impersonating.name)?.id;
+      return impersonating.id;
     }
     if (!isAdmin) {
       return authUser?.handlerProfileId ?? undefined;
@@ -125,19 +153,39 @@ export default function IntakeRecords() {
     return undefined;
   }, [isAdmin, isImpersonating, impersonating, handlersAll, authUser]);
 
+  return { authUser, isAdmin, isImpersonating, effectiveHandlerName, effectiveHandlerId };
+}
+
+export interface IntakeViewProps {
+  /** Render the existing view inside IntakeWorkspace without a second sidebar. */
+  embedded?: boolean;
+  /** Keep local inputs mounted but pause list queries in an inactive workspace tab. */
+  active?: boolean;
+  /** Wouter supplies params when the standalone page is used as a route component. */
+  params?: Record<string, string | undefined>;
+}
+
+export default function IntakeRecords({ embedded = false, active = true }: IntakeViewProps = {}) {
+  const { authUser, isAdmin, isImpersonating, effectiveHandlerName, effectiveHandlerId } = useIntakeHandlerScope();
+  const PageLayout = embedded ? React.Fragment : WhipLayout;
+  const Heading = embedded ? "h2" : "h1";
+
   // Tab state
   const [activeTab, setActiveTab] = useState<"voicemail" | "extension">("voicemail");
 
   // Read initial filter values from URL query params
-  const [location] = useLocation();
-  const urlParams = useMemo(() => new URLSearchParams(window.location.search), [location]);
-  const initStatus = (urlParams.get("status") as "all" | "open" | "closed") || "open";
-  const initPriority = (urlParams.get("priority") as "all" | "urgent" | "high" | "normal") || "all";
+  const urlSearch = useSearch();
+  const urlParams = useMemo(() => new URLSearchParams(urlSearch), [urlSearch]);
+  const statusParam = urlParams.get("status");
+  const priorityParam = urlParams.get("priority");
+  const initStatus = (["all", "open", "closed"].includes(statusParam ?? "") ? statusParam : "open") as "all" | "open" | "closed";
+  const initPriority = (["all", "urgent", "high", "normal"].includes(priorityParam ?? "") ? priorityParam : "all") as "all" | "urgent" | "high" | "normal";
   const initDateFrom = urlParams.get("dateFrom") || "";
   const initDateTo = urlParams.get("dateTo") || "";
+  const searchParam = urlParams.get("q") || "";
 
-  const [search, setSearch] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [search, setSearch] = useState(searchParam);
+  const [debouncedSearch, setDebouncedSearch] = useState(searchParam);
   const [statusFilter, setStatusFilter] = useState<"all" | "open" | "closed">(initStatus);
   const [typeFilter, setTypeFilter] = useState("all");
   const [handlerFilter, setHandlerFilter] = useState("all");
@@ -153,17 +201,15 @@ export default function IntakeRecords() {
   const { data: allHandlersList } = trpc.handlers.list.useQuery();
 
   useEffect(() => {
-    const p = new URLSearchParams(window.location.search);
-    const s = p.get("status") as "all" | "open" | "closed" | null;
-    const pr = p.get("priority") as "all" | "urgent" | "high" | "normal" | null;
-    const df = p.get("dateFrom");
-    const dt = p.get("dateTo");
-    if (s) setStatusFilter(s);
-    if (pr) setPriorityFilter(pr);
-    if (df !== null) setDateFrom(df);
-    if (dt !== null) setDateTo(dt);
+    setStatusFilter(initStatus);
+    setPriorityFilter(initPriority);
+    setDateFrom(initDateFrom);
+    setDateTo(initDateTo);
+    setSearch(searchParam);
+    setDebouncedSearch(searchParam);
     setPage(0);
-  }, [location]);
+    // A view-only URL change must not overwrite locally edited inputs or pagination.
+  }, [initStatus, initPriority, initDateFrom, initDateTo, searchParam]);
 
   const toggleSort = useCallback((col: "createdAt" | "handlerName" | "priority" | "status") => {
     setSortBy((prev) => {
@@ -181,12 +227,12 @@ export default function IntakeRecords() {
     enabled: isAdmin,
   });
 
-  useMemo(() => {
+  useEffect(() => {
     const t = setTimeout(() => setDebouncedSearch(search), 300);
     return () => clearTimeout(t);
   }, [search]);
 
-  const { data, isLoading, refetch } = trpc.intake.list.useQuery({
+  const { data, isLoading, error, refetch } = trpc.intake.list.useQuery({
     search: debouncedSearch || undefined,
     status: statusFilter === "all" ? undefined : statusFilter,
     callerType: typeFilter === "all" ? undefined : typeFilter,
@@ -198,11 +244,13 @@ export default function IntakeRecords() {
     offset: page * PAGE_SIZE,
     sortBy,
     sortDir,
-  }, { enabled: activeTab === "voicemail" });
+  }, { enabled: active && Boolean(authUser) && activeTab === "voicemail" });
 
+  const utils = trpc.useUtils();
   const updateMutation = trpc.intake.update.useMutation({
     onSuccess: () => {
       refetch();
+      utils.intake.list.invalidate();
       toast.success("Record updated");
     },
     onError: () => toast.error("Failed to update record"),
@@ -211,8 +259,8 @@ export default function IntakeRecords() {
   const totalPages = Math.ceil((data?.total ?? 0) / PAGE_SIZE);
 
   return (
-    <WhipLayout>
-      <div className="p-6 space-y-5">
+    <PageLayout>
+      <div className={embedded ? "space-y-5" : "p-6 space-y-5"}>
         {/* Handler-scoped view banner */}
         {effectiveHandlerName && (
           <div className="flex items-center gap-2 px-3 py-2 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800">
@@ -225,7 +273,7 @@ export default function IntakeRecords() {
         {/* Header */}
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-2xl font-bold text-foreground">Intake Records</h1>
+            <Heading className={`${embedded ? "text-lg" : "text-2xl"} font-semibold text-foreground`}>{embedded ? "Records" : "Intake Records"}</Heading>
             <p className="text-muted-foreground text-sm mt-0.5">
               {activeTab === "voicemail"
                 ? `${data?.total ?? 0} ${effectiveHandlerName ? "records assigned to you" : "total records"}`
@@ -304,6 +352,7 @@ export default function IntakeRecords() {
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
                 <Input
                   placeholder="Search name, org, claim number, phone..."
+                  aria-label="Search intake records"
                   value={search}
                   onChange={(e) => {
                     setSearch(e.target.value);
@@ -375,7 +424,12 @@ export default function IntakeRecords() {
             {/* Table */}
             <Card>
               <CardContent className="p-0">
-                {isLoading ? (
+                {error ? (
+                  <div role="alert" className="p-8 text-center space-y-3">
+                    <p className="text-sm text-destructive">Could not load intake records. Your filters are unchanged.</p>
+                    <Button variant="outline" size="sm" onClick={() => refetch()}>Retry</Button>
+                  </div>
+                ) : isLoading ? (
                   <div className="divide-y">
                     {Array.from({ length: 6 }).map((_, i) => (
                       <div key={i} className="flex items-center gap-3 px-4 py-3">
@@ -399,7 +453,7 @@ export default function IntakeRecords() {
                     <div className="hidden md:block overflow-x-auto">
                       <table className="w-full text-sm">
                         <thead className="sticky top-0 z-10">
-                          <tr className="border-b bg-background/95 backdrop-blur-sm">
+                          <tr className="border-b bg-background">
                             <th className="text-left px-4 py-3 font-medium text-muted-foreground text-xs">Caller</th>
                             <th className="text-left px-4 py-3 font-medium text-muted-foreground text-xs">Whip Claim #</th>
                             <th className="text-left px-4 py-3 font-medium text-muted-foreground text-xs">Type</th>
@@ -440,7 +494,7 @@ export default function IntakeRecords() {
                                         <span className="font-medium text-foreground">{record.callerName || "—"}</span>
                                         {expandedId === record.id ? <ChevronUp className="w-3 h-3 text-muted-foreground" /> : <ChevronDown className="w-3 h-3 text-muted-foreground opacity-40" />}
                                         {record.priority === "urgent" && (
-                                          <span className="text-[10px] font-bold text-red-600 dark:text-red-400 bg-red-500/10 dark:bg-red-500/15 border border-red-200 dark:border-red-500/30 px-1.5 py-0.5 rounded-full leading-none">URGENT</span>
+                                          <span className="text-[10px] font-semibold text-red-600 dark:text-red-400 bg-red-500/10 dark:bg-red-500/15 border border-red-200 dark:border-red-500/30 px-1.5 py-0.5 rounded-full leading-none">URGENT</span>
                                         )}
                                         {record.priority === "high" && (
                                           <span className="text-[10px] font-semibold text-orange-600 dark:text-orange-400 bg-orange-500/10 dark:bg-orange-500/15 border border-orange-200 dark:border-orange-500/30 px-1.5 py-0.5 rounded-full leading-none">HIGH</span>
@@ -522,29 +576,7 @@ export default function IntakeRecords() {
                                   </Select>
                                 </td>
                                 <td className="px-4 py-3">
-                                  {record.source === "voicemail" && (
-                                    record.callbackAt ? (
-                                      <div className="flex flex-col gap-0.5">
-                                        <Badge variant="outline" className="text-xs border-green-300 text-green-700 dark:text-green-400 bg-green-500/15 w-fit">
-                                          ✓ Called Back
-                                        </Badge>
-                                        <span className="text-xs text-muted-foreground">
-                                          {record.callbackHandlerName || ""}
-                                        </span>
-                                      </div>
-                                    ) : record.callbackDueBy ? (
-                                      <Badge
-                                        variant="outline"
-                                        className={`text-xs w-fit ${
-                                          new Date() > new Date(record.callbackDueBy)
-                                            ? "border-red-300 text-red-700 dark:text-red-400 bg-red-500/15"
-                                            : "border-blue-300 text-blue-700 dark:text-blue-400 bg-blue-500/15"
-                                        }`}
-                                      >
-                                        {new Date() > new Date(record.callbackDueBy) ? "⚠ Overdue" : "Due EOB"}
-                                      </Badge>
-                                    ) : null
-                                  )}
+                                  <IntakeCallbackStatus record={record} />
                                 </td>
                                 <td className="px-4 py-3 text-xs text-muted-foreground whitespace-nowrap">
                                   {format(new Date(record.createdAt), "MMM d, h:mm a")}
@@ -639,6 +671,7 @@ export default function IntakeRecords() {
                                   {record.callerOrg || cfg.label} ·{" "}
                                   {formatDistanceToNow(new Date(record.createdAt), { addSuffix: true })}
                                 </div>
+                                <IntakeCallbackStatus record={record} />
                               </div>
                               <Badge
                                 variant="outline"
@@ -672,6 +705,7 @@ export default function IntakeRecords() {
                     variant="outline"
                     size="sm"
                     onClick={() => setPage((p) => Math.max(0, p - 1))}
+                    aria-label="Previous records page"
                     disabled={page === 0}
                   >
                     <ChevronLeft className="w-4 h-4" />
@@ -680,6 +714,7 @@ export default function IntakeRecords() {
                     variant="outline"
                     size="sm"
                     onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
+                    aria-label="Next records page"
                     disabled={page >= totalPages - 1}
                   >
                     <ChevronRight className="w-4 h-4" />
@@ -690,6 +725,6 @@ export default function IntakeRecords() {
           </>
         )}
       </div>
-    </WhipLayout>
+    </PageLayout>
   );
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DAILY_MESSAGES, dailyMessage, featureAnnouncementWindow, getTeamDateKey, summarizeBirthdays } from './announcementsAutomation.js';
-import { PERFORMANCE_TEAMS, getCallPerformanceDashboard, normalizePerformanceAgent, percentage, teamForAgent } from './callPerformance.js';
+import { PERFORMANCE_TEAMS, deriveCallPerformanceDashboard, normalizePerformanceAgent, percentage, teamForAgent } from './callPerformance.js';
 
 describe('announcement automation helpers', () => {
   it('uses a deterministic daily message and an Eastern calendar key', () => {
@@ -53,19 +53,21 @@ describe('call performance team definitions', () => {
     expect(percentage(8, 10)).toBe(80);
   });
 
-  it('aggregates the live call history into the requested operational teams', async () => {
-    const dashboard = await getCallPerformanceDashboard('90d');
+  it('retains the requested operational roster even without captured calls', () => {
+    const dashboard = deriveCallPerformanceDashboard({ handlers: [], calls: [], intakes: [], callbacks: [] }, '90d');
     expect(dashboard.periodLabel).toBe('Last 90 days');
     expect(dashboard.teams.map((team) => team.name)).toEqual(['Processors', 'Subrogation', 'Intake', 'First Party', 'Liability']);
     expect(dashboard.agents.some((agent) => agent.agent === 'Daryl Ochate' && agent.team === 'Processors')).toBe(true);
-    expect(dashboard.monthlyTrend.length).toBeGreaterThan(0);
+    expect(dashboard.monthlyTrend).toEqual([]);
     expect(dashboard.unassigned.total).toBeGreaterThanOrEqual(0);
   });
 
-  it('supports a selected calendar month and compares it to the previous month', async () => {
-    const dashboard = await getCallPerformanceDashboard('month', '2026-08', new Date('2026-09-18T12:00:00.000Z'));
+  it('supports a selected Eastern calendar month and an equal-duration prior comparison', () => {
+    const dashboard = deriveCallPerformanceDashboard({ handlers: [], calls: [], intakes: [], callbacks: [] }, 'month', '2026-08', new Date('2026-09-18T12:00:00.000Z'));
     expect(dashboard.periodLabel).toBe('August 2026');
     expect(dashboard.previousPeriodLabel).toBe('July 2026');
     expect(dashboard.selectedMonth).toBe('2026-08');
+    expect(dashboard.comparison.available).toBe(true);
+    expect(dashboard.comparison.currentEnd.getTime() - dashboard.comparison.currentStart!.getTime()).toBe(dashboard.comparison.previousEnd!.getTime() - dashboard.comparison.previousStart!.getTime());
   });
 });

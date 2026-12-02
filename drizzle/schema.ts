@@ -1305,6 +1305,7 @@ export const dashboardAnnouncements = mysqlTable('dashboard_announcements', {
   title: varchar('title', { length: 180 }).notNull(),
   message: text('message').notNull(),
   kind: mysqlEnum('kind', ['feature', 'message']).default('message').notNull(),
+  category: mysqlEnum('category', ['whats_new', 'birthday', 'holiday', 'new_hire', 'mvp', 'daily']).default('whats_new').notNull(),
   actionLabel: varchar('action_label', { length: 80 }),
   actionHref: varchar('action_href', { length: 512 }),
   isActive: boolean('is_active').default(true).notNull(),

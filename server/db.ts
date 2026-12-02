@@ -311,7 +311,16 @@ export async function getIntakeRecords(opts: {
     db.select({ count: sql<number>`count(*)` }).from(intakeRecords).where(where),
   ]);
 
-  return { records, total: Number(countResult[0]?.count ?? 0) };
+  const { collectLegacyClaimsDeskEvidence } = await import("./claimsDeskMetrics");
+  const { intakeReportingIndex, intakeReportingFields } = await import("./intakeReporting");
+  // Full canonical evidence prevents page/filter boundaries from changing SLA or
+  // duplicate-intake decisions. Captured callbackDueBy remains untouched.
+  const evidence = records.length ? await collectLegacyClaimsDeskEvidence() : null;
+  const reporting = evidence ? intakeReportingIndex(evidence, new Date()) : new Map();
+  return {
+    records: records.map(record => ({ ...record, ...intakeReportingFields(reporting.get(record.id)) })),
+    total: Number(countResult[0]?.count ?? 0),
+  };
 }
 
 export async function getIntakeRecordById(id: number) {
@@ -329,38 +338,14 @@ export async function updateIntakeRecord(id: number, data: Partial<InsertIntakeR
 
 // ─── Intake Stats by Period (for dashboard month toggle) ──────────────────────
 export async function getIntakeStatsByPeriod(yearMonth: string) {
-  const db = await getDb();
-  if (!db) return null;
-  // Support "YYYY-YTD", "ALL", and "YYYY-MM"
-  const isYTD = /^\d{4}-YTD$/.test(yearMonth);
-  const isAll = yearMonth === 'ALL';
-  let periodCond: ReturnType<typeof sql> | undefined;
-  if (isAll) {
-    periodCond = undefined; // no filter
-  } else if (isYTD) {
-    const ytdYear = yearMonth.slice(0, 4);
-    periodCond = sql`YEAR(${intakeRecords.createdAt}) = ${ytdYear}`;
-  } else {
-    const [year, month] = yearMonth.split("-").map(Number);
-    const startDate = new Date(year, month - 1, 1);
-    const endDate = new Date(year, month, 1);
-    periodCond = and(gte(intakeRecords.createdAt, startDate), lte(intakeRecords.createdAt, endDate));
-  }
-  const [totalRow, openRow, closedRow, carrierRow] = await Promise.all([
-    db.select({ count: sql<number>`COUNT(*)` }).from(intakeRecords).where(periodCond),
-    db.select({ count: sql<number>`COUNT(*)` }).from(intakeRecords)
-      .where(periodCond ? and(eq(intakeRecords.status, "open"), periodCond) : eq(intakeRecords.status, "open")),
-    db.select({ count: sql<number>`COUNT(*)` }).from(intakeRecords)
-      .where(periodCond ? and(eq(intakeRecords.status, "closed"), periodCond) : eq(intakeRecords.status, "closed")),
-    db.select({ count: sql<number>`COUNT(*)` }).from(intakeRecords)
-      .where(periodCond ? and(eq(intakeRecords.callerType, "carrier"), periodCond) : eq(intakeRecords.callerType, "carrier")),
-  ]);
-  return {
-    total: Number(totalRow[0]?.count ?? 0),
-    open: Number(openRow[0]?.count ?? 0),
-    closed: Number(closedRow[0]?.count ?? 0),
-    carrier: Number(carrierRow[0]?.count ?? 0),
-  };
+  const { collectLegacyClaimsDeskEvidence, normalizeClaimsDeskEvidence, legacyPeriodWindow } = await import("./claimsDeskMetrics");
+  const now = new Date();
+  const window = legacyPeriodWindow(yearMonth, now);
+  if (!window) return null;
+  const evidence = await collectLegacyClaimsDeskEvidence();
+  if (!evidence) return null;
+  const rows = normalizeClaimsDeskEvidence(evidence, now).records.filter(r => r.hasIntake && (!window.start || r.receivedAt >= window.start) && r.receivedAt < window.end);
+  return { total: rows.length, open: rows.filter(r => r.status === "open").length, closed: rows.filter(r => r.status === "closed").length, carrier: rows.filter(r => r.category === "carrier").length };
 }
 
 export async function getIntakeAnalytics() {
@@ -590,7 +575,7 @@ export async function getCallHistoryAnalytics() {
     db
       .select({
         day: sql<string>`DATE(startedAt)`,
-        answerRate: sql<number>`ROUND(SUM(CASE WHEN status='answered' THEN 1 ELSE 0 END) * 100.0 / count(*), 1)`,
+        answerRate: sql<number>`ROUND(SUM(CASE WHEN direction='inbound' AND status='answered' THEN 1 ELSE 0 END) * 100.0 / NULLIF(SUM(CASE WHEN direction='inbound' THEN 1 ELSE 0 END), 0), 1)`,
       })
       .from(callHistory)
       .where(sql`startedAt >= DATE_SUB(NOW(), INTERVAL 30 DAY)`)
@@ -990,18 +975,21 @@ export async function getHandlerCallMetrics(handlerName: string) {
   if (!db) return null;
 
    const client = (db as any).$client.promise();
+  const { canonicalClaimsDeskName } = await import("./claimsDeskMetrics");
+  const confirmedAliases = canonicalClaimsDeskName(handlerName) === "Giovanni Cabrera" ? ["Geovanni Cabrera", "Giovanni Cabrera"] : [handlerName];
+  const aliasPlaceholders = confirmedAliases.map(() => "?").join(",");
   const [statsRows] = await client.query(
     `SELECT
        COUNT(*) as total,
-       SUM(CASE WHEN status='answered' THEN 1 ELSE 0 END) as answered,
+       SUM(CASE WHEN direction='inbound' AND status='answered' THEN 1 ELSE 0 END) as answered,
        SUM(CASE WHEN status='missed'   THEN 1 ELSE 0 END) as missed,
        SUM(CASE WHEN direction='inbound'  THEN 1 ELSE 0 END) as inbound,
        SUM(CASE WHEN direction='outbound' THEN 1 ELSE 0 END) as outbound,
        ROUND(AVG(durationSeconds)/60,1) as avgDurationMin,
        ROUND(SUM(durationSeconds)/3600,1) as totalHours
      FROM call_history
-     WHERE agentName = ?`,
-    [handlerName]
+     WHERE agentName IN (${aliasPlaceholders})`,
+    confirmedAliases
   );
   const stats = statsRows[0] ?? {};
 
@@ -1009,26 +997,26 @@ export async function getHandlerCallMetrics(handlerName: string) {
     `SELECT
        DATE(startedAt) as day,
        COUNT(*) as total,
-       SUM(CASE WHEN status='answered' THEN 1 ELSE 0 END) as answered
+       SUM(CASE WHEN direction='inbound' AND status='answered' THEN 1 ELSE 0 END) as answered
      FROM call_history
-     WHERE agentName = ? AND startedAt >= DATE_SUB(NOW(), INTERVAL 30 DAY)
+     WHERE agentName IN (${aliasPlaceholders}) AND startedAt >= DATE_SUB(NOW(), INTERVAL 30 DAY)
      GROUP BY DATE(startedAt)
      ORDER BY day ASC`,
-    [handlerName]
+    confirmedAliases
   );
 
   const [openRecords] = await client.query(
     `SELECT id, callerName, callerOrg, whipClaimNumber, priority, createdAt, callbackDueBy, callbackAt, status
      FROM intake_records
-     WHERE handlerName LIKE ? AND status IN ('open','pending')
+     WHERE handlerName IN (${aliasPlaceholders}) AND status IN ('open','escalated')
      ORDER BY FIELD(priority,'high','medium','low'), createdAt ASC
      LIMIT 20`,
-    [`%${handlerName}%`]
+    confirmedAliases
   );
 
   const [qaRows] = await client.query(
-    `SELECT * FROM qa_scorecards WHERE handlerName LIKE ? ORDER BY weekOf DESC LIMIT 1`,
-    [`%${handlerName}%`]
+    `SELECT * FROM qa_scorecards WHERE handlerName IN (${aliasPlaceholders}) ORDER BY weekOf DESC LIMIT 1`,
+    confirmedAliases
   );
 
   const total = Number(stats.total ?? 0);
@@ -1043,7 +1031,10 @@ export async function getHandlerCallMetrics(handlerName: string) {
       outbound: Number(stats.outbound ?? 0),
       avgDurationMin: Number(stats.avgDurationMin ?? 0),
       totalHours: Number(stats.totalHours ?? 0),
-      answerRate: total > 0 ? Math.round((answered / total) * 100) : 0,
+      answerRate: null as number | null,
+      answerRateAvailable: false,
+      answerRateValue: null,
+      answerRateReason: "Actual handler ringing-attempt/queue denominator is not stored; answering-agent history cannot supply it.",
     },
     byDay: byDayRows as { day: string; total: number; answered: number }[],
     openRecords: openRecords as {
@@ -1159,49 +1150,15 @@ export function addBusinessHours(start: Date, hours: number): Date {
 
 /**
  * Returns callback SLA metrics for a handler (or all handlers if handlerName is omitted).
- * Only counts voicemail-sourced intake records that have not been closed before the due date.
+ * Uses the same actual receipt/phone-callback collection and predicates as Claims Desk.
+ * Closed-without-callback is explicitly excluded, never scored as a success.
  */
 export async function getCallbackSLAMetrics(handlerName?: string) {
-  const db = await getDb();
-  if (!db) return { total: 0, onTime: 0, overdue: 0, pending: 0, complianceRate: 0 };
-
-  const handlerCondition = handlerName
-    ? sql`handlerName LIKE ${`%${handlerName}%`}`
-    : sql`1=1`;
-
-  const rows = await db.execute<{
-    total: number;
-    onTime: number;
-    overdue: number;
-    pending: number;
-  }>(sql`
-    SELECT
-      COUNT(*) AS total,
-      SUM(CASE
-        WHEN callbackAt IS NOT NULL AND callbackDueBy IS NOT NULL AND callbackAt <= callbackDueBy THEN 1
-        ELSE 0
-      END) AS onTime,
-      SUM(CASE
-        WHEN callbackAt IS NULL AND callbackDueBy IS NOT NULL AND callbackDueBy < NOW() THEN 1
-        ELSE 0
-      END) AS overdue,
-      SUM(CASE
-        WHEN callbackAt IS NULL AND (callbackDueBy IS NULL OR callbackDueBy >= NOW()) THEN 1
-        ELSE 0
-      END) AS pending
-    FROM intake_records
-    WHERE source = 'voicemail'
-      AND status != 'closed'
-      AND ${handlerCondition}
-  `);
-
-  const r = ((rows as any[][])[0] ?? [])[0] ?? { total: 0, onTime: 0, overdue: 0, pending: 0 };
-  const total = Number(r.total ?? 0);
-  const onTime = Number(r.onTime ?? 0);
-  const overdue = Number(r.overdue ?? 0);
-  const pending = Number(r.pending ?? 0);
-  const complianceRate = total > 0 ? Math.round((onTime / (onTime + overdue)) * 100) : 100;
-  return { total, onTime, overdue, pending, complianceRate };
+  const { collectLegacyClaimsDeskEvidence, deriveLegacyCallbackSla } = await import("./claimsDeskMetrics");
+  const evidence = await collectLegacyClaimsDeskEvidence(handlerName);
+  if (!evidence) return { total: 0, onTime: 0, overdue: 0, pending: 0, complianceRate: 0, late: 0, denominator: 0, available: false, excludedClosedWithoutCallback: 0 };
+  const { overdueRows, ...stats } = deriveLegacyCallbackSla(evidence, new Date());
+  return stats;
 }
 
 /**
@@ -1307,7 +1264,7 @@ export async function getCallbackLogAll(opts?: {
 
   const where = conditions.reduce((acc, c) => sql`${acc} AND ${c}`);
 
-  const rows = await db.execute<{
+  type HistoryRow = {
     id: number;
     intakeId: number;
     handlerName: string | null;
@@ -1321,8 +1278,8 @@ export async function getCallbackLogAll(opts?: {
     callerType: string | null;
     status: string;
     intakeCreatedAt: Date | null;
-    minutesToCallback: number | null;
-  }>(sql`
+  };
+  const rows = await db.execute<HistoryRow>(sql`
     SELECT
       cl.id,
       cl.intakeId,
@@ -1336,11 +1293,7 @@ export async function getCallbackLogAll(opts?: {
       ir.callerOrg,
       ir.callerType,
       ir.status,
-      ir.createdAt AS intakeCreatedAt,
-      CASE WHEN cl.calledAt IS NOT NULL AND ir.createdAt IS NOT NULL
-        THEN ROUND(TIMESTAMPDIFF(SECOND, ir.createdAt, cl.calledAt) / 60)
-        ELSE NULL
-      END AS minutesToCallback
+      ir.createdAt AS intakeCreatedAt
     FROM callback_logs cl
     JOIN intake_records ir ON ir.id = cl.intakeId
     WHERE ${where}
@@ -1356,89 +1309,36 @@ export async function getCallbackLogAll(opts?: {
   `);
 
   const total = Number(((countRows as any[][])[0] ?? [])[0]?.total ?? 0);
-  return { rows: (rows as any[][])[0] ?? [], total };
+  const { collectLegacyClaimsDeskEvidence } = await import("./claimsDeskMetrics");
+  const { callbackHistoryReporting } = await import("./intakeReporting");
+  const historyRows = ((rows as unknown as HistoryRow[][])[0] ?? []);
+  // Handler/disposition/page filters must not hide an earlier telephone attempt.
+  // Retain all history entries; enrichment neither updates nor removes anything.
+  const evidence = historyRows.length ? await collectLegacyClaimsDeskEvidence() : null;
+  return {
+    rows: callbackHistoryReporting(historyRows, evidence ?? { handlers: [], calls: [], intakes: [], callbacks: [] }, new Date()),
+    total,
+  };
 }
 
 export async function getCallbackSpeedMetrics(handlerName?: string) {
-  const db = await getDb();
-  if (!db) return { avgMinutes: null, slaPercent: null, byHandler: [] };
-
-  const handlerCond = handlerName ? sql`AND cl.handlerName = ${handlerName}` : sql``;
-
-  // Overall avg and SLA %
-  const overall = await db.execute<{
-    avgMinutes: number | null;
-    totalCbs: number;
-    withinSla: number;
-  }>(sql`
-    SELECT
-      ROUND(AVG(TIMESTAMPDIFF(SECOND, ir.createdAt, cl.calledAt) / 60)) AS avgMinutes,
-      COUNT(*) AS totalCbs,
-      SUM(CASE WHEN TIMESTAMPDIFF(MINUTE, ir.createdAt, cl.calledAt) <= 240 THEN 1 ELSE 0 END) AS withinSla
-    FROM callback_logs cl
-    JOIN intake_records ir ON ir.id = cl.intakeId
-    WHERE cl.calledAt IS NOT NULL AND ir.createdAt IS NOT NULL
-    ${handlerCond}
-  `);
-
-  // Per-handler breakdown (only if no specific handler filter)
-  const byHandlerRows = handlerName ? [] : await db.execute<{
-    handlerName: string;
-    avgMinutes: number | null;
-    totalCbs: number;
-    withinSla: number;
-  }>(sql`
-    SELECT
-      cl.handlerName,
-      ROUND(AVG(TIMESTAMPDIFF(SECOND, ir.createdAt, cl.calledAt) / 60)) AS avgMinutes,
-      COUNT(*) AS totalCbs,
-      SUM(CASE WHEN TIMESTAMPDIFF(MINUTE, ir.createdAt, cl.calledAt) <= 240 THEN 1 ELSE 0 END) AS withinSla
-    FROM callback_logs cl
-    JOIN intake_records ir ON ir.id = cl.intakeId
-    WHERE cl.calledAt IS NOT NULL AND ir.createdAt IS NOT NULL
-      AND cl.handlerName IS NOT NULL
-    GROUP BY cl.handlerName
-    ORDER BY avgMinutes ASC
-  `);
-
-  const o = ((overall as any[][])[0] ?? [])[0] ?? {};
-  const avgMinutes = o.avgMinutes != null ? Number(o.avgMinutes) : null;
-  const totalCbs = Number(o.totalCbs ?? 0);
-  const withinSla = Number(o.withinSla ?? 0);
-  const slaPercent = totalCbs > 0 ? Math.round((withinSla / totalCbs) * 100) : null;
-  const byHandler = ((byHandlerRows as any[][])[0] ?? []).map((r: any) => ({
-    handlerName: r.handlerName as string,
-    avgMinutes: r.avgMinutes != null ? Number(r.avgMinutes) : null,
-    totalCbs: Number(r.totalCbs),
-    slaPercent: Number(r.totalCbs) > 0
-      ? Math.round((Number(r.withinSla) / Number(r.totalCbs)) * 100)
-      : null,
-  }));
-
-  return { avgMinutes, slaPercent, totalCbs, byHandler };
+  const { collectLegacyClaimsDeskEvidence, normalizeClaimsDeskEvidence, metricPercent, canonicalClaimsDeskName } = await import("./claimsDeskMetrics");
+  const evidence = await collectLegacyClaimsDeskEvidence(handlerName);
+  if (!evidence) return { avgMinutes: null, slaPercent: null, totalCbs: 0, byHandler: [] as { handlerName: string; avgMinutes: number | null; totalCbs: number; slaPercent: number | null }[] };
+  const rows = normalizeClaimsDeskEvidence(evidence, new Date()).records.filter(r => r.callbackRequired && r.callbackAt && (r.slaState === "on_time" || r.slaState === "late"));
+  const summarize = (subset: typeof rows) => ({ avgMinutes: subset.length ? Math.round(subset.reduce((sum, r) => sum + (r.waitingBusinessMinutes ?? 0), 0) / subset.length) : null, slaPercent: metricPercent(subset.filter(r => r.slaState === "on_time").length, subset.length), totalCbs: subset.length });
+  const names = Array.from(new Set(rows.map(r => canonicalClaimsDeskName(r.handlerName)).filter(Boolean)));
+  return { ...summarize(rows), byHandler: handlerName ? [] : names.map(name => ({ handlerName: name, ...summarize(rows.filter(r => canonicalClaimsDeskName(r.handlerName) === name)) })).sort((a, b) => (a.avgMinutes ?? 0) - (b.avgMinutes ?? 0)) };
 }
 
 // ─── Dashboard: Overdue Callback Details ──────────────────────────────────────
 export async function getOverdueCallbackDetails() {
-  const db = await getDb();
-  if (!db) return [];
-  const rows = await db.execute<{
-    id: number; callerName: string | null; callerOrg: string | null;
-    callerPhone: string | null; handlerName: string | null;
-    callbackDueBy: string | null; priority: string | null; createdAt: string;
-  }>(sql`
-    SELECT id, callerName, callerOrg, callerPhone, handlerName, callbackDueBy, priority, createdAt
-    FROM intake_records
-    WHERE source = 'voicemail' AND status != 'closed'
-      AND callbackAt IS NULL AND callbackDueBy IS NOT NULL AND callbackDueBy < NOW()
-    ORDER BY callbackDueBy ASC LIMIT 20
-  `);
-  return ((rows as any[][])[0] ?? []).map((r: any) => ({
-    id: Number(r.id), callerName: r.callerName as string | null,
-    callerOrg: r.callerOrg as string | null, callerPhone: r.callerPhone as string | null,
-    handlerName: r.handlerName as string | null, callbackDueBy: r.callbackDueBy as string | null,
-    priority: r.priority as string | null, createdAt: r.createdAt as string,
-  }));
+  const { collectLegacyClaimsDeskEvidence, deriveLegacyCallbackSla } = await import("./claimsDeskMetrics");
+  const evidence = await collectLegacyClaimsDeskEvidence();
+  if (!evidence) return [];
+  const priorityById = new Map(evidence.intakes.map(i => [i.id, i.priority]));
+  // No LIMIT 20: callers historically used .length as the overdue count.
+  return deriveLegacyCallbackSla(evidence, new Date()).overdueRows.map(r => ({ id: r.intakeId!, callerName: r.callerName, callerOrg: r.callerOrg, callerPhone: r.callerPhone, handlerName: r.handlerName, callbackDueBy: r.callbackDueAt?.toISOString() ?? null, priority: priorityById.get(r.intakeId!) ?? null, createdAt: r.receivedAt.toISOString() }));
 }
 
 // ─── Dashboard: 7-Day Intake Trend by Caller Type ─────────────────────────────
@@ -1463,348 +1363,84 @@ export async function get7DayIntakeTrend() {
 
 // ─── Dashboard: Call Analytics by Month ───────────────────────────────────────
 export async function getCallAnalyticsByMonth(yearMonth: string) {
-  const db = await getDb();
-  if (!db) return null;
-  // Support special modes: "YYYY-YTD" (year-to-date) and "ALL" (all time)
-  const isYTD = /^\d{4}-YTD$/.test(yearMonth);
-  const isAll = yearMonth === 'ALL';
-  if (!isYTD && !isAll && !/^\d{4}-\d{2}$/.test(yearMonth)) return null;
-  // Build WHERE clause fragment for the period
-  const ytdYear = isYTD ? yearMonth.slice(0, 4) : null;
-  const periodFilter = isAll
-    ? sql`1=1`
-    : isYTD
-      ? sql`YEAR(startedAt) = ${ytdYear}`
-      : sql`DATE_FORMAT(startedAt, '%Y-%m') = ${yearMonth}`;
-  const periodFilterEastern = isAll
-    ? sql`1=1`
-    : isYTD
-      ? sql`YEAR(CONVERT_TZ(startedAt, '+00:00', '-04:00')) = ${ytdYear}`
-      : sql`DATE_FORMAT(CONVERT_TZ(startedAt, '+00:00', '-04:00'), '%Y-%m') = ${yearMonth}`;
-  // Compute previous month string — only used in month mode
-  const [yr, mo] = (!isYTD && !isAll) ? yearMonth.split('-').map(Number) : [0, 0];
-  const prevMo = mo === 1 ? 12 : mo - 1;
-  const prevYr = mo === 1 ? yr - 1 : yr;
-  const prevYearMonth = (!isYTD && !isAll) ? `${prevYr}-${String(prevMo).padStart(2, '0')}` : '';
-
-  const [totals, byDirection, byDay, availableMonths, afterHoursRow, prevTotals, byCallerType, intakeVoicemail, prevInboundRow, prevBizHoursRow] = await Promise.all([
-    db.execute<{ status: string; count: number }>(sql`
-      SELECT status, CAST(COUNT(*) AS SIGNED) AS count FROM call_history
-      WHERE ${periodFilter} GROUP BY status
-    `),
-    db.execute<{ direction: string; count: number }>(sql`
-      SELECT direction, CAST(COUNT(*) AS SIGNED) AS count FROM call_history
-      WHERE ${periodFilter} GROUP BY direction
-    `),
-    db.execute<{ day: string; total: number; answered: number; missed: number; voicemail: number }>(sql`
-      SELECT DATE_FORMAT(startedAt, '%Y-%m-%d') AS day,
-        CAST(COUNT(*) AS SIGNED) AS total,
-        CAST(SUM(CASE WHEN status='answered' THEN 1 ELSE 0 END) AS SIGNED) AS answered,
-        CAST(SUM(CASE WHEN status='missed' THEN 1 ELSE 0 END) AS SIGNED) AS missed,
-        CAST(SUM(CASE WHEN status='voicemail' THEN 1 ELSE 0 END) AS SIGNED) AS voicemail
-      FROM call_history WHERE ${periodFilter}
-      GROUP BY DATE_FORMAT(startedAt, '%Y-%m-%d') ORDER BY day ASC
-    `),
-    db.execute<{ month: string }>(sql`
-      SELECT DISTINCT DATE_FORMAT(startedAt, '%Y-%m') AS month FROM call_history
-      WHERE startedAt IS NOT NULL ORDER BY month DESC LIMIT 12
-    `),
-    // After-hours/weekend/biz-hours breakdown — INBOUND ONLY
-    // Outbound calls (handlers calling clients back) must NOT be counted here;
-    // after-hours only makes sense for inbound calls we received.
-    // Business hours = Mon-Fri 9am-6pm Eastern (EDT = UTC-4 in summer, EST = UTC-5 in winter)
-    // We use a fixed -04:00 offset (EDT) since most of the data is in summer months.
-    // TODO: switch to CONVERT_TZ(startedAt, 'UTC', 'America/New_York') when the DB timezone table is loaded.
-    db.execute<{ total: number; afterHours: number; weekend: number; businessHoursAnswered: number; businessHoursTotal: number }>(sql`
-      SELECT
-        CAST(COUNT(*) AS SIGNED) AS total,
-        CAST(SUM(CASE WHEN
-          DAYOFWEEK(CONVERT_TZ(startedAt, '+00:00', '-04:00')) IN (1,7)
-          OR HOUR(CONVERT_TZ(startedAt, '+00:00', '-04:00')) < 9
-          OR HOUR(CONVERT_TZ(startedAt, '+00:00', '-04:00')) >= 18
-        THEN 1 ELSE 0 END) AS SIGNED) AS afterHours,
-        CAST(SUM(CASE WHEN DAYOFWEEK(CONVERT_TZ(startedAt, '+00:00', '-04:00')) IN (1,7) THEN 1 ELSE 0 END) AS SIGNED) AS weekend,
-        CAST(SUM(CASE WHEN status='answered'
-          AND HOUR(CONVERT_TZ(startedAt, '+00:00', '-04:00')) >= 9
-          AND HOUR(CONVERT_TZ(startedAt, '+00:00', '-04:00')) < 18
-          AND DAYOFWEEK(CONVERT_TZ(startedAt, '+00:00', '-04:00')) NOT IN (1,7)
-        THEN 1 ELSE 0 END) AS SIGNED) AS businessHoursAnswered,
-        CAST(SUM(CASE WHEN
-          HOUR(CONVERT_TZ(startedAt, '+00:00', '-04:00')) >= 9
-          AND HOUR(CONVERT_TZ(startedAt, '+00:00', '-04:00')) < 18
-          AND DAYOFWEEK(CONVERT_TZ(startedAt, '+00:00', '-04:00')) NOT IN (1,7)
-        THEN 1 ELSE 0 END) AS SIGNED) AS businessHoursTotal
-      FROM call_history
-      WHERE ${periodFilterEastern}
-        AND direction = 'inbound'
-    `),
-    // Previous month totals for MoM comparison
-    db.execute<{ status: string; count: number }>(sql`
-      SELECT status, CAST(COUNT(*) AS SIGNED) AS count FROM call_history
-      WHERE DATE_FORMAT(startedAt, '%Y-%m') = ${prevYearMonth} GROUP BY status
-    `),
-    // Caller type breakdown for this month
-    db.execute<{ callerType: string | null; count: number }>(sql`
-      SELECT COALESCE(callerType, 'unknown') AS callerType, CAST(COUNT(*) AS SIGNED) AS count FROM call_history
-      WHERE ${periodFilter} GROUP BY callerType ORDER BY count DESC
-    `),
-    // Voicemail count from intake_records + inbound-answered count for missed supplement
-    db.execute<{ voicemailIntakes: number; inboundAnswered: number }>(sql`
-      SELECT
-        (SELECT CAST(COUNT(*) AS SIGNED) FROM intake_records WHERE ${periodFilter}) AS voicemailIntakes,
-        CAST(SUM(CASE WHEN direction='inbound' AND status='answered' THEN 1 ELSE 0 END) AS SIGNED) AS inboundAnswered
-      FROM call_history
-      WHERE ${periodFilter}
-    `),
-    // Previous month inbound answered count for MoM answer rate comparison
-    db.execute<{ prevInbound: number; prevInboundAnswered: number }>(sql`
-      SELECT
-        CAST(SUM(CASE WHEN direction='inbound' THEN 1 ELSE 0 END) AS SIGNED) AS prevInbound,
-        CAST(SUM(CASE WHEN direction='inbound' AND status='answered' THEN 1 ELSE 0 END) AS SIGNED) AS prevInboundAnswered
-      FROM call_history
-      WHERE DATE_FORMAT(startedAt, '%Y-%m') = ${prevYearMonth}
-    `),
-    // Previous month biz-hours breakdown for MoM biz-hours answer rate comparison
-    db.execute<{ prevBizAnswered: number; prevBizTotal: number }>(sql`
-      SELECT
-        CAST(SUM(CASE WHEN status='answered'
-          AND HOUR(CONVERT_TZ(startedAt, '+00:00', '-04:00')) >= 9
-          AND HOUR(CONVERT_TZ(startedAt, '+00:00', '-04:00')) < 18
-          AND DAYOFWEEK(CONVERT_TZ(startedAt, '+00:00', '-04:00')) NOT IN (1,7)
-        THEN 1 ELSE 0 END) AS SIGNED) AS prevBizAnswered,
-        CAST(SUM(CASE WHEN
-          HOUR(CONVERT_TZ(startedAt, '+00:00', '-04:00')) >= 9
-          AND HOUR(CONVERT_TZ(startedAt, '+00:00', '-04:00')) < 18
-          AND DAYOFWEEK(CONVERT_TZ(startedAt, '+00:00', '-04:00')) NOT IN (1,7)
-        THEN 1 ELSE 0 END) AS SIGNED) AS prevBizTotal
-      FROM call_history
-      WHERE DATE_FORMAT(CONVERT_TZ(startedAt, '+00:00', '-04:00'), '%Y-%m') = ${prevYearMonth}
-        AND direction = 'inbound'
-    `),
-  ]);
-
-  // Drizzle execute() returns [[rows], [fieldPackets]] — use [0] to get just the rows
-  const totalsRows     = (totals as any[][])[0] ?? [];
-  const byDirectionRows = (byDirection as any[][])[0] ?? [];
-  const byDayRows      = (byDay as any[][])[0] ?? [];
-  const availMonthRows = (availableMonths as any[][])[0] ?? [];
-  const ahRow          = ((afterHoursRow as any[][])[0] ?? [])[0] ?? {};
-  const prevTotalsRows = (prevTotals as any[][])[0] ?? [];
-  const byCallerTypeRows = (byCallerType as any[][])[0] ?? [];
-  const intakeVoicemailRow = ((intakeVoicemail as any[][])[0] ?? [])[0] ?? {};
-  const intakeVoicemailCount = Number(intakeVoicemailRow.voicemailIntakes ?? 0);
-  const inboundAnsweredCount = Number(intakeVoicemailRow.inboundAnswered ?? 0);
-
-  const prevTotalsArr = prevTotalsRows.map((r: any) => ({ status: r.status as string, count: Number(r.count) }));
-  const prevTotal = prevTotalsArr.reduce((s: number, r: any) => s + r.count, 0);
-  const prevAnswered = prevTotalsArr.find((r: any) => r.status === 'answered')?.count ?? 0;
-  const prevInboundRowData = ((prevInboundRow as any[][])[0] ?? [])[0] ?? {};
-  const prevBizRowData = ((prevBizHoursRow as any[][])[0] ?? [])[0] ?? {};
-  const prevInboundTotal = Number(prevInboundRowData.prevInbound ?? 0);
-  const prevInboundAnswered = Number(prevInboundRowData.prevInboundAnswered ?? 0);
-  const prevBizAnswered = Number(prevBizRowData.prevBizAnswered ?? 0);
-  const prevBizTotal = Number(prevBizRowData.prevBizTotal ?? 0);
-
-  return {
-    yearMonth,
-    prevYearMonth,
-    // Merge call_history totals with intake_records voicemail count.
-    // For months where Aircall sync didn't capture missed/voicemail (e.g. May 2026 live data),
-    // supplement missed = inbound calls that are NOT answered (inbound - answered_inbound),
-    // and voicemail = intake_records count (which includes extension voicemails).
-    totals: (() => {
-      const rows = totalsRows.map((r: any) => ({ status: r.status as string, count: Number(r.count) }));
-      const hasVoicemail = rows.some(r => r.status === 'voicemail');
-      const hasMissed = rows.some(r => r.status === 'missed');
-      const inboundCount = byDirectionRows.find((r: any) => r.direction === 'inbound')?.count ?? 0;
-      const answeredCount = rows.find(r => r.status === 'answered')?.count ?? 0;
-      // If no voicemail in call_history, use intake_records count
-      if (!hasVoicemail && intakeVoicemailCount > 0) {
-        rows.push({ status: 'voicemail', count: intakeVoicemailCount });
-      }
-      // If no missed in call_history, estimate from inbound - inbound_answered (all unanswered inbound calls)
-      // Use inboundAnsweredCount (direction='inbound' AND status='answered') not total answeredCount
-      // which includes outbound calls and would give a wrong negative result.
-      if (!hasMissed) {
-        const estimatedMissed = Math.max(0, Number(inboundCount) - inboundAnsweredCount);
-        if (estimatedMissed > 0) rows.push({ status: 'missed', count: estimatedMissed });
-      }
-      return rows;
-    })(),
-    byDirection: byDirectionRows.map((r: any) => ({ direction: r.direction as string, count: Number(r.count) })),
-    byDay: byDayRows.map((r: any) => ({
-      day: String(r.day ?? '').slice(0, 10),
-      total: Number(r.total), answered: Number(r.answered),
-      missed: Number(r.missed), voicemail: Number(r.voicemail),
-    })),
-    availableMonths: availMonthRows.map((r: any) => r.month as string),
-    afterHours: Number(ahRow.afterHours ?? 0),
-    weekend: Number(ahRow.weekend ?? 0),
-    businessHoursAnswered: Number(ahRow.businessHoursAnswered ?? 0),
-    businessHoursTotal: Number(ahRow.businessHoursTotal ?? 0),
-    prevMonth: {
-      yearMonth: prevYearMonth,
-      total: prevTotal,
-      answered: prevAnswered,
-      answerRate: prevTotal > 0 ? Math.round((prevAnswered / prevTotal) * 100) : 0,
-      inboundTotal: prevInboundTotal,
-      inboundAnswered: prevInboundAnswered,
-      inboundAnswerRate: prevInboundTotal > 0 ? Math.round((prevInboundAnswered / prevInboundTotal) * 100) : 0,
-      bizHoursAnswered: prevBizAnswered,
-      bizHoursTotal: prevBizTotal,
-      bizHoursAnswerRate: prevBizTotal > 0 ? Math.round((prevBizAnswered / prevBizTotal) * 100) : 0,
-    },
-    byCallerType: byCallerTypeRows.map((r: any) => ({ callerType: String(r.callerType ?? 'unknown'), count: Number(r.count) })),
-    inboundAnswered: inboundAnsweredCount,
-  };
+  const { collectLegacyClaimsDeskEvidence, deriveLegacyCallAnalytics } = await import("./claimsDeskMetrics");
+  const evidence = await collectLegacyClaimsDeskEvidence();
+  return evidence ? deriveLegacyCallAnalytics(evidence, yearMonth, new Date()) : null;
 }
 
 // ─── Handler Weekly Stats (for QA page) ──────────────────────────────────────
-export async function getHandlerWeeklyStats(weekStart: string): Promise<{
-  handlerName: string;
-  totalCalls: number;
-  answeredCalls: number;
-  answerRate: number;
-  callsByCallerType: Record<string, number>;
-  overdueCallbacks: number;
-  callbackRate: number; // % of voicemails that got a callback
-  avgCallDurationMin: number;
-}[]> {
-  const db = await getDb();
-  if (!db) return [];
-  const client = (db as any).$client.promise();
+export type HandlerWeeklyStats = {
+  handlerName: string; totalCalls: number; answeredCalls: number; answerRate: number | null;
+  answerRateAvailable: boolean; answerRateReason: string;
+  callsByCallerType: Record<string, number>; overdueCallbacks: number;
+  callbackRate: number; avgCallDurationMin: number;
+};
 
-  // week window: weekStart (Monday) to weekStart + 7 days
-  // Primary source: intake_records.handlerName (always populated)
-  // Secondary: call_history.agentName (only populated for recent calls)
-  const [intakeHandlerRows] = await client.query(
-    `SELECT
-       handlerName,
-       COUNT(*) as total_intakes,
-       SUM(CASE WHEN callbackAt IS NOT NULL THEN 1 ELSE 0 END) as called_back
-     FROM intake_records
-     WHERE handlerName IS NOT NULL
-       AND createdAt >= ?
-       AND createdAt < DATE_ADD(?, INTERVAL 7 DAY)
-     GROUP BY handlerName
-     ORDER BY total_intakes DESC`,
-    [weekStart, weekStart]
-  );
+export async function getHandlerWeeklyStats(weekStart: string): Promise<HandlerWeeklyStats[]> {
+  const { collectLegacyClaimsDeskEvidence, normalizeClaimsDeskEvidence, easternDate, shiftDay, metricPercent } = await import("./claimsDeskMetrics");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(weekStart)) return [];
+  const evidence = await collectLegacyClaimsDeskEvidence();
+  if (!evidence) return [];
+  const now = new Date();
+  const normalized = normalizeClaimsDeskEvidence(evidence, now);
+  const start = easternDate(weekStart); const end = easternDate(shiftDay(weekStart, 7));
+  const callsById = new Map(evidence.calls.map(c => [c.id, c]));
+  return normalized.groups.map(h => {
+    const rows = normalized.records.filter(r => r.receivedAt >= start && r.receivedAt < end);
+    const calls = rows.filter(r => r.hasCall && r.callHandlerId === h.id);
+    const intakes = rows.filter(r => r.hasIntake && r.intakeHandlerId === h.id);
+    const voicemail = intakes.filter(r => r.intakeVoicemail);
+    const callsByCallerType: Record<string, number> = {};
+    for (const r of intakes) callsByCallerType[r.category] = (callsByCallerType[r.category] ?? 0) + 1;
+    return { handlerName: h.name, totalCalls: calls.length,
+      answeredCalls: calls.filter(r => r.direction === "inbound" && r.callStatus === "answered").length,
+      answerRate: null, answerRateAvailable: false, answerRateReason: "No actual handler ring/queue denominator is stored.",
+      callsByCallerType,
+      overdueCallbacks: normalized.records.filter(r => r.intakeHandlerId === h.id && r.slaState === "overdue" && r.receivedAt <= now).length,
+      callbackRate: metricPercent(voicemail.filter(r => r.callbackAt).length, voicemail.length) ?? 0,
+      avgCallDurationMin: calls.length ? Math.round(calls.reduce((sum, r) => sum + (callsById.get(r.callHistoryId!)?.durationSeconds ?? 0), 0) / calls.length / 6) / 10 : 0 };
+  }).filter(h => h.totalCalls > 0 || Object.keys(h.callsByCallerType).length > 0 || h.overdueCallbacks > 0);
+}
 
-  // Also try call_history for handlers with agentName populated
-  const [callRows] = await client.query(
-    `SELECT
-       agentName,
-       COUNT(*) as total,
-       SUM(CASE WHEN status='answered' THEN 1 ELSE 0 END) as answered,
-       ROUND(AVG(durationSeconds)/60, 1) as avgDurationMin
-     FROM call_history
-     WHERE agentName IS NOT NULL
-       AND startedAt >= ?
-       AND startedAt < DATE_ADD(?, INTERVAL 7 DAY)
-     GROUP BY agentName
-     ORDER BY total DESC`,
-    [weekStart, weekStart]
-  );
-
-  // caller type breakdown per handler from intake_records for the same week
-  const [callerTypeRows] = await client.query(
-    `SELECT handlerName, callerType, COUNT(*) as cnt
-     FROM intake_records
-     WHERE handlerName IS NOT NULL
-       AND createdAt >= ?
-       AND createdAt < DATE_ADD(?, INTERVAL 7 DAY)
-     GROUP BY handlerName, callerType`,
-    [weekStart, weekStart]
-  );
-
-  // overdue callbacks per handler
-  const [overdueRows] = await client.query(
-    `SELECT handlerName, COUNT(*) as overdue
-     FROM intake_records
-     WHERE callbackAt IS NULL
-       AND callbackDueBy IS NOT NULL
-       AND callbackDueBy < NOW()
-       AND status != 'closed'
-     GROUP BY handlerName`
-  );
-
-  // callback rate: voicemails assigned to handler that got a callbackAt
-  const [callbackRows] = await client.query(
-    `SELECT handlerName,
-       COUNT(*) as total_voicemails,
-       SUM(CASE WHEN callbackAt IS NOT NULL THEN 1 ELSE 0 END) as called_back
-     FROM intake_records
-     WHERE source = 'voicemail'
-       AND handlerName IS NOT NULL
-       AND createdAt >= ?
-       AND createdAt < DATE_ADD(?, INTERVAL 7 DAY)
-     GROUP BY handlerName`,
-    [weekStart, weekStart]
-  );
-
-  // Build lookup maps
-  const callerTypeMap: Record<string, Record<string, number>> = {};
-  for (const row of callerTypeRows as any[]) {
-    const hn = String(row.handlerName ?? "");
-    if (!callerTypeMap[hn]) callerTypeMap[hn] = {};
-    callerTypeMap[hn][String(row.callerType ?? "unknown")] = Number(row.cnt ?? 0);
+// Read-only QA preparation: keep the legacy sampling bounds and reuse only the
+// exact configured canonical aliases; do not infer near-name handler matches.
+export async function groupWeeklyQATranscripts(rows: {
+  handlerName: string | null; callerType: string | null; transcription: string | null;
+}[]): Promise<Record<string, string[]>> {
+  const { canonicalClaimsDeskName } = await import("./claimsDeskMetrics");
+  const transcriptsByHandler: Record<string, string[]> = {};
+  for (const row of rows) {
+    const hn = canonicalClaimsDeskName(row.handlerName);
+    if (!transcriptsByHandler[hn]) transcriptsByHandler[hn] = [];
+    if (transcriptsByHandler[hn].length < 5) { // max 5 transcripts per handler
+      transcriptsByHandler[hn].push(
+        `[${row.callerType ?? "unknown"} caller] ${(row.transcription ?? "").slice(0, 400)}`
+      );
+    }
   }
+  return transcriptsByHandler;
+}
 
-  const overdueMap: Record<string, number> = {};
-  for (const row of overdueRows as any[]) {
-    overdueMap[String(row.handlerName ?? "")] = Number(row.overdue ?? 0);
-  }
+export function buildWeeklyQAReviewPrompt(weekStart: string, handler: HandlerWeeklyStats, transcripts: string[]) {
+  const callerTypeSummary = Object.entries(handler.callsByCallerType)
+    .map(([type, count]) => `${count} ${type}`)
+    .join(", ") || "no intake records this week";
+  const answerRate = handler.answerRateAvailable && handler.answerRate != null
+    ? `${handler.answerRate}%`
+    : `Unavailable — ${handler.answerRateReason}`;
 
-  const callbackMap: Record<string, { total: number; calledBack: number }> = {};
-  for (const row of callbackRows as any[]) {
-    callbackMap[String(row.handlerName ?? "")] = {
-      total: Number(row.total_voicemails ?? 0),
-      calledBack: Number(row.called_back ?? 0),
-    };
-  }
+  return `You are a call center QA manager reviewing a claims handler's performance for the week of ${weekStart}.
 
-  // Build call_history lookup by agentName
-  const callHistoryMap: Record<string, { total: number; answered: number; avgDurationMin: number }> = {};
-  for (const row of callRows as any[]) {
-    callHistoryMap[String(row.agentName ?? "")] = {
-      total: Number(row.total ?? 0),
-      answered: Number(row.answered ?? 0),
-      avgDurationMin: Number(row.avgDurationMin ?? 0),
-    };
-  }
+Handler: ${handler.handlerName}
+Total calls: ${handler.totalCalls} (${handler.answeredCalls} answered, ${answerRate} answer rate)
+Avg call duration: ${handler.avgCallDurationMin} min
+Caller types handled: ${callerTypeSummary}
+Overdue callbacks: ${handler.overdueCallbacks}
+Callback rate: ${handler.callbackRate}%
 
-  // Merge: use intake_records as the handler list (always populated),
-  // supplement with call_history stats where available
-  const handlerSet = new Set<string>();
-  const intakeMap: Record<string, number> = {};
-  for (const row of intakeHandlerRows as any[]) {
-    const hn = String(row.handlerName ?? "");
-    handlerSet.add(hn);
-    intakeMap[hn] = Number(row.total_intakes ?? 0);
-  }
-  for (const row of callRows as any[]) {
-    handlerSet.add(String(row.agentName ?? ""));
-  }
+${transcripts.length > 0 ? `Sample call transcripts (${transcripts.length} of ${handler.totalCalls} calls):\n${transcripts.map((t, i) => `--- Call ${i + 1} ---\n${t}`).join("\n\n")}` : "No transcripts available for this week — base scores on call volume and callback metrics only."}
 
-  return Array.from(handlerSet).filter(Boolean).map((hn) => {
-    const ch = callHistoryMap[hn] ?? { total: 0, answered: 0, avgDurationMin: 0 };
-    const intakeCount = intakeMap[hn] ?? 0;
-    // Use call_history totals if available, otherwise use intake count as proxy
-    const total = ch.total > 0 ? ch.total : intakeCount;
-    const answered = ch.answered > 0 ? ch.answered : intakeCount; // intakes = answered voicemails
-    const cb = callbackMap[hn] ?? { total: 0, calledBack: 0 };
-    return {
-      handlerName: hn,
-      totalCalls: total,
-      answeredCalls: answered,
-      answerRate: total > 0 ? Math.round((answered / total) * 100) : 0,
-      callsByCallerType: callerTypeMap[hn] ?? {},
-      overdueCallbacks: overdueMap[hn] ?? 0,
-      callbackRate: cb.total > 0 ? Math.round((cb.calledBack / cb.total) * 100) : 100,
-      avgCallDurationMin: ch.avgDurationMin,
-    };
-  });
+Score this handler 1-10 on each dimension and provide coaching feedback. Be specific and actionable. Base your assessment on the data provided. Do not grade, penalize, or infer an answer rate when the actual handler ringing/offer/queue denominator is missing; an unavailable rate is not 0%.`;
 }
 
 // ─── Generate Weekly QA Report via LLM ───────────────────────────────────────
@@ -1823,6 +1459,7 @@ export async function generateWeeklyQAReport(weekStart: string): Promise<{
   callsAnalyzed: number;
 }[]> {
   const { invokeLLM } = await import("./_core/llm");
+  const { canonicalClaimsDeskName } = await import("./claimsDeskMetrics");
   const db = await getDb();
   if (!db) return [];
   const client = (db as any).$client.promise();
@@ -1844,38 +1481,13 @@ export async function generateWeeklyQAReport(weekStart: string): Promise<{
     [weekStart, weekStart]
   );
 
-  // Group transcripts by handler
-  const transcriptsByHandler: Record<string, string[]> = {};
-  for (const row of transcriptRows as any[]) {
-    const hn = String(row.handlerName ?? "");
-    if (!transcriptsByHandler[hn]) transcriptsByHandler[hn] = [];
-    if (transcriptsByHandler[hn].length < 5) { // max 5 transcripts per handler
-      transcriptsByHandler[hn].push(
-        `[${row.callerType ?? "unknown"} caller] ${(row.transcription ?? "").slice(0, 400)}`
-      );
-    }
-  }
+  const transcriptsByHandler = await groupWeeklyQATranscripts(transcriptRows as any[]);
 
   const results = [];
 
   for (const handler of stats) {
-    const transcripts = transcriptsByHandler[handler.handlerName] ?? [];
-    const callerTypeSummary = Object.entries(handler.callsByCallerType)
-      .map(([type, count]) => `${count} ${type}`)
-      .join(", ") || "no intake records this week";
-
-    const prompt = `You are a call center QA manager reviewing a claims handler's performance for the week of ${weekStart}.
-
-Handler: ${handler.handlerName}
-Total calls: ${handler.totalCalls} (${handler.answeredCalls} answered, ${handler.answerRate}% answer rate)
-Avg call duration: ${handler.avgCallDurationMin} min
-Caller types handled: ${callerTypeSummary}
-Overdue callbacks: ${handler.overdueCallbacks}
-Callback rate: ${handler.callbackRate}%
-
-${transcripts.length > 0 ? `Sample call transcripts (${transcripts.length} of ${handler.totalCalls} calls):\n${transcripts.map((t, i) => `--- Call ${i + 1} ---\n${t}`).join("\n\n")}` : "No transcripts available for this week — base scores on call volume and callback metrics only."}
-
-Score this handler 1-10 on each dimension and provide coaching feedback. Be specific and actionable. Base your assessment on the data provided.`;
+    const transcripts = transcriptsByHandler[canonicalClaimsDeskName(handler.handlerName)] ?? [];
+    const prompt = buildWeeklyQAReviewPrompt(weekStart, handler, transcripts);
 
     try {
       const response = await invokeLLM({
@@ -2037,6 +1649,8 @@ export async function getHandlerPerformanceDigest(handlerName: string): Promise<
   latestQaScore: number | null;
   latestQaWeek: string | null;
   coachingNote: string;
+  handlerAnswerRateAvailable: boolean;
+  handlerAnswerRateReason: string;
 } | null> {
   const db = await getDb();
   if (!db) return null;
@@ -2070,7 +1684,7 @@ export async function getHandlerPerformanceDigest(handlerName: string): Promise<
       [handlerName, monthStart]
     ),
     client.query(
-      `SELECT ROUND(AVG(CASE WHEN status='answered' THEN 1 ELSE 0 END)*100,1) as answerRate,
+      `SELECT ROUND(SUM(CASE WHEN direction='inbound' AND status='answered' THEN 1 ELSE 0 END)*100.0 / NULLIF(SUM(CASE WHEN direction='inbound' THEN 1 ELSE 0 END),0),1) as answerRate,
        ROUND(AVG(CASE WHEN status='answered' THEN durationSeconds ELSE NULL END)/60,1) as avgDur
        FROM call_history WHERE startedAt >= ?`,
       [monthStart]
@@ -2106,12 +1720,13 @@ export async function getHandlerPerformanceDigest(handlerName: string): Promise<
   const teamAvgDur = Number(teamRows[0]?.avgDur ?? 0);
   const latestQa = qaRows[0] ? { score: Number(qaRows[0].overallScore), week: String(qaRows[0].weekOf) } : null;
 
-  const myAnswerRate = week.calls > 0 ? Math.round((week.answered / week.calls) * 100) : 0;
+  // Actual offered-to-handler denominator is not stored; do not invent a rate.
+  const myAnswerRate = "unavailable: ring/queue denominator not recorded";
   const prompt = `You are a supportive but direct call center manager writing a brief daily performance note for a claims handler.
 
 Handler: ${handlerName}
 Today: ${today.calls} calls received, ${today.answered} answered, avg ${today.avgDurationMin} min
-This week: ${week.calls} calls, ${week.answered} answered (${myAnswerRate}% answer rate), ${week.callbacksCompleted} callbacks completed, ${week.callbacksPending} callbacks pending
+This week: ${week.calls} calls, ${week.answered} answered (handler answer rate ${myAnswerRate}), ${week.callbacksCompleted} callbacks completed, ${week.callbacksPending} callbacks pending
 This month: ${month.calls} calls, ${month.answered} answered, ${month.callbacksCompleted} callbacks completed
 Team avg this month: ${teamAnswerRate}% answer rate, ${teamAvgDur} min avg handle time
 ${latestQa ? `Latest QA score: ${latestQa.score}/10 (week of ${latestQa.week})` : "No QA scores yet"}
@@ -2137,6 +1752,8 @@ Write a 2-3 sentence coaching note. Be specific about what they're doing well an
     latestQaScore: latestQa?.score ?? null,
     latestQaWeek: latestQa?.week ?? null,
     coachingNote,
+    handlerAnswerRateAvailable: false,
+    handlerAnswerRateReason: "Actual handler ring/queue denominator is not recorded.",
   };
 }
 
@@ -2151,140 +1768,10 @@ export async function getAllHandlerDigests(): Promise<Awaited<ReturnType<typeof 
 
 // ─── Missed Call Breakdown (business hours deep-dive) ────────────────────────
 export async function getMissedCallBreakdown(yearMonth: string) {
-  const db = await getDb();
-  if (!db) return null;
-  const client = (db as any).$client.promise();
-
-  const [byHourRows, byAgentRows, byDayOfWeekRows, afterHoursRows, reasonRows] = await Promise.all([
-    // Missed calls by hour of day (ET, business hours 9am-6pm)
-    client.query(
-      `SELECT
-         HOUR(CONVERT_TZ(startedAt, '+00:00', '-04:00')) AS hour,
-         CAST(COUNT(*) AS SIGNED) AS total,
-         CAST(SUM(CASE WHEN status IN ('missed','voicemail') THEN 1 ELSE 0 END) AS SIGNED) AS missed,
-         CAST(SUM(CASE WHEN status='answered' THEN 1 ELSE 0 END) AS SIGNED) AS answered,
-         ROUND(SUM(CASE WHEN status='answered' THEN 1 ELSE 0 END) * 100.0 / COUNT(*), 1) AS answerRate
-       FROM call_history
-       WHERE direction = 'inbound'
-         AND DATE_FORMAT(CONVERT_TZ(startedAt, '+00:00', '-04:00'), '%Y-%m') = ?
-       GROUP BY hour
-       ORDER BY hour`,
-      [yearMonth]
-    ),
-    // Missed calls by agent (who was supposed to answer)
-    client.query(
-      `SELECT
-         COALESCE(agentName, 'Unassigned / Ring Group') AS agentName,
-         CAST(COUNT(*) AS SIGNED) AS total,
-         CAST(SUM(CASE WHEN status IN ('missed','voicemail') THEN 1 ELSE 0 END) AS SIGNED) AS missed,
-         CAST(SUM(CASE WHEN status='answered' THEN 1 ELSE 0 END) AS SIGNED) AS answered,
-         ROUND(SUM(CASE WHEN status='answered' THEN 1 ELSE 0 END) * 100.0 / COUNT(*), 1) AS answerRate,
-         CAST(SUM(CASE WHEN status IN ('missed','voicemail')
-           AND HOUR(CONVERT_TZ(startedAt, '+00:00', '-04:00')) >= 9
-           AND HOUR(CONVERT_TZ(startedAt, '+00:00', '-04:00')) < 18
-           AND DAYOFWEEK(CONVERT_TZ(startedAt, '+00:00', '-04:00')) NOT IN (1,7)
-         THEN 1 ELSE 0 END) AS SIGNED) AS missedDuringBizHours
-       FROM call_history
-       WHERE direction = 'inbound'
-         AND DATE_FORMAT(CONVERT_TZ(startedAt, '+00:00', '-04:00'), '%Y-%m') = ?
-       GROUP BY agentName
-       ORDER BY missed DESC`,
-      [yearMonth]
-    ),
-    // Missed calls by day of week
-    client.query(
-      `SELECT
-         DAYOFWEEK(CONVERT_TZ(startedAt, '+00:00', '-04:00')) AS dayOfWeek,
-         DAYNAME(CONVERT_TZ(startedAt, '+00:00', '-04:00')) AS dayName,
-         CAST(COUNT(*) AS SIGNED) AS total,
-         CAST(SUM(CASE WHEN status IN ('missed','voicemail') THEN 1 ELSE 0 END) AS SIGNED) AS missed,
-         ROUND(SUM(CASE WHEN status='answered' THEN 1 ELSE 0 END) * 100.0 / COUNT(*), 1) AS answerRate
-       FROM call_history
-       WHERE direction = 'inbound'
-         AND DATE_FORMAT(CONVERT_TZ(startedAt, '+00:00', '-04:00'), '%Y-%m') = ?
-       GROUP BY dayOfWeek, dayName
-       ORDER BY dayOfWeek`,
-      [yearMonth]
-    ),
-    // After-hours vs business-hours missed breakdown
-    client.query(
-      `SELECT
-         CASE
-           WHEN DAYOFWEEK(CONVERT_TZ(startedAt, '+00:00', '-04:00')) IN (1,7) THEN 'weekend'
-           WHEN HOUR(CONVERT_TZ(startedAt, '+00:00', '-04:00')) < 9 THEN 'before_hours'
-           WHEN HOUR(CONVERT_TZ(startedAt, '+00:00', '-04:00')) >= 18 THEN 'after_hours'
-           ELSE 'business_hours'
-         END AS timeWindow,
-         CAST(COUNT(*) AS SIGNED) AS total,
-         CAST(SUM(CASE WHEN status IN ('missed','voicemail') THEN 1 ELSE 0 END) AS SIGNED) AS missed,
-         CAST(SUM(CASE WHEN status='answered' THEN 1 ELSE 0 END) AS SIGNED) AS answered,
-         ROUND(SUM(CASE WHEN status='answered' THEN 1 ELSE 0 END) * 100.0 / COUNT(*), 1) AS answerRate
-       FROM call_history
-       WHERE direction = 'inbound'
-         AND DATE_FORMAT(CONVERT_TZ(startedAt, '+00:00', '-04:00'), '%Y-%m') = ?
-       GROUP BY timeWindow`,
-      [yearMonth]
-    ),
-    // Missed call reason breakdown (missed vs voicemail)
-    client.query(
-      `SELECT
-         status,
-         CAST(COUNT(*) AS SIGNED) AS total,
-         CAST(SUM(CASE WHEN
-           HOUR(CONVERT_TZ(startedAt, '+00:00', '-04:00')) >= 9
-           AND HOUR(CONVERT_TZ(startedAt, '+00:00', '-04:00')) < 18
-           AND DAYOFWEEK(CONVERT_TZ(startedAt, '+00:00', '-04:00')) NOT IN (1,7)
-         THEN 1 ELSE 0 END) AS SIGNED) AS duringBizHours
-       FROM call_history
-       WHERE direction = 'inbound'
-         AND status IN ('missed', 'voicemail')
-         AND DATE_FORMAT(CONVERT_TZ(startedAt, '+00:00', '-04:00'), '%Y-%m') = ?
-       GROUP BY status`,
-      [yearMonth]
-    ),
-  ]);
-
-  const toRows = (result: any) => (Array.isArray(result) ? result[0] ?? [] : []) as any[];
-
-  return {
-    yearMonth,
-    byHour: toRows(byHourRows).map((r: any) => ({
-      hour: Number(r.hour),
-      total: Number(r.total),
-      missed: Number(r.missed),
-      answered: Number(r.answered),
-      answerRate: Number(r.answerRate ?? 0),
-    })),
-    byAgent: toRows(byAgentRows).map((r: any) => ({
-      agentName: String(r.agentName ?? ''),
-      total: Number(r.total),
-      missed: Number(r.missed),
-      answered: Number(r.answered),
-      answerRate: Number(r.answerRate ?? 0),
-      missedDuringBizHours: Number(r.missedDuringBizHours ?? 0),
-    })),
-    byDayOfWeek: toRows(byDayOfWeekRows).map((r: any) => ({
-      dayOfWeek: Number(r.dayOfWeek),
-      dayName: String(r.dayName ?? ''),
-      total: Number(r.total),
-      missed: Number(r.missed),
-      answerRate: Number(r.answerRate ?? 0),
-    })),
-    byTimeWindow: toRows(afterHoursRows).map((r: any) => ({
-      timeWindow: String(r.timeWindow ?? ''),
-      total: Number(r.total),
-      missed: Number(r.missed),
-      answered: Number(r.answered),
-      answerRate: Number(r.answerRate ?? 0),
-    })),
-    byReason: toRows(reasonRows).map((r: any) => ({
-      status: String(r.status ?? ''),
-      total: Number(r.total),
-      duringBizHours: Number(r.duringBizHours ?? 0),
-    })),
-  };
+  const { collectLegacyClaimsDeskEvidence, deriveLegacyMissedBreakdown } = await import("./claimsDeskMetrics");
+  const evidence = await collectLegacyClaimsDeskEvidence();
+  return evidence ? deriveLegacyMissedBreakdown(evidence, yearMonth, new Date()) : null;
 }
-
 // ─── Document Generator: Drafts ───────────────────────────────────────────────
 
 export async function saveDocgenDraft(userId: number, tabKey: string, tabLabel: string, claimNumber: string | null, formData: Record<string, unknown>, draftId?: number) {

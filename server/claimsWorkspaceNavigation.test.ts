@@ -1,15 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
+import { referenceResources } from '../shared/claimsDeskNavigation';
 
 describe('Claims Workspace navigation and floating panel', () => {
   const layout = fs.readFileSync(path.resolve(process.cwd(), 'client/src/components/WhipLayout.tsx'), 'utf8');
   const floating = fs.readFileSync(path.resolve(process.cwd(), 'client/src/components/FloatingClaimsWorkspace.tsx'), 'utf8');
 
-  it('includes Claims Workspace in the shared Resources navigation for administrators and handlers', () => {
-    expect(layout.match(/href: "\/claims-workspace", label: "Claims Workspace"/g)).toHaveLength(1);
-    expect(layout).toContain('const RESOURCE_NAV_ITEMS');
-    expect(layout).toContain('RESOURCE_NAV_ITEMS.map');
+  it('includes Claims Workspace in Reference Hub for administrators and handlers', () => {
+    for (const admin of [true, false]) {
+      expect(referenceResources({ authenticated: true, admin, isImpersonating: false }).filter(item => item.href === '/claims-workspace')).toHaveLength(1);
+    }
+    expect(layout).toContain('ClaimsDeskSidebar');
+    expect(fs.readFileSync(path.resolve(process.cwd(), 'client/src/pages/ReferenceHub.tsx'), 'utf8')).toContain('referenceResources');
   });
 
   it('provides a labelled pointer-drag control and persists the user-selected panel position', () => {

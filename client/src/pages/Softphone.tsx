@@ -766,10 +766,12 @@ export default function Softphone() {
                 },
                 {
                   label: "Answer Rate",
-                  value: handlerStats && (handlerStats as { stats?: { answerRate?: number } }).stats?.answerRate != null
-                    ? `${(handlerStats as { stats?: { answerRate?: number } }).stats!.answerRate}%`
-                    : "—",
-                  sub: "This month",
+                  value: handlerStats?.stats.answerRateAvailable && handlerStats.stats.answerRate != null
+                    ? `${handlerStats.stats.answerRate}%`
+                    : "Unavailable",
+                  sub: handlerStats?.stats.answerRateAvailable && handlerStats.stats.answerRate != null
+                    ? "This month"
+                    : handlerStats?.stats.answerRateReason ?? "Actual handler ringing/offer/queue denominator is not available.",
                   icon: User,
                 },
               ].map(({ label, value, sub, icon: Icon }) => (

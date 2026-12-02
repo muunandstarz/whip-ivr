@@ -86,7 +86,6 @@ function StatsBar({
   const answeredCount = answeredData?.total ?? 0;
   const pendingCount = pendingData?.total ?? 0;
   const total = answeredCount + pendingCount;
-  const answerRate = total > 0 ? Math.round((answeredCount / total) * 100) : 0;
 
   const avgDuration = useMemo(() => {
     const calls = answeredData?.calls ?? [];
@@ -101,8 +100,8 @@ function StatsBar({
         { label: "Total Calls Today", value: total, icon: PhoneCall, color: "text-foreground" },
         { label: "Answered", value: answeredCount, icon: PhoneCall, color: "text-green-600 dark:text-green-400" },
         { label: "Pending Callback", value: pendingCount, icon: PhoneMissed, color: pendingCount > 0 ? "text-orange-600 dark:text-orange-400" : "text-muted-foreground" },
-        { label: "Answer Rate", value: `${answerRate}%`, icon: Timer, color: answerRate >= 80 ? "text-green-600 dark:text-green-400" : answerRate >= 60 ? "text-amber-600 dark:text-amber-400" : "text-red-600 dark:text-red-400" },
-      ].map(({ label, value, icon: Icon, color }) => (
+        { label: "Answer Rate", value: "Unavailable", icon: Timer, color: "text-muted-foreground", description: "Actual ringing/offer/queue denominator is not available; answered and pending callbacks cannot supply it." },
+      ].map(({ label, value, icon: Icon, color, description }) => (
         <Card key={label} className="border-border/60">
           <CardContent className="p-3">
             <div className="flex items-center gap-2 mb-1">
@@ -110,6 +109,7 @@ function StatsBar({
               <span className="text-xs text-muted-foreground">{label}</span>
             </div>
             <div className={`text-xl font-bold ${color}`}>{value}</div>
+            {description && <p className="text-xs text-muted-foreground mt-1">{description}</p>}
           </CardContent>
         </Card>
       ))}

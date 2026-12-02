@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { claimsDeskGroups, referenceResources } from "../shared/claimsDeskNavigation";
 
 const root = resolve(process.cwd());
 const clientSource = readFileSync(resolve(root, "client/src/pages/DocGenerator.tsx"), "utf8");
@@ -29,11 +30,22 @@ describe("Medical Bill Review and total-loss subrogation demand", () => {
     expect(clientSource).toContain("PIP bill review & exhaustion workflow");
   });
 
-  it("exposes Medical Bill and PIP Review as a direct sidebar destination", () => {
-    expect(appSource).toContain('path="/medical-bill-review"');
-    expect(appSource).toContain('path="/pip-bill-review"');
-    expect(appSource).toContain('initialTab="pip-bill-review"');
-    expect(layoutSource).toContain('href: "/medical-bill-review", label: "Medical Bill & PIP Review"');
+  it("hides Medical Bill and PIP Review from navigation without deleting their routes or workflow", () => {
+    expect(appSource).toContain('<Route path="/medical-bill-review" component={MedicalBillReviewRoute} />');
+    expect(appSource).toContain('<Route path="/pip-bill-review" component={MedicalBillReviewRoute} />');
+    expect(appSource).toContain('return <DocGenerator initialTab="pip-bill-review" />;');
+    expect(clientSource).toContain('case "pip-bill-review": return <MedicalReviewWorkspace />;');
+    expect(clientSource).toContain('<PipBillReviewWorkflow addLetterhead={addPipLetterhead} addFooter={addPipLetterFooter} />');
+    for (const [admin, isImpersonating] of [[true, false], [true, true], [false, false]]) {
+      const destinations = [
+        ...claimsDeskGroups(admin, isImpersonating).flatMap(group => group.items),
+        ...referenceResources({ authenticated: true, admin, isImpersonating }),
+      ].map(item => item.href);
+      expect(destinations).not.toContain("/medical-bill-review");
+      expect(destinations).not.toContain("/pip-bill-review");
+    }
+    expect(layoutSource).toContain('<ClaimsDeskSidebar');
+    expect(layoutSource).not.toMatch(/href[:=]\s*["']\/(medical-bill-review|pip-bill-review)/);
   });
 
   it("includes ACV, storage, admin fee, sales tax, and salvage in total-loss subrogation demands", () => {

@@ -1,0 +1,301 @@
+// @vitest-environment happy-dom
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const fixture = vi.hoisted(() => ({
+  user: {
+    id: 123,
+    name: "Jane Smith",
+    email: "jane@example.com",
+    role: "admin",
+    handlerProfileId: null,
+    onboardingSeenAt: new Date(),
+  } as any,
+  loading: false,
+  theme: "light",
+  preview: null as any,
+  location: "/",
+  logout: vi.fn(),
+  setPreview: vi.fn(),
+  setTheme: vi.fn(),
+  navigate: vi.fn(),
+  handlers: [
+    {
+      id: 7,
+      name: "Alice Jones",
+      email: "alice@example.com",
+      role: "Claim Processor",
+    },
+  ],
+  countQuery: vi.fn(),
+  countData: {
+    intakeToReturn: 1,
+  } as any,
+  countError: false,
+}));
+vi.mock("@/_core/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: fixture.user,
+    loading: fixture.loading,
+    logout: fixture.logout,
+  }),
+}));
+vi.mock("@/contexts/ImpersonationContext", () => ({
+  useImpersonation: () => ({
+    impersonating: fixture.preview,
+    isImpersonating: !!fixture.preview,
+    setImpersonating: fixture.setPreview,
+  }),
+}));
+vi.mock("@/contexts/ThemeContext", () => ({
+  useTheme: () => ({ theme: fixture.theme, setTheme: fixture.setTheme }),
+}));
+vi.mock("@/lib/trpc", () => ({
+  trpc: {
+    handlers: {
+      list: { useQuery: () => ({ data: fixture.handlers, isSuccess: true }) },
+    },
+    claimsDesk: {
+      snapshot: {
+        useQuery: (input: unknown, options: unknown) => {
+          fixture.countQuery(input, options);
+          return {
+            data: fixture.countData,
+            isLoading: false,
+            isError: fixture.countError,
+          };
+        },
+      },
+    },
+  },
+}));
+vi.mock("@/components/OnboardingModal", () => ({ default: () => null }));
+vi.mock("@/components/ClaimsDeskSidebar", () => ({
+  default: (props: any) =>
+    React.createElement(
+      "div",
+      {
+        "data-testid": "sidebar",
+        "data-count": props.intakeCount,
+        "data-preview": props.isImpersonating,
+      },
+      "Navigation"
+    ),
+}));
+vi.mock("@/const", () => ({ getLoginUrl: () => "/unchanged-google-login" }));
+vi.mock("wouter", () => ({
+  useLocation: () => [fixture.location, fixture.navigate],
+  Link: ({ href, children, ...props }: any) =>
+    React.createElement("a", { href, ...props }, children),
+}));
+// Mock UI primitives only so menu contents and preview events are inspectable.
+vi.mock("@/components/ui/dropdown-menu", () => {
+  const Wrapper = ({ children }: any) =>
+    React.createElement("div", null, children);
+  const Item = ({ children, asChild, onClick }: any) =>
+    asChild ? children : React.createElement("button", { onClick }, children);
+  return {
+    DropdownMenu: Wrapper,
+    DropdownMenuContent: Wrapper,
+    DropdownMenuTrigger: Wrapper,
+    DropdownMenuSeparator: () => React.createElement("hr"),
+    DropdownMenuItem: Item,
+  };
+});
+vi.mock("@/components/ui/select", () => {
+  const Select = ({ children, value, onValueChange }: any) =>
+    React.createElement(
+      "select",
+      {
+        "aria-label": "Preview selector",
+        value,
+        onChange: (event: any) => onValueChange(event.target.value),
+      },
+      children
+    );
+  return {
+    Select,
+    SelectContent: ({ children }: any) => children,
+    SelectItem: ({ value }: any) =>
+      React.createElement("option", { value }, value),
+    SelectTrigger: () => null,
+    SelectValue: () => null,
+  };
+});
+import WhipLayout from "./WhipLayout";
+vi.stubGlobal("React", React);
+vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+function layout() {
+  const node = document.createElement("div");
+  node.innerHTML = renderToStaticMarkup(
+    React.createElement(
+      WhipLayout,
+      null,
+      React.createElement("p", null, "Page content")
+    )
+  );
+  return node;
+}
+beforeEach(() => {
+  Object.assign(fixture, {
+    user: {
+      id: 123,
+      name: "Jane Smith",
+      email: "jane@example.com",
+      role: "admin",
+      handlerProfileId: null,
+      onboardingSeenAt: new Date(),
+    },
+    loading: false,
+    theme: "light",
+    preview: null,
+    countData: {
+      intakeToReturn: 1,
+    },
+    countError: false,
+  });
+  vi.clearAllMocks();
+});
+describe("Claims Desk layout preserved controls", () => {
+  it("shows the existing orange logo, genuine full name, initials and role, plus accessible admin settings", () => {
+    const node = layout();
+    expect(node.querySelector('img[alt="Whip"]')?.getAttribute("src")).toBe(
+      "/manus-storage/whip_logo_5e114d45.webp"
+    );
+    expect(node.textContent).toContain("Claims Desk");
+    expect(node.textContent).toContain("Jane Smith");
+    expect(node.textContent).toContain("JS");
+    expect(node.textContent).toContain("Admin");
+    expect(node.querySelector('a[href="/settings"]')).not.toBeNull();
+    expect(node.querySelector('a[href="/users"]')).not.toBeNull();
+    expect(node.querySelector("main#claims-desk-content")?.textContent).toBe(
+      "Page content"
+    );
+    expect(fixture.logout).not.toHaveBeenCalled();
+  });
+  it("uses the signed-in identity while clearly announcing handler preview and scoping its query", () => {
+    fixture.preview = fixture.handlers[0];
+    const node = layout();
+    expect(node.textContent).toContain("Handler view active: Alice Jones");
+    expect(node.textContent).toContain("Jane Smith");
+    expect(
+      node
+        .querySelector('[data-testid="sidebar"]')
+        ?.getAttribute("data-preview")
+    ).toBe("true");
+    expect(fixture.countQuery).toHaveBeenLastCalledWith(
+      expect.objectContaining({ handlerId: 7 }),
+      expect.objectContaining({ enabled: true })
+    );
+  });
+  it("scopes a non-admin to their linked directory name and real role, not the account display name", () => {
+    fixture.user = { ...fixture.user, role: "user", handlerProfileId: 7 };
+    const node = layout();
+    expect(node.textContent).toContain("Claim Processor");
+    expect(node.querySelector('a[href="/settings"]')).toBeNull();
+    expect(
+      node.querySelector('select[aria-label="Preview selector"]')
+    ).toBeNull();
+    expect(fixture.countQuery).toHaveBeenLastCalledWith(
+      {},
+      expect.objectContaining({ enabled: true })
+    );
+  });
+  it("renders all three appearance choices with pressed state and high-contrast support", () => {
+    fixture.theme = "high-contrast";
+    const node = layout();
+    for (const label of ["Light mode", "Dark mode", "High Contrast mode"])
+      expect(
+        node.querySelector(`button[aria-label="${label}"]`)
+      ).not.toBeNull();
+    expect(
+      node
+        .querySelector('button[aria-label="High Contrast mode"]')
+        ?.getAttribute("aria-pressed")
+    ).toBe("true");
+    expect(node.querySelector("aside")?.getAttribute("style")).toContain(
+      "#000000"
+    );
+    expect(fixture.setTheme).not.toHaveBeenCalled();
+  });
+  it("keeps unknown/error counts unknown rather than silently zero", () => {
+    fixture.countData = undefined;
+    expect(
+      layout()
+        .querySelector('[data-testid="sidebar"]')
+        ?.hasAttribute("data-count")
+    ).toBe(false);
+    fixture.countData = { intakeToReturn: 0 };
+    fixture.countError = true;
+    expect(
+      layout()
+        .querySelector('[data-testid="sidebar"]')
+        ?.hasAttribute("data-count")
+    ).toBe(false);
+  });
+  it("uses an available canonical snapshot count directly and disables the fallback query", () => {
+    fixture.countError = true;
+    const node = document.createElement("div");
+    node.innerHTML = renderToStaticMarkup(
+      React.createElement(WhipLayout, { intakeToReturn: 680 }, "Page")
+    );
+    expect(
+      node.querySelector('[data-testid="sidebar"]')?.getAttribute("data-count")
+    ).toBe("680");
+    expect(fixture.countQuery).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ enabled: false })
+    );
+  });
+  it("keeps a closed mobile sidebar invisible to keyboard navigation, with named mobile controls", () => {
+    const node = layout();
+    expect(node.querySelector("aside")?.className).toContain(
+      "invisible -translate-x-full"
+    );
+    expect(node.querySelector("aside")?.className).toContain("lg:visible");
+    expect(
+      node
+        .querySelector('button[aria-label="Open navigation"]')
+        ?.getAttribute("aria-expanded")
+    ).toBe("false");
+    expect(
+      node.querySelector('button[aria-label="Close navigation"]')
+    ).not.toBeNull();
+  });
+  it("preserves selecting and exiting preview without invoking logout or softphone", async () => {
+    const holder = document.createElement("div");
+    document.body.append(holder);
+    const root = createRoot(holder);
+    await act(async () =>
+      root.render(React.createElement(WhipLayout, null, "Page"))
+    );
+    const selector = holder.querySelector<HTMLSelectElement>("select")!;
+    await act(async () => {
+      selector.value = "7";
+      selector.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(fixture.setPreview).toHaveBeenCalledWith({
+      id: 7,
+      name: "Alice Jones",
+      email: "alice@example.com",
+    });
+    expect(fixture.navigate).toHaveBeenCalledWith("/my-dashboard");
+    await act(async () => {
+      selector.value = "admin";
+      selector.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(fixture.setPreview).toHaveBeenLastCalledWith(null);
+    expect(fixture.logout).not.toHaveBeenCalled();
+    await act(async () => root.unmount());
+    holder.remove();
+  });
+  it("preserves the existing Google sign-in event and does not initiate it during testing", () => {
+    fixture.user = null;
+    const node = layout();
+    expect(node.textContent).toContain("Sign in with Google");
+    expect(node.textContent).toContain("Claims Desk");
+    expect(fixture.logout).not.toHaveBeenCalled();
+  });
+});

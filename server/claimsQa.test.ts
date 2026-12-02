@@ -81,7 +81,8 @@ describe('Claims QA row-level access and manual-release safeguards', () => {
     expect(claimsQaPage).not.toContain('Call Quality');
     expect(claimsQaPage).not.toContain('Weekly QA');
     expect(app).toContain('<Route path="/claims-qa" component={WeeklyQA} />');
-    expect(layout).toContain('{ href: "/claims-qa", label: "Claims QA"');
+    expect(layout).not.toContain('{ href: "/claims-qa", label: "Claims QA"');
+    expect(source('shared/claimsDeskNavigation.ts')).not.toContain('href: "/claims-qa"');
     expect(claimsQaPage).toContain('Manual release safeguard');
     expect(claimsQaPage).toContain('Handler sign-off');
     expect(claimsQaPage).toContain('Adjudication queue');

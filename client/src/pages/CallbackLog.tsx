@@ -1,10 +1,11 @@
-import { useState } from "react";
+import React, { useState, useMemo } from "react";
 import WhipLayout from "@/components/WhipLayout";
 import { trpc } from "@/lib/trpc";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { useLocation } from "wouter";
+import { useLocation, useSearch } from "wouter";
+import { useIntakeHandlerScope, type IntakeViewProps } from "./IntakeRecords";
 import {
   Select,
   SelectContent,
@@ -22,7 +23,8 @@ import {
   ListChecks,
   Clock,
 } from "lucide-react";
-import { format, formatDistanceToNow } from "date-fns";
+import { formatDistanceToNow } from "date-fns";
+import { deskDate } from "@/components/ClaimsDeskRecordsTable";
 
 const DISPOSITION_CONFIG: Record<string, { label: string; icon: React.ElementType; className: string }> = {
   reached:        { label: "Reached",        icon: CheckCircle2, className: "bg-green-500/15 text-green-700 dark:text-green-400 border-green-300 dark:border-green-500/30" },
@@ -49,56 +51,77 @@ const CALLER_TYPE_LABELS: Record<string, string> = {
 
 function formatMinutes(mins: number | null): string {
   if (mins === null || mins === undefined) return "—";
-  if (mins < 60) return `${mins}m`;
-  const h = Math.floor(mins / 60);
-  const m = mins % 60;
+  const wholeMinutes = Math.floor(mins);
+  if (wholeMinutes < 60) return `${wholeMinutes}m`;
+  const h = Math.floor(wholeMinutes / 60);
+  const m = wholeMinutes % 60;
   return m === 0 ? `${h}h` : `${h}h ${m}m`;
 }
 
-function speedBadgeClass(mins: number | null): string {
-  if (mins === null) return "text-muted-foreground";
-  if (mins <= 60) return "text-green-600 dark:text-green-400 font-semibold";
-  if (mins <= 240) return "text-amber-600 dark:text-amber-400 font-semibold";
-  return "text-red-600 dark:text-red-400 font-semibold";
+function speedBadgeClass(slaStatus: string | undefined): string {
+  if (slaStatus === "first_on_time") return "text-green-600 dark:text-green-400 font-medium";
+  if (slaStatus === "first_late") return "text-red-600 dark:text-red-400 font-medium";
+  return "text-muted-foreground";
 }
 
 const PAGE_SIZE = 25;
 
-export default function CallbackLog() {
+export default function CallbackLog({ embedded = false, active = true }: IntakeViewProps = {}) {
   const [, navigate] = useLocation();
+  const { authUser, isImpersonating, effectiveHandlerName } = useIntakeHandlerScope();
+  const PageLayout = embedded ? React.Fragment : WhipLayout;
+  const Heading = embedded ? "h2" : "h1";
+  const urlSearch = useSearch();
+  const searchQuery = useMemo(() => new URLSearchParams(urlSearch).get("q") || "", [urlSearch]);
   const [handlerFilter, setHandlerFilter] = useState<string>("all");
   const [dispositionFilter, setDispositionFilter] = useState<string>("all");
   const [page, setPage] = useState(0);
 
   const { data: handlersData } = trpc.handlers.list.useQuery();
 
-  const { data, isLoading } = trpc.callbacks.all.useQuery({
-    handlerName: handlerFilter !== "all" ? handlerFilter : undefined,
+  const { data, isLoading, error, refetch } = trpc.callbacks.all.useQuery({
+    handlerName: effectiveHandlerName ?? (handlerFilter !== "all" ? handlerFilter : undefined),
     disposition: dispositionFilter !== "all" ? dispositionFilter : undefined,
     limit: PAGE_SIZE,
     offset: page * PAGE_SIZE,
-  });
+  }, { enabled: active && Boolean(authUser) });
 
   const rows = data?.rows ?? [];
   const total = data?.total ?? 0;
   const totalPages = Math.ceil(total / PAGE_SIZE);
 
   return (
-    <WhipLayout>
-      <div className="p-6 max-w-6xl mx-auto space-y-5">
+    <PageLayout>
+      <div className={embedded ? "space-y-5" : "p-6 max-w-6xl mx-auto space-y-5"}>
+        {effectiveHandlerName && (
+          <div className="px-3 py-2 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800">
+            Showing callback history for <strong>{effectiveHandlerName}</strong>
+            {isImpersonating && <span> (admin view)</span>}
+          </div>
+        )}
         {/* Header */}
         <div>
-          <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
+          <Heading className={`${embedded ? "text-lg" : "text-2xl"} font-semibold text-foreground flex items-center gap-2`}>
             <ListChecks className="w-6 h-6 text-[#ff6221]" />
-            Callback Log
-          </h1>
+            {embedded ? "Callback history" : "Callback Log"}
+          </Heading>
           <p className="text-sm text-muted-foreground mt-0.5">
             All callback attempts logged by handlers — {total.toLocaleString()} total entries
           </p>
+          <p className="text-xs text-muted-foreground mt-1">
+            SLA: first valid telephone attempt within 4 business hours, Monday–Friday 9am–6pm Eastern. Email/SMS do not satisfy SLA. Received and attempt times shown in Eastern.
+          </p>
         </div>
+
+        {searchQuery && (
+          <p className="text-sm text-muted-foreground" role="status">
+            Search “{searchQuery}” is retained for Records and By handler. Callback history uses the handler and disposition filters below.
+          </p>
+        )}
 
         {/* Filters */}
         <div className="flex flex-wrap gap-3">
+          {!effectiveHandlerName && (
           <Select
             value={handlerFilter}
             onValueChange={(v) => { setHandlerFilter(v); setPage(0); }}
@@ -113,6 +136,7 @@ export default function CallbackLog() {
               ))}
             </SelectContent>
           </Select>
+          )}
 
           <Select
             value={dispositionFilter}
@@ -133,7 +157,7 @@ export default function CallbackLog() {
             </SelectContent>
           </Select>
 
-          {(handlerFilter !== "all" || dispositionFilter !== "all") && (
+          {((!effectiveHandlerName && handlerFilter !== "all") || dispositionFilter !== "all") && (
             <Button
               variant="ghost"
               size="sm"
@@ -146,7 +170,7 @@ export default function CallbackLog() {
         </div>
 
         {/* Table */}
-        <Card>
+        <Card className="overflow-x-auto">
           <CardHeader className="pb-3">
             <CardTitle className="text-base font-semibold">
               {total > 0
@@ -156,16 +180,21 @@ export default function CallbackLog() {
           </CardHeader>
           <CardContent className="p-0">
             {/* Column headers */}
-            <div className="grid grid-cols-[1.4fr_1.2fr_1fr_1fr_1fr_1fr] gap-2 px-5 py-2 border-b bg-muted/30 text-xs font-semibold text-muted-foreground uppercase tracking-wide">
+            <div className="min-w-[760px] grid grid-cols-[1.4fr_1.2fr_1fr_1fr_1fr_1fr] gap-2 px-5 py-2 border-b bg-muted/30 text-xs font-semibold text-muted-foreground uppercase tracking-wide">
               <span>Caller</span>
               <span>Handler</span>
-              <span>Voicemail Received</span>
-              <span>Called Back</span>
-              <span className="flex items-center gap-1"><Clock className="w-3 h-3" />Response Time</span>
+              <span>Received (ET)</span>
+              <span>Attempt logged (ET)</span>
+              <span className="flex items-center gap-1"><Clock className="w-3 h-3" />Business response time</span>
               <span>Disposition</span>
             </div>
 
-            {isLoading ? (
+            {error ? (
+              <div role="alert" className="p-8 text-center space-y-3">
+                <p className="text-sm text-destructive">Could not load callback history. Your filters are unchanged.</p>
+                <Button variant="outline" size="sm" onClick={() => refetch()}>Retry</Button>
+              </div>
+            ) : isLoading ? (
               Array.from({ length: 8 }).map((_, i) => (
                 <div key={i} className="flex items-center gap-4 px-5 py-3 border-b last:border-b-0 animate-pulse">
                   <div className="w-32 h-4 bg-muted rounded" />
@@ -188,8 +217,14 @@ export default function CallbackLog() {
                 return (
                   <div
                     key={rowKey}
-                    className="grid grid-cols-[1.4fr_1.2fr_1fr_1fr_1fr_1fr] gap-2 px-5 py-3 border-b last:border-b-0 hover:bg-muted/20 cursor-pointer transition-colors items-center"
+                    className="min-w-[760px] grid grid-cols-[1.4fr_1.2fr_1fr_1fr_1fr_1fr] gap-2 px-5 py-3 border-b last:border-b-0 hover:bg-muted/20 cursor-pointer transition-colors items-center focus-visible:outline-2 focus-visible:outline-primary"
                     onClick={() => navigate(`/intake/${row.intakeId}`)}
+                    role="link"
+                    tabIndex={0}
+                    aria-label={`Open intake record ${row.intakeId} for ${row.callerName || row.callerPhone || "Unknown"}`}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") navigate(`/intake/${row.intakeId}`);
+                    }}
                   >
                     {/* Caller */}
                     <div className="min-w-0">
@@ -209,32 +244,27 @@ export default function CallbackLog() {
                     {/* Voicemail received */}
                     <div className="min-w-0">
                       <div className="text-xs font-medium text-foreground">
-                        {row.intakeCreatedAt ? format(new Date(row.intakeCreatedAt), "MMM d, h:mm a") : "—"}
+                        {row.receivedAt ? deskDate(row.receivedAt) : "Unavailable"}
                       </div>
                       <div className="text-[10px] text-muted-foreground">
-                        {row.intakeCreatedAt ? formatDistanceToNow(new Date(row.intakeCreatedAt), { addSuffix: true }) : ""}
+                        {row.receivedAt ? formatDistanceToNow(new Date(row.receivedAt), { addSuffix: true }) : ""}
                       </div>
                     </div>
 
                     {/* Called back */}
                     <div className="min-w-0">
                       <div className="text-xs font-medium text-foreground">
-                        {row.calledAt ? format(new Date(row.calledAt), "MMM d, h:mm a") : "—"}
+                        {row.calledAt && Number.isFinite(new Date(row.calledAt).getTime()) ? deskDate(row.calledAt) : "Unavailable"}
                       </div>
                       <div className="text-[10px] text-muted-foreground">
-                        {row.calledAt ? formatDistanceToNow(new Date(row.calledAt), { addSuffix: true }) : ""}
+                        {row.calledAt && Number.isFinite(new Date(row.calledAt).getTime()) ? formatDistanceToNow(new Date(row.calledAt), { addSuffix: true }) : ""}
                       </div>
                     </div>
 
                     {/* Response time */}
-                    <div className={`text-sm ${speedBadgeClass(mins)}`}>
-                      {formatMinutes(mins)}
-                      {mins !== null && mins <= 240 && (
-                        <div className="text-[10px] text-green-600 dark:text-green-400 font-normal">Within SLA</div>
-                      )}
-                      {mins !== null && mins > 240 && (
-                        <div className="text-[10px] text-red-500 font-normal">Over 4h SLA</div>
-                      )}
+                    <div className={`text-sm ${speedBadgeClass(row.slaStatus)}`}>
+                      {formatMinutes(mins)}{mins !== null && " business"}
+                      <div className="text-[10px] font-normal">{row.slaReason || "SLA unavailable"}</div>
                     </div>
 
                     {/* Disposition + Outcome */}
@@ -287,6 +317,6 @@ export default function CallbackLog() {
           </div>
         )}
       </div>
-    </WhipLayout>
+    </PageLayout>
   );
 }

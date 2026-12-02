@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ticketDigestTestUtils } from './tickets';
+import { claimsDeskGroups, referenceResources } from '../shared/claimsDeskNavigation';
 
 const root = resolve(__dirname, '..');
 const source = (relative: string) => readFileSync(resolve(root, relative), 'utf8');
@@ -38,16 +39,38 @@ describe('internal ticket workflow', () => {
     expect(ticketDigestTestUtils.nextEasternDateKey('2026-12-31')).toBe('2027-01-01');
   });
 
-  it('exposes the ticket page from both dashboard roles without re-enabling paused mail features', () => {
+  it('removes ticket shortcuts from Claims Desk navigation while preserving the workflow and paused mail safeguards', () => {
     const layout = source('client/src/components/WhipLayout.tsx');
     const dashboard = source('client/src/pages/Dashboard.tsx');
+    const home = source('client/src/pages/ClaimsDeskHome.tsx');
+    const sidebar = source('client/src/components/ClaimsDeskSidebar.tsx');
+    const page = source('client/src/pages/Tickets.tsx');
     const app = source('client/src/App.tsx');
-    expect(layout).toContain('{ href: "/tickets", label: "Tickets"');
-    expect(layout).toContain('{ href: "/tickets", label: "My Tickets"');
+    for (const [admin, isImpersonating] of [[true, false], [true, true], [false, false]]) {
+      const destinations = [
+        ...claimsDeskGroups(admin, isImpersonating).flatMap(group => group.items),
+        ...referenceResources({ authenticated: true, admin, isImpersonating }),
+      ].map(item => item.href);
+      for (const path of ['/tickets', '/mailroom', '/my-mailroom', '/mail-bot']) {
+        expect(destinations).not.toContain(path);
+      }
+    }
+    for (const content of [layout, sidebar, home]) {
+      expect(content).not.toMatch(/href[:=]\s*["']\/tickets/);
+      expect(content).not.toContain('Submit ticket');
+    }
+    // The unused original dashboard and ticket page remain intact, not deleted.
     expect(dashboard).toContain('href="/tickets?new=1"');
     expect(app).toContain('<Route path="/tickets" component={Tickets} />');
-    expect(layout).toContain('mailroomEnabled');
-    expect(layout).toContain('mailBotEnabled');
+    expect(app).toContain('<Route path="/" component={ClaimsDeskHome} />');
+    expect(app).toContain('<Route path="/my-dashboard" component={ClaimsDeskHome} />');
+    expect(page).toContain('trpc.tickets.submit.useMutation');
+    expect(page).toContain("new URLSearchParams(window.location.search).get('new') === '1'");
+    expect(page).toContain("user?.role === 'admin' && !isImpersonating");
+    expect(app).toContain('controls?.mailroomEnabled : controls?.mailBotEnabled');
+    expect(app).toContain('if (enabled !== true) return <MailFeaturePaused');
+    expect(app).toContain('<MailFeatureGate feature="mailroom" component={Mailroom} />');
+    expect(app).toContain('<MailFeatureGate feature="mailBot" component={MailBot} />');
   });
 
   it('notifies leadership immediately and records a separate production-approval decision', () => {

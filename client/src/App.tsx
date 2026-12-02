@@ -49,6 +49,10 @@ import MailFeaturePaused from "./components/MailFeaturePaused";
 import { trpc } from "@/lib/trpc";
 import RentalHandoff from "./pages/RentalHandoff";
 import RentalHandoffPwa from "./components/RentalHandoffPwa";
+import IntakeWorkspace, { HandlerQueueWorkspaceRoute, CallbackHistoryWorkspaceRoute } from "./pages/IntakeWorkspace";
+import Training from "./pages/Training";
+import ResourceIndex from "./pages/ReferenceHub";
+import ClaimsDeskHome from "./pages/ClaimsDeskHome";
 
 function MailFeatureGate({
   feature,
@@ -103,12 +107,12 @@ function LouCalculatorRedirect() {
 function Router() {
   return (
     <Switch>
-      <Route path="/" component={Dashboard} />
-      <Route path="/intake" component={IntakeRecords} />
+      <Route path="/" component={ClaimsDeskHome} />
+      <Route path="/intake" component={IntakeWorkspace} />
       <Route path="/intake/new" component={NewIntake} />
       <Route path="/intake/:id" component={IntakeDetail} />
       <Route path="/analytics" component={Analytics} />
-      <Route path="/handler-queue" component={HandlerQueue} />
+      <Route path="/handler-queue" component={HandlerQueueWorkspaceRoute} />
       <Route path="/call-tracking" component={CallTracking} />
       <Route path="/claims-qa/audit/:id" component={WeeklyQA} />
       <Route path="/claims-qa" component={WeeklyQA} />
@@ -117,12 +121,14 @@ function Router() {
       <Route path="/handlers/:id" component={HandlerProfile} />
       <Route path="/softphone" component={Softphone} />
       <Route path="/ivr-setup" component={IVRSetup} />
-      <Route path="/my-dashboard" component={HandlerDashboard} />
+      <Route path="/my-dashboard" component={ClaimsDeskHome} />
       <Route path="/claims-workspace" component={ClaimsWorkspace} />
       <Route path="/tickets" component={Tickets} />
       <Route path="/users" component={UserManagement} />
       <Route path="/settings" component={Settings} />
-      <Route path="/callback-log" component={CallbackLog} />
+      <Route path="/callback-log" component={CallbackHistoryWorkspaceRoute} />
+      <Route path="/training" component={Training} />
+      <Route path="/reference-hub" component={ResourceIndex} />
       <Route path="/reports" component={Reports} />
       <Route path="/loss-intake" component={LossIntake} />
       <Route path="/rental-handoff/:id" component={RentalHandoffRoute} />

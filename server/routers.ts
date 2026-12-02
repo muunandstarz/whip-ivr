@@ -15,6 +15,8 @@ import { announcementsRouter } from "./routers/announcements";
 import { claimsQaRouter } from "./routers/claimsQa";
 import { ticketsRouter } from "./routers/tickets";
 import { klutchPoliciesRouter } from "./routers/klutchPolicies";
+import { claimsDeskRouter } from "./routers/claimsDesk";
+import { trainingRouter } from "./routers/training";
 import { getCallPerformanceDashboard } from "./callPerformance";
 import { rentalHandoffRouter } from "./routers/rentalHandoff";
 import { AGENT_EXTENSIONS, getHandlerExtension } from "./aircallExtensions";
@@ -132,6 +134,8 @@ export const appRouter = router({
   klutchPolicies: klutchPoliciesRouter,
   rentalHandoff: rentalHandoffRouter,
   announcements: announcementsRouter,
+  claimsDesk: claimsDeskRouter,
+  training: trainingRouter,
   auth: router({
     me: publicProcedure.query((opts) => opts.ctx.user),
     logout: publicProcedure.mutation(({ ctx }) => {

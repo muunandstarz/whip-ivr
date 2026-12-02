@@ -1,10 +1,13 @@
-import { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import WhipLayout from "@/components/WhipLayout";
 import { trpc } from "@/lib/trpc";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Link } from "wouter";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Link, useSearch } from "wouter";
+import { useIntakeHandlerScope, type IntakeViewProps } from "./IntakeRecords";
 import {
   Users,
   Clock,
@@ -15,6 +18,8 @@ import {
   PhoneCall,
   ChevronsDownUp,
   ChevronsUpDown,
+  ChevronLeft,
+  Search,
 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
 import { toast } from "sonner";
@@ -25,6 +30,9 @@ function CalledBackButton({ intakeId }: { intakeId: number }) {
     onSuccess: () => {
       toast.success("Marked as called back", { description: `Record #${intakeId} updated.` });
       utils.intake.list.invalidate();
+      utils.handlerMetrics.callbackStats.invalidate();
+      utils.handlerMetrics.intakeSummary.invalidate();
+      utils.callbacks.all.invalidate();
     },
     onError: () => {
       toast.error("Error", { description: "Could not mark as called back." });
@@ -76,16 +84,51 @@ const CALLER_TYPE_LABELS: Record<string, string> = {
   member:           "Member",
   claimant:         "Claimant",
   police:           "Police",
+  wrong_department: "Wrong Dept",
   unknown:          "Unknown",
 };
 
-export default function HandlerQueue() {
+const PAGE_SIZE = 200;
+
+export default function HandlerQueue({ embedded = false, active = true }: IntakeViewProps = {}) {
+  const { authUser, isAdmin, isImpersonating, effectiveHandlerName } = useIntakeHandlerScope();
+  const PageLayout = embedded ? React.Fragment : WhipLayout;
+  const Heading = embedded ? "h2" : "h1";
   const [expandedHandlers, setExpandedHandlers] = useState<Set<string>>(new Set<string>());
   const [initialized, setInitialized] = useState(false);
+  const urlSearch = useSearch();
+  const urlParams = useMemo(() => new URLSearchParams(urlSearch), [urlSearch]);
+  const searchParam = urlParams.get("q") || "";
+  const requestedPriority = urlParams.get("priority");
+  const priorityParam = ["all", "urgent", "high", "normal"].includes(requestedPriority ?? "") ? requestedPriority! : "all";
+  const dateFrom = urlParams.get("dateFrom") || undefined;
+  const dateTo = urlParams.get("dateTo") || undefined;
+  const [search, setSearch] = useState(searchParam);
+  const [debouncedSearch, setDebouncedSearch] = useState(searchParam);
+  const [priorityFilter, setPriorityFilter] = useState(priorityParam);
+  const [handlerFilter, setHandlerFilter] = useState("all");
+  const [typeFilter, setTypeFilter] = useState("all");
+  const [page, setPage] = useState(0);
+
+  useEffect(() => {
+    setSearch(searchParam);
+    setDebouncedSearch(searchParam);
+    setPriorityFilter(priorityParam);
+    setPage(0);
+    setInitialized(false);
+  }, [searchParam, priorityParam, dateFrom, dateTo]);
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearch(search), 300);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   const { data: handlersData } = trpc.handlers.list.useQuery();
-  const { data: teamCbStats } = trpc.handlerMetrics.callbackStats.useQuery({});
-  const { data: intakeSummaryData } = trpc.handlerMetrics.intakeSummary.useQuery();
+  const { data: teamCbStats } = trpc.handlerMetrics.callbackStats.useQuery({
+    handlerName: effectiveHandlerName ?? undefined,
+  }, { enabled: active && Boolean(authUser) });
+  const { data: intakeSummaryData } = trpc.handlerMetrics.intakeSummary.useQuery(undefined, {
+    enabled: active && isAdmin && !isImpersonating,
+  });
   // Build a quick lookup: handlerName -> completed count (last 30 days)
   const completedByHandler: Record<string, { completed: number; today: number }> = {};
   for (const h of teamCbStats?.byHandler ?? []) {
@@ -100,11 +143,21 @@ export default function HandlerQueue() {
     (handlersData ?? []).map((h: { id: number; name: string }) => [h.name, h.id])
   );
 
-  const { data, isLoading } = trpc.intake.list.useQuery({
+  // This is the same open intake collection as Records, only grouped for display.
+  // Paginate instead of silently discarding everything after the first 200 records.
+  const { data, isLoading, error, refetch } = trpc.intake.list.useQuery({
+    search: debouncedSearch || undefined,
     status: "open",
-    limit: 200,
-    offset: 0,
-  });
+    callerType: typeFilter === "all" ? undefined : typeFilter,
+    handlerName: effectiveHandlerName ?? (handlerFilter === "all" ? undefined : handlerFilter),
+    priority: priorityFilter === "all" ? undefined : priorityFilter,
+    dateFrom,
+    dateTo,
+    limit: PAGE_SIZE,
+    offset: page * PAGE_SIZE,
+    sortBy: "createdAt",
+    sortDir: "desc",
+  }, { enabled: active && Boolean(authUser) });
 
   const toggleHandler = (name: string) => {
     setExpandedHandlers((prev) => {
@@ -158,14 +211,23 @@ export default function HandlerQueue() {
   const totalOpen = data?.total ?? 0;
   const urgentCount = data?.records?.filter((r) => r.priority === "urgent").length ?? 0;
   const highCount = data?.records?.filter((r) => r.priority === "high").length ?? 0;
+  const totalPages = Math.ceil(totalOpen / PAGE_SIZE);
+  const isPartialPage = totalOpen > (data?.records.length ?? 0);
+  const resetPage = () => { setPage(0); setInitialized(false); };
 
   return (
-    <WhipLayout>
-      <div className="p-6 space-y-5">
+    <PageLayout>
+      <div className={embedded ? "space-y-5" : "p-6 space-y-5"}>
+        {effectiveHandlerName && (
+          <div className="px-3 py-2 bg-amber-50 border border-amber-200 rounded-lg text-sm text-amber-800">
+            Showing records assigned to <strong>{effectiveHandlerName}</strong>
+            {isImpersonating && <span> (admin view)</span>}
+          </div>
+        )}
         {/* Header */}
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold text-foreground">Handler Queue</h1>
+            <Heading className={`${embedded ? "text-lg" : "text-2xl"} font-semibold text-foreground`}>{embedded ? "By handler" : "Handler Queue"}</Heading>
             <p className="text-muted-foreground text-sm mt-0.5">
               Open intake records grouped by assigned handler — urgent and high priority shown first
             </p>
@@ -197,6 +259,39 @@ export default function HandlerQueue() {
           )}
         </div>
 
+        <div className="flex flex-wrap gap-3">
+          <div className="relative flex-1 min-w-48">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+            <Input aria-label="Search records by handler" placeholder="Search name, org, claim number, phone..." className="pl-9" value={search}
+              onChange={(event) => { setSearch(event.target.value); resetPage(); }} />
+          </div>
+          <Select value={priorityFilter} onValueChange={(value) => { setPriorityFilter(value); resetPage(); }}>
+            <SelectTrigger className="w-36"><SelectValue placeholder="Priority" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Priority</SelectItem>
+              <SelectItem value="urgent">Urgent</SelectItem>
+              <SelectItem value="high">High</SelectItem>
+              <SelectItem value="normal">Normal</SelectItem>
+            </SelectContent>
+          </Select>
+          <Select value={typeFilter} onValueChange={(value) => { setTypeFilter(value); resetPage(); }}>
+            <SelectTrigger className="w-44"><SelectValue placeholder="Caller Type" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Types</SelectItem>
+              {Object.entries(CALLER_TYPE_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          {!effectiveHandlerName && (
+            <Select value={handlerFilter} onValueChange={(value) => { setHandlerFilter(value); resetPage(); }}>
+              <SelectTrigger className="w-44"><SelectValue placeholder="Handler" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Handlers</SelectItem>
+                {(handlersData ?? []).map((handler) => <SelectItem key={handler.id} value={handler.name}>{handler.name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          )}
+        </div>
+
         {/* Summary stats */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           <Card>
@@ -206,7 +301,7 @@ export default function HandlerQueue() {
                   <Clock className="w-4 h-4 text-amber-600" />
                 </div>
                 <div>
-                  <div className="text-2xl font-bold text-foreground">{totalOpen}</div>
+                  <div className="text-2xl font-semibold text-foreground">{totalOpen}</div>
                   <div className="text-xs text-muted-foreground">Open Records</div>
                 </div>
               </div>
@@ -219,8 +314,8 @@ export default function HandlerQueue() {
                   <AlertTriangle className="w-4 h-4 text-red-600" />
                 </div>
                 <div>
-                  <div className="text-2xl font-bold text-foreground">{urgentCount}</div>
-                  <div className="text-xs text-muted-foreground">Urgent</div>
+                  <div className="text-2xl font-semibold text-foreground">{urgentCount}</div>
+                  <div className="text-xs text-muted-foreground">Urgent{isPartialPage ? " on this page" : ""}</div>
                 </div>
               </div>
             </CardContent>
@@ -232,8 +327,8 @@ export default function HandlerQueue() {
                   <AlertTriangle className="w-4 h-4 text-orange-600" />
                 </div>
                 <div>
-                  <div className="text-2xl font-bold text-foreground">{highCount}</div>
-                  <div className="text-xs text-muted-foreground">High Priority</div>
+                  <div className="text-2xl font-semibold text-foreground">{highCount}</div>
+                  <div className="text-xs text-muted-foreground">High Priority{isPartialPage ? " on this page" : ""}</div>
                 </div>
               </div>
             </CardContent>
@@ -245,8 +340,8 @@ export default function HandlerQueue() {
                   <Users className="w-4 h-4 text-blue-600" />
                 </div>
                 <div>
-                  <div className="text-2xl font-bold text-foreground">{sortedHandlers.length}</div>
-                  <div className="text-xs text-muted-foreground">Active Handlers</div>
+                  <div className="text-2xl font-semibold text-foreground">{sortedHandlers.length}</div>
+                  <div className="text-xs text-muted-foreground">Active Handlers{isPartialPage ? " on this page" : ""}</div>
                 </div>
               </div>
             </CardContent>
@@ -254,7 +349,12 @@ export default function HandlerQueue() {
         </div>
 
         {/* Handler queues */}
-        {isLoading ? (
+        {error ? (
+          <Card><CardContent role="alert" className="p-8 text-center space-y-3">
+            <p className="text-sm text-destructive">Could not load open records. Your filters are unchanged.</p>
+            <Button variant="outline" size="sm" onClick={() => refetch()}>Retry</Button>
+          </CardContent></Card>
+        ) : isLoading ? (
           <div className="space-y-3">
             {Array.from({ length: 4 }).map((_, i) => (
               <div key={i} className="border rounded-xl p-4 space-y-3">
@@ -282,7 +382,7 @@ export default function HandlerQueue() {
               const isExpanded = expandedHandlers.has(handlerName);
               const urgentInQueue = records.filter((r) => r.priority === "urgent").length;
               const highInQueue = records.filter((r) => r.priority === "high").length;
-              const colorClass = HANDLER_COLORS[handlerName] ?? "bg-gray-100 text-gray-800 border-gray-200";
+              const colorClass = HANDLER_COLORS[handlerName] ?? "bg-muted text-foreground border-border";
               const initials = handlerName
                 .split(" ")
                 .slice(0, 2)
@@ -295,9 +395,10 @@ export default function HandlerQueue() {
                   <button
                     className="w-full text-left"
                     onClick={() => toggleHandler(handlerName)}
+                    aria-expanded={isExpanded}
                   >
                     <div className="flex items-center gap-4 px-5 py-4 hover:bg-muted/20 transition-colors">
-                      <div className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-bold border flex-shrink-0 ${colorClass}`}>
+                      <div className={`w-9 h-9 rounded-full flex items-center justify-center text-xs font-semibold border flex-shrink-0 ${colorClass}`}>
                         {initials}
                       </div>
                       <div className="flex-1">
@@ -358,6 +459,7 @@ export default function HandlerQueue() {
                   {isExpanded && (
                     <div className="border-t">
                       {records
+                        .slice()
                         .sort((a, b) => {
                           const pOrder: Record<string, number> = { urgent: 0, high: 1, normal: 2 };
                           return (pOrder[a.priority ?? "normal"] ?? 2) - (pOrder[b.priority ?? "normal"] ?? 2);
@@ -427,7 +529,20 @@ export default function HandlerQueue() {
             })}
           </div>
         )}
+        {totalPages > 1 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+            <span className="text-muted-foreground">
+              Showing {page * PAGE_SIZE + 1}–{Math.min((page + 1) * PAGE_SIZE, totalOpen)} of {totalOpen} open records; groups and priority counts reflect this page.
+            </span>
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" aria-label="Previous handler records page" disabled={page === 0}
+                onClick={() => { setPage((value) => value - 1); setInitialized(false); }}><ChevronLeft className="w-4 h-4" />Previous</Button>
+              <Button variant="outline" size="sm" aria-label="Next handler records page" disabled={page >= totalPages - 1}
+                onClick={() => { setPage((value) => value + 1); setInitialized(false); }}>Next<ChevronRight className="w-4 h-4" /></Button>
+            </div>
+          </div>
+        )}
       </div>
-    </WhipLayout>
+    </PageLayout>
   );
 }

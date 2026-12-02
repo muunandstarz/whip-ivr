@@ -1,0 +1,1626 @@
+import { inArray, or, sql } from "drizzle-orm";
+import { TRPCError } from "@trpc/server";
+import {
+  callHistory,
+  callbackLogs,
+  handlers,
+  intakeRecords,
+} from "../drizzle/schema";
+import { getDb } from "./db";
+import {
+  CLAIMS_DESK_TIME_ZONE,
+  type ClaimsDeskCard,
+  type ClaimsDeskCardKey,
+  type ClaimsDeskPeriod,
+  type ClaimsDeskRecord,
+  type ClaimsDeskScope,
+  type ClaimsDeskSelection,
+  type ClaimsDeskSnapshot,
+  type ClaimsDeskSnapshotInput,
+} from "../shared/claimsDeskMetrics";
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+const formatter = new Intl.DateTimeFormat("en-CA", {
+  timeZone: CLAIMS_DESK_TIME_ZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
+export function easternParts(date: Date) {
+  const p = Object.fromEntries(
+    formatter.formatToParts(date).map(x => [x.type, x.value])
+  );
+  return {
+    year: Number(p.year),
+    month: Number(p.month),
+    day: Number(p.day),
+    hour: Number(p.hour),
+    minute: Number(p.minute),
+    second: Number(p.second),
+  };
+}
+export function easternDay(date: Date) {
+  const p = easternParts(date);
+  return `${p.year}-${String(p.month).padStart(2, "0")}-${String(p.day).padStart(2, "0")}`;
+}
+/** Convert unambiguous Eastern calendar boundaries, without DB timezone tables. */
+export function easternDate(
+  day: string,
+  hour = 0,
+  minute = 0,
+  second = 0,
+  millisecond = 0
+) {
+  const [y, m, d] = day.split("-").map(Number);
+  const target = Date.UTC(y, m - 1, d, hour, minute, second, millisecond);
+  let candidate = target;
+  for (let i = 0; i < 4; i++) {
+    const p = easternParts(new Date(candidate));
+    const wall = Date.UTC(
+      p.year,
+      p.month - 1,
+      p.day,
+      p.hour,
+      p.minute,
+      p.second,
+      millisecond
+    );
+    const delta = target - wall;
+    candidate += delta;
+    if (delta === 0) break;
+  }
+  return new Date(candidate);
+}
+export function shiftDay(day: string, days: number) {
+  const [y, m, d] = day.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+}
+function weekday(day: string) {
+  return new Date(`${day}T12:00:00Z`).getUTCDay();
+}
+export function weekOf(date: Date) {
+  const day = easternDay(date);
+  return shiftDay(day, -((weekday(day) + 6) % 7));
+}
+export function isEasternBusinessTime(date: Date) {
+  const p = easternParts(date);
+  const w = weekday(easternDay(date));
+  return w >= 1 && w <= 5 && p.hour >= 9 && p.hour < 18;
+}
+/** Four-hour SLA arithmetic is also used by legacy helpers; never mutates input. */
+export function addEasternBusinessHours(start: Date, hours: number): Date {
+  if (!Number.isFinite(start.getTime()) || !Number.isFinite(hours) || hours < 0)
+    throw new RangeError("Invalid business-hour interval");
+  if (hours === 0) return new Date(start);
+  let remaining = hours * HOUR;
+  let cursor = new Date(start);
+  while (remaining > 0) {
+    const day = easternDay(cursor);
+    const w = weekday(day);
+    if (w === 0 || w === 6) {
+      cursor = easternDate(shiftDay(day, w === 6 ? 2 : 1), 9);
+      continue;
+    }
+    const open = easternDate(day, 9);
+    const close = easternDate(day, 18);
+    if (cursor < open) cursor = open;
+    if (cursor >= close) {
+      cursor = easternDate(shiftDay(day, 1), 9);
+      continue;
+    }
+    const use = Math.min(remaining, close.getTime() - cursor.getTime());
+    cursor = new Date(cursor.getTime() + use);
+    remaining -= use;
+  }
+  return cursor;
+}
+export function easternBusinessMinutes(start: Date, end: Date) {
+  if (end <= start) return 0;
+  const first = easternDay(start);
+  const last = easternDay(end);
+  const partial = (day: string) => {
+    const w = weekday(day);
+    if (w === 0 || w === 6) return 0;
+    return (
+      Math.max(
+        0,
+        Math.min(end.getTime(), easternDate(day, 18).getTime()) -
+          Math.max(start.getTime(), easternDate(day, 9).getTime())
+      ) / 60_000
+    );
+  };
+  if (first === last) return partial(first);
+  const middleDays = Math.max(
+    0,
+    Math.round(
+      (Date.parse(`${last}T12:00:00Z`) - Date.parse(`${first}T12:00:00Z`)) / DAY
+    ) - 1
+  );
+  let fullBusinessDays = Math.floor(middleDays / 7) * 5;
+  for (let index = 0; index < middleDays % 7; index++) {
+    const w = weekday(shiftDay(first, index + 1));
+    if (w >= 1 && w <= 5) fullBusinessDays++;
+  }
+  return partial(first) + partial(last) + fullBusinessDays * 540;
+}
+function monthStart(month: string) {
+  return easternDate(`${month}-01`);
+}
+function shiftedMonth(month: string, amount: number) {
+  const [y, m] = month.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1 + amount, 1)).toISOString().slice(0, 7);
+}
+export function claimsDeskPeriod(
+  input: ClaimsDeskSnapshotInput,
+  now: Date
+): ClaimsDeskPeriod {
+  const key = input.period ?? "month";
+  let start: Date | null;
+  let end = new Date(now);
+  let previousStart: Date | null = null;
+  let previousEnd: Date | null = null;
+  let reason: string | null = null;
+  let label: string = key;
+  if (key === "all") {
+    start = null;
+    label = "All time";
+    reason = "All-time comparison is unavailable";
+  } else if (key === "month") {
+    const month = input.month ?? easternDay(now).slice(0, 7);
+    start = monthStart(month);
+    const next = monthStart(shiftedMonth(month, 1));
+    end = new Date(Math.min(now.getTime(), next.getTime()));
+    previousStart = monthStart(shiftedMonth(month, -1));
+    const duration = Math.max(
+      0,
+      Math.min(
+        end.getTime() - start.getTime(),
+        start.getTime() - previousStart.getTime()
+      )
+    );
+    previousEnd = new Date(previousStart.getTime() + duration);
+    label = month;
+    if (month === easternDay(now).slice(0, 7) && easternParts(now).day <= 3)
+      reason = "Not enough data yet";
+    if (end <= start) reason = "No elapsed period yet";
+    return {
+      key,
+      label,
+      start,
+      end,
+      comparison: {
+        available: !reason,
+        reason,
+        currentStart: start,
+        currentEnd: new Date(start.getTime() + duration),
+        previousStart,
+        previousEnd,
+      },
+    };
+  } else if (key === "today") {
+    start = easternDate(easternDay(now));
+    previousStart = easternDate(shiftDay(easternDay(now), -7));
+    previousEnd = new Date(
+      previousStart.getTime() + (now.getTime() - start.getTime())
+    );
+    label = "Today";
+  } else {
+    const days = key === "7d" ? 7 : 30;
+    start = new Date(now.getTime() - days * DAY);
+    previousEnd = new Date(start);
+    previousStart = new Date(start.getTime() - days * DAY);
+    label = `Last ${days} days`;
+  }
+  return {
+    key,
+    label,
+    start,
+    end,
+    comparison: {
+      available: !reason,
+      reason,
+      currentStart: start,
+      currentEnd: end,
+      previousStart,
+      previousEnd,
+    },
+  };
+}
+
+export type MetricHandler = {
+  id: number;
+  name: string;
+  aircallUserId: number | null;
+  active: boolean;
+};
+export type MetricCall = {
+  id: number;
+  aircallCallId: string;
+  direction: string;
+  status: string;
+  startedAt: Date;
+  endedAt?: Date | null;
+  handlerId: number | null;
+  agentId: number | null;
+  agentName: string | null;
+  intakeRecordId: number | null;
+  hasVoicemail: boolean;
+  callerName: string | null;
+  callerPhone: string | null;
+  callerOrg: string | null;
+  callerType: string | null;
+  callSummary: string | null;
+  callSource: string | null;
+  durationSeconds?: number | null;
+};
+export type MetricIntake = {
+  id: number;
+  aircallCallId: string | null;
+  createdAt: Date;
+  handlerId: number | null;
+  handlerName: string | null;
+  status: string;
+  source: string;
+  routingMethod: string | null;
+  labels: string | null;
+  callbackAt: Date | null;
+  callbackHandlerName?: string | null;
+  hasLocalNote: boolean;
+  callerName: string | null;
+  callerPhone: string | null;
+  callerOrg: string | null;
+  callerType: string | null;
+  message: string | null;
+  priority?: string | null;
+};
+export type MetricCallback = {
+  id: number;
+  intakeId: number;
+  calledAt: Date | null;
+  disposition: string;
+  handlerName: string | null;
+};
+export type ClaimsDeskEvidence = {
+  handlers: MetricHandler[];
+  calls: MetricCall[];
+  intakes: MetricIntake[];
+  callbacks: MetricCallback[];
+};
+export function canonicalClaimsDeskName(name: string | null | undefined) {
+  const value = (name ?? "").trim().replace(/\s+/g, " ");
+  // These exact aliases are already established in the retained Claims roster.
+  // Keep canonical drilldowns aligned with its attributed call volumes.
+  if (/^(mj|mary joy) badua$/i.test(value)) return "Mary Joy Badua";
+  if (/^carlito legarde(?: jr)?$/i.test(value)) return "Carlito Legarde Jr";
+  return /^(geovanni|giovanni) cabrera$/i.test(value)
+    ? "Giovanni Cabrera"
+    : value;
+}
+function nameKey(name: string | null | undefined) {
+  return canonicalClaimsDeskName(name).toLowerCase();
+}
+export function reportingHandlers(roster: MetricHandler[]) {
+  const groups = new Map<string, MetricHandler[]>();
+  for (const h of roster) {
+    const key = nameKey(h.name);
+    groups.set(key, [...(groups.get(key) ?? []), h]);
+  }
+  return Array.from(groups.values()).map(group => {
+    const sorted = [...group].sort(
+      (a, b) =>
+        Number(/^giovanni /i.test(b.name)) -
+          Number(/^giovanni /i.test(a.name)) || a.id - b.id
+    );
+    return {
+      ...sorted[0],
+      name: canonicalClaimsDeskName(sorted[0].name),
+      sourceHandlerIds: group.map(h => h.id).sort((a, b) => a - b),
+      aliases: group.map(h => h.name),
+    };
+  });
+}
+export function resolveClaimsDeskScope(
+  user: { role: string; handlerProfileId?: number | null },
+  previewHeader: unknown,
+  requestedId: number | undefined,
+  roster: MetricHandler[]
+): ClaimsDeskScope {
+  const preview = previewHeader !== undefined;
+  if (
+    preview &&
+    (typeof previewHeader !== "string" || !/^[1-9]\d*$/.test(previewHeader))
+  )
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: "Invalid handler preview",
+    });
+  const ownId = user.handlerProfileId ?? null;
+  const previewId = preview ? Number(previewHeader) : null;
+  const nativeAdmin = user.role === "admin" && !preview;
+  const allowedId = nativeAdmin
+    ? requestedId
+    : user.role === "admin" && preview
+      ? previewId
+      : ownId;
+  if (!nativeAdmin && !allowedId)
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: "A linked handler profile is required",
+    });
+  const groups = reportingHandlers(roster);
+  const group = allowedId
+    ? groups.find(h => h.sourceHandlerIds.includes(allowedId))
+    : undefined;
+  if (allowedId && !group)
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: "Unknown handler profile",
+    });
+  if (
+    !nativeAdmin &&
+    requestedId !== undefined &&
+    !group?.sourceHandlerIds.includes(requestedId)
+  )
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: "Handler filter exceeds your allowed scope",
+    });
+  return group
+    ? {
+        kind: "handler",
+        handlerId: group.id,
+        handlerName: group.name,
+        sourceHandlerIds: group.sourceHandlerIds,
+      }
+    : { kind: "all", handlerId: null, handlerName: null, sourceHandlerIds: [] };
+}
+
+/** Privacy-minimized SELECTs only, in one consistent repeatable-read transaction.
+ * TiDB does not support MySQL READ ONLY transaction syntax. No writes are issued. */
+export async function collectClaimsDeskEvidence(
+  scope: ClaimsDeskScope
+): Promise<ClaimsDeskEvidence> {
+  const db = await getDb();
+  if (!db)
+    throw new TRPCError({
+      code: "INTERNAL_SERVER_ERROR",
+      message: "Claims Desk data is unavailable",
+    });
+  return db.transaction(
+    async tx => {
+      const roster = await tx
+        .select({
+          id: handlers.id,
+          name: handlers.name,
+          aircallUserId: handlers.aircallUserId,
+          active: handlers.active,
+        })
+        .from(handlers);
+      const own = roster.filter(h => scope.sourceHandlerIds.includes(h.id));
+      const names = own.map(h => h.name);
+      const intakeScope =
+        scope.kind === "all"
+          ? undefined
+          : or(
+              inArray(intakeRecords.handlerId, scope.sourceHandlerIds),
+              inArray(intakeRecords.handlerName, names)
+            );
+      const intakes = await tx
+        .select({
+          id: intakeRecords.id,
+          aircallCallId: intakeRecords.aircallCallId,
+          createdAt: intakeRecords.createdAt,
+          handlerId: intakeRecords.handlerId,
+          handlerName: intakeRecords.handlerName,
+          status: intakeRecords.status,
+          source: intakeRecords.source,
+          routingMethod: intakeRecords.routingMethod,
+          labels: intakeRecords.labels,
+          callbackAt: intakeRecords.callbackAt,
+          callbackHandlerName: intakeRecords.callbackHandlerName,
+          hasLocalNote: sql<boolean>`CASE WHEN TRIM(COALESCE(${intakeRecords.notes}, '')) <> '' THEN 1 ELSE 0 END`,
+          callerName: intakeRecords.callerName,
+          callerPhone: intakeRecords.callerPhone,
+          callerOrg: intakeRecords.callerOrg,
+          callerType: intakeRecords.callerType,
+          message: sql<string | null>`LEFT(${intakeRecords.message}, 800)`,
+          priority: intakeRecords.priority,
+        })
+        .from(intakeRecords)
+        .where(intakeScope);
+      const linkedIds = tx
+        .select({ id: intakeRecords.id })
+        .from(intakeRecords)
+        .where(intakeScope);
+      const linkedAircallIds = tx
+        .select({ id: intakeRecords.aircallCallId })
+        .from(intakeRecords)
+        .where(intakeScope);
+      const agentIds = own.flatMap(h =>
+        h.aircallUserId === null ? [] : [h.aircallUserId]
+      );
+      const callScope =
+        scope.kind === "all"
+          ? undefined
+          : or(
+              inArray(callHistory.handlerId, scope.sourceHandlerIds),
+              inArray(callHistory.agentName, names),
+              ...(agentIds.length
+                ? [inArray(callHistory.agentId, agentIds)]
+                : []),
+              inArray(callHistory.intakeRecordId, linkedIds),
+              inArray(callHistory.aircallCallId, linkedAircallIds)
+            );
+      const calls = await tx
+        .select({
+          id: callHistory.id,
+          aircallCallId: callHistory.aircallCallId,
+          direction: callHistory.direction,
+          status: callHistory.status,
+          startedAt: callHistory.startedAt,
+          endedAt: callHistory.endedAt,
+          handlerId: callHistory.handlerId,
+          agentId: callHistory.agentId,
+          agentName: callHistory.agentName,
+          intakeRecordId: callHistory.intakeRecordId,
+          hasVoicemail: sql<boolean>`CASE WHEN TRIM(COALESCE(${callHistory.voicemailUrl}, '')) <> '' THEN 1 ELSE 0 END`,
+          callerName: callHistory.callerName,
+          callerPhone: callHistory.callerPhone,
+          callerOrg: callHistory.callerOrg,
+          callerType: callHistory.callerType,
+          callSummary: sql<
+            string | null
+          >`LEFT(${callHistory.callSummary}, 800)`,
+          callSource: callHistory.callSource,
+          durationSeconds: callHistory.durationSeconds,
+        })
+        .from(callHistory)
+        .where(callScope);
+      const callbacks = await tx
+        .select({
+          id: callbackLogs.id,
+          intakeId: callbackLogs.intakeId,
+          calledAt: callbackLogs.calledAt,
+          disposition: callbackLogs.disposition,
+          handlerName: callbackLogs.handlerName,
+        })
+        .from(callbackLogs)
+        .where(
+          scope.kind === "all"
+            ? undefined
+            : inArray(callbackLogs.intakeId, linkedIds)
+        );
+      return { handlers: roster, calls, intakes, callbacks };
+    },
+    {
+      isolationLevel: "repeatable read",
+      withConsistentSnapshot: true,
+    }
+  );
+}
+
+type NormalizedRecord = ClaimsDeskRecord & {
+  callHandlerId: number | null;
+  intakeHandlerId: number | null;
+  callVoicemail: boolean;
+  intakeVoicemail: boolean;
+  callbackRequired: boolean;
+  hasCall: boolean;
+  hasIntake: boolean;
+  callStatus: string | null;
+};
+const PHONE_DISPOSITIONS = new Set([
+  "reached",
+  "no_answer",
+  "left_voicemail",
+  "wrong_number",
+  "busy",
+]);
+function dateOrNull(value: Date | null | undefined) {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? date : null;
+}
+function labelsOf(value: string | null) {
+  try {
+    const a: unknown = JSON.parse(value ?? "[]");
+    return Array.isArray(a)
+      ? a.filter((x): x is string => typeof x === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+export function normalizeClaimsDeskEvidence(
+  evidence: ClaimsDeskEvidence,
+  now: Date
+) {
+  const groups = reportingHandlers(evidence.handlers);
+  const byId = new Map(
+    groups.flatMap(h => h.sourceHandlerIds.map(id => [id, h] as const))
+  );
+  const byName = new Map(
+    groups.flatMap(h => h.aliases.map(name => [nameKey(name), h] as const))
+  );
+  // Shared Aircall IDs cannot resolve the unconfirmed D'emily/Demily identities.
+  const byAgent = new Map<number, typeof groups>();
+  for (const h of evidence.handlers)
+    if (h.aircallUserId !== null) {
+      const group = byId.get(h.id)!;
+      const previous = byAgent.get(h.aircallUserId) ?? [];
+      if (!previous.some(x => x.id === group.id))
+        byAgent.set(h.aircallUserId, [...previous, group]);
+    }
+  const callIdentity = (c: MetricCall) =>
+    byName.get(nameKey(c.agentName)) ??
+    (c.agentId !== null && byAgent.get(c.agentId)?.length === 1
+      ? byAgent.get(c.agentId)![0]
+      : undefined) ??
+    (c.handlerId !== null ? byId.get(c.handlerId) : undefined);
+  const intakeIdentity = (i: MetricIntake) =>
+    (i.handlerId !== null ? byId.get(i.handlerId) : undefined) ??
+    byName.get(nameKey(i.handlerName));
+  const calls = new Map<string, MetricCall>();
+  for (const c of [...evidence.calls].sort((a, b) => a.id - b.id)) {
+    const key = c.aircallCallId || `local:${c.id}`;
+    const old = calls.get(key);
+    if (
+      !old ||
+      (!old.endedAt && c.endedAt) ||
+      (Boolean(old.endedAt) === Boolean(c.endedAt) && c.id > old.id)
+    )
+      calls.set(key, c);
+  }
+  const intakes = new Map<string, MetricIntake>();
+  for (const i of [...evidence.intakes].sort((a, b) => a.id - b.id)) {
+    const key = i.aircallCallId || `local:${i.id}`;
+    if (!intakes.has(key)) intakes.set(key, i);
+  }
+  const intakeById = new Map(Array.from(intakes.values()).map(i => [i.id, i]));
+  const callbacks = new Map<number, MetricCallback[]>();
+  for (const cb of evidence.callbacks)
+    callbacks.set(cb.intakeId, [...(callbacks.get(cb.intakeId) ?? []), cb]);
+  const records: NormalizedRecord[] = [];
+  const consumed = new Set<number>();
+  let invalidCallbacks = 0;
+  const make = (
+    c: MetricCall | undefined,
+    i: MetricIntake | undefined
+  ): NormalizedRecord => {
+    const received = dateOrNull(c?.startedAt) ?? dateOrNull(i?.createdAt)!;
+    const ci = c ? callIdentity(c) : undefined;
+    const ii = i ? intakeIdentity(i) : undefined;
+    const identity = ii ?? ci;
+    const logs = i ? (callbacks.get(i.id) ?? []) : [];
+    const phoneDates = logs
+      .filter(cb => PHONE_DISPOSITIONS.has(cb.disposition))
+      .flatMap(cb => {
+        const d = dateOrNull(cb.calledAt);
+        if (!d || d < received || d > now) {
+          invalidCallbacks++;
+          return [];
+        }
+        return [d];
+      })
+      .sort((a, b) => a.getTime() - b.getTime());
+    const legacy = dateOrNull(i?.callbackAt);
+    // Email/SMS logging also writes callbackAt: use legacy only with no detailed logs.
+    const callbackAt =
+      phoneDates[0] ??
+      (logs.length === 0 && legacy && legacy >= received && legacy <= now
+        ? legacy
+        : null);
+    const labels = labelsOf(i?.labels ?? null);
+    const callVoicemail = Boolean(
+      c &&
+        c.direction === "inbound" &&
+        (c.status === "voicemail" || c.hasVoicemail)
+    );
+    const intakeVoicemail = i?.source === "voicemail";
+    const callbackRequired = Boolean(
+      i &&
+        (intakeVoicemail ||
+          labels.includes("callback_required") ||
+          (c?.direction === "inbound" && c.status !== "answered"))
+    );
+    const due = callbackRequired ? addEasternBusinessHours(received, 4) : null;
+    const slaState: ClaimsDeskRecord["slaState"] = !callbackRequired
+      ? "not_applicable"
+      : callbackAt
+        ? callbackAt <= due!
+          ? "on_time"
+          : "late"
+        : i?.status === "closed"
+          ? "closed_without_callback"
+          : now >= due!
+            ? "overdue"
+            : "pending";
+    // Default IVR metadata alone is not evidence of a deliberate assignment.
+    const routeCorroborated =
+      (i?.routingMethod === "ivr" && c?.callSource === "ring_group") ||
+      (i?.routingMethod === "extension" && c?.callSource === "extension");
+    const assignment =
+      i?.routingMethod === "manual" || labels.includes("assignment_manual")
+        ? "manual"
+        : labels.includes("assignment_automatic") || routeCorroborated
+          ? "automatic"
+          : "unknown";
+    return {
+      key: i ? `intake:${i.id}` : `call:${c!.id}`,
+      callHistoryId: c?.id ?? null,
+      aircallCallId: c?.aircallCallId ?? i?.aircallCallId ?? null,
+      intakeId: i?.id ?? null,
+      receivedAt: received,
+      callerName: i?.callerName ?? c?.callerName ?? null,
+      callerPhone: i?.callerPhone ?? c?.callerPhone ?? null,
+      callerOrg: i?.callerOrg ?? c?.callerOrg ?? null,
+      category: i?.callerType ?? c?.callerType ?? "unknown",
+      summary: (i?.message ?? c?.callSummary ?? null)?.slice(0, 800) ?? null,
+      handlerId: identity?.id ?? null,
+      handlerName:
+        identity?.name ??
+        (canonicalClaimsDeskName(i?.handlerName ?? c?.agentName) || null),
+      sourceHandlerIds: identity?.sourceHandlerIds ?? [],
+      status: i?.status ?? c?.status ?? "unknown",
+      source: i?.source ?? c?.callSource ?? "call_history",
+      direction: c?.direction ?? null,
+      waitingBusinessMinutes: callbackRequired
+        ? easternBusinessMinutes(received, callbackAt ?? now)
+        : null,
+      callbackDueAt: due,
+      callbackAt,
+      slaState,
+      localNoteState: i
+        ? i.hasLocalNote
+          ? "present"
+          : "missing"
+        : "unavailable",
+      snapsheetNoteState: "unavailable",
+      assignment,
+      callHandlerId: ci?.id ?? null,
+      intakeHandlerId: ii?.id ?? null,
+      callVoicemail,
+      intakeVoicemail,
+      callbackRequired,
+      hasCall: Boolean(c),
+      hasIntake: Boolean(i),
+      callStatus: c?.status ?? null,
+    };
+  };
+  for (const c of Array.from(calls.values())) {
+    const i =
+      intakes.get(c.aircallCallId) ??
+      (c.intakeRecordId !== null
+        ? intakeById.get(c.intakeRecordId)
+        : undefined);
+    if (i && consumed.has(i.id)) {
+      records.push(make(c, undefined));
+      continue;
+    }
+    if (i) consumed.add(i.id);
+    records.push(make(c, i));
+  }
+  for (const i of Array.from(intakes.values()))
+    if (!consumed.has(i.id)) records.push(make(undefined, i));
+  return {
+    records,
+    groups,
+    duplicateCallsCollapsed: evidence.calls.length - calls.size,
+    duplicateIntakesCollapsed: evidence.intakes.length - intakes.size,
+    invalidCallbacks,
+  };
+}
+export function claimsDeskSelectionMatches(
+  r: NormalizedRecord,
+  selection: ClaimsDeskSelection
+) {
+  switch (selection) {
+    case "answered":
+      return (
+        r.hasCall && r.direction === "inbound" && r.callStatus === "answered"
+      );
+    case "inbound":
+      return r.hasCall && r.direction === "inbound";
+    case "inbound_missed":
+      return (
+        r.hasCall && r.direction === "inbound" && r.callStatus !== "answered"
+      );
+    case "business_inbound":
+      return (
+        r.hasCall &&
+        r.direction === "inbound" &&
+        isEasternBusinessTime(r.receivedAt)
+      );
+    case "business_answered":
+      return (
+        r.hasCall &&
+        r.direction === "inbound" &&
+        r.callStatus === "answered" &&
+        isEasternBusinessTime(r.receivedAt)
+      );
+    case "voicemails":
+      return r.intakeVoicemail && r.status !== "closed" && !r.callbackAt;
+    case "voicemail_received":
+      return r.callVoicemail || r.intakeVoicemail;
+    case "intake_received":
+      return r.hasIntake;
+    case "intake_to_return":
+      return r.hasIntake && r.status !== "closed" && !r.callbackAt;
+    case "overdue":
+      return r.slaState === "overdue";
+    case "no_note":
+      return (
+        r.hasCall && r.direction === "inbound" && r.localNoteState === "missing"
+      );
+    case "callbacks":
+      return (
+        r.callbackRequired &&
+        r.slaState !== "pending" &&
+        r.slaState !== "closed_without_callback"
+      );
+    case "callbacks_on_time":
+      return r.slaState === "on_time";
+  }
+}
+const CALL_SELECTIONS = new Set<ClaimsDeskSelection>([
+  "answered",
+  "inbound",
+  "inbound_missed",
+  "business_inbound",
+  "business_answered",
+]);
+function scopeMatches(
+  r: NormalizedRecord,
+  selection: ClaimsDeskSelection,
+  scope: ClaimsDeskScope
+) {
+  if (scope.kind === "all") return true;
+  return (
+    (CALL_SELECTIONS.has(selection)
+      ? r.callHandlerId
+      : (r.intakeHandlerId ?? r.callHandlerId)) === scope.handlerId
+  );
+}
+function inWindow(r: NormalizedRecord, start: Date | null, end: Date) {
+  return (!start || r.receivedAt >= start) && r.receivedAt < end;
+}
+function publicRecord(
+  r: NormalizedRecord,
+  selection: ClaimsDeskSelection,
+  groups: ReturnType<typeof reportingHandlers>
+): ClaimsDeskRecord {
+  const {
+    callHandlerId,
+    intakeHandlerId,
+    callVoicemail,
+    intakeVoicemail,
+    callbackRequired,
+    hasCall,
+    hasIntake,
+    callStatus,
+    ...row
+  } = r;
+  if (CALL_SELECTIONS.has(selection)) {
+    const identity = groups.find(h => h.id === callHandlerId);
+    return {
+      ...row,
+      handlerId: identity?.id ?? null,
+      handlerName: identity?.name ?? null,
+      sourceHandlerIds: identity?.sourceHandlerIds ?? [],
+    };
+  }
+  return row;
+}
+export function metricPercent(numerator: number, denominator: number) {
+  return denominator > 0
+    ? Math.round((numerator * 1000) / denominator) / 10
+    : null;
+}
+
+export function deriveClaimsDeskSnapshot(
+  evidence: ClaimsDeskEvidence,
+  input: ClaimsDeskSnapshotInput,
+  now: Date,
+  scope: ClaimsDeskScope
+): ClaimsDeskSnapshot {
+  const normalized = normalizeClaimsDeskEvidence(evidence, now);
+  const { records, groups } = normalized;
+  const period = claimsDeskPeriod(input, now);
+  const todayDay = easternDay(now);
+  const todayStart = easternDate(todayDay);
+  const endExclusive = new Date(now.getTime() + 1);
+  const select = (
+    selection: ClaimsDeskSelection,
+    start: Date | null = period.start,
+    end = period.end
+  ) =>
+    records.filter(
+      r =>
+        claimsDeskSelectionMatches(r, selection) &&
+        scopeMatches(r, selection, scope) &&
+        inWindow(r, start, end)
+    );
+  const overdue = select("overdue", null, endExclusive);
+  const inboundToday = select("inbound", todayStart, endExclusive);
+  const answeredToday = select("answered", todayStart, endExclusive);
+  const bizToday = select("business_inbound", todayStart, endExclusive);
+  const bizAnsweredToday = select(
+    "business_answered",
+    todayStart,
+    endExclusive
+  );
+  const sameWeekday = shiftDay(todayDay, -7);
+  const priorDayStart = easternDate(sameWeekday);
+  const priorDayEnd = new Date(
+    priorDayStart.getTime() + (now.getTime() - todayStart.getTime())
+  );
+  const cardLabels: Record<ClaimsDeskCardKey, string> = {
+    answered: "Inbound answered",
+    voicemails: "Voicemails to return",
+    overdue: "Callbacks past 4 hr",
+    no_note: "Calls with no local claim note",
+  };
+  const cards = Object.fromEntries(
+    (Object.keys(cardLabels) as ClaimsDeskCardKey[]).map(key => {
+      const rows = key === "overdue" ? overdue : select(key);
+      const trend = Array.from({ length: 7 }, (_, index) => {
+        const day = shiftDay(todayDay, index - 6);
+        const start = easternDate(day);
+        const end = new Date(
+          Math.min(
+            easternDate(shiftDay(day, 1)).getTime(),
+            endExclusive.getTime()
+          )
+        );
+        return { day, count: select(key, start, end).length };
+      });
+      const historical = key === "answered";
+      const previous = historical
+        ? select(key, priorDayStart, priorDayEnd).length
+        : null;
+      const currentDaily = answeredToday.length;
+      const rate =
+        scope.kind === "all"
+          ? metricPercent(select("answered").length, select("inbound").length)
+          : null;
+      const status: ClaimsDeskCard["status"] =
+        key === "answered"
+          ? rate === null
+            ? {
+                kind: "unavailable",
+                label: "Unavailable",
+                reason:
+                  scope.kind === "handler"
+                    ? "Actual handler ring/queue denominator unavailable"
+                    : "No inbound calls in this period",
+              }
+            : {
+                kind: "unavailable",
+                label: "No target set",
+                reason: `Recorded inbound answer rate ${rate}%; no approved answer-rate target configured`,
+              }
+          : key === "overdue"
+            ? {
+                kind: rows.length ? "over_target" : "on_target",
+                label: rows.length ? "Over target" : "On target",
+                reason:
+                  "Callbacks reach the limit at 240 Eastern business minutes",
+              }
+            : key === "no_note"
+              ? {
+                  kind: rows.length ? "watch" : "on_target",
+                  label: rows.length ? "Watch" : "On target",
+                  reason:
+                    "Local intake notes only; Snapsheet notes unavailable",
+                }
+              : {
+                  kind: rows.length ? "watch" : "on_target",
+                  label: rows.length ? "Watch" : "On target",
+                  reason:
+                    "Open voicemail intakes without a recorded telephone callback",
+                };
+      const comparison: ClaimsDeskCard["comparison"] = {
+        current: historical ? currentDaily : null,
+        basis: historical ? "today_same_weekday_equal_elapsed" : "unavailable",
+        available: historical && previous! > 0,
+        label: `Today vs last ${now.toLocaleDateString("en-US", { weekday: "long", timeZone: CLAIMS_DESK_TIME_ZONE })}`,
+        previous,
+        change: historical ? currentDaily - previous! : null,
+        percentChange:
+          historical && previous! > 0
+            ? Math.round(((currentDaily - previous!) * 1000) / previous!) / 10
+            : null,
+        reason: historical
+          ? previous! > 0
+            ? null
+            : "Not enough data yet"
+          : "Historical backlog/note state is not retained; comparison unavailable",
+      };
+      return [
+        key,
+        {
+          key,
+          count: rows.length,
+          label: cardLabels[key],
+          trend,
+          trendMeaning: historical
+            ? "Inbound answered by received day"
+            : "Current-state records by received day, not historical backlog",
+          status,
+          comparison,
+          selection: key,
+        } satisfies ClaimsDeskCard,
+      ];
+    })
+  ) as ClaimsDeskSnapshot["cards"];
+  const monday = weekOf(now);
+  const inboundWeek = Array.from({ length: 7 }, (_, index) => {
+    const day = shiftDay(monday, index);
+    const start = easternDate(day);
+    const end = new Date(
+      Math.min(easternDate(shiftDay(day, 1)).getTime(), endExclusive.getTime())
+    );
+    return {
+      day,
+      label: start.toLocaleDateString("en-US", {
+        weekday: "short",
+        timeZone: CLAIMS_DESK_TIME_ZONE,
+      }),
+      received: select("inbound", start, end).length,
+      answered: select("answered", start, end).length,
+      missed: select("inbound_missed", start, end).length,
+      answeredSelection: { selection: "answered" as const, day },
+      missedSelection: { selection: "inbound_missed" as const, day },
+    };
+  });
+  const callbackWeeks = Array.from({ length: 8 }, (_, index) => {
+    const week = shiftDay(monday, (index - 7) * 7);
+    const start = easternDate(week);
+    const end = new Date(
+      Math.min(easternDate(shiftDay(week, 7)).getTime(), endExclusive.getTime())
+    );
+    const cohort = records.filter(
+      r =>
+        r.callbackRequired &&
+        scopeMatches(r, "callbacks", scope) &&
+        inWindow(r, start, end)
+    );
+    const count = (state: ClaimsDeskRecord["slaState"]) =>
+      cohort.filter(r => r.slaState === state).length;
+    const onTime = count("on_time"),
+      late = count("late"),
+      overdueCount = count("overdue");
+    const total = onTime + late + overdueCount;
+    return {
+      week,
+      label: start.toLocaleDateString("en-US", {
+        month: "short",
+        day: "numeric",
+        timeZone: CLAIMS_DESK_TIME_ZONE,
+      }),
+      total,
+      onTime,
+      late,
+      overdue: overdueCount,
+      pending: count("pending"),
+      excludedClosedWithoutCallback: count("closed_without_callback"),
+      rate: metricPercent(onTime, total),
+      target: 90 as const,
+      selection: { selection: "callbacks" as const, week },
+      onTimeSelection: { selection: "callbacks_on_time" as const, week },
+    };
+  });
+  const selection = input.selection ?? "overdue";
+  let start =
+    selection === "overdue" || selection === "intake_to_return"
+      ? null
+      : period.start;
+  let end =
+    selection === "overdue" || selection === "intake_to_return"
+      ? endExclusive
+      : period.end;
+  if (input.week) {
+    start = easternDate(input.week);
+    end = new Date(
+      Math.min(
+        easternDate(shiftDay(input.week, 7)).getTime(),
+        endExclusive.getTime()
+      )
+    );
+  }
+  if (input.day) {
+    start = easternDate(input.day);
+    end = new Date(
+      Math.min(
+        easternDate(shiftDay(input.day, 1)).getTime(),
+        endExclusive.getTime()
+      )
+    );
+  }
+  const selected = select(selection, start, end)
+    .filter(r => !input.assignment || r.assignment === input.assignment)
+    .filter(r => input.hour === undefined || easternParts(r.receivedAt).hour === input.hour)
+    .filter(r => input.dayOfWeek === undefined || weekday(easternDay(r.receivedAt)) + 1 === input.dayOfWeek)
+    .filter(r => !input.callStatus || r.callStatus === input.callStatus)
+    .filter(r => {
+      if (!input.timeWindow) return true;
+      const hour = easternParts(r.receivedAt).hour;
+      const weekend = [0, 6].includes(weekday(easternDay(r.receivedAt)));
+      const window = weekend ? "weekend" : hour < 9 ? "before_hours" : hour >= 18 ? "after_hours" : "business_hours";
+      return window === input.timeWindow;
+    })
+    .sort((a, b) =>
+      selection === "overdue" ||
+      selection === "intake_to_return" ||
+      selection === "voicemails"
+        ? a.receivedAt.getTime() - b.receivedAt.getTime() ||
+          a.key.localeCompare(b.key)
+        : b.receivedAt.getTime() - a.receivedAt.getTime() ||
+          a.key.localeCompare(b.key)
+    );
+  const limit = Math.min(100, Math.max(1, input.limit ?? 5));
+  const offset = Math.max(0, input.offset ?? 0);
+  const vm = select("voicemail_received");
+  const matched = vm.filter(r => r.callVoicemail && r.intakeVoicemail).length;
+  const callHistoryOnly = vm.filter(
+    r => r.callVoicemail && !r.intakeVoicemail
+  ).length;
+  const intakeOnly = vm.filter(
+    r => !r.callVoicemail && r.intakeVoicemail
+  ).length;
+  const intakeReceived = select("intake_received").length;
+  const missedRows = select("inbound_missed");
+  const missedBreakdown: NonNullable<ClaimsDeskSnapshot["missedBreakdown"]> = {
+    total: missedRows.length,
+    businessHours: missedRows.filter(r => isEasternBusinessTime(r.receivedAt)).length,
+    byHour: Array.from({ length: 24 }, (_, hour) => ({ hour, missed: missedRows.filter(r => easternParts(r.receivedAt).hour === hour).length })),
+    byDayOfWeek: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map((label, index) => ({ dayOfWeek: index + 1, label, missed: missedRows.filter(r => weekday(easternDay(r.receivedAt)) === index).length })),
+    byTimeWindow: ([
+      ["business_hours", "Business hours"], ["before_hours", "Before 9am"], ["after_hours", "After 6pm"], ["weekend", "Weekend"],
+    ] as const).map(([timeWindow, label]) => ({ timeWindow, label, missed: missedRows.filter(r => {
+      const hour = easternParts(r.receivedAt).hour;
+      const weekend = [0, 6].includes(weekday(easternDay(r.receivedAt)));
+      return (weekend ? "weekend" : hour < 9 ? "before_hours" : hour >= 18 ? "after_hours" : "business_hours") === timeWindow;
+    }).length })),
+    byStatus: Array.from(new Set(missedRows.map(r => r.callStatus ?? "unknown"))).map(status => ({ status, missed: missedRows.filter(r => (r.callStatus ?? "unknown") === status).length })),
+  };
+  const handlerMetrics = groups
+    .filter(h => scope.kind === "all" || h.id === scope.handlerId)
+    .map(h => {
+      const backlog = records.filter(
+        r =>
+          claimsDeskSelectionMatches(r, "intake_to_return") &&
+          r.intakeHandlerId === h.id &&
+          inWindow(r, null, endExclusive)
+      );
+      return {
+        handlerId: h.id,
+        name: h.name,
+        sourceHandlerIds: h.sourceHandlerIds,
+        inboundUnanswered: missedRows.filter(r => r.callHandlerId === h.id).length,
+        inboundAnswered: records.filter(
+          r =>
+            claimsDeskSelectionMatches(r, "answered") &&
+            r.callHandlerId === h.id &&
+            inWindow(r, period.start, period.end)
+        ).length,
+        offeredCalls: null,
+        answerRate: null,
+        denominatorStatus: "unavailable" as const,
+        denominatorReason:
+          "No durable per-user ringing-attempt or actual routed-queue membership evidence is stored. Answering-agent history cannot supply the denominator.",
+        backlog: {
+          total: backlog.length,
+          automatic: backlog.filter(r => r.assignment === "automatic").length,
+          manual: backlog.filter(r => r.assignment === "manual").length,
+          unknown: backlog.filter(r => r.assignment === "unknown").length,
+        },
+        answeredSelection: { selection: "answered" as const, handlerId: h.id },
+        backlogSelection: {
+          selection: "intake_to_return" as const,
+          handlerId: h.id,
+        },
+      };
+    });
+  const limitations = [
+    {
+      code: "ring_data_unavailable",
+      message:
+        "Handler answer rates are unavailable. No per-handler ringing attempts or actual routed-queue membership evidence is stored; agent history is predominantly answered calls. Ringing attempts can exceed global call counts when multiple agents ring.",
+    },
+    {
+      code: "snapsheet_notes_unavailable",
+      message:
+        "Missing-note counts cover blank local intake.notes only. Snapsheet note presence is not available; calls without linked intake have unknown local note state.",
+    },
+    {
+      code: "historical_backlog_unavailable",
+      message:
+        "Backlog and note history cannot be reconstructed from current statuses. Seven-day backlog trends group current records by received day, not past daily backlog.",
+    },
+    {
+      code: "assignment_audit_incomplete",
+      message:
+        "Automatic means routingMethod corroborated by callSource, or an explicit assignment label; bare default IVR metadata is unknown. Routing evidence cannot prove later manual reassignment, because no assignment audit is retained.",
+    },
+    {
+      code: "voicemail_reconciliation",
+      message:
+        "Received voicemails are the deduplicated union of voicemail URL/status evidence and voicemail-sourced intakes. Unmatched calls have unknown return state and are not manufactured intakes.",
+    },
+    {
+      code: "receipt_fallback",
+      message:
+        "Linked call.startedAt owns receipt time. Unlinked intake.createdAt is a processing-time fallback, so historical SLA/period membership may differ from actual receipt.",
+    },
+    {
+      code: "callback_evidence",
+      message:
+        "First valid telephone attempt determines return time. Email/SMS alone is not a returned call. Legacy callbackAt is used only when detailed callback logs are absent. Closed without callback is excluded explicitly, never counted as SLA success.",
+    },
+    {
+      code: "aircall_coverage_unverified",
+      message:
+        "Metrics reflect locally captured Aircall history; full-day Aircall coverage/reconciliation has not been independently verified by this query.",
+    },
+    {
+      code: "business_calendar",
+      message:
+        "SLA uses Monday–Friday 09:00–18:00 America/New_York with DST. Holidays are not excluded without an approved holiday calendar.",
+    },
+  ];
+  if (
+    evidence.handlers.some(h => /^(d'?emily)( flores)?$/i.test(h.name.trim()))
+  )
+    limitations.push({
+      code: "unconfirmed_demily_identity",
+      message:
+        "D'emily and Demily Flores may be duplicates but are not confirmed. They remain separate reporting and authorization identities, even if an Aircall ID is shared.",
+    });
+  if (normalized.invalidCallbacks)
+    limitations.push({
+      code: "invalid_callback_timestamps",
+      message: `${normalized.invalidCallbacks} callback timestamps were invalid, future-dated or before receipt and were excluded.`,
+    });
+  return {
+    now,
+    scope,
+    period,
+    today: {
+      inboundReceived: inboundToday.length,
+      inboundAnswered: answeredToday.length,
+      answerRate:
+        scope.kind === "all"
+          ? metricPercent(answeredToday.length, inboundToday.length)
+          : null,
+      businessHoursReceived: bizToday.length,
+      businessHoursAnswered: bizAnsweredToday.length,
+      businessHoursAnswerRate:
+        scope.kind === "all"
+          ? metricPercent(bizAnsweredToday.length, bizToday.length)
+          : null,
+      overdueCallbacks: overdue.length,
+      oldestWaitingBusinessMinutes: overdue.length
+        ? Math.max(...overdue.map(r => r.waitingBusinessMinutes ?? 0))
+        : null,
+    },
+    cards,
+    inboundWeek,
+    callbackWeeks,
+    records: {
+      rows: selected
+        .slice(offset, offset + limit)
+        .map(r => publicRecord(r, selection, groups)),
+      total: selected.length,
+      offset,
+      limit,
+      selection,
+      day: input.day ?? null,
+      week: input.week ?? null,
+    },
+    intakeToReturn: select("intake_to_return", null, endExclusive).length,
+    missedBreakdown,
+    reconciliation: {
+      voicemailReceived: vm.length,
+      voicemailCallHistory: matched + callHistoryOnly,
+      voicemailIntakes: matched + intakeOnly,
+      matched,
+      callHistoryOnly,
+      intakeOnly,
+      intakeReceived,
+      nonVoicemailIntakes: intakeReceived - (matched + intakeOnly),
+      duplicateCallsCollapsed: normalized.duplicateCallsCollapsed,
+      duplicateIntakesCollapsed: normalized.duplicateIntakesCollapsed,
+      notesUnavailableCalls: select("inbound").filter(
+        r => r.localNoteState === "unavailable"
+      ).length,
+      explanation:
+        "voicemailReceived = matched + callHistoryOnly + intakeOnly; voicemailCallHistory = matched + callHistoryOnly; voicemailIntakes = matched + intakeOnly; intakeReceived = voicemailIntakes + nonVoicemailIntakes. Received counts differ from open callbacks-to-return because closed/completed records remain received records.",
+    },
+    handlerMetrics,
+    limitations,
+  };
+}
+
+export async function getClaimsDeskSnapshot(
+  input: ClaimsDeskSnapshotInput,
+  user: { role: string; handlerProfileId?: number | null },
+  previewHeader?: unknown,
+  now = new Date()
+) {
+  const db = await getDb();
+  if (!db)
+    throw new TRPCError({
+      code: "INTERNAL_SERVER_ERROR",
+      message: "Claims Desk data is unavailable",
+    });
+  const roster = await db
+    .select({
+      id: handlers.id,
+      name: handlers.name,
+      aircallUserId: handlers.aircallUserId,
+      active: handlers.active,
+    })
+    .from(handlers);
+  const scope = resolveClaimsDeskScope(
+    user,
+    previewHeader,
+    input.handlerId,
+    roster
+  );
+  const evidence = await collectClaimsDeskEvidence(scope);
+  return deriveClaimsDeskSnapshot(evidence, input, now, scope);
+}
+
+/** Legacy helpers reuse the same collection/normalization, never stored EOB due dates. */
+export async function collectLegacyClaimsDeskEvidence(handlerName?: string) {
+  const db = await getDb();
+  if (!db) return null;
+  if (!handlerName)
+    return collectClaimsDeskEvidence({
+      kind: "all",
+      handlerId: null,
+      handlerName: null,
+      sourceHandlerIds: [],
+    });
+  const roster = await db
+    .select({
+      id: handlers.id,
+      name: handlers.name,
+      aircallUserId: handlers.aircallUserId,
+      active: handlers.active,
+    })
+    .from(handlers);
+  const group = reportingHandlers(roster).find(
+    h => nameKey(h.name) === nameKey(handlerName)
+  );
+  if (!group)
+    return {
+      handlers: roster,
+      calls: [],
+      intakes: [],
+      callbacks: [],
+    } as ClaimsDeskEvidence;
+  return collectClaimsDeskEvidence({
+    kind: "handler",
+    handlerId: group.id,
+    handlerName: group.name,
+    sourceHandlerIds: group.sourceHandlerIds,
+  });
+}
+
+export function legacyPeriodWindow(yearMonth: string, now: Date) {
+  if (yearMonth === "ALL")
+    return { start: null, end: new Date(now.getTime() + 1) };
+  if (/^\d{4}-YTD$/.test(yearMonth)) {
+    const year = Number(yearMonth.slice(0, 4));
+    return {
+      start: easternDate(`${year}-01-01`),
+      end: new Date(
+        Math.min(easternDate(`${year + 1}-01-01`).getTime(), now.getTime() + 1)
+      ),
+    };
+  }
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(yearMonth)) return null;
+  const p = claimsDeskPeriod({ period: "month", month: yearMonth }, now);
+  return { start: p.start, end: p.end };
+}
+export function deriveLegacyCallAnalytics(
+  evidence: ClaimsDeskEvidence,
+  yearMonth: string,
+  now: Date
+) {
+  const window = legacyPeriodWindow(yearMonth, now);
+  if (!window) return null;
+  const n = normalizeClaimsDeskEvidence(evidence, now);
+  const current = n.records.filter(r => inWindow(r, window.start, window.end));
+  const calls = current.filter(r => r.hasCall);
+  const inbound = calls.filter(r => r.direction === "inbound");
+  const biz = inbound.filter(r => isEasternBusinessTime(r.receivedAt));
+  const monthMode = /^\d{4}-(0[1-9]|1[0-2])$/.test(yearMonth);
+  const comparison = monthMode
+    ? claimsDeskPeriod({ period: "month", month: yearMonth }, now).comparison
+    : {
+        available: false,
+        reason: "No matching previous period",
+        currentStart: window.start,
+        currentEnd: window.end,
+        previousStart: null,
+        previousEnd: null,
+      };
+  const prior = comparison.previousEnd
+    ? n.records.filter(
+        r =>
+          r.hasCall &&
+          inWindow(r, comparison.previousStart, comparison.previousEnd!)
+      )
+    : [];
+  const comparable = calls.filter(r =>
+    inWindow(r, comparison.currentStart, comparison.currentEnd)
+  );
+  const priorInbound = prior.filter(r => r.direction === "inbound");
+  const priorBiz = priorInbound.filter(r =>
+    isEasternBusinessTime(r.receivedAt)
+  );
+  const answered = (rows: NormalizedRecord[]) =>
+    rows.filter(r => r.callStatus === "answered").length;
+  const aggregate = (
+    rows: NormalizedRecord[],
+    key: (r: NormalizedRecord) => string
+  ) => {
+    const map = new Map<string, number>();
+    for (const row of rows) {
+      const k = key(row);
+      map.set(k, (map.get(k) ?? 0) + 1);
+    }
+    return Array.from(map.entries());
+  };
+  const snapshot = deriveClaimsDeskSnapshot(
+    evidence,
+    {
+      period: yearMonth === "ALL" ? "all" : "month",
+      month: monthMode ? yearMonth : undefined,
+    },
+    now,
+    { kind: "all", handlerId: null, handlerName: null, sourceHandlerIds: [] }
+  );
+  const vm = current.filter(r => r.callVoicemail || r.intakeVoicemail);
+  const matched = vm.filter(r => r.callVoicemail && r.intakeVoicemail).length;
+  const callHistoryOnly = vm.filter(
+    r => r.callVoicemail && !r.intakeVoicemail
+  ).length;
+  const intakeOnly = vm.filter(
+    r => !r.callVoicemail && r.intakeVoicemail
+  ).length;
+  return {
+    yearMonth,
+    prevYearMonth: monthMode ? shiftedMonth(yearMonth, -1) : "",
+    // Preserve real status totals: no injected intake/missed proxies.
+    totals: aggregate(calls, r => r.callStatus ?? "unknown").map(
+      ([status, count]) => ({ status, count })
+    ),
+    byDirection: aggregate(calls, r => r.direction ?? "unknown").map(
+      ([direction, count]) => ({ direction, count })
+    ),
+    byDay: aggregate(calls, r => easternDay(r.receivedAt))
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([day, total]) => {
+        const rows = calls.filter(r => easternDay(r.receivedAt) === day);
+        return {
+          day,
+          total,
+          answered: answered(rows),
+          missed: rows.filter(r => r.callStatus === "missed").length,
+          voicemail: rows.filter(r => r.callStatus === "voicemail").length,
+        };
+      }),
+    availableMonths: Array.from(
+      new Set(
+        n.records
+          .filter(r => r.hasCall)
+          .map(r => easternDay(r.receivedAt).slice(0, 7))
+      )
+    )
+      .sort()
+      .reverse()
+      .slice(0, 12),
+    afterHours: inbound.length - biz.length,
+    weekend: inbound.filter(r =>
+      [0, 6].includes(weekday(easternDay(r.receivedAt)))
+    ).length,
+    businessHoursAnswered: answered(biz),
+    businessHoursTotal: biz.length,
+    prevMonth: {
+      yearMonth: monthMode ? shiftedMonth(yearMonth, -1) : "",
+      total: prior.length,
+      answered: answered(prior),
+      answerRate:
+        metricPercent(answered(priorInbound), priorInbound.length) ?? 0,
+      inboundTotal: priorInbound.length,
+      inboundAnswered: answered(priorInbound),
+      inboundAnswerRate:
+        metricPercent(answered(priorInbound), priorInbound.length) ?? 0,
+      bizHoursAnswered: answered(priorBiz),
+      bizHoursTotal: priorBiz.length,
+      bizHoursAnswerRate:
+        metricPercent(answered(priorBiz), priorBiz.length) ?? 0,
+      available: comparison.available && prior.length > 0,
+      reason:
+        comparison.reason ??
+        (prior.length === 0 ? "Not enough data yet" : null),
+    },
+    byCallerType: aggregate(calls, r => r.category)
+      .map(([callerType, count]) => ({ callerType, count }))
+      .sort((a, b) => b.count - a.count),
+    inboundAnswered: answered(inbound),
+    inboundReceived: inbound.length,
+    inboundAnswerRate: metricPercent(answered(inbound), inbound.length),
+    comparison: {
+      ...comparison,
+      available: comparison.available && prior.length > 0,
+      reason:
+        comparison.reason ??
+        (prior.length === 0 ? "Not enough data yet" : null),
+      currentTotal: comparable.length,
+      currentInboundTotal: comparable.filter(r => r.direction === "inbound")
+        .length,
+      currentInboundAnswered: comparable.filter(
+        r => r.direction === "inbound" && r.callStatus === "answered"
+      ).length,
+      currentBusinessHoursTotal: comparable.filter(
+        r => r.direction === "inbound" && isEasternBusinessTime(r.receivedAt)
+      ).length,
+      currentBusinessHoursAnswered: comparable.filter(
+        r =>
+          r.direction === "inbound" &&
+          r.callStatus === "answered" &&
+          isEasternBusinessTime(r.receivedAt)
+      ).length,
+    },
+    reconciliation: {
+      ...snapshot.reconciliation,
+      voicemailReceived: vm.length,
+      voicemailCallHistory: matched + callHistoryOnly,
+      voicemailIntakes: matched + intakeOnly,
+      matched,
+      callHistoryOnly,
+      intakeOnly,
+      intakeReceived: current.filter(r => r.hasIntake).length,
+      nonVoicemailIntakes: current.filter(
+        r => r.hasIntake && !r.intakeVoicemail
+      ).length,
+    },
+    limitations: snapshot.limitations,
+  };
+}
+export function deriveLegacyCallbackSla(
+  evidence: ClaimsDeskEvidence,
+  now: Date
+) {
+  const records = normalizeClaimsDeskEvidence(evidence, now).records.filter(
+    r => r.callbackRequired && r.receivedAt <= now
+  );
+  const onTime = records.filter(r => r.slaState === "on_time").length;
+  const late = records.filter(r => r.slaState === "late").length;
+  const overdueRows = records
+    .filter(r => r.slaState === "overdue")
+    .sort((a, b) => a.receivedAt.getTime() - b.receivedAt.getTime());
+  const pending = records.filter(r => r.slaState === "pending").length;
+  const excluded = records.filter(
+    r => r.slaState === "closed_without_callback"
+  ).length;
+  const denominator = onTime + late + overdueRows.length;
+  return {
+    total: records.length - excluded,
+    onTime,
+    overdue: overdueRows.length,
+    pending,
+    complianceRate: metricPercent(onTime, denominator) ?? 0,
+    late,
+    denominator,
+    available: denominator > 0,
+    excludedClosedWithoutCallback: excluded,
+    overdueRows,
+  };
+}
+
+export function deriveLegacyMissedBreakdown(
+  evidence: ClaimsDeskEvidence,
+  yearMonth: string,
+  now: Date
+) {
+  const window = legacyPeriodWindow(yearMonth, now);
+  if (!window) return null;
+  const normalized = normalizeClaimsDeskEvidence(evidence, now);
+  const rows = normalized.records.filter(
+    r =>
+      r.hasCall &&
+      r.direction === "inbound" &&
+      inWindow(r, window.start, window.end)
+  );
+  const summary = (subset: typeof rows) => ({
+    total: subset.length,
+    missed: subset.filter(r => r.callStatus !== "answered").length,
+    answered: subset.filter(r => r.callStatus === "answered").length,
+    answerRate:
+      metricPercent(
+        subset.filter(r => r.callStatus === "answered").length,
+        subset.length
+      ) ?? 0,
+  });
+  const group = (key: (r: NormalizedRecord) => string) => {
+    const map = new Map<string, typeof rows>();
+    for (const r of rows) {
+      const k = key(r);
+      map.set(k, [...(map.get(k) ?? []), r]);
+    }
+    return Array.from(map.entries());
+  };
+  const agentName = (r: NormalizedRecord) =>
+    normalized.groups.find(h => h.id === r.callHandlerId)?.name ??
+    "Unassigned / Ring Group";
+  const byAgent = group(agentName)
+    .map(([name, subset]) => ({
+      agentName: name,
+      ...summary(subset),
+      answerRate: 0,
+      answerRateAvailable: false,
+      answerRateReason: "No actual per-user ring/queue denominator is stored.",
+      missedDuringBizHours: subset.filter(
+        r => r.callStatus !== "answered" && isEasternBusinessTime(r.receivedAt)
+      ).length,
+    }))
+    .sort((a, b) => b.missed - a.missed);
+  return {
+    yearMonth,
+    byHour: group(r => String(easternParts(r.receivedAt).hour))
+      .map(([hour, subset]) => ({ hour: Number(hour), ...summary(subset) }))
+      .sort((a, b) => a.hour - b.hour),
+    byAgent,
+    byDayOfWeek: group(r => String(weekday(easternDay(r.receivedAt))))
+      .map(([day, subset]) => ({
+        dayOfWeek: Number(day) + 1,
+        dayName: [
+          "Sunday",
+          "Monday",
+          "Tuesday",
+          "Wednesday",
+          "Thursday",
+          "Friday",
+          "Saturday",
+        ][Number(day)],
+        ...summary(subset),
+      }))
+      .sort((a, b) => a.dayOfWeek - b.dayOfWeek),
+    byTimeWindow: group(r => {
+      const p = easternParts(r.receivedAt);
+      return [0, 6].includes(weekday(easternDay(r.receivedAt)))
+        ? "weekend"
+        : p.hour < 9
+          ? "before_hours"
+          : p.hour >= 18
+            ? "after_hours"
+            : "business_hours";
+    }).map(([timeWindow, subset]) => ({ timeWindow, ...summary(subset) })),
+    byReason: group(r => r.callStatus ?? "unknown")
+      .filter(([status]) => status !== "answered")
+      .map(([status, subset]) => ({
+        status,
+        total: subset.length,
+        duringBizHours: subset.filter(r => isEasternBusinessTime(r.receivedAt))
+          .length,
+      })),
+    limitations: [
+      {
+        code: "ring_data_unavailable",
+        message:
+          "Missed means all inbound not answered. Agent labels identify recorded answering/assigned history, not users who were offered the missed call. Per-user answer rates are unavailable.",
+      },
+    ],
+  };
+}

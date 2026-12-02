@@ -1,0 +1,23 @@
+// @vitest-environment happy-dom
+import React, { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { beforeEach, afterEach, describe, it, expect, vi } from 'vitest';
+const mocks = vi.hoisted(() => ({ query: vi.fn(), refetch: vi.fn(), preview: null as { id: number } | null }));
+vi.mock('@/_core/hooks/useAuth', () => ({ useAuth: () => ({ user: { id: 10, role: 'admin' } }) }));
+vi.mock('@/contexts/ImpersonationContext', () => ({ useImpersonation: () => ({ impersonating: mocks.preview }) }));
+vi.mock('@/lib/trpc', () => ({ trpc: { claimsDesk: { snapshot: { useQuery: mocks.query } } } }));
+import ClaimsDeskCallMetrics from './ClaimsDeskCallMetrics';
+let root: Root, el: HTMLDivElement;
+const data = { scope: { kind: 'all' }, missedBreakdown: { total: 3, businessHours: 1, byHour: [{ hour: 9, missed: 1 }], byDayOfWeek: [{ dayOfWeek: 2, label: 'Monday', missed: 1 }], byTimeWindow: [{ timeWindow: 'business_hours', label: 'Business hours', missed: 1 }], byStatus: [{ status: 'voicemail', missed: 1 }] }, handlerMetrics: [{ handlerId: 7, name: 'Giovanni Cabrera', inboundAnswered: 4, inboundUnanswered: 1, answerRate: null, denominatorReason: 'Actual offered calls unavailable', backlog: { total: 3, automatic: 1, manual: 1, unknown: 1 }, answeredSelection: { selection: 'answered', handlerId: 7 }, backlogSelection: { selection: 'intake_to_return', handlerId: 7 } }], records: { rows: [], total: 0, offset: 0, limit: 5, selection: 'inbound_missed' } };
+const mount = async () => { await act(async () => root.render(React.createElement(ClaimsDeskCallMetrics))); };
+const latest = () => mocks.query.mock.calls.at(-1)?.[0];
+const button = (text: string) => [...el.querySelectorAll<HTMLButtonElement>('button')].find(b => b.textContent === text)!;
+beforeEach(() => { vi.stubGlobal('React', React); vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.useFakeTimers(); vi.setSystemTime(new Date('2026-12-08T15:00:00Z')); mocks.preview = null; mocks.query.mockReset(); mocks.query.mockReturnValue({ data, isFetching: false, isError: false, refetch: mocks.refetch }); el = document.createElement('div'); document.body.append(el); root = createRoot(el); });
+afterEach(async () => { await act(async () => root.unmount()); el.remove(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+describe('Missed-call and attribution evidence UI', () => {
+  it('opens exact hour, weekday, time-window and outcome collections', async () => { await mount(); const tests = [['9', { hour: 9 }], ['Monday: 1', { dayOfWeek: 2 }], ['Business hours: 1', { timeWindow: 'business_hours' }], ['voicemail: 1', { callStatus: 'voicemail' }]] as const; for (const [text, filter] of tests) { const b = text === '9' ? el.querySelector<HTMLButtonElement>('[aria-label="9:00 Eastern, 1 unanswered calls"]')! : button(text); await act(async () => b.click()); expect(latest()).toMatchObject({ period: 'month', month: '2026-12', selection: 'inbound_missed', ...filter, offset: 0, limit: 5 }); } });
+  it('opens answered and assignment counts using the selected logical handler', async () => { await mount(); const row = el.querySelector('tbody tr')!; const buttons = [...row.querySelectorAll<HTMLButtonElement>('button')]; await act(async () => buttons[0].click()); expect(latest()).toMatchObject({ selection: 'answered', handlerId: 7 }); for (const [index, assignment] of [[3, 'automatic'], [4, 'manual'], [5, 'unknown']] as const) { await act(async () => buttons[index].click()); expect(latest()).toMatchObject({ selection: 'intake_to_return', handlerId: 7, assignment }); } expect(row.textContent).toContain('Unavailable'); expect(row.textContent).not.toContain('100%'); });
+  it('resets handler and drilldown filters on preview entry and exit', async () => { await mount(); await act(async () => button('Monday: 1').click()); mocks.preview = { id: 7 }; await mount(); expect(latest()).toMatchObject({ handlerId: 7, selection: 'inbound_missed', offset: 0 }); expect(latest()).not.toHaveProperty('dayOfWeek'); mocks.preview = null; await mount(); expect(latest()).not.toHaveProperty('handlerId'); });
+  it('starts the month in Eastern time before UTC month rollover', async () => { vi.setSystemTime(new Date('2026-12-01T03:00:00Z')); await mount(); expect(latest()).toMatchObject({ month: '2026-11' }); });
+  it('shows retry instead of a fake zero when evidence fails', async () => { mocks.query.mockReturnValue({ isError: true, refetch: mocks.refetch }); await mount(); expect(el.textContent).toContain('Missed-call evidence could not load'); expect(el.textContent).not.toContain('All unanswered: 0'); await act(async () => button('Retry').click()); expect(mocks.refetch).toHaveBeenCalled(); });
+});

@@ -7,6 +7,24 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-claims-desk-home-20261201', publishedAt: Date.parse('2026-12-02T01:19:30Z'), source: 'release',
+    title: 'Claims Desk brings your tools and callback priorities together',
+    message: 'Your new Home opens the records behind its call and callback counts. Intake Records now includes By handler and Callback history. Existing documents and operational workflows are unchanged; team announcements are on the right.',
+    actionLabel: 'Open Claims Desk', actionHref: '/my-dashboard',
+  },
+  {
+    id: 'release-claims-desk-metrics-20261201', publishedAt: Date.parse('2026-12-02T01:19:30Z'), source: 'release',
+    title: 'Call Performance uses clearer, consistent counts',
+    message: 'Overall answer rate is inbound answered / inbound received, with business hours shown separately. Missed-call drilldowns and automatic/manual/unknown callback attribution explain the counts. Handler ringing rates are marked unavailable when evidence is missing.',
+    actionLabel: 'Open Call Performance', actionHref: '/call-tracking',
+  },
+  {
+    id: 'release-claims-desk-training-20261201', publishedAt: Date.parse('2026-12-02T01:19:30Z'), source: 'release',
+    title: 'Training progress is saved for each person',
+    message: 'Mark a module complete or undo it on Training. Leadership can review the actual team completion table. The three initial modules are listed; missing material links are labeled rather than invented.',
+    actionLabel: 'Open Training', actionHref: '/training',
+  },
+  {
     id: 'release-team-updates-20261201', publishedAt: Date.parse('2026-12-01T23:27:25Z'), source: 'release',
     title: 'Dashboard updates now link directly to what changed',
     message: 'Find recent improvements here, open the affected page, and expand the recap to review the past 30 days. The same team updates appear on everyone’s dashboard.',

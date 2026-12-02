@@ -1,7 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import WhipLayout from "@/components/WhipLayout";
 import { trpc } from "@/lib/trpc";
 import CallPerformanceBoard from "@/components/CallPerformanceBoard";
+import ClaimsDeskCallMetrics from "@/components/ClaimsDeskCallMetrics";
+import { useImpersonation } from "@/contexts/ImpersonationContext";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -380,8 +382,16 @@ export default function CallTracking() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [agentFilter, setAgentFilter] = useState("all");
   const [page, setPage] = useState(0);
-  const [selectedPhone, setSelectedPhone] = useState<string | null>(null);
+  const [selectedPhone, setSelectedPhone] = useState<string | null>(() => new URLSearchParams(window.location.search).get("caller"));
   const [selectedCallQuality, setSelectedCallQuality] = useState<number | null>(null);
+  const { impersonating } = useImpersonation();
+  const utils = trpc.useUtils();
+  useEffect(() => {
+    setSelectedCallQuality(null);
+    setPage(0);
+    void utils.claimsQa.list.invalidate();
+    void utils.calls.invalidate();
+  }, [impersonating?.id, utils]);
 
   const { data, isLoading } = trpc.calls.list.useQuery({
     status: statusFilter === "all" ? undefined : statusFilter,
@@ -403,19 +413,20 @@ export default function CallTracking() {
       <div className="p-6 space-y-5">
         {/* Header */}
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Call Performance &amp; Tracking</h1>
+          <h1 className="text-2xl font-semibold text-foreground">Call Performance</h1>
           <p className="text-muted-foreground text-sm mt-0.5">
             Progress over time, team and handler performance, and the detailed call history in one place.
           </p>
         </div>
 
         <CallPerformanceBoard />
+        <ClaimsDeskCallMetrics />
 
         <Card className="border-primary/15">
           <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
             <div>
               <CardTitle className="flex items-center gap-2 text-base"><ClipboardCheck className="h-4 w-4 text-primary" /> Preserved AI Call Quality</CardTitle>
-              <p className="mt-1 text-sm text-muted-foreground">Legacy Weekly QA is now part of Call Tracking. These are call-quality summaries, kept distinct from claim-file Claims QA.</p>
+              <p className="mt-1 text-sm text-muted-foreground">Legacy Weekly QA remains here in Call Performance. These are call-quality summaries, kept distinct from claim-file Claims QA.</p>
             </div>
             <a href="/claims-qa" className="text-xs text-primary underline underline-offset-4 whitespace-nowrap">Open Claims QA</a>
           </CardHeader>
