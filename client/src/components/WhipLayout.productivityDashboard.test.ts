@@ -304,6 +304,8 @@ describe("resource permissions and interim count contract", () => {
       "/kb/vehicle-anatomy",
       "/kb/resources",
       "/kb/liability-guide",
+      "/kb/liability-guide?reference=traffic#liability-traffic-laws",
+      "/kb/liability-guide?reference=negligence#liability-state-rules",
       "/kb/denied-escalation",
       "/kb/total-recon",
       "/loss-intake",

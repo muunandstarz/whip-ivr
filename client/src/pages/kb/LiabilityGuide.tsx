@@ -20,7 +20,13 @@ import { useImpersonation } from "@/contexts/ImpersonationContext";
 import WhipLayout from "@/components/WhipLayout";
 import ResourcePageFrame from "@/components/ResourcePageFrame";
 import LiabilityGuideMatrix from "./LiabilityGuideMatrix";
-import { emptyMatrixInput, type MatrixInput } from "./LiabilityGuide.matrix";
+import LiabilityLawReference from "./LiabilityLawReference";
+import { liabilityStateOptions } from "@shared/liabilityKnowledge";
+import {
+  LIABILITY_MATRIX,
+  emptyMatrixInput,
+  type MatrixInput,
+} from "./LiabilityGuide.matrix";
 import {
   emptyLiabilityFacts,
   hydrateLiabilityScene,
@@ -36,18 +42,11 @@ import {
   type LiabilityProvenance,
 } from "./LiabilityGuide.helpers";
 
-const STATES = [
-  { value: "MD", label: "Maryland (Contributory)" },
-  { value: "VA", label: "Virginia (Contributory)" },
-  { value: "FL", label: "Florida (Pure Comparative)" },
-  { value: "GA", label: "Georgia (50% Bar)" },
-  { value: "IL", label: "Illinois (51% Bar)" },
-  { value: "MA", label: "Massachusetts (51% Bar)" },
-  { value: "PA", label: "Pennsylvania (51% Bar)" },
-  { value: "TX", label: "Texas (51% Bar)" },
-  { value: "NC", label: "North Carolina (Contributory)" },
-  { value: "NJ", label: "New Jersey (51% Bar)" },
-];
+// State names are neutral navigation metadata, not legal conclusions.
+const STATES = liabilityStateOptions.map(({ value, name, state }) => ({
+  value,
+  label: `${name} (${state})`,
+}));
 
 const ACCIDENT_TYPES = [
   { value: "auto", label: "Auto-detect from narrative" },
@@ -536,17 +535,38 @@ function LiabilityGuideBody({
       className="max-w-6xl"
     >
       <div className="space-y-6 break-words [overflow-wrap:anywhere]">
+        <nav
+          aria-label="Liability reference sections"
+          className="flex flex-wrap gap-2 rounded-xl border border-border bg-card p-3 text-sm text-card-foreground"
+        >
+          {[
+            ["#liability-intake-title", "Decision workspace"],
+            ["#liability-state-rules", "Negligence rules"],
+            ["#liability-traffic-laws", "Traffic laws"],
+            ["#liability-before", "Before any determination"],
+            ["#liability-scenarios", "Scenarios & evidence"],
+            ["/kb/denied-escalation", "Denied / escalation"],
+          ].map(([href, label]) => (
+            <a
+              key={href}
+              href={href}
+              className="min-h-11 rounded-md px-3 py-2.5 underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {label}
+            </a>
+          ))}
+        </nav>
         <p
           role="note"
           className="rounded-xl border-2 border-border bg-background p-4 text-sm leading-6 text-foreground"
         >
-          <strong>Source verification gap:</strong> The scenario and state-rule
-          wording below is preserved internal Whip guide content, not
-          independently verified current law or date-of-loss law. The existing
-          backend provides specific state rules for MD, VA, FL, GA, IL, MA and
-          PA only; TX, NC and NJ have guide text but no specific backend
-          state-rule entry. Do not treat internal guidance as verified legal
-          authority. Confirm applicable authority with a senior reviewer before
+          <strong>Selected official-reference snapshot:</strong> The state law
+          reference below covers selected checked provisions for the existing
+          ten states, not comprehensive or live certification of current or
+          claim-applicable law. Read each entry's verification status, dates,
+          conditions, exceptions and remaining gaps. Scenario investigation
+          prompts are not universal legal rules or automatic fault findings.
+          Confirm case-specific application with leadership or counsel before
           official documentation.
         </p>
         <aside className="flex gap-3 rounded-xl border border-border bg-accent p-4 text-accent-foreground">
@@ -562,6 +582,10 @@ function LiabilityGuideBody({
             team member.
           </p>
         </aside>
+        <LiabilityLawReference
+          state={facts.state}
+          onStateChange={value => edit("state", value)}
+        />
         <section
           className="rounded-xl border border-border bg-card p-4 text-card-foreground sm:p-5"
           aria-labelledby="liability-workspace-title"
@@ -1022,29 +1046,6 @@ function LiabilityGuideBody({
             </div>
           )}
         </section>
-        <nav
-          aria-label="Liability reference sections"
-          className="flex flex-wrap gap-3 text-sm"
-        >
-          <a
-            href="#liability-before"
-            className="rounded-md p-2 underline focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            Before any determination
-          </a>
-          <a
-            href="#liability-scenarios"
-            className="rounded-md p-2 underline focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            Fault scenarios
-          </a>
-          <a
-            href="#liability-state-rules"
-            className="rounded-md p-2 underline focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            State rules
-          </a>
-        </nav>
         {/* ── Always Do This First ───────────────────────────────────────────── */}
         <section
           id="liability-before"
@@ -1126,278 +1127,40 @@ function LiabilityGuideBody({
           id="liability-scenarios"
           className="rounded-xl border border-border bg-card p-4 text-card-foreground sm:p-5"
         >
-          <h2 className="text-lg font-semibold mb-3">Fault Scenarios</h2>
-          <div className="space-y-1">
-            <Accordion title="Rear-End Collision" icon="💥">
-              <p className="font-medium text-muted-foreground text-xs uppercase tracking-wide mb-2">
-                One vehicle drives into the back of the vehicle in front
-              </p>
-              <p>
-                <strong>General Rule:</strong> The following driver is presumed
-                at fault. Rear-end collisions carry a strong presumption of
-                negligence against the driver who struck from behind.
-              </p>
-              <p>
-                <strong>Exceptions / Defenses:</strong>
-              </p>
-              <ul className="list-disc pl-5 space-y-1">
-                <li>Sudden stop with no warning (brake-check)</li>
-                <li>
-                  Mechanical failure (brake failure, not driver negligence)
-                </li>
-                <li>Third vehicle pushed our vehicle into the one ahead</li>
-                <li>Lead vehicle reversed unexpectedly</li>
-              </ul>
-              <p>
-                <strong>Key evidence:</strong> Damage location (front of
-                following vehicle, rear of lead vehicle), police report,
-                dashcam, witness statements.
-              </p>
-              <p>
-                <strong>MD/VA note:</strong> Even 1% fault on our driver = no
-                recovery under contributory negligence. Document thoroughly.
-              </p>
-            </Accordion>
-            <Accordion title="Merging / Lane Change" icon="↘️">
-              <p className="font-medium text-muted-foreground text-xs uppercase tracking-wide mb-2">
-                A vehicle moves from one lane into another and makes contact
-              </p>
-              <p>
-                <strong>General Rule:</strong> The merging driver has the duty
-                to yield to traffic in the target lane. Fault typically falls on
-                the vehicle that changed lanes.
-              </p>
-              <p>
-                <strong>Exceptions / Defenses:</strong>
-              </p>
-              <ul className="list-disc pl-5 space-y-1">
-                <li>Other driver accelerated to block the merge</li>
-                <li>
-                  Merge was completed and lane was clear — other driver drifted
-                </li>
-                <li>Disputed which vehicle was in which lane</li>
-              </ul>
-              <p>
-                <strong>Key evidence:</strong> Damage location (side of merging
-                vehicle, front corner of other vehicle), dashcam, witness
-                statements, police report.
-              </p>
-            </Accordion>
-            <Accordion title="Backing / Reversing" icon="🔄">
-              <p className="font-medium text-muted-foreground text-xs uppercase tracking-wide mb-2">
-                A vehicle reverses and strikes something or someone
-              </p>
-              <p>
-                <strong>General Rule:</strong> The reversing driver bears the
-                duty to ensure the path is clear. Fault is typically assigned to
-                the reversing vehicle.
-              </p>
-              <p>
-                <strong>Exceptions / Defenses:</strong>
-              </p>
-              <ul className="list-disc pl-5 space-y-1">
-                <li>
-                  Other vehicle entered the path after reversing had begun
-                </li>
-                <li>Obstructed sightlines (parked vehicles, structures)</li>
-                <li>Other driver was speeding through a parking lot</li>
-              </ul>
-              <p>
-                <strong>Key evidence:</strong> Rear damage on reversing vehicle,
-                damage to front of other vehicle, parking lot camera footage if
-                available.
-              </p>
-            </Accordion>
-            <Accordion title="Left Turn / Intersection" icon="↰">
-              <p className="font-medium text-muted-foreground text-xs uppercase tracking-wide mb-2">
-                A vehicle turns left and is hit by oncoming traffic
-              </p>
-              <p>
-                <strong>General Rule:</strong> The turning vehicle must yield to
-                oncoming traffic. Fault typically falls on the vehicle making
-                the left turn.
-              </p>
-              <p>
-                <strong>Exceptions / Defenses:</strong>
-              </p>
-              <ul className="list-disc pl-5 space-y-1">
-                <li>Oncoming vehicle ran a red light or stop sign</li>
-                <li>
-                  Oncoming vehicle was speeding (turn was safe at legal speed)
-                </li>
-                <li>Protected left turn — green arrow was in effect</li>
-                <li>Oncoming vehicle came from unexpected direction</li>
-              </ul>
-              <p>
-                <strong>Key evidence:</strong> Traffic signal status, police
-                report, dashcam, damage pattern (front of turning vehicle,
-                front/side of oncoming).
-              </p>
-            </Accordion>
-            <Accordion title="T-Bone / Broadside" icon="➕">
-              <p className="font-medium text-muted-foreground text-xs uppercase tracking-wide mb-2">
-                The front of one vehicle hits the side of another at an
-                intersection
-              </p>
-              <p>
-                <strong>General Rule:</strong> Fault depends on right-of-way.
-                The vehicle that failed to yield or ran a control device is
-                typically at fault.
-              </p>
-              <p>
-                <strong>Key questions:</strong>
-              </p>
-              <ul className="list-disc pl-5 space-y-1">
-                <li>Which vehicle had the green light or right-of-way?</li>
-                <li>Was there a stop sign or yield sign?</li>
-                <li>Did either driver run a red light?</li>
-                <li>Was the intersection controlled or uncontrolled?</li>
-              </ul>
-              <p>
-                <strong>Key evidence:</strong> Traffic signal data, police
-                report, witness statements, dashcam, damage pattern (front of
-                striking vehicle, side of struck vehicle).
-              </p>
-            </Accordion>
-            <Accordion title="Sideswipe" icon="↔️">
-              <p className="font-medium text-muted-foreground text-xs uppercase tracking-wide mb-2">
-                Two vehicles traveling side-by-side make scraping contact
-              </p>
-              <p>
-                <strong>General Rule:</strong> Fault depends on which vehicle
-                drifted or failed to maintain its lane. Often disputed — both
-                vehicles may share fault.
-              </p>
-              <p>
-                <strong>Key questions:</strong>
-              </p>
-              <ul className="list-disc pl-5 space-y-1">
-                <li>Which vehicle was in its lane and which drifted?</li>
-                <li>Was either vehicle merging at the time?</li>
-                <li>Was there a construction zone or lane reduction?</li>
-              </ul>
-              <p>
-                <strong>Key evidence:</strong> Damage location on both vehicles
-                (driver side vs. passenger side), dashcam, witness statements,
-                police report.
-              </p>
-            </Accordion>
-            <Accordion title="Parking Lot / Dooring" icon="🅿️">
-              <p className="font-medium text-muted-foreground text-xs uppercase tracking-wide mb-2">
-                Collision in a parking lot, or a car door opened into a moving
-                vehicle
-              </p>
-              <p>
-                <strong>Parking Lot:</strong> Vehicles in the travel lane
-                generally have right-of-way over vehicles exiting spaces. The
-                vehicle backing out typically bears fault.
-              </p>
-              <p>
-                <strong>Dooring:</strong> The person opening the door into
-                traffic is at fault. They have a duty to check for passing
-                vehicles before opening.
-              </p>
-              <p>
-                <strong>Key evidence:</strong> Parking lot camera, damage
-                location, witness statements. Note: police rarely respond to
-                parking lot accidents — get witness info.
-              </p>
-            </Accordion>
-            <Accordion title="Single Vehicle" icon="🌳">
-              <p className="font-medium text-muted-foreground text-xs uppercase tracking-wide mb-2">
-                Only the Whip vehicle was involved
-              </p>
-              <p>
-                <strong>General Rule:</strong> Single-vehicle accidents are
-                typically the driver's fault unless an external factor caused
-                the loss.
-              </p>
-              <p>
-                <strong>Possible defenses / exceptions:</strong>
-              </p>
-              <ul className="list-disc pl-5 space-y-1">
-                <li>Road hazard (pothole, debris, unmarked construction)</li>
-                <li>Animal in the road</li>
-                <li>Mechanical failure (not driver-caused)</li>
-                <li>Hit-and-run by unidentified vehicle</li>
-                <li>Weather / road condition (ice, flooding)</li>
-              </ul>
-              <p>
-                <strong>Coverage note:</strong> Single-vehicle accidents may
-                trigger collision coverage. Check TNC period via Argyle — if
-                P1/P2/P3, TNC coverage rules apply.
-              </p>
-            </Accordion>
-          </div>
-        </section>
-
-        {/* ── Comparative / Contributory Negligence ─────────────────────────── */}
-        <section
-          id="liability-state-rules"
-          className="rounded-xl border border-border bg-card p-4 text-card-foreground sm:p-5"
-        >
-          <h2 className="text-lg font-semibold mb-1">
-            Comparative / Contributory Negligence — State Rules
+          <h2 className="text-lg font-semibold mb-3">
+            Scenarios &amp; evidence
           </h2>
-          <p className="text-xs font-mono uppercase tracking-wide text-muted-foreground mb-3">
-            Whip Operating States
+          <p className="mb-4 text-sm leading-6 text-muted-foreground">
+            Eight investigation routes, not automatic fault rules. Investigate
+            the recorded facts and evidence, then check the selected state's
+            reference, conditions, dates and exceptions. No fault, coverage,
+            denial or recovery finding is made by these prompts.
           </p>
-          <div className="grid gap-4 md:grid-cols-2">
-            <div className="border border-border rounded-lg p-4 bg-muted text-foreground">
-              <h3 className="font-semibold text-foreground mb-2">
-                Pure Contributory — MD, VA &amp; NC
-              </h3>
-              <p className="text-sm">
-                If our driver is found to be <strong>even 1% at fault</strong>,
-                our driver cannot recover any damages — regardless of how much
-                more at fault the other driver was. This makes thorough
-                documentation especially important in these states.
-              </p>
-            </div>
-            <div className="border border-border rounded-lg p-4 bg-muted text-foreground">
-              <h3 className="font-semibold text-foreground mb-2">
-                Pure Comparative — FL
-              </h3>
-              <p className="text-sm">
-                Fault is assigned as a percentage. Recovery is reduced by that
-                percentage — but never fully eliminated. Even if our driver is
-                80% at fault, they can still recover 20%. Every percentage point
-                of fault matters.
-              </p>
-            </div>
-            <div className="border border-border rounded-lg p-4 bg-muted text-foreground">
-              <h3 className="font-semibold text-foreground mb-2">
-                Modified Comparative — 50% Bar (GA)
-              </h3>
-              <p className="text-sm">
-                Our driver can recover as long as they are{" "}
-                <strong>49% or less at fault</strong>. If 50% or more
-                responsible — no recovery. If eligible, recovery is reduced
-                proportionally.
-              </p>
-            </div>
-            <div className="border border-border rounded-lg p-4 bg-muted text-foreground">
-              <h3 className="font-semibold text-foreground mb-2">
-                Modified Comparative — 51% Bar (IL, MA, PA, TX, NJ)
-              </h3>
-              <p className="text-sm">
-                Our driver can recover as long as they are{" "}
-                <strong>50% or less at fault</strong>. If 51% or more — no
-                recovery. Gives slightly more room than the 50% bar states.
-              </p>
-            </div>
-          </div>
-          <div className="mt-4 bg-muted/40 rounded-lg p-4">
-            <p className="text-sm">
-              <strong>
-                Example — Same accident, different outcomes ($10,000 damages,
-                our driver 30% at fault):
-              </strong>
-              <br />
-              MD/VA/NC: recover $0 (contributory). FL: recover $7,000 (70% of
-              $10K). GA/IL/MA/PA/TX/NJ: recover $7,000 (under the bar, reduced
-              proportionally).
-            </p>
+          <div className="space-y-1">
+            {Object.entries(LIABILITY_MATRIX).map(([key, scenario]) => (
+              <Accordion key={key} title={scenario.title}>
+                <p className="font-medium text-muted-foreground text-xs uppercase tracking-wide mb-2">
+                  {scenario.condition}
+                </p>
+                <p>
+                  <strong>Investigation prompt:</strong> {scenario.rule}
+                </p>
+                <p>
+                  <strong>
+                    Questions / potential exceptions to investigate:
+                  </strong>
+                </p>
+                <ul className="list-disc pl-5 space-y-1">
+                  {scenario.exceptions.map(item => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+                <p>
+                  <strong>Key evidence / recorded guide notes:</strong>{" "}
+                  {scenario.evidence}
+                </p>
+              </Accordion>
+            ))}
           </div>
         </section>
       </div>

@@ -15,6 +15,7 @@ import {
   ESCALATION_SOURCE_REFERENCE,
 } from "./legalMatrixClaude";
 import { kbRouter } from "./routers/kb";
+import { buildLiabilityLawContext } from "../shared/liabilityKnowledge";
 const model = CLAIMS_ADVICE_CLAUDE_MODEL;
 const fault = {
   accidentType: "Synthetic disputed accident",
@@ -148,7 +149,7 @@ describe("Legal advice tRPC contracts (no database, external research or generat
     expect(mocks.catalog).not.toHaveBeenCalled();
     expect(mocks.invoke).not.toHaveBeenCalled();
   });
-  it("preserves fault fields, input inclusion and state rule while adding verified provenance", async () => {
+  it("preserves fault fields and inputs with the selected official-reference context and provenance", async () => {
     const response = await caller().analyzeFault(input);
     expect(response.structured).toEqual(fault);
     expect(response.determination).toBeNull();
@@ -159,9 +160,8 @@ describe("Legal advice tRPC contracts (no database, external research or generat
     });
     expect(Number.isFinite(Date.parse(response.provenance.runAt))).toBe(true);
     const params = mocks.invoke.mock.calls[0][0];
-    expect(params.messages[1].content).toContain(
-      "Maryland — Pure Contributory Negligence. If our driver is even 1% at fault, there is NO recovery. Be extremely conservative."
-    );
+    // Supersedes the stale verbatim STATE_RULES fixture, not the auth/flow assertions.
+    expect(params.messages[1].content).toContain(buildLiabilityLawContext(input.state));
     expect(params.messages[1].content).toContain(input.narrative);
     expect(params.messages[1].content).toContain(input.folNarrative);
     expect(params.messages[1].content).toContain(

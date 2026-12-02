@@ -8,7 +8,7 @@ import { useImpersonation } from "@/contexts/ImpersonationContext";
 import { referenceResources, type ReferenceResource } from "@shared/claimsDeskNavigation";
 
 const icons: Record<ReferenceResource["icon"], typeof BookOpen> = { document: FileText, map: MapPin, book: BookOpen, car: Car, links: Link2, workspace: NotebookPen, performance: BarChart3, settings: Settings, calculator: Calculator };
-const groups = ["Featured calculators", "Knowledge & policies", "Workspaces", "Administration"] as const;
+const groups = ["Featured calculators", "Liability & recovery", "Knowledge & policies", "Workspaces", "Administration"] as const;
 function normalize(text: string) { return text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(); }
 export function filterReferenceResources(resources: ReferenceResource[], query: string, category: string = "All") {
   const words = normalize(query).trim().split(/\s+/).filter(Boolean);
@@ -33,7 +33,7 @@ export default function ReferenceHub() {
             <div className="relative w-full sm:max-w-md">
               <label htmlFor="reference-hub-search" className="sr-only">Search reference resources</label>
               <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-muted-foreground" aria-hidden="true" />
-              <input id="reference-hub-search" type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Try coverage, repairs, notes or rental…" className="h-10 w-full rounded-xl border border-border bg-background pl-9 pr-10 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+              <input id="reference-hub-search" type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Try liability, traffic laws, coverage or repairs…" className="h-10 w-full rounded-xl border border-border bg-background pl-9 pr-10 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
               {search && <button type="button" aria-label="Clear resource search" onClick={() => setSearch("")} className="absolute right-1 top-1 rounded-lg p-2 text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"><X className="h-4 w-4" /></button>}
             </div>
             <p role="status" aria-live="polite" className="text-xs text-muted-foreground">{filtered.length} of {resources.length} resources</p>

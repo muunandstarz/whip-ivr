@@ -5,16 +5,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { trpc } from "@/lib/trpc";
 import WhipLayout from "@/components/WhipLayout";
+import { liabilityStateOptions } from "@shared/liabilityKnowledge";
 
-const STATES = [
-  { value: "MD", label: "Maryland (Contributory)" },
-  { value: "VA", label: "Virginia (Contributory)" },
-  { value: "FL", label: "Florida (Pure Comparative)" },
-  { value: "GA", label: "Georgia (50% Bar)" },
-  { value: "IL", label: "Illinois (51% Bar)" },
-  { value: "MA", label: "Massachusetts (51% Bar)" },
-  { value: "PA", label: "Pennsylvania (51% Bar)" },
-];
+const STATES = liabilityStateOptions.map(({ value, name, state }) => ({
+  value,
+  label: `${name} (${state})`,
+}));
 
 const ACCIDENT_TYPES = [
   { value: "auto", label: "Auto-detect..." },
@@ -104,7 +100,7 @@ export default function FaultDecisionTool() {
     <div className="max-w-3xl mx-auto p-6 space-y-8">
       <div>
         <h1 className="text-2xl font-bold mb-1">Fault Decision Tool</h1>
-        <p className="text-muted-foreground text-sm">Describe what happened. The tool reads the narrative, asks follow-up questions, and determines fault.</p>
+        <p className="text-muted-foreground text-sm">Describe the recorded account and evidence for AI-assisted review. Output is a provisional draft, not an established fault finding.</p>
       </div>
 
       <div className="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-lg p-4 flex gap-3">
@@ -214,7 +210,7 @@ export default function FaultDecisionTool() {
 
       {result && (
         <div className="border border-border rounded-lg overflow-hidden">
-          <div className="bg-muted/40 px-4 py-2 text-sm font-semibold">Fault Determination</div>
+          <div className="bg-muted/40 px-4 py-2 text-sm font-semibold">AI-assisted fault review draft</div>
           <div className="px-4 py-4 text-sm whitespace-pre-wrap">{result}</div>
         </div>
       )}

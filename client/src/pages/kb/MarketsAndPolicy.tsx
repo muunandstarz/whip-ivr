@@ -26,6 +26,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import WhipLayout from "@/components/WhipLayout";
 import ResourcePageFrame from "@/components/ResourcePageFrame";
+import { findLiabilityJurisdiction, isLiabilityNegligenceVerified } from "@shared/liabilityKnowledge";
 import { MapView } from "@/components/Map";
 import {
   directionsUrl,
@@ -68,15 +69,24 @@ const TOW_PARTNERS = [
 ];
 
 const COVERAGE_MARKETS = [
-  { abbr: "MD", name: "Maryland", city: "Glen Burnie / Baltimore", polPrefix: "MD000S0137", negligence: "Pure Contributory", notes: "Primary market. Even 1% fault = no recovery. Strict documentation required.", coverage: { p1: "$50k/$100k BI, $25k PD (contingent)", p2p3: "$1M CSL BI/PD (Klutch commercial)", um: "UM required (can reject in writing)", pip: "Full PIP $2,500 (default) | Limited PIP — Member Election | PIP Waived — Member Election" } },
-  { abbr: "VA", name: "Virginia", city: "Richmond / Northern VA", polPrefix: "VA000S0137", negligence: "Pure Contributory", notes: "Same strict bar as MD. Any claimant fault = no recovery.", coverage: { p1: "$50k/$100k BI, $25k PD (contingent)", p2p3: "$1M CSL BI/PD (Klutch commercial)", um: "UM required", pip: "Not required" } },
-  { abbr: "PA", name: "Pennsylvania", city: "Philadelphia", polPrefix: "PA000S0137", negligence: "Modified Comparative (51% Bar)", notes: "Limited tort / full tort election. PIP required. Recovery if <51% at fault.", coverage: { p1: "$50k/$100k BI, $25k PD (contingent)", p2p3: "$1M CSL BI/PD (Klutch commercial)", um: "UM required", pip: "$5,000 min PIP" } },
-  { abbr: "FL", name: "Florida", city: "Miami / Orlando", polPrefix: "FL000S0137", negligence: "Pure Comparative", notes: "No-fault state. PIP pays first. BI threshold: permanent injury or death.", coverage: { p1: "$50k/$100k BI, $25k PD (contingent)", p2p3: "$1M CSL BI/PD (Klutch commercial)", um: "UM not required", pip: "$10,000 PIP required" } },
-  { abbr: "IL", name: "Illinois", city: "Chicago", polPrefix: "IL000S0137", negligence: "Modified Comparative (51% Bar)", notes: "Recovery if 50% or less at fault. No PIP requirement.", coverage: { p1: "$50k/$100k BI, $25k PD (contingent)", p2p3: "$1M CSL BI/PD (Klutch commercial)", um: "UM required", pip: "Not required" } },
-  { abbr: "GA", name: "Georgia", city: "Atlanta", polPrefix: "GA000S0137", negligence: "Modified Comparative (50% Bar)", notes: "Recovery if 49% or less at fault. UM rejection available.", coverage: { p1: "$50k/$100k BI, $25k PD (contingent)", p2p3: "$1M CSL BI/PD (Klutch commercial)", um: "UM required (rejection available — O.C.G.A. § 33-7-11)", pip: "Not required" } },
-  { abbr: "MA", name: "Massachusetts", city: "Boston", polPrefix: "MA000S0137", negligence: "Modified Comparative (51% Bar)", notes: "No-fault state. PIP pays first. BI threshold: $2,000+ medical or serious injury.", coverage: { p1: "$50k/$100k BI, $25k PD (contingent)", p2p3: "$1M CSL BI/PD (Klutch commercial)", um: "UM required", pip: "$8,000 PIP required" } },
-  { abbr: "TX", name: "Texas", city: "Dallas / Houston", polPrefix: "TX000S0137", negligence: "Modified Comparative (51% Bar)", notes: "No PIP requirement. Recovery if 50% or less at fault.", coverage: { p1: "$50k/$100k BI, $25k PD (contingent)", p2p3: "$1M CSL BI/PD (Klutch commercial)", um: "UM required", pip: "Not required" } },
-];
+  { abbr: "MD", name: "Maryland", city: "Glen Burnie / Baltimore", polPrefix: "MD000S0137", notes: "Primary market. Strict documentation required; verify negligence exceptions and applicable law in the sourced guide.", coverage: { p1: "$50k/$100k BI, $25k PD (contingent)", p2p3: "$1M CSL BI/PD (Klutch commercial)", um: "UM required (can reject in writing)", pip: "Full PIP $2,500 (default) | Limited PIP — Member Election | PIP Waived — Member Election" } },
+  { abbr: "VA", name: "Virginia", city: "Richmond / Northern VA", polPrefix: "VA000S0137", notes: "Verify negligence exceptions and applicable law in the sourced guide before determining recovery.", coverage: { p1: "$50k/$100k BI, $25k PD (contingent)", p2p3: "$1M CSL BI/PD (Klutch commercial)", um: "UM required", pip: "Not required" } },
+  { abbr: "PA", name: "Pennsylvania", city: "Philadelphia", polPrefix: "PA000S0137", notes: "Limited tort / full tort election. PIP required.", coverage: { p1: "$50k/$100k BI, $25k PD (contingent)", p2p3: "$1M CSL BI/PD (Klutch commercial)", um: "UM required", pip: "$5,000 min PIP" } },
+  { abbr: "FL", name: "Florida", city: "Miami / Orlando", polPrefix: "FL000S0137", notes: "No-fault state. PIP pays first. BI threshold: permanent injury or death.", coverage: { p1: "$50k/$100k BI, $25k PD (contingent)", p2p3: "$1M CSL BI/PD (Klutch commercial)", um: "UM not required", pip: "$10,000 PIP required" } },
+  { abbr: "IL", name: "Illinois", city: "Chicago", polPrefix: "IL000S0137", notes: "No PIP requirement.", coverage: { p1: "$50k/$100k BI, $25k PD (contingent)", p2p3: "$1M CSL BI/PD (Klutch commercial)", um: "UM required", pip: "Not required" } },
+  { abbr: "GA", name: "Georgia", city: "Atlanta", polPrefix: "GA000S0137", notes: "UM rejection available.", coverage: { p1: "$50k/$100k BI, $25k PD (contingent)", p2p3: "$1M CSL BI/PD (Klutch commercial)", um: "UM required (rejection available — O.C.G.A. § 33-7-11)", pip: "Not required" } },
+  { abbr: "MA", name: "Massachusetts", city: "Boston", polPrefix: "MA000S0137", notes: "No-fault state. PIP pays first. BI threshold: $2,000+ medical or serious injury.", coverage: { p1: "$50k/$100k BI, $25k PD (contingent)", p2p3: "$1M CSL BI/PD (Klutch commercial)", um: "UM required", pip: "$8,000 PIP required" } },
+  { abbr: "TX", name: "Texas", city: "Dallas / Houston", polPrefix: "TX000S0137", notes: "No PIP requirement.", coverage: { p1: "$50k/$100k BI, $25k PD (contingent)", p2p3: "$1M CSL BI/PD (Klutch commercial)", um: "UM required", pip: "Not required" } },
+].map(market => {
+  const reference = findLiabilityJurisdiction(market.abbr);
+  const verified = reference && isLiabilityNegligenceVerified(reference);
+  return {
+    ...market,
+    negligence: verified ? reference.negligence.thresholdSummary : "Needs verification — open the sourced guide",
+    negligenceApplicability: verified ? reference.negligence.applicability : "No verified negligence summary available.",
+    negligenceHref: "/kb/liability-guide?reference=negligence#liability-state-rules",
+  };
+});
 
 const GLOSSARY_TERMS = [
   { term: "ACV (Actual Cash Value)", def: "The fair market value of a vehicle immediately before the loss, considering depreciation. Used to settle total loss claims." },
@@ -85,7 +95,7 @@ const GLOSSARY_TERMS = [
   { term: "Argyle", def: "Whip's TNC trip status verification tool. Used to confirm which rideshare period a driver was in at the time of loss." },
   { term: "BI (Bodily Injury)", def: "Coverage for injuries sustained by third parties in an accident where our driver is at fault. Includes medical bills, lost wages, pain and suffering." },
   { term: "Claimant", def: "A third party making a claim against our insured driver. Not the same as the insured (member)." },
-  { term: "Contributory Negligence", def: "Legal doctrine in MD, VA, and DC: if the claimant is even 1% at fault, they recover nothing. Strict standard — document carefully." },
+  { term: "Contributory Negligence", def: "A claimant's causally contributing negligence may bar recovery in jurisdictions applying this doctrine. Exceptions and applicability matter; use the sourced Liability Guide before determining recovery." },
   { term: "CSL (Combined Single Limit)", def: "A single policy limit covering both BI and PD combined, rather than separate per-person/per-occurrence limits. Whip's P2/P3 coverage is $1M CSL." },
   { term: "Deductible", def: "The amount the insured pays out-of-pocket before insurance coverage applies. Whip's standard deductible is $2,500." },
   { term: "Demand Letter", def: "A formal written request for payment of damages. Starts the clock on response deadlines. Must include liability basis, damages, and a response deadline." },
@@ -1530,6 +1540,12 @@ export default function MarketsAndPolicy() {
                           <dd className="mt-1">{m.negligence}</dd>
                         </div>
                       </dl>
+                      <div className="space-y-2 text-sm leading-6">
+                        <p className="text-muted-foreground">{m.negligenceApplicability}</p>
+                        <a className={`font-medium underline underline-offset-4 ${focusClass}`} href={m.negligenceHref}>
+                          Review sourced negligence rules, exceptions and dates
+                        </a>
+                      </div>
                       <div>
                         <p className="mb-2 text-sm font-semibold">
                           Coverage by Period

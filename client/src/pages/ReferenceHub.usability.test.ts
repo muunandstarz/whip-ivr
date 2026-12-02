@@ -9,6 +9,7 @@ vi.mock("@/components/WhipLayout", () => ({ default: ({ children }: any) => Reac
 vi.mock("wouter", () => ({ Link: ({ href, children, ...props }: any) => React.createElement("a", { href, ...props }, children) }));
 import ReferenceHub, { filterReferenceResources } from "./ReferenceHub";
 import { referenceResources } from "@shared/claimsDeskNavigation";
+const catalogueCount = (preview = false) => referenceResources({ authenticated: true, admin: true, isImpersonating: preview }).length;
 let root: Root, node: HTMLDivElement;
 beforeEach(() => { f.user = { id: 123, role: "admin" }; f.preview = false; vi.stubGlobal("React", React); vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true); node = document.createElement("div"); document.body.append(node); root = createRoot(node); });
 afterEach(async () => { await act(async () => root.unmount()); node.remove(); vi.unstubAllGlobals(); });
@@ -23,7 +24,7 @@ describe("Reference Hub practical discovery", () => {
     expect(filterReferenceResources(resources, "not a match")).toEqual([]);
   });
   it("filters resources, announces counts and recovers from an empty result", async () => {
-    await render(); await click("Workspaces"); expect(node.textContent).toContain("4 of 18 resources");
+    await render(); await click("Workspaces"); expect(node.textContent).toContain(`4 of ${catalogueCount()} resources`);
     expect(node.querySelector('a[href="/kb/glossary"]')).toBeNull(); await search("zzzzz");
     expect(node.textContent).toContain("No reference resources match"); await click("Reset search and category");
     expect(node.querySelector('a[href="/kb/glossary"]')).not.toBeNull(); expect(node.querySelector("input")?.value).toBe("");
@@ -35,14 +36,21 @@ describe("Reference Hub practical discovery", () => {
   });
   it("drops an admin category immediately on handler preview without hiding shared tools", async () => {
     await render(); await click("Administration"); expect(node.querySelector('a[href="/analytics"]')).not.toBeNull();
-    f.preview = true; await render(); expect(node.querySelector('a[href="/analytics"]')).toBeNull(); expect(node.querySelector('a[href="/claims-workspace"]')).not.toBeNull(); expect(node.textContent).toContain("17 of 17 resources");
+    f.preview = true; await render(); expect(node.querySelector('a[href="/analytics"]')).toBeNull(); expect(node.querySelector('a[href="/claims-workspace"]')).not.toBeNull(); expect(node.textContent).toContain(`${catalogueCount(true)} of ${catalogueCount(true)} resources`);
   });
   it("features all calculators first and narrows them by multi-word search", async () => {
-    await render(); await click("Featured calculators"); expect(node.textContent).toContain("5 of 18 resources");
+    await render(); await click("Featured calculators"); expect(node.textContent).toContain(`5 of ${catalogueCount()} resources`);
     await search("diminished value");
     expect(node.querySelector('a[href="https://dvcalc-unkzbfqd.manus.space/agent-login"]')).not.toBeNull();
     expect(node.querySelector('a[href="/pro-rata"]')).toBeNull();
     await click("All"); await search("zzzzz"); await click("Reset search and category");
     expect(node.querySelector('a[href="/pro-rata"]')).not.toBeNull();
+  });
+  it("makes traffic laws and negligence directly discoverable in the liability category", async () => {
+    await render(); await click("Liability & recovery");
+    expect(node.querySelectorAll('section[aria-label="Liability & recovery"] a')).toHaveLength(4);
+    await search("traffic laws");
+    expect(node.querySelector('a[href="/kb/liability-guide?reference=traffic#liability-traffic-laws"]')).not.toBeNull();
+    expect(node.querySelector('a[href="/pro-rata"]')).toBeNull();
   });
 });

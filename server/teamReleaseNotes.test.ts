@@ -87,4 +87,15 @@ describe('team-facing published release catalogue', () => {
     expect(buildTeamUpdates(TEAM_RELEASE_NOTES, [], new Date('2027-02-01T00:00:00Z')).items).toEqual([]);
     expect(TEAM_RELEASE_NOTES.length).toBeGreaterThan(10);
   });
+  it('highlights the dated liability restoration only after its publication time', () => {
+    const id = 'release-liability-restored-20261202';
+    const before = buildTeamUpdates(TEAM_RELEASE_NOTES, [], new Date('2026-12-02T19:55:59.999Z'));
+    expect(before.items.some(note => note.id === id)).toBe(false);
+    const after = buildTeamUpdates(TEAM_RELEASE_NOTES, [], new Date('2026-12-02T19:56:00Z'));
+    expect(after.latest?.id).toBe(id);
+    expect(after.latest?.actionHref).toBe('/kb/liability-guide');
+    expect(after.latest?.message).toContain('filing-date');
+    expect(after.latest?.importance).not.toBe('major');
+  });
+
 });

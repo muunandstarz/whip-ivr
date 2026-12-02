@@ -164,6 +164,7 @@ beforeEach(async () => {
     error: null,
     refetch: mocks.refetch,
   };
+  window.history.replaceState({}, "", "/kb/liability-guide");
   (window as any).__whipActiveImpersonation = undefined;
   vi.spyOn(window, "confirm").mockReturnValue(true);
   clipboard = vi.fn().mockResolvedValue(undefined);
@@ -181,6 +182,7 @@ afterEach(async () => {
     root.unmount();
   });
   container.remove();
+  window.history.replaceState({}, "", "/");
   vi.restoreAllMocks();
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -315,6 +317,116 @@ describe("Liability Guide mocked workflow", () => {
     expect(text()).toContain("No analysis yet");
     expect(text()).toContain("No saved scenes");
     expect(mocks.analyze).not.toHaveBeenCalled();
+  });
+  it("places the shared reference outside the AI form with canonical neutral selectors and findable navigation", async () => {
+    expect(container.querySelectorAll("#liability-state-rules")).toHaveLength(
+      1
+    );
+    expect(container.querySelectorAll("#liability-traffic-laws")).toHaveLength(
+      1
+    );
+    expect(find("#liability-law-reference-title").closest("form")).toBeNull();
+    const expected = ["", ...liabilityStateOptions.map(item => item.value)];
+    for (const id of ["liability-state", "liability-reference-state"]) {
+      const select = find<HTMLSelectElement>(`#${id}`);
+      expect([...select.options].map(item => item.value)).toEqual(expected);
+      expect(
+        [...select.options].slice(1).map(item => item.textContent)
+      ).toEqual(
+        liabilityStateOptions.map(item => `${item.name} (${item.state})`)
+      );
+    }
+    expect(
+      find(
+        'nav[aria-label="Liability reference sections"] a[href="/kb/denied-escalation"]'
+      ).textContent
+    ).toBe("Denied / escalation");
+    expect(
+      find(
+        'nav[aria-label="Liability reference sections"] a[href="#liability-intake-title"]'
+      ).textContent
+    ).toBe("Decision workspace");
+    expect(text()).not.toContain("Source verification gap:");
+    expect(text()).not.toContain("Florida (Pure Comparative)");
+    expect(text()).not.toContain("Pure Comparative — FL");
+    const cards = [
+      ...container.querySelectorAll("#liability-scenarios details"),
+    ];
+    expect(cards).toHaveLength(8);
+    Object.values(LIABILITY_MATRIX).forEach((scenario, index) => {
+      for (const item of [
+        scenario.title,
+        scenario.condition,
+        scenario.rule,
+        scenario.evidence,
+        ...scenario.exceptions,
+      ])
+        expect(cards[index].textContent).toContain(item);
+    });
+    expect(mocks.analyze).not.toHaveBeenCalled();
+  });
+  it("synchronizes reference/form/scene state and invalidates matrix, review and copying through the edit workflow", async () => {
+    await ready();
+    expect(find<HTMLSelectElement>("#liability-reference-state").value).toBe(
+      "MD"
+    );
+    await fill("liability-matrix-path", "general");
+    await fill("liability-matrix-evidence", "consistent");
+    await click("Get Fault Determination");
+    await act(async () =>
+      find<HTMLInputElement>("#liability-reviewed").click()
+    );
+    await fill("liability-reference-state", "FL");
+    expect(find<HTMLSelectElement>("#liability-state").value).toBe("FL");
+    expect(find("#liability-state-rules").textContent).toContain(
+      findLiabilityJurisdiction("FL")!.negligence.applicability
+    );
+    expect(find<HTMLSelectElement>("#liability-matrix-path").value).toBe(
+      "unknown"
+    );
+    expect(find<HTMLSelectElement>("#liability-matrix-evidence").value).toBe(
+      "unknown"
+    );
+    expect(find<HTMLInputElement>("#liability-reviewed").checked).toBe(false);
+    expect(getButton("Copy decision draft").disabled).toBe(true);
+    expect(text()).toContain("Previous / stale analysis");
+    expect(mocks.analyze).toHaveBeenCalledOnce();
+    await fill("liability-state", "NJ");
+    expect(find<HTMLSelectElement>("#liability-reference-state").value).toBe(
+      "NJ"
+    );
+    mocks.dashboard.data = { scenes: [scene] };
+    await remount();
+    expect(find<HTMLSelectElement>("#liability-reference-state").value).toBe(
+      "MD"
+    );
+    await click("Clear local facts");
+    expect(find<HTMLSelectElement>("#liability-reference-state").value).toBe(
+      ""
+    );
+  });
+  it("reveals reference panels from top links including repeated same-anchor navigation", async () => {
+    const nav = find('nav[aria-label="Liability reference sections"]');
+    await act(async () =>
+      nav
+        .querySelector<HTMLAnchorElement>('a[href="#liability-traffic-laws"]')!
+        .click()
+    );
+    expect(find<HTMLElement>("#liability-traffic-laws").hidden).toBe(false);
+    await click("Negligence rules");
+    expect(find<HTMLElement>("#liability-state-rules").hidden).toBe(false);
+    await act(async () =>
+      nav
+        .querySelector<HTMLAnchorElement>('a[href="#liability-traffic-laws"]')!
+        .click()
+    );
+    expect(find<HTMLElement>("#liability-traffic-laws").hidden).toBe(false);
+    await act(async () =>
+      nav
+        .querySelector<HTMLAnchorElement>('a[href="#liability-state-rules"]')!
+        .click()
+    );
+    expect(find<HTMLElement>("#liability-state-rules").hidden).toBe(false);
   });
   it("restores latest saved scene once without overwriting local edits on query updates", async () => {
     mocks.dashboard.data = { scenes: [scene] };
@@ -600,6 +712,11 @@ import {
   matrixStateReference,
 } from "./LiabilityGuide.matrix";
 import { readLiabilityProvenance } from "./LiabilityGuide.helpers";
+import {
+  formatLiabilityStateReference,
+  liabilityStateOptions,
+  findLiabilityJurisdiction,
+} from "@shared/liabilityKnowledge";
 
 describe("Source matrix routing and verified advice distinction", () => {
   it("keeps all eight scenario routes reference-only and never infers no fault", () => {
@@ -629,8 +746,12 @@ describe("Source matrix routing and verified advice distinction", () => {
         ).unknown
       ).toBe(true);
     }
-    expect(matrixStateReference("GA")).toContain("49% or less");
-    expect(matrixStateReference("TX")).toContain("50% or less");
+    expect(matrixStateReference("GA")).toBe(
+      formatLiabilityStateReference("GA")
+    );
+    expect(matrixStateReference("TX")).toBe(
+      formatLiabilityStateReference("TX")
+    );
     expect(matrixStateReference("ZZ")).toContain("No recovery finding");
   });
   it("routes native conditions/evidence to existing rule and evidence, resets selections after fact edits, and copies only source references", async () => {

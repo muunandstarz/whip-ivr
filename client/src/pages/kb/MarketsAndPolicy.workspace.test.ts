@@ -2,6 +2,7 @@
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { findLiabilityJurisdiction } from "@shared/liabilityKnowledge";
 import { matchesDirectoryQuery } from "./MarketsAndPolicy.helpers";
 
 const fixture = vi.hoisted(() => ({ location: "/kb/markets-policy", success: vi.fn(), error: vi.fn(), map: vi.fn() }));
@@ -99,9 +100,22 @@ describe("Market and Policy Directory workspace", () => {
     await fill(find<HTMLInputElement>("#coverage-search"), "ga000s0137");
     expect(container.querySelectorAll("#market-panel details")).toHaveLength(1);
     expect(container.textContent).toContain("O.C.G.A. § 33-7-11");
-    expect(container.textContent).toContain("Recovery if 49% or less at fault.");
+    expect(container.textContent).toContain(findLiabilityJurisdiction("GA")!.negligence.thresholdSummary);
     await fill(find<HTMLInputElement>("#coverage-search"), "TX $1M");
     expect(find("#market-panel summary").textContent).toContain("Texas");
+  });
+  it("uses the sourced negligence rule and date applicability for every directory state, not stale duplicate law", async () => {
+    await tab("coverage");
+    for (const state of ["MD", "VA", "PA", "FL", "IL", "GA", "MA", "TX"]) {
+      await fill(find<HTMLInputElement>("#coverage-search"), `${state}000S0137`);
+      const law = findLiabilityJurisdiction(state)!;
+      expect(container.textContent).toContain(law.negligence.thresholdSummary);
+      expect(container.textContent).toContain(law.negligence.applicability);
+      expect(find('a[href="/kb/liability-guide?reference=negligence#liability-state-rules"]').textContent).toContain("exceptions and dates");
+      expect(container.textContent).not.toContain("Even 1% fault = no recovery");
+      expect(container.textContent).not.toContain("Any claimant fault = no recovery");
+      if (state === "FL") expect(container.textContent).not.toContain("Pure Comparative");
+    }
   });
   it("searches dispatch notes and glossary definitions", async () => {
     await tab("tow"); await fill(find<HTMLInputElement>("#tow-search"), "$75 Darryl");

@@ -116,7 +116,7 @@ export type ReferenceResource = {
     | "performance"
     | "settings"
     | "calculator";
-  group: "Featured calculators" | "Knowledge & policies" | "Workspaces" | "Administration";
+  group: "Featured calculators" | "Liability & recovery" | "Knowledge & policies" | "Workspaces" | "Administration";
   adminOnly?: boolean;
   external?: boolean;
 };
@@ -201,16 +201,30 @@ const REFERENCE_RESOURCES: readonly ReferenceResource[] = [
   {
     href: "/kb/liability-guide",
     label: "Liability Guide",
-    description: "Organize loss facts, review liability analysis and document the decision.",
+    description: "Organize loss facts, use the if-then evidence matrix and prepare a reviewed liability decision draft.",
     icon: "book",
-    group: "Knowledge & policies",
+    group: "Liability & recovery",
+  },
+  {
+    href: "/kb/liability-guide?reference=traffic#liability-traffic-laws",
+    label: "Traffic Laws",
+    description: "Search selected state traffic provisions by collision topic, section and duty. Read the sources, conditions and roadway limits before applying them to liability.",
+    icon: "book",
+    group: "Liability & recovery",
+  },
+  {
+    href: "/kb/liability-guide?reference=negligence#liability-state-rules",
+    label: "Negligence Rules",
+    description: "Compare contributory and comparative negligence references for the ten existing guide states, including thresholds, exceptions and filing-date caveats.",
+    icon: "book",
+    group: "Liability & recovery",
   },
   {
     href: "/kb/denied-escalation",
     label: "Denied Claim Escalation",
-    description: "Find escalation guidance, contacts and the next steps for a denied claim.",
+    description: "Use the if-then escalation guide, preserve disputed evidence and find contacts and next steps for a denied claim.",
     icon: "links",
-    group: "Knowledge & policies",
+    group: "Liability & recovery",
   },
   {
     href: "/kb/total-recon",

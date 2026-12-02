@@ -1,16 +1,18 @@
 import type { LiabilityFacts } from "./LiabilityGuide.helpers";
+import { formatLiabilityStateReference } from "@shared/liabilityKnowledge";
 
-/** Source excerpts from LiabilityGuide at HEAD 25e8f5d. This matrix locates reference
- * content only: no narrative inference, fault estimate, recovery calculation, or advice.
+/** Scenario investigation prompts plus selected-state reference navigation only.
+ * These are not universal legal rules, automatic defenses, fault estimates,
+ * recovery calculations, or model advice. Preserve the eight routes/evidence contract.
  */
 export const LIABILITY_MATRIX = {
   "rear-end": {
     title: "Rear-End Collision",
     condition: "One vehicle drives into the back of the vehicle in front",
-    rule: "The following driver is presumed at fault. Rear-end collisions carry a strong presumption of negligence against the driver who struck from behind.",
+    rule: "Investigate following distance, speed, stopping sequence and each driver’s conduct. Do not assume a rear-end presumption applies universally; verify any jurisdiction-specific presumption, its conditions and causation before considering civil fault.",
     exceptions: [
-      "Sudden stop with no warning (brake-check)",
-      "Mechanical failure (brake failure, not driver negligence)",
+      "Investigate the reason, timing and warning for a sudden stop or alleged brake-check; do not assume it establishes a defense.",
+      "Investigate alleged brake failure, inspection/maintenance history, notice and causation; mechanical failure is not an automatic defense.",
       "Third vehicle pushed our vehicle into the one ahead",
       "Lead vehicle reversed unexpectedly",
     ],
@@ -20,7 +22,7 @@ export const LIABILITY_MATRIX = {
   merge: {
     title: "Merging / Lane Change",
     condition: "A vehicle moves from one lane into another and makes contact",
-    rule: "The merging driver has the duty to yield to traffic in the target lane. Fault typically falls on the vehicle that changed lanes.",
+    rule: "Investigate lane positions, signals, clearance, timing and both drivers’ conduct. Verify the selected jurisdiction’s lane-change provision and its conditions; a lane change alone does not establish civil fault.",
     exceptions: [
       "Other driver accelerated to block the merge",
       "Merge was completed and lane was clear — other driver drifted",
@@ -32,10 +34,10 @@ export const LIABILITY_MATRIX = {
   backing: {
     title: "Backing / Reversing",
     condition: "A vehicle reverses and strikes something or someone",
-    rule: "The reversing driver bears the duty to ensure the path is clear. Fault is typically assigned to the reversing vehicle.",
+    rule: "Investigate the reversing path, precautions, visibility, timing and other road users’ movement. Verify applicable backing rules and causation; reversing alone does not establish fault.",
     exceptions: [
       "Other vehicle entered the path after reversing had begun",
-      "Obstructed sightlines (parked vehicles, structures)",
+      "Investigate obstructed sightlines, available precautions and visibility evidence; obstruction is not an automatic defense.",
       "Other driver was speeding through a parking lot",
     ],
     evidence:
@@ -44,10 +46,10 @@ export const LIABILITY_MATRIX = {
   "left-turn": {
     title: "Left Turn / Intersection",
     condition: "A vehicle turns left and is hit by oncoming traffic",
-    rule: "The turning vehicle must yield to oncoming traffic. Fault typically falls on the vehicle making the left turn.",
+    rule: "Investigate signal phase, approach speed, visibility and the timing of the turn. Verify applicable right-of-way rules, conditions and both drivers’ conduct; a left turn alone does not establish fault.",
     exceptions: [
       "Oncoming vehicle ran a red light or stop sign",
-      "Oncoming vehicle was speeding (turn was safe at legal speed)",
+      "Investigate approach speed, distance and timing; do not assume speeding made the turn safe or established a defense.",
       "Protected left turn — green arrow was in effect",
       "Oncoming vehicle came from unexpected direction",
     ],
@@ -58,7 +60,7 @@ export const LIABILITY_MATRIX = {
     title: "T-Bone / Broadside",
     condition:
       "The front of one vehicle hits the side of another at an intersection",
-    rule: "Fault depends on right-of-way. The vehicle that failed to yield or ran a control device is typically at fault.",
+    rule: "Investigate control devices, signal timing, right-of-way, visibility and each driver’s conduct. Verify applicable provisions and causation; a report or citation is not itself a civil-fault determination.",
     exceptions: [
       "Which vehicle had the green light or right-of-way?",
       "Was there a stop sign or yield sign?",
@@ -71,7 +73,7 @@ export const LIABILITY_MATRIX = {
   sideswipe: {
     title: "Sideswipe",
     condition: "Two vehicles traveling side-by-side make scraping contact",
-    rule: "Fault depends on which vehicle drifted or failed to maintain its lane. Often disputed — both vehicles may share fault.",
+    rule: "Investigate lane positions, movement, road layout and contact sequence for both vehicles. Resolve conflicting evidence and verify applicable lane rules; damage pattern alone does not allocate fault.",
     exceptions: [
       "Which vehicle was in its lane and which drifted?",
       "Was either vehicle merging at the time?",
@@ -84,7 +86,7 @@ export const LIABILITY_MATRIX = {
     title: "Parking Lot / Dooring",
     condition:
       "Collision in a parking lot, or a car door opened into a moving vehicle",
-    rule: "Parking Lot: Vehicles in the travel lane generally have right-of-way over vehicles exiting spaces. The vehicle backing out typically bears fault. Dooring: The person opening the door into traffic is at fault. They have a duty to check for passing vehicles before opening.",
+    rule: "Investigate parking-lot layout, controls, movement, visibility and the timing of any door opening. Verify whether the selected provisions apply on this property and to these road users. Dooring or backing from a space does not automatically establish civil fault.",
     exceptions: [
       "Parking lot camera, damage location, witness statements. Note: police rarely respond to parking lot accidents — get witness info.",
     ],
@@ -93,11 +95,11 @@ export const LIABILITY_MATRIX = {
   single: {
     title: "Single Vehicle",
     condition: "Only the Whip vehicle was involved",
-    rule: "Single-vehicle accidents are typically the driver's fault unless an external factor caused the loss.",
+    rule: "Investigate the loss sequence, driver conduct, road conditions, vehicle condition and possible third-party involvement. A single-vehicle loss does not establish default fault; evaluate evidence, causation and applicable law before reaching any allocation.",
     exceptions: [
       "Road hazard (pothole, debris, unmarked construction)",
       "Animal in the road",
-      "Mechanical failure (not driver-caused)",
+      "Investigate alleged mechanical failure, maintenance, notice and causation; do not assume the failure was not driver-caused or is an automatic defense.",
       "Hit-and-run by unidentified vehicle",
       "Weather / road condition (ice, flooding)",
     ],
@@ -116,22 +118,9 @@ export const emptyMatrixInput = (): MatrixInput => ({
   evidence: "unknown",
 });
 
-const STATE_REFERENCE: Record<string, string> = {
-  MD: "Pure Contributory — MD, VA & NC: If our driver is found to be even 1% at fault, our driver cannot recover any damages — regardless of how much more at fault the other driver was.",
-  FL: "Pure Comparative — FL: Fault is assigned as a percentage. Recovery is reduced by that percentage — but never fully eliminated.",
-  GA: "Modified Comparative — 50% Bar (GA): Our driver can recover as long as they are 49% or less at fault. If 50% or more responsible — no recovery. If eligible, recovery is reduced proportionally.",
-  IL: "Modified Comparative — 51% Bar (IL, MA, PA, TX, NJ): Our driver can recover as long as they are 50% or less at fault. If 51% or more — no recovery.",
-};
+/** Selected jurisdiction only: no alias collapsing, model call, or recovery calculation. */
 export function matrixStateReference(state: string) {
-  return (
-    STATE_REFERENCE[
-      ["VA", "NC"].includes(state)
-        ? "MD"
-        : ["MA", "PA", "TX", "NJ"].includes(state)
-          ? "IL"
-          : state
-    ] ?? "No supported state selected. No recovery finding is available."
-  );
+  return formatLiabilityStateReference(state);
 }
 
 /** Deterministic reference navigation only. Unknowns never become a no-fault finding. */
@@ -155,7 +144,7 @@ export function liabilityMatrixRoute(
     `Source condition: ${scenario?.condition ?? "Not selected"}`,
     `Handler-selected review path: ${input.path}`,
     `Handler-selected evidence status: ${input.evidence}`,
-    `Existing guide rule (not a case finding): ${scenario?.rule ?? "No scenario source selected."}`,
+    `Scenario investigation prompt (not a universal legal rule or case finding): ${scenario?.rule ?? "No scenario source selected."}`,
     `Existing guide evidence / notes: ${scenario?.evidence ?? "See Before Any Determination."}`,
     `Reference route: ${referencePath}`,
     `State reference: ${state}`,

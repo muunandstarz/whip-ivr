@@ -57,7 +57,7 @@ describe("new Reference Hub resource index", () => {
     expect(node.querySelector('a[href="/doc-generator"]')).not.toBeNull();
     expect(node.querySelector("a a, a button")).toBeNull();
   });
-  it("restores exactly the selected non-calculator resources", () => {
+  it("retains the selected non-calculator resources", () => {
     const node = hub();
     for (const path of [
       "/loss-intake",
@@ -105,4 +105,15 @@ describe("new Reference Hub resource index", () => {
     fixture.user = null;
     expect(hub().querySelectorAll("a")).toHaveLength(0);
   });
+  it("groups the restored liability tools and source-reference deep links without changing access", () => {
+    for (const preview of [false, true]) {
+      fixture.preview = preview;
+      const group = hub().querySelector('section[aria-label="Liability & recovery"]')!;
+      expect(group).not.toBeNull();
+      for (const href of ["/kb/liability-guide", "/kb/liability-guide?reference=traffic#liability-traffic-laws", "/kb/liability-guide?reference=negligence#liability-state-rules", "/kb/denied-escalation"])
+        expect(group.querySelector(`a[href="${href}"]`)).not.toBeNull();
+      expect(group.querySelectorAll("a")).toHaveLength(4);
+    }
+  });
+
 });

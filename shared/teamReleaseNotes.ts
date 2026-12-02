@@ -7,6 +7,12 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-liability-restored-20261202', publishedAt: Date.parse('2026-12-02T19:56:00Z'), source: 'release',
+    title: 'Liability resources, traffic laws and negligence rules are back',
+    message: 'Reference Hub now groups Liability Guide, Traffic Laws, Negligence Rules and Denied Claim Escalation. Search selected official references across the ten existing guide states, review duties and exceptions, and copy dated source-linked notes. Florida guidance includes its comparative-fault and filing-date qualifications. Evidence matrices organize review; citations and AI drafts are not final liability decisions.',
+    actionLabel: 'Open liability resources', actionHref: '/kb/liability-guide',
+  },
+  {
     id: 'release-recent-callbacks-20261202', publishedAt: Date.parse('2026-12-02T19:27:00Z'), source: 'release',
     title: 'Home callbacks start with the latest 48 hours',
     message: 'Home now starts with records received in the past 48 hours, with 24-hour, seven-day and explicit all-history options. Filter by elapsed time since receipt; leadership can also select a handler. Every count, highlight and chart opens its matching supporting records. The four-business-hour callback clock is unchanged and separately labeled.',

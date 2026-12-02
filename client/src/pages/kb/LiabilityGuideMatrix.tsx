@@ -70,9 +70,10 @@ export default function LiabilityGuideMatrix({
       </h3>
       <p className="text-sm leading-6 text-muted-foreground">
         Choose the accident type above, then route the recorded condition and
-        evidence below. This matrix locates the existing guide's source rules;
-        it does not infer fault, calculate recovery or generate next-action
-        advice. Unknown is the starting state, not no fault.
+        evidence below. This matrix locates investigation prompts and selected
+        checked state references; it does not infer fault, calculate recovery or
+        generate next-action advice. Unknown is the starting state, not no
+        fault.
       </p>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div>
@@ -130,22 +131,27 @@ export default function LiabilityGuideMatrix({
       </div>
       <dl className="grid gap-3 text-sm leading-6">
         <div className="rounded-lg border border-border p-3">
-          <dt className="font-semibold">If: selected source condition</dt>
+          <dt className="font-semibold">
+            If: selected investigation condition
+          </dt>
           <dd>
             {route.scenario
               ? `${route.scenario.title}: ${route.scenario.condition}`
-              : "Unknown / auto-detect. Select a scenario to locate its source condition; no scenario is inferred from the narrative."}
+              : "Unknown / auto-detect. Select a scenario to locate its investigation condition; no scenario is inferred from the narrative."}
           </dd>
         </div>
         <div className="rounded-lg bg-muted p-3 text-foreground">
           <dt className="font-semibold">
-            Then: existing guide rule (source excerpt, not a finding)
+            Then: investigation prompt (not a universal rule or case finding)
           </dt>
-          <dd>{route.scenario?.rule ?? "No scenario source selected."}</dd>
+          <dd>
+            {route.scenario?.rule ?? "No investigation scenario selected."}
+          </dd>
         </div>
         <div className="rounded-lg border border-border p-3">
           <dt className="font-semibold">
-            Evidence / exceptions / unresolved questions in the source
+            Evidence / potential exceptions / unresolved questions to
+            investigate
           </dt>
           <dd>
             {route.scenario?.evidence ??
@@ -163,7 +169,7 @@ export default function LiabilityGuideMatrix({
         </div>
         <div className="rounded-lg border border-border p-3">
           <dt className="font-semibold">
-            State rule (existing guide, not a recovery finding)
+            Selected checked state reference (not a recovery finding)
           </dt>
           <dd>{route.state}</dd>
         </div>
@@ -183,10 +189,11 @@ export default function LiabilityGuideMatrix({
         advice.
       </p>
       <p className="text-xs leading-5 text-muted-foreground">
-        Provenance: existing Liability Reference Guide scenario and state-rule
-        sections; no new legal research. Source content is retained internal
-        Whip guidance, not independently verified current or date-of-loss state
-        law.
+        Source basis: scenario investigation prompts plus the selected checked
+        official-reference snapshot, with its dates, conditions, exceptions and
+        gaps. Selected provisions are not comprehensive or live certification of
+        current or date-of-loss law. Verify case-specific applicability with
+        leadership or counsel; no automatic finding is made.
       </p>
       <Button
         type="button"
