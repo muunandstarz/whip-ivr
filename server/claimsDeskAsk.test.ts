@@ -238,6 +238,7 @@ describe("Ask Claims Desk explicit authenticated scoped mutation", () => {
     const native = await claimsDeskAskRouter.createCaller(context()).ask(input);
     expect(native.provenance.scope.kind).toBe("all");
     expect(sentContext().metrics.performance.selected.inboundReceived).toBe(11);
+    const personalReadsStart = reads.length;
     llm.invoke.mockClear();
     const handler = await claimsDeskAskRouter
       .createCaller(context("user", 2))
@@ -254,8 +255,8 @@ describe("Ask Claims Desk explicit authenticated scoped mutation", () => {
     ).toBe(1);
     expect(
       reads
+        .slice(personalReadsStart)
         .filter(r => r.table === callHistory)
-        .slice(1)
         .every(r => r.filter !== undefined)
     ).toBe(true);
     expect(db.insert).not.toHaveBeenCalled();

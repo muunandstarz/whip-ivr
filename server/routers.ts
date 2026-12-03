@@ -21,6 +21,7 @@ import { createClaimsDeskAskRouter } from "./routers/claimsDeskAsk";
 import { auditedClaimsDeskAskDependencies } from "./claimsDeskAskReferences";
 import { lossIntakeProcessorsRouter } from "./routers/lossIntakeProcessors";
 import { callsRouter } from "./routers/calls";
+import { intakeRouter, callbacksRouter, handlerActionsRouter } from "./routers/intake";
 import { rentalHandoffRouter } from "./routers/rentalHandoff";
 import { AGENT_EXTENSIONS, getHandlerExtension } from "./aircallExtensions";
 import { createHeartbeatJob, deleteHeartbeatJob, listHeartbeatJobs } from "./_core/heartbeat";
@@ -160,95 +161,7 @@ export const appRouter = router({
   }),
 
   // ─── Intake Records ────────────────────────────────────────────────────
-  intake: router({
-    list: protectedProcedure
-      .input(
-        z.object({
-          search: z.string().optional(),
-          status: z.enum(["open", "closed", "escalated"]).optional(),
-          callerType: z.string().optional(),
-          handlerName: z.string().optional(),
-          priority: z.string().optional(),
-          dateFrom: z.string().optional(),
-          dateTo: z.string().optional(),
-          limit: z.number().min(1).max(500).default(50),
-          offset: z.number().min(0).default(0),
-          sortBy: z.enum(["createdAt", "handlerName", "priority", "status"]).optional(),
-          sortDir: z.enum(["asc", "desc"]).optional(),
-          intakeSource: z.enum(["voicemail", "extension_missed"]).optional(),
-        })
-      )
-      .query(async ({ input }) => {
-        return getIntakeRecords(input);
-      }),
-
-    get: protectedProcedure
-      .input(z.object({ id: z.number() }))
-      .query(async ({ input }) => {
-        return getIntakeRecordById(input.id);
-      }),
-
-    update: protectedProcedure
-      .input(
-        z.object({
-          id: z.number(),
-          status: z.enum(["open", "closed", "escalated"]).optional(),
-          handlerName: z.string().optional(),
-          handlerId: z.number().optional(),
-          callerName: z.string().optional(),
-          callerOrg: z.string().optional(),
-          whipClaimNumber: z.string().optional(),
-          callerRefNumber: z.string().optional(),
-          message: z.string().optional(),
-          callbackPhone: z.string().optional(),
-          callbackEmail: z.string().optional(),
-          priority: z.enum(["normal", "high", "urgent"]).optional(),
-          notes: z.string().optional(),
-        })
-      )
-      .mutation(async ({ input }) => {
-        const { id, ...data } = input;
-        // Normalize partial handler names (e.g. "Jayla" → "Jayla Bernard")
-        if (data.handlerName) {
-          data.handlerName = await resolveHandlerName(data.handlerName);
-        }
-        await updateIntakeRecord(id, data);
-        return { success: true };
-      }),
-    create: protectedProcedure
-      .input(
-        z.object({
-          callerPhone: z.string().optional(),
-          callerType: callerTypeEnum.default("unknown"),
-          callerName: z.string().optional(),
-          callerOrg: z.string().optional(),
-          whipClaimNumber: z.string().optional(),
-          callerRefNumber: z.string().optional(),
-          message: z.string().optional(),
-          callbackPhone: z.string().optional(),
-          callbackEmail: z.string().optional(),
-          handlerName: z.string().optional(),
-          handlerId: z.number().optional(),
-          priority: z.enum(["normal", "high", "urgent"]).default("normal"),
-          notes: z.string().optional(),
-        })
-      )
-      .mutation(async ({ input }) => {
-        // Normalize partial handler names (e.g. "Jayla" → "Jayla Bernard")
-        const resolvedHandlerName = await resolveHandlerName(input.handlerName);
-        const id = await createIntakeRecord({
-          ...input,
-          handlerName: resolvedHandlerName,
-          source: "manual",
-          status: "open",
-        });
-        return { id };
-      }),
-
-    analytics: protectedProcedure.query(async () => {
-      return getIntakeAnalytics();
-    }),
-  }),
+  intake: intakeRouter,
 
   // ─── Call History ──────────────────────────────────────────────────────
   calls: callsRouter,
@@ -572,65 +485,10 @@ export const appRouter = router({
         return { success: true };
       }),
   }),  // ─── Handler Actions ───────────────────────────────────────────────────────
-  handlerActions: router({
-    calledBack: protectedProcedure
-      .input(z.object({ intakeId: z.number(), handlerName: z.string().optional() }))
-      .mutation(async ({ input }) => {
-        await markCalledBack(input.intakeId, input.handlerName);
-        return { success: true };
-      }),
-  }),
+  handlerActions: handlerActionsRouter,
 
   // ─── Callback Logs ───────────────────────────────────────────────────────
-  callbacks: router({
-    log: protectedProcedure
-      .input(z.object({
-        intakeId: z.number(),
-        disposition: z.enum(["reached", "no_answer", "left_voicemail", "wrong_number", "busy", "emailed", "sent_sms"]),
-        notes: z.string().optional(),
-        outcome: z.enum(["resolved", "escalated", "follow_up", "closed"]).optional(),
-        closeRecord: z.boolean().optional(),
-        newNotes: z.string().optional(),
-      }))
-      .mutation(async ({ ctx, input }) => {
-        const handlerName = ctx.user?.name ?? undefined;
-        const logId = await logCallback({
-          intakeId: input.intakeId,
-          handlerName,
-          disposition: input.disposition,
-          notes: input.notes,
-          outcome: input.outcome ?? "follow_up",
-        });
-        // Update the intake record
-        const updates: Record<string, unknown> = {
-          callbackAt: new Date(),
-          callbackHandlerName: handlerName,
-        };
-        if (input.closeRecord || input.outcome === "resolved" || input.outcome === "closed") {
-          updates.status = "closed";
-        }
-        if (input.newNotes) {
-          updates.notes = input.newNotes;
-        }
-        await updateIntakeRecord(input.intakeId, updates as any);
-        return { success: true, logId };
-      }),
-    history: protectedProcedure
-      .input(z.object({ intakeId: z.number() }))
-      .query(async ({ input }) => {
-        return getCallbackLogs(input.intakeId);
-      }),
-    all: protectedProcedure
-      .input(z.object({
-        handlerName: z.string().optional(),
-        disposition: z.string().optional(),
-        limit: z.number().optional(),
-        offset: z.number().optional(),
-      }))
-      .query(async ({ input }) => {
-        return getCallbackLogAll(input);
-      }),
-  }),
+  callbacks: callbacksRouter,
 
   // ─── Settings (admin only) ────────────────────────────────────────────────
 

@@ -58,6 +58,12 @@ async function fill(label: string, value: string) {
     element.dispatchEvent(new Event(element.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
   });
 }
+function groupToggle(label: string) { return container.querySelector<HTMLButtonElement>(`section[aria-label="${label}"] > header .cd-announcement-toggle`)!; }
+function visibleText(element: Element): string {
+  if (element.hasAttribute('hidden')) return '';
+  if (element.tagName === 'DETAILS' && !element.hasAttribute('open')) return element.querySelector('summary')?.textContent ?? '';
+  return Array.from(element.childNodes).map(child => child.nodeType === Node.TEXT_NODE ? child.textContent : child instanceof Element ? visibleText(child) : '').join('');
+}
 async function submit() { await act(async () => container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))); }
 function rebuildFeed() {
   feed = { activeAnnouncements: list.filter(a => a.isActive && !a.isAutomated && (!a.startsAt || a.startsAt <= now) && (!a.endsAt || a.endsAt >= now)), teamUpdates: buildTeamUpdates(releases, list, now), birthdayNames: [], upcomingBirthdays: [], fallback: { message: null }, companyHolidays: companyHolidaySummary(now), plannedTimeOff: unavailableTimeOffCalendar(), newHireWelcomes: newHireWelcomes(now), viewer: { name: 'Fixture Admin', isHandlerPreview: false, isBirthday: false } };
@@ -75,30 +81,32 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals(); });
 describe('Claims Desk announcements actual rendered native integration', () => {
-  it('renders separated calendar sections with genuine 48h highlight and weekly recap; release notes stay read-only', async () => {
+  it('renders compact sections with only active two-business-day highlights and read-only releases', async () => {
     await render();
     expect(Array.from(container.querySelectorAll('.cd-announcement-section')).map(s => s.getAttribute('aria-label'))).toEqual(['What’s new', 'Birthdays', 'Company Holidays', 'Planned Team Time Off', 'New hire welcomes', 'Team MVP']);
     const release = container.querySelector('[data-team-update="release:fixture"]')!;
-    expect(release.textContent).toContain('New · 48 hr highlight'); expect(release.querySelector('button')).toBeNull();
-    expect(container.querySelector('[data-team-update="announcement:2"]')?.textContent).toContain('Expired recap manual entry');
-    expect(container.querySelector('[data-team-update="announcement:2"]')?.textContent).not.toContain('48 hr highlight');
-    expect(feed.activeAnnouncements.some((a: any) => a.id === 2)).toBe(false);
+    expect(release.querySelector('button')).toBeNull();
+    expect(container.textContent).toContain('Feature highlights · 2 business days');
+    expect(container.querySelector('[data-team-update="announcement:2"]')).toBeNull();
+    expect(container.querySelectorAll('[data-team-update]').length).toBeLessThanOrEqual(2);
+    expect(container.textContent).not.toMatch(/48 hr|48 hours|weekly recap|30 days|7 days/i);
     expect(container.textContent).not.toContain('Archived fixture entry'); expect(container.textContent).not.toContain('Automated fixture entry');
     expect(mocks.list).toHaveBeenCalledWith(undefined, expect.objectContaining({ refetchOnMount: 'always', retry: false }));
   });
-  it('native admin can edit an expired recap entry using the actual protected-list ID and original window', async () => {
-    await render(); await click(aria('Edit Expired recap manual entry'));
-    expect(labelled('Title').value).toBe('Expired recap manual entry'); expect(labelled('Message').value).toBe(list[1].message);
-    await fill('Title', 'Edited genuine recap'); await fill('Message', 'Updated actual manual entry'); await submit();
-    expect(mocks.save).toHaveBeenCalledWith(expect.objectContaining({ id: 2, title: 'Edited genuine recap', message: 'Updated actual manual entry', kind: 'feature', category: 'whats_new', isActive: true, startsAt: list[1].startsAt, endsAt: list[1].endsAt }));
+  it('native admin edits the actual protected-list ID without shortening full source or changing its window', async () => {
+    await render(); await click(aria('Edit Fixture announcement 1'));
+    expect(labelled('Title').value).toBe(list[0].title); expect(labelled('Message').value).toBe(list[0].message);
+    expect(container.querySelector('[role="dialog"]')?.textContent).toContain('2 business days');
+    await fill('Title', 'Edited genuine update'); await fill('Message', 'Updated actual manual entry'); await submit();
+    expect(mocks.save).toHaveBeenCalledWith(expect.objectContaining({ id: 1, title: 'Edited genuine update', message: 'Updated actual manual entry', kind: 'feature', category: 'whats_new', isActive: true, startsAt: list[0].startsAt, endsAt: list[0].endsAt }));
     await act(async () => mocks.saveHook.mock.calls.at(-1)![0].onSuccess());
     expect(container.querySelector('[role="dialog"]')).toBeNull(); expect(mocks.invalidateFeed).toHaveBeenCalled(); expect(mocks.invalidateList).toHaveBeenCalled();
   });
-  it('archives genuine expired recap entries without deleting or mutating release notes', async () => {
-    await render(); await click(aria('Remove Expired recap manual entry'));
-    expect(mocks.archive).toHaveBeenCalledWith({ id: 2 }); expect(mocks.save).not.toHaveBeenCalled();
-    list[1].isActive = false; rebuildFeed(); await act(async () => mocks.archiveHook.mock.calls.at(-1)![0].onSuccess()); await render();
-    expect(container.querySelector('[data-team-update="announcement:2"]')).toBeNull();
+  it('archives genuine active entries without deleting or mutating release notes', async () => {
+    await render(); await click(aria('Remove Fixture announcement 1'));
+    expect(mocks.archive).toHaveBeenCalledWith({ id: 1 }); expect(mocks.save).not.toHaveBeenCalled();
+    list[0].isActive = false; rebuildFeed(); await act(async () => mocks.archiveHook.mock.calls.at(-1)![0].onSuccess()); await render();
+    expect(container.querySelector('[data-team-update="announcement:1"]')).toBeNull();
     expect(container.querySelector('[data-team-update="release:fixture"]')).not.toBeNull();
     expect(mocks.invalidateFeed).toHaveBeenCalled(); expect(mocks.invalidateList).toHaveBeenCalled();
   });
@@ -122,16 +130,16 @@ describe('Claims Desk announcements actual rendered native integration', () => {
     mocks.preview = { id: 7, name: 'Fixture Handler' }; await render();
     expect(mocks.list).not.toHaveBeenCalled(); expect(container.querySelector('.cd-announcement-actions')).toBeNull(); expect(aria('Add announcement')).toBeUndefined();
     expect(mocks.feed).toHaveBeenLastCalledWith({ previewHandlerId: 7 }, expect.objectContaining({ refetchOnMount: 'always' }));
-    expect(container.textContent).toContain('Expired recap manual entry'); expect(button('Share your birthday (optional)')).toBeUndefined();
+    expect(container.textContent).toContain('Fixture announcement 1'); expect(container.textContent).not.toContain('Expired recap manual entry'); expect(button('Share your birthday (optional)')).toBeUndefined();
     expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.archive).not.toHaveBeenCalled();
   });
   it('preview switches unmount admin controls/editor and return immediately remounts protected list', async () => {
-    await render(); await click(aria('Edit Expired recap manual entry')); expect(container.querySelector('[role="dialog"]')).not.toBeNull();
+    await render(); await click(aria('Edit Fixture announcement 1')); expect(container.querySelector('[role="dialog"]')).not.toBeNull();
     const calls = mocks.list.mock.calls.length;
     mocks.preview = { id: 7, name: 'Fixture Handler' }; await render();
     expect(mocks.list.mock.calls).toHaveLength(calls); expect(container.querySelector('[role="dialog"]')).toBeNull(); expect(container.querySelector('.cd-announcement-actions')).toBeNull();
     mocks.preview = null; await render(); expect(mocks.list.mock.calls.length).toBeGreaterThan(calls);
-    expect(aria('Edit Expired recap manual entry')).toBeDefined(); expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(aria('Edit Fixture announcement 1')).toBeDefined(); expect(container.querySelector('[role="dialog"]')).toBeNull();
   });
   it('ordinary users never mount the protected admin list and receive only genuine public announcements', async () => {
     mocks.user = { id: 42, role: 'user' }; await render(); expect(mocks.list).not.toHaveBeenCalled();
@@ -141,78 +149,94 @@ describe('Claims Desk announcements actual rendered native integration', () => {
   });
   it('preserves genuine opt-in birthdays and month/day-only preferences without a birth year', async () => {
     mocks.user = { id: 42, role: 'user' }; feed.birthdayNames = ['Queried birthday teammate']; feed.upcomingBirthdays = [{ name: 'Queried upcoming teammate', dateLabel: 'Dec 9', daysAway: 1 }];
-    await render(); expect(container.textContent).toContain('Remember to wish Queried birthday teammate happy birthday · today'); expect(container.textContent).toContain('Remember to wish Queried upcoming teammate happy birthday · Dec 9 · tomorrow');
+    await render(); expect(groupToggle('Birthdays').getAttribute('aria-expanded')).toBe('false'); await click(groupToggle('Birthdays')); expect(container.textContent).toContain('Remember to wish Queried birthday teammate happy birthday · today'); expect(container.textContent).toContain('Remember to wish Queried upcoming teammate happy birthday · Dec 9 · tomorrow');
     await click(button('Share your birthday (optional)'));
     expect(container.querySelector('[role="dialog"]')?.textContent).toContain('no birth year is collected');
     await click(container.querySelector<HTMLInputElement>('input[type="checkbox"]')!); await fill('Month', '12'); await fill('Day', '8'); await submit();
     expect(mocks.birthday).toHaveBeenCalledWith({ isOptedIn: true, birthMonth: 12, birthDay: 8 });
     await act(async () => mocks.birthdayHook.mock.calls.at(-1)![0].onSuccess()); expect(mocks.invalidatePrefs).toHaveBeenCalled();
   });
-  it('retains recap expansion and hides controls for unknown/manual IDs rather than inventing a target', async () => {
-    list.push(announcement(5, { startsAt: new Date('2026-12-05T18:00:00Z'), endsAt: new Date('2026-12-07T18:00:00Z') })); rebuildFeed();
+  it('shows two updates by default and expands all recent items with links and genuine admin actions', async () => {
+    list.push(announcement(5, { title: 'Another recent manual update', startsAt: new Date('2026-12-08T12:00:00Z') })); rebuildFeed();
     feed.teamUpdates.items.push({ ...releases[0], id: 'announcement:999', source: 'announcement', title: 'Unavailable manual source' });
-    await render(); expect(container.querySelectorAll('[data-team-update]')).toHaveLength(3);
-    await click(button('View all 5 updates')); expect(container.querySelectorAll('[data-team-update]')).toHaveLength(5);
+    await render(); expect(container.querySelectorAll('[data-team-update]')).toHaveLength(2);
+    const more = button('More updates (2)'); expect(more.getAttribute('aria-expanded')).toBe('false');
+    more.focus(); expect(document.activeElement).toBe(more); expect(document.getElementById(more.getAttribute('aria-controls')!)).not.toBeNull();
+    await click(more); expect(container.querySelectorAll('[data-team-update]')).toHaveLength(4);
     expect(container.querySelector('[data-team-update="announcement:999"] button')).toBeNull();
-    await click(button('Show fewer updates')); expect(container.querySelectorAll('[data-team-update]')).toHaveLength(3);
+    expect(container.querySelector('[data-team-update="announcement:1"] a')?.getAttribute('href')).toBe('/intake?view=by-handler');
+    expect(aria('Edit Fixture announcement 1')).toBeDefined();
+    await click(button('Show fewer updates')); expect(container.querySelectorAll('[data-team-update]')).toHaveLength(2);
   });
-  it('list failure keeps public recap honest and editable-source controls unavailable', async () => {
+  it('keeps all expanded source read-only in handler preview and rejects unsafe affected-page links', async () => {
+    mocks.preview = { id: 7, name: 'Fixture Handler' };
+    const source = 'First sentence. Second sentence. Full source only after expansion.';
+    feed.teamUpdates.items = ['/training?tab=faq#help', '//outside.example', '/%2foutside.example', 'javascript:alert(1)'].map((actionHref, index) => ({ ...releases[0], id: `release:safe-${index}`, title: `Link fixture ${index}`, message: source, actionHref }));
+    await render(); await click(button('More updates (2)'));
+    for (const summary of container.querySelectorAll<HTMLElement>('[data-team-update] details summary')) await click(summary);
+    expect(container.querySelectorAll('[data-team-update] details[open]')).toHaveLength(4);
+    expect(Array.from(container.querySelectorAll('[data-team-update] a')).map(link => link.getAttribute('href'))).toEqual(['/training?tab=faq#help']);
+    expect(container.querySelector('.cd-announcement-actions, .cd-mvp-management')).toBeNull();
+    expect(aria('Add announcement')).toBeUndefined(); expect(mocks.list).not.toHaveBeenCalled();
+    expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.archive).not.toHaveBeenCalled();
+  });
+  it('list failure keeps active public updates honest and editable-source controls unavailable', async () => {
     mocks.listError = new Error('No admin list'); await render();
-    expect(container.textContent).toContain('Recap editing is unavailable'); expect(container.querySelector('[data-team-update="announcement:2"] button')).toBeNull();
-    expect(container.querySelector('[data-team-update="announcement:2"]')?.textContent).toContain('Expired recap manual entry');
+    expect(container.textContent).toContain('Update editing is unavailable'); expect(container.querySelector('[data-team-update="announcement:1"] button')).toBeNull();
+    expect(container.querySelector('[data-team-update="announcement:1"]')?.textContent).toContain('Fixture announcement 1');
     expect(mocks.archive).not.toHaveBeenCalled();
   });
-  it('separates confirmed holidays from unknown live coverage and uses only the exact read-only calendar link', async () => {
+  it('separates company holidays from unknown coverage and preserves the read-only calendar link', async () => {
     feed.companyHolidays = companyHolidaySummary(new Date('2026-12-24T17:00:00Z'));
     await render();
     const holidays = container.querySelector('[aria-label="Company Holidays"]')!;
     const timeOff = container.querySelector('[aria-label="Planned Team Time Off"]')!;
-    expect(holidays.textContent).toContain('Christmas Eve');
-    expect(holidays.textContent).toContain('Full 2026 company schedule');
+    expect(visibleText(holidays)).toContain('Christmas Eve');
+    expect(holidays.textContent).toContain('Full company schedule (3 remaining)');
     expect(holidays.textContent).toContain('Early closure · time not supplied');
-    expect(holidays.textContent).toContain('No 2027 schedule has been supplied');
-    expect(timeOff.textContent).toContain('does not mean nobody is away');
+    expect(visibleText(holidays)).not.toContain('No 2027 schedule has been supplied');
+    await click(Array.from(holidays.querySelectorAll('summary')).find(item => item.textContent === 'Schedule scope & hours')!);
+    expect(visibleText(holidays)).toContain('No 2027 schedule has been supplied');
+    expect(visibleText(timeOff)).toContain('does not mean nobody is away');
     expect(timeOff.textContent).toContain('name, date and OOO');
     expect(timeOff.textContent).not.toContain('Christmas');
     expect(timeOff.querySelector('a')?.getAttribute('href')).toBe(unavailableTimeOffCalendar().calendarUrl);
     expect(timeOff.querySelector('a')?.getAttribute('rel')).toBe('noopener noreferrer');
-    expect(timeOff.querySelector('button')).toBeNull();
+    expect(timeOff.querySelector('button')?.className).toBe('cd-announcement-toggle');
   });
-  it('shows every supplied holiday now without expanding a calendar and mutes only past dates', async () => {
+  it('keeps the full schedule collapsed and never renders past dates even after expansion', async () => {
     feed.companyHolidays = companyHolidaySummary(new Date('2026-12-02T17:00:00Z'));
     await render();
     const holidays = container.querySelector('[aria-label="Company Holidays"]')!;
     const schedule = holidays.querySelector('[aria-label="Full 2026 company schedule"]')!;
+    const disclosure = schedule.closest('details')!;
+    expect(disclosure.open).toBe(false);
+    expect(visibleText(holidays)).toContain('Next scheduled: Dec 24, 2026 · Christmas Eve');
+    expect(visibleText(holidays)).not.toContain('Dec 31');
+    await click(disclosure.querySelector('summary')!); expect(disclosure.open).toBe(true);
     const dates = Array.from(schedule.querySelectorAll<HTMLElement>('[data-company-date]'));
-    expect(dates.map(item => item.dataset.companyDate)).toEqual(COMPANY_HOLIDAYS_2026.map(item => item.date));
-    expect(holidays.querySelector('details')).toBeNull();
-    expect(schedule.closest('details')).toBeNull();
+    const expected = COMPANY_HOLIDAYS_2026.filter(item => item.date >= '2026-12-02');
+    expect(dates.map(item => item.dataset.companyDate)).toEqual(expected.map(item => item.date));
     for (const [index, item] of dates.entries()) {
-      const past = COMPANY_HOLIDAYS_2026[index].date < '2026-12-02';
-      expect(item.querySelector('time')?.getAttribute('datetime')).toBe(COMPANY_HOLIDAYS_2026[index].date);
-      expect(item.querySelector('time')?.textContent).toContain('2026');
-      expect(item.textContent).toContain(COMPANY_HOLIDAYS_2026[index].name);
-      expect(item.dataset.past).toBe(String(past));
-      expect(item.classList.contains('text-muted-foreground')).toBe(past);
-      expect(item.querySelector('.line-through') !== null).toBe(past);
-      if (past) expect(item.textContent).toContain('Past company date');
-      if (COMPANY_HOLIDAYS_2026[index].kind === 'early_closure') expect(item.textContent).toContain('time not supplied');
+      expect(item.querySelector('time')?.getAttribute('datetime')).toBe(expected[index].date);
+      expect(item.textContent).toContain(expected[index].name);
+      expect(item.textContent).toContain('2026');
     }
-    expect(dates.filter(item => item.dataset.past === 'true')).toHaveLength(8);
-    expect(holidays.querySelector('[aria-label="Featured company dates in the next 14 days"]')?.textContent).toContain('No confirmed company holidays or early closures in the next 14 days');
-    expect(schedule.textContent).not.toMatch(/Martin Luther|Presidents|Veterans|Columbus|2027/);
+    expect(holidays.textContent).not.toMatch(/Thanksgiving|Juneteenth|Memorial Day|New Year’s Day|Past company date/);
+    expect(visibleText(holidays)).toContain('Provided 2026 dates only · today and future');
+    expect(visibleText(holidays)).toContain('Dec 31');
   });
-  it('retains the supplemental two-week highlights and never strikes a date on its Eastern day', async () => {
+  it('keeps today on its Eastern date and never invents another year of schedule facts', async () => {
     feed.companyHolidays = companyHolidaySummary(new Date('2026-12-25T02:00:00Z'));
     await render();
     const holidays = container.querySelector('[aria-label="Company Holidays"]')!;
     const featured = holidays.querySelector('[aria-label="Featured company dates in the next 14 days"]')!;
     expect(Array.from(featured.querySelectorAll('time')).map(item => item.getAttribute('datetime'))).toEqual(['2026-12-24', '2026-12-25', '2026-12-31']);
-    expect(holidays.querySelector('[data-company-date="2026-12-24"] .line-through')).toBeNull();
-    expect(holidays.querySelectorAll('[data-company-date]')).toHaveLength(11);
-    feed.companyHolidays = companyHolidaySummary(new Date('2027-01-01T17:00:00Z'));
-    await render();
-    expect(holidays.querySelectorAll('[data-past="true"]')).toHaveLength(11);
+    expect(holidays.querySelectorAll('[data-company-date]')).toHaveLength(3);
+    expect(holidays.querySelector('.line-through')).toBeNull();
+    feed.companyHolidays = companyHolidaySummary(new Date('2027-01-01T17:00:00Z')); await render();
+    expect(holidays.querySelectorAll('[data-company-date]')).toHaveLength(0);
+    expect(visibleText(holidays)).toContain('No further dates in the supplied 2026 schedule');
     expect(holidays.textContent).toContain('No 2027 schedule has been supplied');
   });
   it('renders supplied new-hire welcomes without fabricated IDs, birthdays or edit controls', async () => {
@@ -228,16 +252,75 @@ describe('Claims Desk announcements actual rendered native integration', () => {
     expect(container.textContent).toContain('Joining soon: Tanasia Brown');
     expect(container.textContent).toContain('Starts Dec 7, 2026');
     expect(welcomes.textContent).toContain('Joining soon: Monique Scott');
-    expect(welcomes.textContent).toContain('Scheduled / upcoming welcome');
+    expect(welcomes.textContent).not.toContain('Scheduled / upcoming welcome');
     expect(welcomes.textContent).not.toContain('Started');
     expect(welcomes.textContent).not.toContain('Welcome, Tanasia Brown!');
     expect(Array.from(welcomes.querySelectorAll('time')).map(item => item.getAttribute('datetime'))).toEqual(['2026-12-07', '2026-12-07']);
     expect(mocks.save).not.toHaveBeenCalled();
   });
-  it('labels the default weekly window and explicitly major 30-day launches', async () => {
-    releases[0].importance = 'major'; rebuildFeed(); await render();
-    expect(container.textContent).toContain('Weekly updates · Major launches stay 30 days');
-    expect(container.querySelector('[data-team-update="release:fixture"]')?.textContent).toContain('Major launch · 30 days');
+  it('does not depend on obsolete weekly/major metadata for highlight labels', async () => {
+    feed.teamUpdates = { items: [releases[0]] }; await render();
+    expect(container.textContent).toContain('Feature highlights · 2 business days');
+    expect(container.textContent).not.toMatch(/Weekly updates|Major launch|30 days|48 hr/);
+  });
+  it('bounds summaries to two sentences, preserving every character in accessible full details', async () => {
+    const source = 'First sentence stays short. Second sentence stays short! Third sentence contains additional source.\nFinal line must remain unchanged.';
+    releases[0].message = source; rebuildFeed(); await render();
+    const article = container.querySelector('[data-team-update="release:fixture"]')!;
+    expect(article.querySelector('.cd-announcement-summary')?.textContent).toBe('First sentence stays short. Second sentence stays short!');
+    const details = article.querySelector('details')!;
+    expect(details.open).toBe(false); expect(visibleText(article)).not.toContain('Third sentence');
+    expect(details.querySelector('summary')?.getAttribute('aria-label')).toBe('Full announcement: Code-owned fixture release');
+    await click(details.querySelector('summary')!); expect(details.open).toBe(true);
+    expect(details.querySelector('.cd-announcement-source')?.textContent).toBe(source);
+    expect(visibleText(article)).toContain('Final line must remain unchanged.');
+    await click(details.querySelector('summary')!); expect(visibleText(article)).not.toContain('Third sentence');
+  });
+  it('bounds huge paragraphs and manual notices while preserving full source and safe affected-page links', async () => {
+    const longSource = 'Very long source without a sentence boundary '.repeat(90);
+    releases[0].message = longSource; releases[0].actionHref = '//outside.example';
+    list.push(announcement(99, { category: 'new_hire', kind: 'message', message: longSource, actionHref: '/training?tab=new#help' })); rebuildFeed(); await render();
+    for (const article of [container.querySelector('[data-team-update="release:fixture"]')!, container.querySelector('[aria-label="New hire welcomes"] .cd-announcement-item:last-child')!]) {
+      expect(article.querySelector('.cd-announcement-summary')!.textContent!.length).toBeLessThanOrEqual(240);
+      expect(article.querySelector('.cd-announcement-source')?.textContent).toBe(longSource);
+    }
+    expect(container.querySelector('[data-team-update="release:fixture"] a')).toBeNull();
+    expect(container.querySelector('[aria-label="New hire welcomes"] .cd-announcement-item:last-child a')?.getAttribute('href')).toBe('/training?tab=new#help');
+    await click(aria('Edit Fixture announcement 99')); expect(labelled('Message').value).toBe(longSource);
+  });
+  it('collapses groups with counted keyboard-focusable controls and preserves preferences outside birthdays', async () => {
+    await render(); const toggle = groupToggle('What’s new');
+    toggle.focus(); expect(document.activeElement).toBe(toggle); expect(toggle.textContent).toContain('2');
+    const content = document.getElementById(toggle.getAttribute('aria-controls')!)!;
+    expect(content.hidden).toBe(false); await click(toggle); expect(toggle.getAttribute('aria-expanded')).toBe('false'); expect(content.hidden).toBe(true);
+    expect(visibleText(container)).not.toContain('Code-owned fixture release');
+    expect(visibleText(container)).toContain('Share your birthday (optional)');
+    await click(toggle); expect(visibleText(container)).toContain('Code-owned fixture release');
+  });
+  it('removes the old sidebar focus fallback even when the feed still contains legacy copy', async () => {
+    feed.fallback = { message: 'Legacy fallback should not appear in this sidebar' }; await render();
+    expect(container.textContent).not.toContain('Today’s focus'); expect(container.textContent).not.toContain('Legacy fallback');
+    expect(container.querySelector('.cd-daily')).toBeNull();
+  });
+  it('puts priority welcomes before MVP and otherwise keeps MVP first with crowned names visible', async () => {
+    feed.activeAnnouncements = [announcement(18, { category: 'mvp', kind: 'message', message: 'First Party: Fictional Winner.', startsAt: new Date(Date.now() - 1000), endsAt: new Date(Date.now() + 86400000) })];
+    feed.newHireWelcomes = [{ name: 'Confirmed New Hire', role: 'Claims Specialist', startDate: '2026-12-07', phase: 'upcoming', priority: true }];
+    await render();
+    expect(Array.from(container.querySelectorAll('.cd-announcement-section')).slice(0, 2).map(section => section.getAttribute('aria-label'))).toEqual(['New hire welcomes', 'Team MVP']);
+    expect(visibleText(container)).toContain('Joining soon: Confirmed New Hire'); expect(visibleText(container)).toContain('Fictional Winner');
+    feed.newHireWelcomes[0].priority = false; await render();
+    expect(container.querySelector('.cd-announcement-section')?.getAttribute('aria-label')).toBe('Team MVP');
+    expect(groupToggle('Team MVP').getAttribute('aria-expanded')).toBe('true');
+  });
+  it('promotes supplied Monday starters on the preceding business Friday without fabricating announcements', async () => {
+    feed.activeAnnouncements = [announcement(18, { category: 'mvp', kind: 'message', message: 'First Party: Fictional Winner.', startsAt: new Date(Date.now() - 1000), endsAt: new Date(Date.now() + 86400000) })];
+    feed.newHireWelcomes = newHireWelcomes(new Date('2026-12-04T05:00:00Z')); await render();
+    expect(container.querySelector('.cd-announcement-section')?.getAttribute('aria-label')).toBe('New hire welcomes');
+    expect(visibleText(container)).toContain('Joining soon: Tanasia Brown');
+    expect(visibleText(container)).toContain('Starts Dec 7, 2026');
+    expect(mocks.save).not.toHaveBeenCalled();
+    feed.newHireWelcomes = newHireWelcomes(new Date('2026-12-03T18:00:00Z')); await render();
+    expect(container.querySelector('.cd-announcement-section')?.getAttribute('aria-label')).toBe('Team MVP');
   });
   it('does not show stale calendar facts or birthday names when the protected feed fails', async () => {
     feed.birthdayNames = ['Stale Private Name']; mocks.feedError = new Error('No feed'); await render();

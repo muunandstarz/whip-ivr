@@ -172,7 +172,7 @@
   ],
   "sourceHashes": {
     "client/src/pages/ProRataCalc.tsx": "346fa1b9630ea121452286f37eef173bef7169745c5e853a768ea00dc96e3341",
-    "client/src/pages/DocGenerator.tsx": "64df918098f695eda13999948610c4bb8a1cf836ef1a50cd3ad88e73d5a1c3a6",
+    "client/src/pages/DocGenerator.tsx": "fb54c6c58531d408c1d2275f53ab631ab4655bc4dfbe3a87d6ec17daedd0064f",
     "client/src/components/InsuranceDirectRepairUpload.tsx": "4522947790e05f77a5524da4ca412341cdb80289b2f8357a6fd00e1067f24e8e",
     "client/src/components/InsuranceDirectDvReview.tsx": "06ef6d807e1e37412c6efabe4c2c430ceedd193ba82557f9c17a8a8cf4292443",
     "client/src/pages/kb/MarketsAndPolicy.tsx": "4c3afb54e91b183f5a483620c8cab7bd485a4f70c02afb5ed3f2c2ae976ac8d9",
@@ -741,7 +741,7 @@
       },
       {
         "label": "Static page help",
-        "text": "Whip Claim No. XXX-1234-123456-123456",
+        "text": "Whip Claim No. MD-12345-123456-123456",
         "source": "Static local page copy — review full page and applicability"
       },
       {

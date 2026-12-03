@@ -32,7 +32,7 @@ import { useKlutchSignoff } from "@/hooks/useKlutchSignoff";
 import { findLouVehicleRate, louRateSourceLabel } from "@shared/louRates";
 import { buildDvReportReference, dvReportConflicts, type DvReportFacts } from "@shared/insuranceDirectDv";
 import InsuranceDirectDvReview from "@/components/InsuranceDirectDvReview";
-import { calculateDirectLou, directDemandItems, directMoney, directRepairDays, initialInsuranceDirectDraft, inferInsuranceDirectMarket, validateInsuranceDirectDemand, type InsuranceDirectDraft } from "@shared/insuranceDirect";
+import { calculateDirectLou, directDemandItems, directMoney, directRepairDays, initialInsuranceDirectDraft, inferInsuranceDirectMarket, isFullWhipClaimNumber, validateInsuranceDirectDemand, type InsuranceDirectDraft } from "@shared/insuranceDirect";
 import { createInsuranceDirectPdf } from "@/lib/insuranceDirectPdf";
 import { appendInsuranceDirectDvReport } from "@/lib/insuranceDirectPacket";
 import { createStandaloneLouPdf, appendLouPacketAttachment, numberLouPages, type StandaloneLouInput } from "@/lib/standaloneLouPdf";
@@ -6429,7 +6429,7 @@ export function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft
     appliedDvSource.current = null;
     if (!confirmed) { setDvSourceConfirmation(""); return; }
     const rawAmount = Number(directDraft.dvAmount.replace(/[$,\s]/g, ""));
-    const identityValid = /^[A-Z]{2,3}-\d{4}-\d{6}-\d{6}$/i.test(claimNumber.trim()) && /^[A-HJ-NPR-Z0-9]{17}$/i.test(vin);
+    const identityValid = isFullWhipClaimNumber(claimNumber) && /^[A-HJ-NPR-Z0-9]{17}$/i.test(vin);
     const sourceValid = Number.isFinite(rawAmount) && rawAmount > 0 && directMoney(directDraft.dvAmount) > 0
       && Boolean(directDraft.dvMethod.trim()) && !/[\[\]{}]/.test(directDraft.dvMethod);
     if (!identityValid || !sourceValid) {
@@ -6799,7 +6799,7 @@ export function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft
         <summary className="cursor-pointer px-4 py-3 text-xs font-semibold">Claim facts{missingClaimFacts ? " · fill missing information" : ` · ${claimNumber} · ${adverseCarrier} · edit`}</summary>
       <Panel title="Claim Information">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <Field label="Whip Claim No." id="lou-claim" value={claimNumber} onChange={setClaimNumber} placeholder="XXX-1234-123456-123456" required />
+          <Field label="Whip Claim No." id="lou-claim" value={claimNumber} onChange={setClaimNumber} placeholder="MD-12345-123456-123456" required />
           <Field label="Their Claim No." id="lou-adverse" value={adverseClaimNo} onChange={setAdverseClaimNo} placeholder="Carrier's claim reference" required />
           <Field label="Date of Loss" id="lou-dol" value={dateOfLoss} onChange={setDateOfLoss} type="date" required />
         </div>

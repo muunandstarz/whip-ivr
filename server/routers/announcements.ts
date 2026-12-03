@@ -6,8 +6,9 @@ import { getDb } from '../db.js';
 import { adminProcedure, protectedProcedure, router } from '../_core/trpc.js';
 import { featureAnnouncementWindow, dailyMessage, summarizeBirthdays, isBirthdayToday, isValidBirthdayMonthDay } from '../announcementsAutomation.js';
 import { TEAM_RELEASE_NOTES } from '../../shared/teamReleaseNotes.js';
-import { buildTeamUpdates, safeDashboardUpdateHref } from '../../shared/teamUpdates.js';
-import { companyHolidaySummary, newHireWelcomes } from '../../shared/companyCalendar.js';
+import { buildTeamUpdates, isTeamUpdatePublicationCurrent, safeDashboardUpdateHref } from '../../shared/teamUpdates.js';
+import { companyDateAtTime, companyDateKey, companyHolidaySummary, newHireWelcomes } from '../../shared/companyCalendar.js';
+import { previousCompanyBusinessDate } from '../../shared/companyBusinessTime.js';
 import { dashboardTimeOffCalendar } from '../timeOffCalendarSnapshot.js';
 
 const dashboardViewerInput = z.object({
@@ -75,33 +76,48 @@ export const announcementsRouter = router({
     const viewer = await resolveAnnouncementViewer(ctx.user);
     const now = new Date();
     const weeklyStart = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-    const active = await db.select().from(dashboardAnnouncements).where(and(
+    // Midnight is deliberately conservative: exact wall-time expiry is checked
+    // below, and weekend/holiday publications can fall between business dates.
+    const featureReadStart = companyDateAtTime(previousCompanyBusinessDate(previousCompanyBusinessDate(companyDateKey(now))), 0);
+    const activeRows = await db.select().from(dashboardAnnouncements).where(and(
       eq(dashboardAnnouncements.isActive, true),
       or(isNull(dashboardAnnouncements.startsAt), lte(dashboardAnnouncements.startsAt, now)),
-      or(isNull(dashboardAnnouncements.endsAt), gte(dashboardAnnouncements.endsAt, now)),
       or(
-        eq(dashboardAnnouncements.isAutomated, true),
-        gte(dashboardAnnouncements.startsAt, weeklyStart),
-        and(isNull(dashboardAnnouncements.startsAt), gte(dashboardAnnouncements.createdAt, weeklyStart)),
+        // Feature endsAt may still contain the old 48-hour policy. Read original
+        // publication times, then calculate the shared expiry without DB writes.
+        and(
+          eq(dashboardAnnouncements.kind, 'feature'),
+          or(
+            gte(dashboardAnnouncements.startsAt, featureReadStart),
+            and(isNull(dashboardAnnouncements.startsAt), gte(dashboardAnnouncements.createdAt, featureReadStart)),
+          ),
+        ),
+        and(
+          eq(dashboardAnnouncements.kind, 'message'),
+          or(isNull(dashboardAnnouncements.endsAt), gte(dashboardAnnouncements.endsAt, now)),
+          or(
+            eq(dashboardAnnouncements.isAutomated, true),
+            gte(dashboardAnnouncements.startsAt, weeklyStart),
+            and(isNull(dashboardAnnouncements.startsAt), gte(dashboardAnnouncements.createdAt, weeklyStart)),
+          ),
+        ),
       ),
     )).orderBy(desc(dashboardAnnouncements.updatedAt), desc(dashboardAnnouncements.id));
-    // Expiry limits the headline, not the rolling-week product recap. An
-    // explicit archive still removes an announcement from both views.
-    const weeklyUpdates = await db.select().from(dashboardAnnouncements).where(and(
-      eq(dashboardAnnouncements.isActive, true),
-      eq(dashboardAnnouncements.kind, 'feature'),
-      or(
-        and(
-          gte(dashboardAnnouncements.startsAt, weeklyStart),
-          lte(dashboardAnnouncements.startsAt, now),
-        ),
-        and(
-          isNull(dashboardAnnouncements.startsAt),
-          gte(dashboardAnnouncements.createdAt, weeklyStart),
-          lte(dashboardAnnouncements.createdAt, now),
-        ),
-      ),
-    )).orderBy(desc(dashboardAnnouncements.startsAt), desc(dashboardAnnouncements.id));
+    const active = activeRows.filter(item => item.isActive && (item.kind !== 'feature'
+      || isTeamUpdatePublicationCurrent((item.startsAt ?? item.createdAt).getTime(), now)))
+      .map(item => {
+        const actionHref = safeDashboardUpdateHref(item.actionHref);
+        return {
+          ...item,
+          actionHref,
+          actionLabel: actionHref ? item.actionLabel?.trim() || null : null,
+          // A persisted daily row must not override the shared 06:00 rotation.
+          ...(item.isAutomated && item.kind === 'message' ? { message: dailyMessage(now) } : {}),
+        };
+      });
+    // Compatibility field only: exactly the current feature feed, never a
+    // second, longer-lived weekly recap.
+    const weeklyUpdates = active.filter(item => item.kind === 'feature');
     const teamUpdates = buildTeamUpdates(TEAM_RELEASE_NOTES, weeklyUpdates, now);
     // New-feature messages take precedence over the automated daily message. A manual
     // non-feature message is next; the persisted daily entry is the final fallback.
@@ -190,13 +206,18 @@ export const announcementsRouter = router({
     const db = await getDb();
     if (!db) throw new TRPCError({ code: 'INTERNAL_SERVER_ERROR', message: 'Database unavailable' });
     const now = new Date();
+    const existing = input.id ? (await db.select().from(dashboardAnnouncements)
+      .where(eq(dashboardAnnouncements.id, input.id)).limit(1))[0] : null;
+    if (input.id && !existing) throw new TRPCError({ code: 'NOT_FOUND', message: 'Announcement not found.' });
     // MySQL DATETIME may discard milliseconds. Starting one second in the past
     // keeps a newly published feature visible in the same request everywhere.
     const immediateStart = new Date(now.getTime() - 1_000);
-    const featureWindow = input.kind === 'feature' ? featureAnnouncementWindow(input.startsAt ?? immediateStart) : null;
-    const startsAt = featureWindow?.startsAt ?? input.startsAt ?? immediateStart;
-    const routineEnd = new Date(startsAt.getTime() + 7 * 24 * 60 * 60 * 1000);
-    const endsAt = featureWindow?.endsAt ?? (input.endsAt && input.endsAt < routineEnd ? input.endsAt : routineEnd);
+    const publicationStart = existing ? existing.startsAt ?? existing.createdAt : input.startsAt ?? immediateStart;
+    const featureWindow = input.kind === 'feature' ? featureAnnouncementWindow(publicationStart) : null;
+    const startsAt = existing ? existing.startsAt : publicationStart;
+    const routineEnd = new Date(publicationStart.getTime() + 7 * 24 * 60 * 60 * 1000);
+    const requestedEnd = existing ? existing.endsAt : input.endsAt;
+    const endsAt = featureWindow?.endsAt ?? (requestedEnd && requestedEnd < routineEnd ? requestedEnd : routineEnd);
     if (startsAt && endsAt && startsAt > endsAt) {
       throw new TRPCError({ code: 'BAD_REQUEST', message: 'End date must be after the start date.' });
     }

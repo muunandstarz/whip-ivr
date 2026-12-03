@@ -16,8 +16,8 @@ vi.mock('@/contexts/SoftphoneContext', () => ({ useSoftphone: () => ({ sdkReady:
 vi.mock('@/components/WhipLayout', () => ({ default: ({ children }: any) => children }));
 vi.mock('@/components/ClaimsDeskAnnouncements', () => ({ default: () => null }));
 vi.mock('@/lib/trpc', () => ({ trpc: {
-  claimsDesk: { snapshot: { useQuery: mocks.snapshot } },
-  training: { getSummary: { useQuery: () => ({ data: undefined, refetch: vi.fn() }) } },
+  claimsDesk: { snapshot: { useQuery: mocks.snapshot }, focus: { useQuery: () => ({ data: undefined, refetch: vi.fn() }) } },
+  training: { academySummary: { useQuery: () => ({ data: undefined, refetch: vi.fn() }) } },
   announcements: { getDashboardMessage: { useQuery: () => ({ data: undefined, refetch: vi.fn() }) } },
 } }));
 vi.mock('recharts', () => ({

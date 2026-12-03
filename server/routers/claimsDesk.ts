@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { protectedProcedure, router } from "../_core/trpc";
-import { getClaimsDeskSnapshot } from "../claimsDeskMetrics";
+import { getClaimsDeskFocus, getClaimsDeskSnapshot } from "../claimsDeskMetrics";
 
 const calendarDay = z
   .string()
@@ -51,6 +51,9 @@ export const claimsDeskSnapshotInputSchema = z
         "intake_received",
         "business_inbound",
         "business_answered",
+        "focus_overdue",
+        "focus_due_soon",
+        "focus_outside_hours",
       ])
       .default("overdue"),
     day: calendarDay.optional(),
@@ -93,7 +96,23 @@ export const claimsDeskSnapshotInputSchema = z
   )
   .default({ period: "month", selection: "overdue", offset: 0, limit: 5 });
 
+export const claimsDeskFocusInputSchema = z
+  .object({
+    previewHandlerId: z.number().int().positive().safe().nullable().optional(),
+  })
+  .strict()
+  .default({});
+
 export const claimsDeskRouter = router({
+  focus: protectedProcedure
+    .input(claimsDeskFocusInputSchema)
+    .query(({ input, ctx }) =>
+      getClaimsDeskFocus(
+        input,
+        ctx.user,
+        ctx.req.headers["x-impersonate-handler-id"]
+      )
+    ),
   snapshot: protectedProcedure
     .input(claimsDeskSnapshotInputSchema)
     .query(({ input, ctx }) =>

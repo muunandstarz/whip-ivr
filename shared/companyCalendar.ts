@@ -32,6 +32,65 @@ export const COMPANY_HOLIDAYS_2026: readonly CompanyHoliday[] = [
   { date: '2026-12-31', name: 'Early closure', kind: 'early_closure' },
 ];
 
+const FULL_COMPANY_HOLIDAYS = new Set(COMPANY_HOLIDAYS_2026.filter(item => item.kind === 'holiday').map(item => item.date));
+const wallTimeFormatter = new Intl.DateTimeFormat('en-US', {
+  timeZone: COMPANY_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+});
+
+function shiftCivilDate(dateKey: string, days: number): string {
+  const date = new Date(`${dateKey}T00:00:00Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey) || !Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== dateKey) {
+    throw new RangeError('Expected a valid YYYY-MM-DD company date');
+  }
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+function isCompanyBusinessDate(dateKey: string): boolean {
+  const weekday = new Date(`${dateKey}T00:00:00Z`).getUTCDay();
+  return weekday >= 1 && weekday <= 5 && !FULL_COMPANY_HOLIDAYS.has(dateKey);
+}
+
+/** Convert an Eastern civil wall time to an instant, without assuming a fixed UTC offset. */
+export function companyDateAtTime(dateKey: string, hour: number, minute = 0, second = 0, millisecond = 0): Date {
+  shiftCivilDate(dateKey, 0); // Validate before interpreting the civil date.
+  const desired = Date.parse(`${dateKey}T00:00:00Z`) + hour * 3_600_000 + minute * 60_000 + second * 1000;
+  let instant = desired;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const parts = wallTimeFormatter.formatToParts(new Date(instant));
+    const pick = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find(part => part.type === type)!.value);
+    const actual = Date.UTC(pick('year'), pick('month') - 1, pick('day'), pick('hour'), pick('minute'), pick('second'));
+    const adjustment = desired - actual;
+    instant += adjustment;
+    if (adjustment === 0) return new Date(instant + millisecond);
+  }
+  throw new RangeError('The requested Eastern wall time does not exist');
+}
+
+/** Mon–Fri, excluding only confirmed full holidays; early closures still count. */
+export function companyBusinessDaysAfter(start: Date, count: number): Date {
+  if (!Number.isFinite(start.getTime()) || !Number.isSafeInteger(count) || count < 0) {
+    throw new RangeError('Expected a valid start and a non-negative integer business-day count');
+  }
+  if (count === 0) return new Date(start.getTime());
+  let dateKey = companyDateKey(start);
+  for (let remaining = count; remaining > 0;) {
+    dateKey = shiftCivilDate(dateKey, 1);
+    if (isCompanyBusinessDate(dateKey)) remaining--;
+  }
+  const parts = wallTimeFormatter.formatToParts(start);
+  const pick = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find(part => part.type === type)!.value);
+  return companyDateAtTime(dateKey, pick('hour'), pick('minute'), pick('second'), start.getUTCMilliseconds());
+}
+
+/** The strictly preceding company business date, not the preceding 24-hour period. */
+export function previousCompanyBusinessDate(dateKey: string): string {
+  let previous = shiftCivilDate(dateKey, -1);
+  while (!isCompanyBusinessDate(previous)) previous = shiftCivilDate(previous, -1);
+  return previous;
+}
+
 export function companyHolidaySummary(now: Date) {
   const today = companyDateKey(now);
   return {
@@ -54,6 +113,8 @@ export type NewHireWelcome = {
   role: string;
   startDate: string;
   phase: 'upcoming' | 'first_week';
+  /** Promoted from the preceding company business date through the start date. */
+  priority?: boolean;
 };
 const CONFIRMED_NEW_HIRES = [
   { name: 'Tanasia Brown', role: 'Injury Specialist', startDate: '2026-12-07' },
@@ -66,6 +127,7 @@ export function newHireWelcomes(now: Date): NewHireWelcome[] {
   return CONFIRMED_NEW_HIRES.flatMap(item => {
     const daysAway = civilDateDistance(today, item.startDate);
     if (daysAway > 14 || daysAway < -6) return [];
-    return [{ ...item, phase: daysAway > 0 ? 'upcoming' as const : 'first_week' as const }];
+    const priority = today >= previousCompanyBusinessDate(item.startDate) && today <= item.startDate;
+    return [{ ...item, phase: daysAway > 0 ? 'upcoming' as const : 'first_week' as const, priority }];
   });
 }

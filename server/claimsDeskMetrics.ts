@@ -17,6 +17,8 @@ import {
   CLAIMS_DESK_TIME_ZONE,
   type ClaimsDeskCard,
   type ClaimsDeskCardKey,
+  type ClaimsDeskFocus,
+  type ClaimsDeskFocusSelection,
   type ClaimsDeskPeriod,
   type ClaimsDeskRecord,
   type ClaimsDeskScope,
@@ -526,12 +528,32 @@ export async function collectClaimsDeskEvidence(
         .from(handlers);
       const own = roster.filter(h => scope.sourceHandlerIds.includes(h.id));
       const names = claimsDeskHandlerNames(own);
+      const agentIds = own.flatMap(h =>
+        h.aircallUserId === null ? [] : [h.aircallUserId]
+      );
+      const attributedCallScope = or(
+        inArray(callHistory.handlerId, scope.sourceHandlerIds),
+        inArray(callHistory.agentName, names),
+        ...(agentIds.length ? [inArray(callHistory.agentId, agentIds)] : [])
+      );
+      const attributedIntakeIds = tx
+        .select({ id: callHistory.intakeRecordId })
+        .from(callHistory)
+        .where(attributedCallScope);
+      const attributedAircallIds = tx
+        .select({ id: callHistory.aircallCallId })
+        .from(callHistory)
+        .where(attributedCallScope);
       const intakeScope =
         scope.kind === "all"
           ? undefined
           : or(
               inArray(intakeRecords.handlerId, scope.sourceHandlerIds),
-              inArray(intakeRecords.handlerName, names)
+              inArray(intakeRecords.handlerName, names),
+              // A call owned by this scope must keep its linked return/closed
+              // evidence even when its intake is currently assigned elsewhere.
+              inArray(intakeRecords.id, attributedIntakeIds),
+              inArray(intakeRecords.aircallCallId, attributedAircallIds)
             );
       const intakes = await tx
         .select({
@@ -564,18 +586,11 @@ export async function collectClaimsDeskEvidence(
         .select({ id: intakeRecords.aircallCallId })
         .from(intakeRecords)
         .where(intakeScope);
-      const agentIds = own.flatMap(h =>
-        h.aircallUserId === null ? [] : [h.aircallUserId]
-      );
       const callScope =
         scope.kind === "all"
           ? undefined
           : or(
-              inArray(callHistory.handlerId, scope.sourceHandlerIds),
-              inArray(callHistory.agentName, names),
-              ...(agentIds.length
-                ? [inArray(callHistory.agentId, agentIds)]
-                : []),
+              attributedCallScope,
               inArray(callHistory.intakeRecordId, linkedIds),
               inArray(callHistory.aircallCallId, linkedAircallIds)
             );
@@ -637,6 +652,7 @@ type NormalizedRecord = ClaimsDeskRecord & {
   hasCall: boolean;
   hasIntake: boolean;
   callStatus: string | null;
+  outsideHoursReturnEligible: boolean;
 };
 const PHONE_DISPOSITIONS = new Set([
   "reached",
@@ -714,6 +730,7 @@ export function normalizeClaimsDeskEvidence(
     callbacks.set(cb.intakeId, [...(callbacks.get(cb.intakeId) ?? []), cb]);
   const records: NormalizedRecord[] = [];
   const consumed = new Set<number>();
+  const linkedReturnEligibility = new Map<number, boolean>();
   let invalidCallbacks = 0;
   const make = (
     c: MetricCall | undefined,
@@ -821,6 +838,7 @@ export function normalizeClaimsDeskEvidence(
       hasCall: Boolean(c),
       hasIntake: Boolean(i),
       callStatus: c?.status ?? null,
+      outsideHoursReturnEligible: !i || (i.status !== "closed" && !callbackAt),
     };
   };
   for (const c of Array.from(calls.values())) {
@@ -830,11 +848,18 @@ export function normalizeClaimsDeskEvidence(
         ? intakeById.get(c.intakeRecordId)
         : undefined);
     if (i && consumed.has(i.id)) {
-      records.push(make(c, undefined));
+      // Keep legacy one-intake/one-callback normalization, but do not call a
+      // second retained call "unknown return" when its linked intake is known.
+      records.push({
+        ...make(c, undefined),
+        outsideHoursReturnEligible: linkedReturnEligibility.get(i.id)!,
+      });
       continue;
     }
     if (i) consumed.add(i.id);
-    records.push(make(c, i));
+    const row = make(c, i);
+    if (i) linkedReturnEligibility.set(i.id, row.outsideHoursReturnEligible);
+    records.push(row);
   }
   for (const i of Array.from(intakes.values()))
     if (!consumed.has(i.id)) records.push(make(undefined, i));
@@ -848,9 +873,33 @@ export function normalizeClaimsDeskEvidence(
 }
 export function claimsDeskSelectionMatches(
   r: NormalizedRecord,
-  selection: ClaimsDeskSelection
+  selection: ClaimsDeskSelection,
+  now = new Date()
 ) {
   switch (selection) {
+    case "focus_overdue":
+      return r.receivedAt <= now && r.slaState === "overdue";
+    case "focus_due_soon":
+      return (
+        r.receivedAt <= now &&
+        r.slaState === "pending" &&
+        r.waitingBusinessMinutes !== null &&
+        r.waitingBusinessMinutes >= 180 &&
+        r.waitingBusinessMinutes < 240 &&
+        r.callbackDueAt !== null &&
+        now < r.callbackDueAt
+      );
+    case "focus_outside_hours":
+      return (
+        r.hasCall &&
+        r.direction === "inbound" &&
+        r.callStatus !== null &&
+        UNANSWERED_CALL_STATUSES.has(r.callStatus) &&
+        r.receivedAt <= now &&
+        r.receivedAt.getTime() >= now.getTime() - 24 * HOUR &&
+        !isEasternBusinessTime(r.receivedAt) &&
+        r.outsideHoursReturnEligible
+      );
     case "answered":
       return (
         r.hasCall && r.direction === "inbound" && r.callStatus === "answered"
@@ -898,12 +947,20 @@ export function claimsDeskSelectionMatches(
       return r.slaState === "on_time";
   }
 }
+// Recorded call-history outcomes only: missing/unknown status is not missed evidence.
+const UNANSWERED_CALL_STATUSES = new Set([
+  "missed", "voicemail", "transferred", "abandoned",
+]);
+const FOCUS_SELECTIONS = new Set<ClaimsDeskSelection>([
+  "focus_overdue", "focus_due_soon", "focus_outside_hours",
+]);
 const CALL_SELECTIONS = new Set<ClaimsDeskSelection>([
   "answered",
   "inbound",
   "inbound_missed",
   "business_inbound",
   "business_answered",
+  "focus_outside_hours",
 ]);
 function scopeMatches(
   r: NormalizedRecord,
@@ -916,6 +973,27 @@ function scopeMatches(
       ? r.callHandlerId
       : (r.intakeHandlerId ?? r.callHandlerId)) === scope.handlerId
   );
+}
+/** Current work only: normalize once, without building reporting/performance charts. */
+export function deriveClaimsDeskFocus(
+  evidence: ClaimsDeskEvidence,
+  now: Date,
+  scope: ClaimsDeskScope
+): ClaimsDeskFocus {
+  if (!Number.isFinite(now.getTime())) throw new RangeError("Invalid focus clock");
+  const records = normalizeClaimsDeskEvidence(evidence, now).records;
+  const count = (selection: ClaimsDeskFocusSelection) => records.filter(
+    r => claimsDeskSelectionMatches(r, selection, now) && scopeMatches(r, selection, scope)
+  ).length;
+  return {
+    now,
+    scope,
+    overdue: count("focus_overdue"),
+    dueSoon: count("focus_due_soon"),
+    outsideHoursMissed: count("focus_outside_hours"),
+    dueSoonBusinessMinutes: 60,
+    outsideHoursWindowHours: 24,
+  };
 }
 function inWindow(r: NormalizedRecord, start: Date | null, end: Date) {
   return (!start || r.receivedAt >= start) && r.receivedAt < end;
@@ -933,6 +1011,7 @@ function publicRecord(
     callbackRequired,
     hasCall,
     hasIntake,
+    outsideHoursReturnEligible,
     ...row
   } = r;
   if (CALL_SELECTIONS.has(selection)) {
@@ -983,7 +1062,7 @@ export function deriveClaimsDeskSnapshot(
   ) =>
     records.filter(
       r =>
-        claimsDeskSelectionMatches(r, selection) &&
+        claimsDeskSelectionMatches(r, selection, now) &&
         scopeMatches(r, selection, scope) &&
         inWindow(r, start, end)
     );
@@ -1161,6 +1240,7 @@ export function deriveClaimsDeskSnapshot(
     };
   });
   const selection = input.selection ?? "overdue";
+  const focusSelection = FOCUS_SELECTIONS.has(selection);
   let start =
     selection === "overdue" || selection === "intake_to_return"
       ? null
@@ -1187,7 +1267,13 @@ export function deriveClaimsDeskSnapshot(
       )
     );
   }
-  const selected = select(selection, start, end)
+  // Focus membership is current, not a cohort of Home's receipt/calendar charts.
+  // Use unfiltered normalized records; the shared predicate owns its time window.
+  const selected = (focusSelection
+    ? normalized.records.filter(r =>
+        claimsDeskSelectionMatches(r, selection, now) && scopeMatches(r, selection, scope)
+      )
+    : select(selection, start, end)
     .filter(r => !input.assignment || r.assignment === input.assignment)
     .filter(
       r =>
@@ -1208,9 +1294,9 @@ export function deriveClaimsDeskSnapshot(
     .filter(r => {
       if (!input.timeWindow) return true;
       return claimsDeskReceivedTimeWindow(r.receivedAt) === input.timeWindow;
-    })
+    }))
     .sort((a, b) =>
-      input.sort === "oldest" || (input.sort !== "newest" && (
+      focusSelection || input.sort === "oldest" || (input.sort !== "newest" && (
         selection === "overdue" ||
         selection === "intake_to_return" ||
         selection === "voicemails"))
@@ -1434,8 +1520,8 @@ export function deriveClaimsDeskSnapshot(
       offset,
       limit,
       selection,
-      day: input.day ?? null,
-      week: input.week ?? null,
+      day: focusSelection ? null : input.day ?? null,
+      week: focusSelection ? null : input.week ?? null,
     },
     intakeToReturn: select("intake_to_return", null, endExclusive).length,
     missedBreakdown,
@@ -1472,12 +1558,67 @@ export function deriveClaimsDeskSnapshot(
   };
 }
 
+/** Cache-key preview input confirms context; it is never a reporting handler filter. */
+function validateClaimsDeskFocusPreview(
+  user: { role: string; handlerProfileId?: number | null },
+  previewHeader?: unknown,
+  requested?: number | null
+) {
+  const hasPreview = previewHeader !== undefined;
+  const previewId = hasPreview && typeof previewHeader === "string" && /^[1-9]\d*$/.test(previewHeader)
+    ? Number(previewHeader)
+    : null;
+  if (
+    (hasPreview && (
+      user.role !== "admin" ||
+      !Number.isSafeInteger(previewId) ||
+      !previewId ||
+      previewId !== user.handlerProfileId
+    )) ||
+    (requested !== undefined && requested !== previewId)
+  ) {
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: "Focus preview must match the authenticated handler context",
+    });
+  }
+}
+
+export async function getClaimsDeskFocus(
+  input: { previewHandlerId?: number | null },
+  user: { role: string; handlerProfileId?: number | null },
+  previewHeader?: unknown,
+  now = new Date()
+): Promise<ClaimsDeskFocus> {
+  validateClaimsDeskFocusPreview(user, previewHeader, input.previewHandlerId);
+  const db = await getDb();
+  if (!db)
+    throw new TRPCError({
+      code: "INTERNAL_SERVER_ERROR",
+      message: "Claims Desk data is unavailable",
+    });
+  const roster = await db
+    .select({
+      id: handlers.id,
+      name: handlers.name,
+      aircallUserId: handlers.aircallUserId,
+      active: handlers.active,
+    })
+    .from(handlers);
+  // No requested handler: native admins always get the team; handlers get self.
+  const scope = resolveClaimsDeskScope(user, previewHeader, undefined, roster);
+  const evidence = await collectClaimsDeskEvidence(scope);
+  return deriveClaimsDeskFocus(evidence, now, scope);
+}
+
 export async function getClaimsDeskSnapshot(
   input: ClaimsDeskSnapshotInput,
   user: { role: string; handlerProfileId?: number | null },
   previewHeader?: unknown,
   now = new Date()
 ) {
+  const focusSelection = FOCUS_SELECTIONS.has(input.selection ?? "overdue");
+  if (focusSelection) validateClaimsDeskFocusPreview(user, previewHeader);
   const db = await getDb();
   if (!db)
     throw new TRPCError({
@@ -1495,7 +1636,9 @@ export async function getClaimsDeskSnapshot(
   const scope = resolveClaimsDeskScope(
     user,
     previewHeader,
-    input.handlerId,
+    focusSelection && user.role === "admin" && previewHeader === undefined
+      ? undefined
+      : input.handlerId,
     roster
   );
   const evidence = await collectClaimsDeskEvidence(scope);

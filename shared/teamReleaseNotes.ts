@@ -7,6 +7,30 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-intake-table-personal-queues-20261203', publishedAt: Date.parse('2026-12-03T22:52:00Z'), source: 'release',
+    title: 'A clearer Intake queue, with older records retained',
+    message: 'Intake Records has actionable rows, a full detail drawer and personal handler queues with callback priorities. The historical backlog is closed, not deleted; closed records and callback history remain available.',
+    actionLabel: 'Open Intake Records', actionHref: '/intake',
+  },
+  {
+    id: 'release-insurance-direct-five-digit-claim-20261203', publishedAt: Date.parse('2026-12-03T22:51:00Z'), source: 'release',
+    title: 'Insurance Direct accepts the full claim reference',
+    message: 'LOU/DV demands now accept full Whip claim numbers with four- or five-digit member segments, keeping the reference unchanged. Existing source matching, DV attachments and document checks remain in place.',
+    actionLabel: 'Open LOU/DV demands', actionHref: '/doc-generator?tab=lou-calculator',
+  },
+  {
+    id: 'release-claims-academy-20261203', publishedAt: Date.parse('2026-12-03T22:50:00Z'), source: 'release',
+    title: 'Learn inside Claims Academy',
+    message: 'All 36 supplied modules are available inside Claims Desk, with attempts, progress, scores and passing results saved to your signed-in account. A 70% knowledge check is required to pass; reopening starts at slide one.',
+    actionLabel: 'Open Claims Academy', actionHref: '/training',
+  },
+  {
+    id: 'release-personal-focus-compact-announcements-20261203', publishedAt: Date.parse('2026-12-03T22:30:00Z'), source: 'release',
+    title: 'A clearer Home and a little encouragement',
+    message: 'Home puts current callback priorities and daily encouragement under Your tools. Announcements are compact, highlights expire after two business days, and team dates expand only when needed.',
+    actionLabel: 'Open Home', actionHref: '/',
+  },
+  {
     id: 'release-mvp-recognition-20261202', publishedAt: Date.parse('2026-12-02T23:13:00Z'), source: 'release',
     title: 'A little extra shine for our weekly MVPs',
     message: 'Team MVP puts this week’s recognized teammates first, with crowned names and a warm gold card. Each winner also sees a matching MVP trophy badge beside their Home greeting while the recognition is active.',

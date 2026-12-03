@@ -31,13 +31,22 @@ describe('confirmed new hires', () => {
   it('shows upcoming then exactly the first seven civil days of welcome, with no account identity or invented birthday', () => {
     const upcoming = newHireWelcomes(new Date('2026-12-02T17:00:00Z'));
     expect(upcoming).toEqual([
-      { name: 'Tanasia Brown', role: 'Injury Specialist', startDate: '2026-12-07', phase: 'upcoming' },
-      { name: 'Monique Scott', role: 'Sr PD/Appraisal Specialist', startDate: '2026-12-07', phase: 'upcoming' },
+      { name: 'Tanasia Brown', role: 'Injury Specialist', startDate: '2026-12-07', phase: 'upcoming', priority: false },
+      { name: 'Monique Scott', role: 'Sr PD/Appraisal Specialist', startDate: '2026-12-07', phase: 'upcoming', priority: false },
     ]);
     for (const date of ['2026-12-07', '2026-12-13']) expect(newHireWelcomes(new Date(`${date}T17:00:00Z`)).map(item => item.phase)).toEqual(['first_week', 'first_week']);
     expect(newHireWelcomes(new Date('2026-12-14T17:00:00Z'))).toEqual([]);
     expect(newHireWelcomes(new Date('2026-11-22T17:00:00Z'))).toEqual([]);
-    for (const item of upcoming) expect(Object.keys(item).sort()).toEqual(['name', 'phase', 'role', 'startDate']);
+    for (const item of upcoming) expect(Object.keys(item).sort()).toEqual(['name', 'phase', 'priority', 'role', 'startDate']);
+  });
+  it('promotes Monday Dec 7 welcomes from Friday Dec 4 through the start date in Eastern time', () => {
+    expect(newHireWelcomes(new Date('2026-12-04T04:59:59.999Z')).every(item => item.priority === false)).toBe(true);
+    for (const time of ['2026-12-04T05:00:00Z', '2026-12-04T11:00:00Z', '2026-12-05T17:00:00Z', '2026-12-06T17:00:00Z', '2026-12-08T04:59:59.999Z']) {
+      expect(newHireWelcomes(new Date(time)).map(item => item.priority)).toEqual([true, true]);
+    }
+    expect(newHireWelcomes(new Date('2026-12-08T05:00:00Z')).map(item => ({ phase: item.phase, priority: item.priority }))).toEqual([
+      { phase: 'first_week', priority: false }, { phase: 'first_week', priority: false },
+    ]);
   });
   it('includes exactly fourteen days ahead and uses the Eastern start date across midnight', () => {
     expect(newHireWelcomes(new Date('2026-11-23T17:00:00Z')).map(item => item.phase)).toEqual(['upcoming', 'upcoming']);

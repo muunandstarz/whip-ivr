@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { TEAM_RELEASE_NOTES } from '../shared/teamReleaseNotes';
 import { buildTeamUpdates, safeDashboardUpdateHref } from '../shared/teamUpdates';
+import { companyBusinessDaysAfter } from '../shared/companyBusinessTime';
 
 const app = readFileSync(new URL('../client/src/App.tsx', import.meta.url), 'utf8');
 const docgen = readFileSync(new URL('../client/src/pages/DocGenerator.tsx', import.meta.url), 'utf8');
@@ -26,13 +27,13 @@ describe('team-facing published release catalogue', () => {
       if (url.searchParams.has('tab')) expect(docgen).toContain(`id: "${url.searchParams.get('tab')}"`);
     }
   });
-  it('shows only the published weekly recap and major launches without development messages or unfinished integrations', () => {
+  it('shows only current two-business-day highlights without development messages or unfinished integrations', () => {
     const now = new Date('2026-12-02T19:30:00Z');
     const feed = buildTeamUpdates(TEAM_RELEASE_NOTES, [], now);
-    expect(feed.windowDays).toBe(7);
-    expect(feed.majorWindowDays).toBe(30);
+    expect(feed.retentionPolicy).toBe('twoBusinessDays');
+    expect(feed.windowBusinessDays).toBe(2);
     const eligible = TEAM_RELEASE_NOTES.filter(note => note.publishedAt <= now.getTime()
-      && note.publishedAt >= Date.parse(note.importance === 'major' ? '2026-11-02T19:30:00Z' : '2026-11-25T19:30:00Z'));
+      && companyBusinessDaysAfter(new Date(note.publishedAt), 2).getTime() >= now.getTime());
     eligible.sort((left, right) => right.publishedAt - left.publishedAt
       || (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
     expect(feed.items.map(note => note.id)).toEqual(eligible.map(note => note.id));
@@ -51,37 +52,34 @@ describe('team-facing published release catalogue', () => {
     const published = buildTeamUpdates(TEAM_RELEASE_NOTES, [], new Date('2026-12-02T19:27:00Z'));
     expect(published.latest?.id).toBe('release-recent-callbacks-20261202');
   });
-  it('reserves the major retention window for the published PIP package and Claims Desk launch', () => {
+  it('retains major presentation hints but not a longer retention window or hidden recap', () => {
     expect(TEAM_RELEASE_NOTES.filter(note => note.importance === 'major').map(note => note.id)).toEqual([
       'release-pip-three-document-package-20261202',
       'release-claims-desk-home-20261201',
     ]);
     const recap = buildTeamUpdates(TEAM_RELEASE_NOTES, [], new Date('2026-12-10T19:30:00Z'));
-    expect(recap.items.map(note => note.id)).toEqual([
-      'release-pip-three-document-package-20261202',
-      'release-claims-desk-home-20261201',
-    ]);
+    expect(recap.items).toEqual([]);
     expect(recap.latest).toBeNull();
   });
   it.each([
-    ['release-recent-callbacks-20261202', 7],
-    ['release-pip-three-document-package-20261202', 30],
-    ['release-claims-desk-home-20261201', 30],
-  ] as const)('retains %s through its exact %s-day cutoff without changing the note', (id, days) => {
+    'release-recent-callbacks-20261202',
+    'release-pip-three-document-package-20261202',
+    'release-claims-desk-home-20261201',
+  ] as const)('retains %s through its exact two-business-day cutoff without changing the note', (id) => {
     const note = TEAM_RELEASE_NOTES.find(note => note.id === id)!;
     const snapshot = JSON.stringify(note);
-    const cutoff = note.publishedAt + days * 24 * 60 * 60 * 1000;
+    const cutoff = companyBusinessDaysAfter(new Date(note.publishedAt), 2).getTime();
     expect(buildTeamUpdates([note], [], new Date(cutoff)).items).toEqual([note]);
     expect(buildTeamUpdates([note], [], new Date(cutoff + 1)).items).toEqual([]);
     expect(JSON.stringify(note)).toBe(snapshot);
   });
-  it('ends the fresh highlight after exactly 48 hours while leaving the dated recap available', () => {
+  it('removes both the highlight and dated recap after the business-day cutoff', () => {
     const note = TEAM_RELEASE_NOTES.find(note => note.id === 'release-recent-callbacks-20261202')!;
     const cutoff = Date.parse('2026-12-04T19:27:00Z');
     expect(buildTeamUpdates([note], [], new Date(cutoff)).latest?.id).toBe(note.id);
     const after = buildTeamUpdates([note], [], new Date(cutoff + 1));
     expect(after.latest).toBeNull();
-    expect(after.items).toEqual([note]);
+    expect(after.items).toEqual([]);
   });
   it('retires even major launches by time instead of deleting previously published notes', () => {
     expect(buildTeamUpdates(TEAM_RELEASE_NOTES, [], new Date('2027-02-01T00:00:00Z')).items).toEqual([]);
@@ -119,6 +117,21 @@ describe('team-facing published release catalogue', () => {
     expect(after.latest?.message).toContain('crowned names');
     expect(after.latest?.message).toContain('while the recognition is active');
     expect(after.latest?.message).not.toMatch(/score|QA|provisional|checkpoint|build/i);
+  });
+
+  it('links the December 3 Home, Academy, Intake and urgent demand changes without deployment claims', () => {
+    const feed = buildTeamUpdates(TEAM_RELEASE_NOTES, [], new Date('2026-12-03T22:53:00Z'));
+    expect(feed.items.slice(0, 4).map(note => note.id)).toEqual([
+      'release-intake-table-personal-queues-20261203',
+      'release-insurance-direct-five-digit-claim-20261203',
+      'release-claims-academy-20261203',
+      'release-personal-focus-compact-announcements-20261203',
+    ]);
+    expect(feed.items[0].message).toContain('closed, not deleted');
+    expect(feed.items[1].actionHref).toBe('/doc-generator?tab=lou-calculator');
+    expect(feed.items[2].actionHref).toBe('/training');
+    expect(feed.items[2].message).toContain('70%');
+    expect(feed.items[2].message).toContain('slide one');
   });
 
 });

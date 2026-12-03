@@ -26,9 +26,11 @@ describe("reporting-only database wiring", () => {
     expect(historyFunction).not.toMatch(/\.(update|delete|insert)\(/);
   });
   it("does not calculate intake SLA from captured deadlines or email/SMS-written callbackAt", () => {
-    expect(intakePage).toContain("<IntakeCallbackStatus record={record}");
+    expect(intakePage).toContain("<IntakeCallbackStatus record={r}");
     expect(intakePage).not.toContain("record.callbackDueBy");
     expect(intakePage).not.toMatch(/record\.callbackAt\s*\?/);
+    expect(intakePage).not.toMatch(/\br\.callbackDueBy\b/);
+    expect(intakePage).not.toMatch(/\br\.callbackAt\s*\?/);
     expect(intakePage).not.toContain("new Date() >");
   });
 });

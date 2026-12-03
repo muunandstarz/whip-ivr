@@ -206,7 +206,7 @@ describe("authorized estimate-written convention and role-safe automatic facts",
     expect(result.facts?.claimNumberRole).toBe("our"); expect(isRecognizedWhipClaimNumber(claimNumber)).toBe(true);
     expect(repairDocumentConflicts({ vin: VIN, claimNumber: "RCK-9999-123456-123456" }, result.facts!)).toHaveLength(1);
   });
-  it.each(["XXX-1234-123456-123456", "RCK-1234", "RCK-12345-123456-123456", "RCK-1234-12345-123456", "TPA-1234-123456-123456", "WHIP-TEST-123"])("never promotes generic/partial/unrecognized %s", async claimNumber => {
+  it.each(["XXX-1234-123456-123456", "RCK-1234", "RCK-123456-123456-123456", "RCK-1234-12345-123456", "TPA-1234-123456-123456", "WHIP-TEST-123"])("never promotes generic/partial/unrecognized %s", async claimNumber => {
     const result = await analyze(estimate(`Claim Number: ${claimNumber}`));
     expect(result.facts?.claimNumberRole).toBe("unknown"); expect(isRecognizedWhipClaimNumber(claimNumber)).toBe(false);
   });

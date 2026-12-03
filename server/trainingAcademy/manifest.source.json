@@ -1,0 +1,290 @@
+[
+  {
+    "id": "o-welcome",
+    "title": "Welcome to Whip",
+    "track": "Orientation",
+    "order": 1,
+    "minutes": 12,
+    "file": "o-welcome.html"
+  },
+  {
+    "id": "o-members",
+    "title": "Our members and the rental",
+    "track": "Orientation",
+    "order": 2,
+    "minutes": 15,
+    "file": "o-members.html"
+  },
+  {
+    "id": "o-teams",
+    "title": "Teams and who does what",
+    "track": "Orientation",
+    "order": 3,
+    "minutes": 12,
+    "file": "o-teams.html"
+  },
+  {
+    "id": "o-roles",
+    "title": "What each person does: your sit-with guide",
+    "track": "Orientation",
+    "order": 4,
+    "minutes": 25,
+    "file": "o-roles.html"
+  },
+  {
+    "id": "o-flow",
+    "title": "How a claim moves from person to person",
+    "track": "Orientation",
+    "order": 5,
+    "minutes": 20,
+    "file": "o-flow.html"
+  },
+  {
+    "id": "o-coverage",
+    "title": "How coverage works",
+    "track": "Orientation",
+    "order": 6,
+    "minutes": 18,
+    "file": "o-coverage.html"
+  },
+  {
+    "id": "o-tnc",
+    "title": "Why TNC coverage matters, and how we work it",
+    "track": "Orientation",
+    "order": 7,
+    "minutes": 20,
+    "file": "o-tnc.html"
+  },
+  {
+    "id": "o-intake",
+    "title": "How a claim starts",
+    "track": "Orientation",
+    "order": 8,
+    "minutes": 20,
+    "file": "o-intake.html"
+  },
+  {
+    "id": "o-systems",
+    "title": "Our systems and where things live",
+    "track": "Orientation",
+    "order": 9,
+    "minutes": 20,
+    "file": "o-systems.html"
+  },
+  {
+    "id": "o-driveplus",
+    "title": "Drive+: the member and vehicle record",
+    "track": "Orientation",
+    "order": 10,
+    "minutes": 25,
+    "file": "o-driveplus.html"
+  },
+  {
+    "id": "o-places",
+    "title": "Where vehicles go: Standish, Total Recon and the lots",
+    "track": "Orientation",
+    "order": 11,
+    "minutes": 15,
+    "file": "o-places.html"
+  },
+  {
+    "id": "o-slack",
+    "title": "Slack for claims",
+    "track": "Orientation",
+    "order": 12,
+    "minutes": 25,
+    "file": "o-slack.html"
+  },
+  {
+    "id": "o-snapsheet",
+    "title": "Snapsheet, screen by screen",
+    "track": "Orientation",
+    "order": 13,
+    "minutes": 35,
+    "file": "o-snapsheet.html"
+  },
+  {
+    "id": "o-ivr",
+    "title": "The Claims Desk and Knowledge Base",
+    "track": "Orientation",
+    "order": 14,
+    "minutes": 25,
+    "file": "o-ivr.html"
+  },
+  {
+    "id": "o-notes",
+    "title": "Claim notes and where the templates live",
+    "track": "Orientation",
+    "order": 15,
+    "minutes": 15,
+    "file": "o-notes.html"
+  },
+  {
+    "id": "o-pulse",
+    "title": "Claims Pulse and how you are measured",
+    "track": "Orientation",
+    "order": 16,
+    "minutes": 25,
+    "file": "o-pulse.html"
+  },
+  {
+    "id": "o-desk",
+    "title": "Run your desk: priorities, diaries and staying current",
+    "track": "Orientation",
+    "order": 17,
+    "minutes": 20,
+    "file": "o-desk.html"
+  },
+  {
+    "id": "o-together",
+    "title": "How we work together",
+    "track": "Orientation",
+    "order": 18,
+    "minutes": 10,
+    "file": "o-together.html"
+  },
+  {
+    "id": "o-success",
+    "title": "How to be successful here",
+    "track": "Orientation",
+    "order": 19,
+    "minutes": 12,
+    "file": "o-success.html"
+  },
+  {
+    "id": "i-role",
+    "title": "The injury role",
+    "track": "Injury Track",
+    "order": 1,
+    "minutes": 10,
+    "file": "i-role.html"
+  },
+  {
+    "id": "i-coverage",
+    "title": "Coverage and limits for injury",
+    "track": "Injury Track",
+    "order": 2,
+    "minutes": 14,
+    "file": "i-coverage.html"
+  },
+  {
+    "id": "i-states",
+    "title": "Coverage and limits in our nine states",
+    "track": "Injury Track",
+    "order": 3,
+    "minutes": 14,
+    "file": "i-states.html"
+  },
+  {
+    "id": "i-investigate",
+    "title": "Investigating an injury claim",
+    "track": "Injury Track",
+    "order": 4,
+    "minutes": 14,
+    "file": "i-investigate.html"
+  },
+  {
+    "id": "i-snapsheet",
+    "title": "Snapsheet and the work week",
+    "track": "Injury Track",
+    "order": 5,
+    "minutes": 16,
+    "file": "i-snapsheet.html"
+  },
+  {
+    "id": "i-slack",
+    "title": "Gathering data from Slack and email",
+    "track": "Injury Track",
+    "order": 6,
+    "minutes": 10,
+    "file": "i-slack.html"
+  },
+  {
+    "id": "i-docs",
+    "title": "Building injury documents",
+    "track": "Injury Track",
+    "order": 7,
+    "minutes": 22,
+    "file": "i-docs.html"
+  },
+  {
+    "id": "i-thursday",
+    "title": "Preparing a file for Thursday review",
+    "track": "Injury Track",
+    "order": 8,
+    "minutes": 15,
+    "file": "i-thursday.html"
+  },
+  {
+    "id": "i-settle",
+    "title": "Before you release a settlement payment",
+    "track": "Injury Track",
+    "order": 9,
+    "minutes": 12,
+    "file": "i-settle.html"
+  },
+  {
+    "id": "i-limits",
+    "title": "Rules, limits and escalation",
+    "track": "Injury Track",
+    "order": 10,
+    "minutes": 8,
+    "file": "i-limits.html"
+  },
+  {
+    "id": "p-role",
+    "title": "The property damage role",
+    "track": "Property Damage Track",
+    "order": 1,
+    "minutes": 10,
+    "file": "p-role.html"
+  },
+  {
+    "id": "p-limits",
+    "title": "Property damage coverage and limits in our nine states",
+    "track": "Property Damage Track",
+    "order": 2,
+    "minutes": 12,
+    "file": "p-limits.html"
+  },
+  {
+    "id": "p-estimates",
+    "title": "Writing the claimant estimate in CCC",
+    "track": "Property Damage Track",
+    "order": 3,
+    "minutes": 20,
+    "file": "p-estimates.html"
+  },
+  {
+    "id": "p-flow",
+    "title": "Estimates, repairs and total loss",
+    "track": "Property Damage Track",
+    "order": 4,
+    "minutes": 14,
+    "file": "p-flow.html"
+  },
+  {
+    "id": "f-role",
+    "title": "The First Party role",
+    "track": "First Party Track",
+    "order": 1,
+    "minutes": 12,
+    "file": "f-role.html"
+  },
+  {
+    "id": "f-klutch",
+    "title": "Creating the Klutch packet",
+    "track": "First Party Track",
+    "order": 2,
+    "minutes": 20,
+    "file": "f-klutch.html"
+  },
+  {
+    "id": "f-boards",
+    "title": "Boards to update when you work a claim",
+    "track": "First Party Track",
+    "order": 3,
+    "minutes": 15,
+    "file": "f-boards.html"
+  }
+]

@@ -44,7 +44,7 @@ export default function DashboardAnnouncementCard({ management = false }: { mana
   const saveAnnouncement = trpc.announcements.save.useMutation({
     onSuccess: (result) => {
       refresh();
-      toast.success(result.endsAt ? 'Team update published: 48-hour highlight and 30-day recap' : 'Dashboard message saved');
+      toast.success(result.endsAt ? 'Team update published for two business days' : 'Dashboard message saved');
       setEditOpen(false);
     },
     onError: (cause) => toast.error(cause.message),
@@ -123,9 +123,9 @@ export default function DashboardAnnouncementCard({ management = false }: { mana
         </div>
       </div>
 
-      {recap.length > 0 && <section aria-label="Past 30 days of dashboard updates" className="border-t border-white/10 bg-black/10 px-5 py-4">
+      {recap.length > 0 && <section aria-label="Current dashboard updates" className="border-t border-white/10 bg-black/10 px-5 py-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div><h2 className="text-sm font-semibold text-white">What’s new · Past 30 days</h2><p className="mt-0.5 text-xs text-slate-300">High-level improvements and direct links to the affected pages. Existing page permissions still apply.</p></div>
+          <div><h2 className="text-sm font-semibold text-white">What’s new · Two business days</h2><p className="mt-0.5 text-xs text-slate-300">High-level improvements and direct links to the affected pages. Existing page permissions still apply.</p></div>
           <span className="text-xs text-slate-300">{updates.length} updates</span>
         </div>
         <div id={management ? 'managed-team-update-recap' : 'team-update-recap'} className="grid gap-3 lg:grid-cols-3">{recapShown.map(updateCard)}</div>
@@ -134,7 +134,7 @@ export default function DashboardAnnouncementCard({ management = false }: { mana
 
       {!management && <div className="flex flex-col gap-2 border-t border-white/10 bg-black/10 px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
         {!isImpersonating && birthdayData && !birthday?.isOptedIn && <p className="text-xs text-slate-300">Want a birthday shout-out? <button type="button" onClick={openBirthdayPreference} className="font-semibold text-[#ffb18e] underline underline-offset-2 hover:text-white">Share your month and day</button> — no birth year collected.</p>}
-        <p className="text-xs leading-5 text-slate-300">{latest ? fallback.message : 'Published improvements stay in the recap for 30 days.'}</p>
+        <p className="text-xs leading-5 text-slate-300">{latest ? fallback.message : 'Highlights disappear after two company business days.'}</p>
       </div>}
 
       {birthdayOpen && !isImpersonating && !management && <div className="border-t border-white/10 bg-[#11182e] px-5 py-4">
@@ -146,11 +146,11 @@ export default function DashboardAnnouncementCard({ management = false }: { mana
       </div>}
 
       {management && canManage && <section aria-label="Publish a team update" className="border-t border-white/10 bg-[#11182e] px-5 py-4">
-        <h2 className="text-base font-semibold text-white">Publish team updates</h2><p className="mt-1 text-xs leading-5 text-slate-300">Published product improvements appear automatically with their release. Add a team message here for operational changes: new updates lead for 48 hours and stay in the 30-day recap.</p>
+        <h2 className="text-base font-semibold text-white">Publish team updates</h2><p className="mt-1 text-xs leading-5 text-slate-300">Published product improvements appear with their release. Keep summaries to one or two sentences; feature highlights disappear after two company business days. Weekends and confirmed full-day company holidays are excluded.</p>
         {!editOpen && <Button type="button" size="sm" onClick={beginEdit} className="mt-3 bg-[#ff6221] text-xs hover:bg-[#e5541a]">Add team update</Button>}
         {editOpen && <form onSubmit={event => { event.preventDefault(); submitAnnouncement(); }} className="mt-4 space-y-3">
           <div className="grid gap-3 md:grid-cols-2"><div><Label htmlFor="announcement-title" className="text-xs text-slate-200">Title</Label><Input id="announcement-title" required maxLength={180} value={title} onChange={event => setTitle(event.target.value)} className="mt-1 h-9 border-white/20 bg-white/5 text-sm text-white" /></div>
-            <div><Label htmlFor="announcement-kind" className="text-xs text-slate-200">Message type</Label><select id="announcement-kind" value={kind} onChange={event => setKind(event.target.value as 'feature' | 'message')} className="mt-1 h-9 w-full rounded-md border border-white/20 bg-white/5 px-2 text-sm text-white"><option value="feature" className="text-black">Team update · 30-day recap</option><option value="message" className="text-black">Morning message</option></select></div>
+            <div><Label htmlFor="announcement-kind" className="text-xs text-slate-200">Message type</Label><select id="announcement-kind" value={kind} onChange={event => setKind(event.target.value as 'feature' | 'message')} className="mt-1 h-9 w-full rounded-md border border-white/20 bg-white/5 px-2 text-sm text-white"><option value="feature" className="text-black">Team update · Two business days</option><option value="message" className="text-black">Morning message</option></select></div>
             <div className="md:col-span-2"><Label htmlFor="announcement-message" className="text-xs text-slate-200">Team-facing summary</Label><Textarea id="announcement-message" required maxLength={4000} value={message} onChange={event => setMessage(event.target.value)} placeholder="What changed, and what should the team do differently?" className="mt-1 min-h-20 border-white/20 bg-white/5 text-sm text-white" /></div>
             {kind === 'feature' && <><div><Label htmlFor="announcement-label" className="text-xs text-slate-200">Button label</Label><Input id="announcement-label" required maxLength={80} value={actionLabel} onChange={event => setActionLabel(event.target.value)} className="mt-1 h-9 border-white/20 bg-white/5 text-sm text-white" /></div><div><Label htmlFor="announcement-href" className="text-xs text-slate-200">Updated page link</Label><Input id="announcement-href" required maxLength={512} value={actionHref} onChange={event => setActionHref(event.target.value)} placeholder="/kb/metrocars-coi" className="mt-1 h-9 border-white/20 bg-white/5 text-sm text-white" /></div></>}
           </div>

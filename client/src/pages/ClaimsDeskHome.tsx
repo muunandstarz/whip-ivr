@@ -9,6 +9,7 @@ import ClaimsDeskAnnouncements from '@/components/ClaimsDeskAnnouncements';
 import ClaimsDeskRecordsTable, { deskWait } from '@/components/ClaimsDeskRecordsTable';
 import ClaimsDeskHomeFilters from '@/components/ClaimsDeskHomeFilters';
 import ClaimsDeskHomeCharts from '@/components/ClaimsDeskHomeCharts';
+import ClaimsDeskFocus, { type FocusSelection } from '@/components/ClaimsDeskFocus';
 import { HomeInboundBreakdown } from '@/components/ClaimsDeskHomeDetails';
 import { TeamMvpHeaderBadge } from '@/components/ClaimsDeskMvp';
 import { viewerTeamMvp } from '@shared/teamMvp';
@@ -24,7 +25,7 @@ export const CLAIMS_REPORTS_URL: string = CLAIMS_PULSE_URL;
 const CARD_KEYS: ClaimsDeskCardKey[] = ['answered', 'voicemails', 'overdue', 'no_note'];
 const cardTitles = { answered: 'Inbound answered', voicemails: 'Voicemails to return', overdue: 'Callbacks past 4 business hr', no_note: 'Calls with no claim note' };
 const icons = { answered: Phone, voicemails: Inbox, overdue: CircleAlert, no_note: FileText };
-const selectionTitles: Record<string, string> = { ...cardTitles, inbound: 'Inbound calls received', inbound_missed: 'Inbound calls not answered', callbacks: 'Callbacks in the SLA denominator', callbacks_on_time: 'Callbacks returned on time', intake_to_return: 'Intake records to return', voicemail_received: 'Voicemails received', intake_received: 'Intake records received', business_inbound: 'Business-hours inbound calls', business_answered: 'Business-hours answered calls' };
+const selectionTitles: Record<string, string> = { ...cardTitles, focus_overdue: 'Focus · past the callback window', focus_due_soon: 'Focus · due within 1 business hour', focus_outside_hours: 'Focus · outside-hours missed inbound calls to review', inbound: 'Inbound calls received', inbound_missed: 'Inbound calls not answered', callbacks: 'Callbacks in the SLA denominator', callbacks_on_time: 'Callbacks returned on time', intake_to_return: 'Intake records to return', voicemail_received: 'Voicemails received', intake_received: 'Intake records received', business_inbound: 'Business-hours inbound calls', business_answered: 'Business-hours answered calls' };
 export function deskGreeting(date: Date) {
   const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23' }).format(date));
   return hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
@@ -84,13 +85,15 @@ export default function ClaimsDeskHome() {
   // A scope change immediately starts at page one, not after a stale-page render.
   const offset = page.scopeKey === scopeKey ? page.offset : 0;
   const viewerInput = useMemo(() => ({ previewHandlerId: isImpersonating ? impersonating?.id ?? null : null }), [isImpersonating, impersonating?.id]);
-  const input = useMemo<ClaimsDeskSnapshotInput>(() => ({ period: recordPeriod ?? period, ...receiptFilters, sort: oldestOnly ? 'oldest' : sort, ...selection, ...(handlerId ? { handlerId } : {}), offset: oldestOnly ? 0 : offset, limit: oldestOnly ? 1 : 5 }), [period, recordPeriod, receiptFilters, sort, selection, handlerId, offset, oldestOnly]);
+  const focusSelected = selection.selection?.startsWith('focus_') ?? false;
+  const recordHandlerId = focusSelected ? (isImpersonating ? impersonating?.id : nativeAdmin ? undefined : user?.handlerProfileId ?? undefined) : handlerId;
+  const input = useMemo<ClaimsDeskSnapshotInput>(() => ({ period: focusSelected ? 'all' : recordPeriod ?? period, ...(!focusSelected ? receiptFilters : {}), sort: focusSelected || oldestOnly ? 'oldest' : sort, ...selection, ...(recordHandlerId ? { handlerId: recordHandlerId } : {}), offset: oldestOnly ? 0 : offset, limit: oldestOnly ? 1 : 5 }), [period, recordPeriod, receiptFilters, sort, selection, recordHandlerId, offset, oldestOnly, focusSelected]);
   const query = trpc.claimsDesk.snapshot.useQuery(input, { ...snapshotOptions, enabled: !!user });
   // Keep the two existing query meanings: selected-period summary, independently
   // selected/paginated exact record cohort. Chart drills never replace the cards.
   const summaryInput = useMemo<ClaimsDeskSnapshotInput>(() => ({ period, ...receiptFilters, ...(handlerId ? { handlerId } : {}) }), [period, receiptFilters, handlerId]);
   const summary = trpc.claimsDesk.snapshot.useQuery(summaryInput, { ...snapshotOptions, enabled: !!user });
-  const training = trpc.training.getSummary.useQuery(viewerInput, { enabled: !!user, staleTime: 30000, refetchOnMount: 'always' });
+  const training = trpc.training.academySummary.useQuery(viewerInput, { enabled: !!user, staleTime: 30000, refetchOnMount: 'always' });
   const announcements = trpc.announcements.getDashboardMessage.useQuery(viewerInput, { enabled: !!user, staleTime: 15000, refetchInterval: 60000, refetchOnWindowFocus: true, refetchOnMount: 'always' });
   const previousScope = useRef(identityKey);
   useEffect(() => {
@@ -103,7 +106,8 @@ export default function ClaimsDeskHome() {
   }, [identityKey]);
   const scopeReady = !!user && (nativeAdmin || !!handlerId);
   const data = summary.error || !deskScopeMatches(summary.data?.scope, handlerId, scopeReady) ? undefined : summary.data;
-  const recordData = query.error || !deskScopeMatches(query.data?.scope, handlerId, scopeReady) ? undefined : query.data;
+  const recordScopeReady = !!user && (nativeAdmin || !!recordHandlerId);
+  const recordData = query.error || !deskScopeMatches(query.data?.scope, recordHandlerId, recordScopeReady) ? undefined : query.data;
   // Keep the all-team roster from an authorized native-admin summary so an
   // individual drill can return to another handler without widening preview.
   const roster = useRef<{ userId: number; handlers: { handlerId: number; name: string }[] } | null>(null);
@@ -131,7 +135,10 @@ export default function ClaimsDeskHome() {
     setSelection(next); setRecordPeriod(overridePeriod); setOldestOnly(oldest); setPage({ scopeKey, offset: 0 });
     setDrillRevision(revision => revision + 1);
   };
-  const displayTitle = `${oldestOnly ? 'Oldest overdue callback · earliest received' : `${selectionTitles[selection.selection ?? 'overdue'] ?? 'Selected records'}${selection.day ? ` · ${selection.day}` : selection.week ? ` · week of ${selection.week}` : recordPeriod === 'today' ? ' · today' : ''}${selection.timeWindow ? ` · ${selection.timeWindow.replace(/_/g, ' ')}` : ''}${selection.callStatus ? ` · captured outcome: ${selection.callStatus.replace(/_/g, ' ')}` : ''}`} · ${receiptLabel}${data?.scope.handlerName ? ` · ${data.scope.handlerName}` : ''}${ageBucket ? ` · elapsed age ${ageBucket.replace(/_/g, ' ')}` : ''}`;
+  const selectFocus = (next: FocusSelection) => select({ selection: next }, 'all');
+  const displayTitle = focusSelected
+    ? `${selectionTitles[selection.selection!]} · ${selection.selection === 'focus_outside_hours' ? 'past 24 elapsed hours' : 'all retained history'} · ${nativeAdmin ? 'Claims team' : recordData?.scope.handlerName ?? (isImpersonating ? impersonating?.name : 'Your assigned work')} · oldest first`
+    : `${oldestOnly ? 'Oldest overdue callback · earliest received' : `${selectionTitles[selection.selection ?? 'overdue'] ?? 'Selected records'}${selection.day ? ` · ${selection.day}` : selection.week ? ` · week of ${selection.week}` : recordPeriod === 'today' ? ' · today' : ''}${selection.timeWindow ? ` · ${selection.timeWindow.replace(/_/g, ' ')}` : ''}${selection.callStatus ? ` · captured outcome: ${selection.callStatus.replace(/_/g, ' ')}` : ''}`} · ${receiptLabel}${data?.scope.handlerName ? ` · ${data.scope.handlerName}` : ''}${ageBucket ? ` · elapsed age ${ageBucket.replace(/_/g, ' ')}` : ''}`;
   // The server orders overdue work oldest first. Limit one is a genuine ordered
   // cohort, not a fake row ID or a date filter that could include other records.
   const tableRecords = oldestOnly && recordData ? { ...recordData.records, total: recordData.records.rows.length, offset: 0 } : recordData?.records;
@@ -148,7 +155,7 @@ export default function ClaimsDeskHome() {
     { label: 'Softphone', href: '/softphone', icon: Phone, color: 'green', description: 'Make and receive calls', status: status.label },
     { label: 'Intake Records', href: '/intake', icon: Inbox, color: 'indigo', description: 'Return calls and review intake', status: data ? `${data.intakeToReturn.toLocaleString()} to return` : 'Count unavailable' },
     { label: 'Document Generator', href: '/doc-generator', icon: FileText, color: 'amber', description: 'Create claim documents', status: 'Your existing document tools' },
-    { label: 'Training', href: '/training', icon: GraduationCap, color: 'pink', description: 'Build your claims skills', status: training.error ? 'Progress unavailable' : training.data?.viewer.accountLinked === false ? 'No linked training account' : training.data ? `${training.data.completed} of ${training.data.total} complete` : 'Loading progress…' },
+    { label: 'Training', href: '/training', icon: GraduationCap, color: 'pink', description: 'Build your claims skills', status: training.error ? 'Progress unavailable' : training.data?.viewer.accountLinked === false ? 'No linked training account' : training.data ? `${training.data.completed} of ${training.data.total} passed` : 'Loading progress…' },
     { label: 'Reference Hub', href: '/reference-hub', icon: BookOpen, color: 'teal', description: 'Find guidance and resources', status: 'Knowledge and workspaces' },
   ];
   return <WhipLayout><div className="claims-desk cd-home" data-viewer={isImpersonating ? 'preview' : user?.role}>
@@ -158,10 +165,11 @@ export default function ClaimsDeskHome() {
     </div><div className="cd-pulse-actions"><PulseLink href={CLAIMS_PULSE_URL} primary><Activity size={14} />Claims Pulse</PulseLink><PulseLink href={CLAIMS_QUALITY_URL}>Claims Quality</PulseLink></div></header>
     <div className="cd-workspace"><div className="cd-main-column">
       <section aria-label="Your tools"><div className="cd-section-header"><h2>Your tools</h2></div><div className="cd-tool-grid">{tools.map(({ label, href, icon: Icon, color, description, status: toolStatus }) => <article key={label} className={`cd-card cd-tool cd-edge-${color}`}><a href={href}><span className={`cd-icon-tile cd-${color}`}><Icon size={20} /></span><h3>{label}</h3><p>{description}</p></a>{label === 'Intake Records' ? <button type="button" className="cd-tool-status" disabled={!data} onClick={() => select({ selection: 'intake_to_return' })}>{toolStatus}</button> : <a href={href} className="cd-tool-status">{label === 'Softphone' && <i className={`cd-status-dot ${sdkReady && !sdkError ? 'ready' : ''}`} />}{toolStatus}</a>}</article>)}</div></section>
+      <ClaimsDeskFocus onSelect={selectFocus} />
       <section aria-label="Calls at a glance"><div className="cd-section-header cd-home-metric-header"><div><h2>Calls at a glance</h2><p>{handlerScope ? 'Your recorded calls and assigned work' : 'Claims team · live captured records'}</p></div><button type="button" className="cd-icon-button" aria-label="Refresh metrics" onClick={() => { void query.refetch(); void summary.refetch(); }}><RefreshCw size={16} /></button></div>
         <ClaimsDeskHomeFilters summary={filterSummary} receiptLabel={receiptLabel} receivedWindow={receivedWindow} ageBucket={ageBucket} sort={sort} period={period} nativeAdmin={nativeAdmin} selectedHandlerId={selectedHandlerId} handlerChoices={handlerChoices}
           onWindow={value => { setReceivedWindow(value); setAgeBucket(undefined); select({ selection: 'overdue' }); }}
-          onAge={value => { setAgeBucket(value); select({ selection: 'overdue' }); }} onSort={setSort}
+          onAge={value => { setAgeBucket(value); select({ selection: 'overdue' }); }} onSort={value => { setSort(value); if (focusSelected) select({ selection: 'overdue' }); }}
           onPeriod={value => { setPeriod(value); select({ selection: 'overdue' }); }}
           onHandler={value => { setSelectedHandlerId(value); select({ selection: 'overdue' }); }}
           onReset={() => { setReceivedWindow('48'); setAgeBucket(undefined); setSort('oldest'); setPeriod('all'); setSelectedHandlerId(undefined); select({ selection: 'overdue' }); }} />

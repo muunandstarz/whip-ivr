@@ -233,7 +233,7 @@ describe("shared dashboard team updates", () => {
   it("shows three recap cards by default, expands all, and collapses without duplicating the headline", async () => {
     await mount();
     const cards = () => Array.from(container.querySelectorAll("[data-team-update]")).map(element => element.getAttribute("data-team-update"));
-    expect(container.querySelector('[aria-label="Past 30 days of dashboard updates"]')?.textContent).toContain("What’s new · Past 30 days");
+    expect(container.querySelector('[aria-label="Current dashboard updates"]')?.textContent).toContain("What’s new · Two business days");
     expect(cards()).toEqual(["announcement:42", "release:mailroom", "release:knowledge"]);
     expect(button("View all 5 updates")?.getAttribute("aria-expanded")).toBe("false");
     expect(button("View all 5 updates")?.getAttribute("aria-controls")).toBe("team-update-recap");
@@ -346,7 +346,7 @@ describe("Settings-only team update publishing", () => {
     await act(async () => { callbacks.onSuccess({ id: 99, endsAt: new Date("2026-12-03T17:00:00Z") }); });
     expect(mocks.dashboardInvalidate).toHaveBeenCalledOnce();
     expect(mocks.listInvalidate).toHaveBeenCalledOnce();
-    expect(mocks.success).toHaveBeenCalledWith("Team update published: 48-hour highlight and 30-day recap");
+    expect(mocks.success).toHaveBeenCalledWith("Team update published for two business days");
     expect(container.querySelector("form")).toBeNull();
     await click(button("Add team update"));
     expect(field("title")!.value).toBe("");

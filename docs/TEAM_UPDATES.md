@@ -2,13 +2,15 @@
 
 `ClaimsDeskAnnouncements` renders the protected `announcements.getDashboardMessage` feed on Claims Desk Home for leadership and handler views. All authenticated viewers receive the same high-level releases and confirmed company dates. Native Admin View can add, edit and archive manual notices; Handler View remains read-only and never mounts the protected admin list. Settings → Team Updates remains an additional publisher.
 
-## Product releases: weekly recap, major launches for 30 days
+## Product releases: two company business days, no retained recap
 
 For a meaningful verified owner-requested update, add one concise entry to `shared/teamReleaseNotes.ts` in the same release as the feature. Use a stable unique ID, actual publication date/time, a plain-language explanation, and a working same-app page link. Several related fixes may be summarized together. Do not expose raw Git messages, code, credentials, diagnostics, customer facts, unverified fixes or integrations awaiting activation.
 
-`TeamUpdate.importance` is optional: omitted or `routine` means a rolling **7-day** recap; explicit `major` means **30 days**. Major metadata is code-owned catalog data only, not a new database column or a manual announcement privilege. Do not mark every small fix major. Entries are visible only after their publication time and when the containing application version is deployed. The feed merges them with manual feature announcements, newest first, retaining stable IDs, deterministic ordering and safe same-app query/hash links. A fresh update highlights for **48 hours**, regardless of importance. An expired manual highlight can remain in the weekly recap; explicit archive removes it immediately without deleting its record. Editing a displayed entry retains its original publication window.
+Every feature highlight disappears **entirely after two company business days**, including code-owned major launches and manual feature announcements. This supersedes the former 7-day/30-day recap and 48-hour headline rules. There is no longer-lived hidden recap. `TeamUpdate.importance` remains an optional presentation hint, not a retention override or manual publishing privilege. Entries appear only after their actual publication time and when the containing application version is deployed. The merged feed retains stable IDs, deterministic newest-first ordering and safe same-app query/hash links. The exact expiry instant is inclusive; the feature is absent one millisecond later. Explicit archive still removes a manual notice immediately without deleting its record. Editing a notice retains its original publication timestamp rather than republishing it.
 
-`teamUpdates` returns `{ items, latest, windowDays: 7, majorWindowDays: 30 }`. Each item has optional `importance: 'routine' | 'major'`. Code-owned entries have no manual edit/archive target. Existing destination permissions remain authoritative; a team-wide link grants no extra access.
+`shared/companyBusinessTime.ts` exports `companyBusinessDaysAfter(start: Date, count: number): Date` and `previousCompanyBusinessDate(dateKey: string): string`; their implementations live beside the confirmed holiday list in `companyCalendar.ts` to avoid import cycles. Business days are Monday–Friday in `America/New_York`, excluding only confirmed full company holidays. Early closures count as business days. Expiry preserves the publication's Eastern wall time, including seconds/milliseconds, through daylight-saving changes. A Friday publication therefore expires Tuesday at the same Eastern time when neither Monday nor Tuesday is a confirmed holiday. No unconfirmed 2027 holidays or generic federal holidays are inferred.
+
+`teamUpdates` returns `{ items, latest, retentionPolicy: 'twoBusinessDays', windowBusinessDays: 2 }`. `weeklyUpdates` remains a compatibility field containing only current features, not a weekly archive. The server derives feature expiry from original `startsAt` or, when absent, `createdAt`; legacy stored `endsAt` values cannot shorten or extend the new policy. Dashboard reads do not rewrite stored rows. Code-owned entries have no manual edit/archive target. Existing destination permissions remain authoritative; a team-wide link grants no extra access.
 
 ## Company Holidays
 
@@ -30,13 +32,15 @@ For a meaningful verified owner-requested update, add one concise entry to `shar
 
 The primary list includes today through 14 days ahead using Eastern civil dates; an optional disclosure shows the complete 2026 list. No early-closure hours or full-day status are invented, and the dates are not rolled into 2027. This schedule is independent from individual time off. Update future company schedules only from a newly confirmed source.
 
-## Planned Team Time Off — live listing unavailable
+The business-day rule above governs feature retention and welcome priority only. It does **not** change claims SLAs, callback deadlines, Mailroom business-hour rules, or any other operational timing policy.
+
+## Planned Team Time Off — dated checked snapshot, not live synchronization
 
 The separate section links read-only to the exact owner-provided Google Calendar:
 
 `c_680f6a3770cafa5d514569846a883f6e3c93125847618a402c6197b594c0185a@group.calendar.google.com`
 
-The live schedule is **not connected or imported**. The previously checked public feed was inaccessible and connector access was not accepted. No new browser/connector attempt, OAuth request, calendar mutation or schedule was made. The repository has no maintained ICS/recurrence library installed, so this release deliberately uses the smaller honest link-only fallback rather than an incomplete custom parser. `plannedTimeOff.status` is `unavailable`, with an explicit message that this does **not** mean nobody is away. There is no synthetic empty event list, claimed own-team coverage or invented absence. `WHIP_TIME_OFF_CALENDAR_ICS_URL` is **not consumed** by this fallback; configuring it alone will not connect the calendar.
+The server currently supplies a dated, checked snapshot from the authorized December 2, 2026 calendar check (`server/timeOffCalendarSnapshot.ts`), covering December 2 through January 15 inclusive. This is not a live feed or ongoing calendar connection; its checked time and coverage must remain visible, and future edits are not automatically synchronized. Earlier link-only/unavailable behavior describes the state before that check, not the current snapshot. No browser/connector attempt, OAuth request, calendar mutation, new timer or schedule is part of the business-time update. Unavailable/expired coverage must not imply nobody is away. `WHIP_TIME_OFF_CALENDAR_ICS_URL` is not a live adapter; setting it alone does not connect the calendar.
 
 A future connected adapter must first support secure server-only HTTPS access to the fixed exact calendar, no redirects, bounded cached fetches on page load, all-day exclusive ends, timed event time zones, recurrence, exceptions and cancellation. Unsupported recurrence must explicitly mark the result incomplete, never silently clear coverage. Feed URLs, credentials, raw ICS and original events must not be exposed to the client, stored or logged. Session OAuth tokens must not be used in deployment.
 
@@ -44,7 +48,7 @@ When connected, authenticated coverage listings must prioritize the viewer’s *
 
 ## Confirmed new-hire welcomes
 
-Tanasia Brown — **Injury Specialist**, and Monique Scott — **Sr PD/Appraisal Specialist**, both start **December 7, 2026**. Informational notices appear up to 14 days before their start and throughout their first seven civil days (December 7–13 inclusive). These source-bounded notices do not create accounts, handler IDs, birthdays or team assignments. They are not editable manual announcement rows.
+Tanasia Brown — **Injury Specialist**, and Monique Scott — **Sr PD/Appraisal Specialist**, both start **December 7, 2026**. Informational notices appear up to 14 days before their start and throughout their first seven civil days (December 7–13 inclusive). Their optional `priority` flag is true from the preceding company business date through the start date: Friday December 4 through Monday December 7, using Eastern civil dates. This priority does not shorten the notice window or create accounts, handler IDs, birthdays or team assignments. They are not editable manual announcement rows.
 
 ## Birthdays and the Home greeting contract
 
@@ -54,9 +58,15 @@ Home must use **`announcements.data?.viewer.isBirthday === true`** for its perso
 
 Handler View resolves the target only through an exact unique linked email. Missing/ambiguous links return `viewer.isBirthday: false` and `getBirthdayPreference().preference: null`; they never fall back to the administrator’s preference or use name-only matching. Preview cache input is not authorization. Birthday preference writes are rejected server-side during impersonation before storage access; ordinary and admin account authorization is otherwise unchanged.
 
+## Daily encouragement
+
+`shared/dailyEncouragement.ts` exports `dailyEncouragement(now: Date): { message: string; key: string; changesAt: number }`. Messages are original warm encouragement, not externally attributed quotations or LLM-generated runtime content. Selection is deterministic and rotates at **06:00 America/New_York each calendar day**, including weekends and holidays. Before 06:00 the preceding day's message/key remains active. `key` is that message's `YYYY-MM-DD` date and `changesAt` is the next 06:00 instant in Unix milliseconds; DST makes a message window 23 or 25 hours when appropriate, without an extra rotation.
+
+The server's `dailyMessage` wrapper, dashboard fallback, automated daily display and Focus consume the same shared selection. Persisted daily history is not rewritten; the current daily display is derived on read so a stale persisted message cannot override the 06:00 boundary. Existing scheduler timing and job count are unchanged. There are no new jobs or timers.
+
 ## Operational notices and safety
 
-Native admins retain five editable categories: What’s new, Birthdays, Company Holidays, New hire welcomes and Team MVP. Planned Team Time Off is a separate read-only source-status section, not a free-text absence-reason publisher. Ordinary manual messages last at most **7 days**, including legacy open-ended rows via the read query; an explicit earlier expiry is respected. Manual feature notices retain their 48-hour highlight and weekly recap. No schema migration is required. Daily-message history and existing daily automation are not overwritten or rescheduled.
+Native admins retain five editable categories: What’s new, Birthdays, Company Holidays, New hire welcomes and Team MVP. Planned Team Time Off is a separate read-only source-status section, not a free-text absence-reason publisher. Ordinary non-feature manual messages still last at most **7 days**, including legacy open-ended rows via the read query; an explicit earlier expiry is respected. Manual feature notices follow only the two-business-day policy above. No schema migration is required. Daily-message history and existing daily automation are not overwritten or rescheduled.
 
 The protected UI feed refreshes every minute and on window focus; this is page-open query refresh, not a new background schedule. Query failures hide stale birthdays, calendar facts and welcome notices and report unknown coverage. No live data was mutated to implement or validate these changes; focused tests use pure functions and mocked storage. Existing database-writing integration tests were updated for the new contract but are not run against customer/source data.
 

@@ -84,7 +84,7 @@ const optionalDates = ["repairStart", "returnedToService", "repairCompleted", "e
 const referenceValid = (value: string) => /^[A-Za-z0-9][A-Za-z0-9._/-]{1,79}$/.test(value);
 /** Prefix alone is insufficient: only the entire Whip reference establishes ownership. */
 export function isWhipClaimReference(value: string): boolean {
-  return /^(?:RCK|GB|ATL|GA|CHI|RVA|PHL|MIA|ORL|BOS|DAL)-\d{4}-\d{6}-\d{6}$/i.test(value);
+  return /^(?:RCK|GB|ATL|GA|CHI|RVA|PHL|MIA|ORL|BOS|DAL|MD)-\d{4,5}-\d{6}-\d{6}$/i.test(value);
 }
 
 function fieldValues(lines: Line[], label: string): { value: string; index: number }[] {
@@ -116,7 +116,7 @@ function claimFacts(lines: Line[]): { our: string; carrier: string; legacy: stri
   const unknown: string[] = [];
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index];
-    const references = line.text.match(/\b(?:RCK|GB|ATL|GA|CHI|RVA|PHL|MIA|ORL|BOS|DAL)-\d{4}-\d{6}-\d{6}\b/gi) || [];
+    const references = line.text.match(/\b(?:RCK|GB|ATL|GA|CHI|RVA|PHL|MIA|ORL|BOS|DAL|MD)-\d{4,5}-\d{6}-\d{6}\b/gi) || [];
     for (const reference of references) {
       if (carrier.some(value => value.toUpperCase() === reference.toUpperCase()) || /^(?:carrier|adverse(?:\s+carrier)?|other\s+insurer|insurance)\s+claim\b/i.test(line.text) || ((/^claim\b/i.test(line.text) || /^claim\b/i.test(lines[index - 1]?.text || "")) && carrierContext(lines, index))) carrier.push(reference);
       else own.push(reference);

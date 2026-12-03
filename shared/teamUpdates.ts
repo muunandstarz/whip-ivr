@@ -1,3 +1,5 @@
+import { companyBusinessDaysAfter } from './companyBusinessTime.js';
+
 export interface TeamUpdate {
   id: string;
   title: string;
@@ -7,7 +9,7 @@ export interface TeamUpdate {
   /** Publication time in Unix milliseconds, not the last edit time. */
   publishedAt: number;
   source: 'release' | 'announcement';
-  /** Only code-owned catalog releases can opt into the longer major window. */
+  /** Catalog presentation hint only; major releases have the same expiry. */
   importance?: 'routine' | 'major';
 }
 
@@ -25,10 +27,6 @@ export interface TeamUpdateAnnouncement {
   createdAt: Date;
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-const WINDOW_DAYS = 7;
-const MAJOR_WINDOW_DAYS = 30;
-const HEADLINE_MS = 48 * 60 * 60 * 1000;
 const UNSAFE_URL_CHARACTERS = /[\\\u0000-\u001f\u007f-\u009f]/;
 
 /**
@@ -59,76 +57,70 @@ function compareText(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
-type UpdateCandidate = { item: TeamUpdate; headlineEligible: boolean };
+/** Inclusive publication/expiry boundaries, calculated from original publication time. */
+export function isTeamUpdatePublicationCurrent(publishedAt: number, now: Date): boolean {
+  const nowMs = now.getTime();
+  return Number.isFinite(publishedAt) && Number.isFinite(nowMs) && publishedAt <= nowMs
+    && nowMs <= companyBusinessDaysAfter(new Date(publishedAt), 2).getTime();
+}
 
 /**
- * A rolling week of routine updates, or 30 days for explicit major catalog
- * releases. Expiry only affects the fresh 48-hour headline; archiving removes a
- * manual update entirely. Stable IDs/tie-breakers ignore database ordering.
+ * Every feature disappears entirely after two company business days, including
+ * major catalog releases. An explicit archive removes it sooner. There is
+ * no hidden recap. Stable IDs/tie-breakers ignore database ordering.
+ * Stored endsAt may reflect the superseded 48-hour policy, so it is not used
+ * to shorten or extend a feature's calculated two-business-day lifetime.
  */
 export function buildTeamUpdates(
   releases: readonly TeamUpdate[],
   announcements: readonly TeamUpdateAnnouncement[],
   now: Date,
-): { items: TeamUpdate[]; latest: TeamUpdate | null; windowDays: 7; majorWindowDays: 30 } {
-  const nowMs = now.getTime();
-  const headlineStart = nowMs - HEADLINE_MS;
-  const candidates: UpdateCandidate[] = [];
-  const isPublishedInWindow = (publishedAt: number, days = WINDOW_DAYS) => Number.isFinite(publishedAt)
-    && publishedAt >= nowMs - days * DAY_MS && publishedAt <= nowMs;
+): { items: TeamUpdate[]; latest: TeamUpdate | null; retentionPolicy: 'twoBusinessDays'; windowBusinessDays: 2 } {
+  const candidates: TeamUpdate[] = [];
 
   for (const release of releases) {
-    if (!isPublishedInWindow(release.publishedAt, release.importance === 'major' ? MAJOR_WINDOW_DAYS : WINDOW_DAYS)) continue;
+    if (!isTeamUpdatePublicationCurrent(release.publishedAt, now)) continue;
     const actionHref = safeDashboardUpdateHref(release.actionHref);
     candidates.push({
-      item: {
-        ...release,
-        actionHref,
-        actionLabel: actionHref ? release.actionLabel?.trim() || null : null,
-      },
-      headlineEligible: release.publishedAt >= headlineStart,
+      ...release,
+      actionHref,
+      actionLabel: actionHref ? release.actionLabel?.trim() || null : null,
     });
   }
 
   for (const announcement of announcements) {
     if (!announcement.isActive || announcement.kind !== 'feature') continue;
     const publishedAt = (announcement.startsAt ?? announcement.createdAt).getTime();
-    if (!isPublishedInWindow(publishedAt)) continue;
+    if (!isTeamUpdatePublicationCurrent(publishedAt, now)) continue;
     const actionHref = safeDashboardUpdateHref(announcement.actionHref);
     candidates.push({
-      item: {
-        id: `announcement:${announcement.id}`,
-        title: announcement.title,
-        message: announcement.message,
-        actionLabel: actionHref ? announcement.actionLabel?.trim() || null : null,
-        actionHref,
-        publishedAt,
-        source: 'announcement',
-      },
-      headlineEligible: publishedAt >= headlineStart
-        && (!announcement.endsAt || announcement.endsAt.getTime() >= nowMs),
+      id: `announcement:${announcement.id}`,
+      title: announcement.title,
+      message: announcement.message,
+      actionLabel: actionHref ? announcement.actionLabel?.trim() || null : null,
+      actionHref,
+      publishedAt,
+      source: 'announcement',
     });
   }
 
-  candidates.sort((left, right) => right.item.publishedAt - left.item.publishedAt
-    || compareText(left.item.id, right.item.id)
-    || compareText(left.item.source, right.item.source)
-    || compareText(left.item.title, right.item.title)
-    || compareText(left.item.message, right.item.message)
-    || compareText(left.item.actionHref ?? '', right.item.actionHref ?? '')
-    || compareText(left.item.actionLabel ?? '', right.item.actionLabel ?? '')
-    || compareText(left.item.importance ?? '', right.item.importance ?? '')
-    // Identical duplicate rows must not resurrect an expired headline.
-    || Number(left.headlineEligible) - Number(right.headlineEligible));
+  candidates.sort((left, right) => right.publishedAt - left.publishedAt
+    || compareText(left.id, right.id)
+    || compareText(left.source, right.source)
+    || compareText(left.title, right.title)
+    || compareText(left.message, right.message)
+    || compareText(left.actionHref ?? '', right.actionHref ?? '')
+    || compareText(left.actionLabel ?? '', right.actionLabel ?? '')
+    || compareText(left.importance ?? '', right.importance ?? ''));
 
   const seenIds = new Set<string>();
   const items: TeamUpdate[] = [];
   let latest: TeamUpdate | null = null;
   for (const candidate of candidates) {
-    if (seenIds.has(candidate.item.id)) continue;
-    seenIds.add(candidate.item.id);
-    items.push(candidate.item);
-    if (!latest && candidate.headlineEligible) latest = candidate.item;
+    if (seenIds.has(candidate.id)) continue;
+    seenIds.add(candidate.id);
+    items.push(candidate);
+    if (!latest) latest = candidate;
   }
-  return { items, latest, windowDays: WINDOW_DAYS, majorWindowDays: MAJOR_WINDOW_DAYS };
+  return { items, latest, retentionPolicy: 'twoBusinessDays', windowBusinessDays: 2 };
 }

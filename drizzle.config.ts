@@ -6,7 +6,7 @@ if (!connectionString) {
 }
 
 export default defineConfig({
-  schema: ["./drizzle/schema.ts", "./drizzle/trainingSchema.ts"],
+  schema: ["./drizzle/schema.ts", "./drizzle/trainingSchema.ts", "./drizzle/intakeArchiveSchema.ts"],
   out: "./drizzle",
   dialect: "mysql",
   dbCredentials: {

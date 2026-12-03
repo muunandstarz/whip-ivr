@@ -16,8 +16,8 @@ vi.mock('@/contexts/SoftphoneContext', () => ({ useSoftphone: () => ({ sdkReady:
 vi.mock('@/components/WhipLayout', () => ({ default: ({ children }: any) => children }));
 vi.mock('@/components/ClaimsDeskAnnouncements', () => ({ default: () => null }));
 vi.mock('@/lib/trpc', () => ({ trpc: {
-  claimsDesk: { snapshot: { useQuery: mocks.snapshot } },
-  training: { getSummary: { useQuery: mocks.training } },
+  claimsDesk: { snapshot: { useQuery: mocks.snapshot }, focus: { useQuery: () => ({ data: { scope: mocks.preview || mocks.user?.role !== 'admin' ? { kind: 'handler', handlerId: mocks.preview?.id ?? mocks.user?.handlerProfileId, sourceHandlerIds: [mocks.preview?.id ?? mocks.user?.handlerProfileId], handlerName: mocks.preview?.name ?? mocks.user?.name } : { kind: 'all', handlerId: null, handlerName: null, sourceHandlerIds: [] }, overdue: 12, dueSoon: 0, outsideHoursMissed: 0 }, refetch: vi.fn() }) } },
+  training: { academySummary: { useQuery: mocks.training } },
   announcements: { getDashboardMessage: { useQuery: mocks.announcement } },
 } }));
 vi.mock('recharts', async () => {
@@ -72,7 +72,7 @@ beforeEach(() => {
     const isRecords = input.limit !== undefined;
     return { data: deriveClaimsDeskSnapshot(fixture, input, now, input.handlerId ? handler : all), error: isRecords ? mocks.recordError : mocks.summaryError, isFetching: mocks.fetching, refetch: isRecords ? mocks.recordRefetch : mocks.summaryRefetch };
   });
-  mocks.training.mockImplementation(() => ({ data: { completed: 2, total: 3, viewer: { accountLinked: true } }, error: mocks.trainingError, refetch: mocks.trainingRefetch }));
+  mocks.training.mockImplementation(() => ({ data: { completed: 2, total: 36, viewer: { accountLinked: true } }, error: mocks.trainingError, refetch: mocks.trainingRefetch }));
   mocks.announcement.mockReturnValue({ data: { viewer: { name: 'Native Admin' } }, refetch: mocks.announcementRefetch });
   container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
 });
@@ -276,7 +276,7 @@ describe('Claims Desk home actual rendered integration', () => {
   });
   it('training progress links to Training and all Claims Desk header links open the approved destination', async () => {
     await render();
-    const training = Array.from(container.querySelectorAll<HTMLAnchorElement>('a')).find(a => a.textContent === '2 of 3 complete')!;
+    const training = Array.from(container.querySelectorAll<HTMLAnchorElement>('a')).find(a => a.textContent === '2 of 36 passed')!;
     expect(training.getAttribute('href')).toBe('/training');
     const approvedUrl = 'https://claude.ai/artifact/D4cSrZQwaMKCtiooyq8EQg';
     expect(CLAIMS_QUALITY_URL).toBe(approvedUrl); expect(CLAIMS_REPORTS_URL).toBe(approvedUrl);
@@ -287,7 +287,7 @@ describe('Claims Desk home actual rendered integration', () => {
       expect(link.target).toBe('_blank');
       expect(link.rel).toBe('noopener noreferrer');
     }
-    mocks.trainingError = new Error('offline'); await render(); expect(container.textContent).toContain('Progress unavailable'); expect(container.textContent).not.toContain('2 of 3 complete');
+    mocks.trainingError = new Error('offline'); await render(); expect(container.textContent).toContain('Progress unavailable'); expect(container.textContent).not.toContain('2 of 36 passed');
   });
   it('renders handler rate explicitly unavailable, not "No inbound calls" or attribution-derived 100%', async () => {
     mocks.preview = { id: 7, name: handler.handlerName! }; await render();
@@ -435,5 +435,33 @@ describe('Claims Desk home actual rendered integration', () => {
     award.isActive = false; await render(false); expect(badge()).toBeNull();
     award.isActive = true; award.endsAt = new Date(Date.now() - 1); await render(false); expect(badge()).toBeNull();
     award.endsAt = new Date(Date.now() + 86400000); mocks.user = null; await render(false); expect(badge()).toBeNull();
+  });
+  it('places Today’s focus directly after Your tools and before Calls at a glance', async () => {
+    await render(false);
+    const tools = container.querySelector('[aria-label="Your tools"]')!;
+    expect(tools.nextElementSibling?.getAttribute('aria-labelledby')).toBe('desk-focus-title');
+    expect(tools.nextElementSibling?.nextElementSibling?.getAttribute('aria-label')).toBe('Calls at a glance');
+    expect(container.querySelectorAll('#desk-focus-title')).toHaveLength(1);
+  });
+  it('opens all current team backlog from Focus while retaining the independent selected handler/report filters', async () => {
+    await render(false); await changeSelect('#desk-handler', '7'); await changeSelect('#desk-age', '24_48h'); await changeSelect('#desk-sort', 'newest'); await changePeriod('today');
+    const previousSummary = summaryInput();
+    await click(container.querySelector<HTMLButtonElement>('[data-focus-selection="focus_overdue"]')!);
+    expect(recordsInput()).toEqual({ period: 'all', sort: 'oldest', selection: 'focus_overdue', offset: 0, limit: 5 });
+    expect(summaryInput()).toEqual(previousSummary);
+    const region = container.querySelector<HTMLElement>('[aria-label="Selected metric supporting records"]')!;
+    expect(document.activeElement).toBe(region); expect(region.textContent).toContain('12 matching records.'); expect(region.textContent).toContain('all retained history · Claims team · oldest first');
+    expect(region.textContent).not.toContain('received past 48 hours');
+    await click(aria('Next records')); expect(recordsInput()).toMatchObject({ offset: 5, selection: 'focus_overdue' }); expect(rows()).toHaveLength(5);
+    await changeSelect('#desk-sort', 'newest'); expect(recordsInput()).toMatchObject({ selection: 'overdue', handlerId: 7, receivedWithinHours: 48, receivedAgeBucket: '24_48h', period: 'today', sort: 'newest' });
+  });
+  it('never widens personal Focus drills in a handler preview or native handler view', async () => {
+    mocks.preview = { id: 7, name: handler.handlerName! }; await render(false);
+    await click(container.querySelector<HTMLButtonElement>('[data-focus-selection="focus_overdue"]')!);
+    expect(recordsInput()).toEqual({ period: 'all', sort: 'oldest', selection: 'focus_overdue', handlerId: 7, offset: 0, limit: 5 });
+    expect(summaryInput()).toEqual({ period: 'all', receivedWithinHours: 48, handlerId: 7 });
+    mocks.preview = null; mocks.user = { id: 42, role: 'user', name: handler.handlerName, handlerProfileId: 7 }; await render(false);
+    await click(container.querySelector<HTMLButtonElement>('[data-focus-selection="focus_overdue"]')!);
+    expect(recordsInput().handlerId).toBe(7); expect(recordsInput()).not.toHaveProperty('receivedWithinHours'); expect(container.querySelector('#desk-handler')).toBeNull();
   });
 });

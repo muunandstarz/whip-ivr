@@ -9,6 +9,7 @@ import {
 import { getDb } from "../db";
 import { protectedProcedure, router } from "../_core/trpc";
 import type { TrpcContext } from "../_core/context";
+import { academyProcedures } from "../trainingAcademyProcedures";
 
 /** Extend here with a stable new ID; never recycle IDs or fabricate source material. */
 export const TRAINING_MODULES: ReadonlyArray<{
@@ -252,6 +253,7 @@ export function trainingTeamMatrix(
 }
 
 export const trainingRouter = router({
+  ...academyProcedures({ previewId, database, trainingTeamMatrix }),
   /** Home contract: completed, total, modules; optional preview ID splits cache keys. */
   getSummary: protectedProcedure
     .input(viewerInput)

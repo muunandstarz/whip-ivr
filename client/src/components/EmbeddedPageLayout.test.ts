@@ -77,7 +77,8 @@ describe("embedded page layout with real preview instrumentation", () => {
     expect(code).toMatch(/<EmbeddedPageLayout[^>]*data-loc=/);
     expect(code).toMatch(/<div[^>]*data-loc=/);
     if (name === "IntakeRecords") {
-      expect(source).toContain("<React.Fragment key={String(record.id)}>");
+      expect(source).toMatch(/<tr\s+key=\{r\.key\}/);
+      expect(code).toMatch(/<tr\b(?=[^>]*key=\{r\.key\})(?=[^>]*data-loc=)[^>]*>/);
       expect(code).not.toMatch(/<React.Fragment[^>]*data-loc=/);
     }
   });

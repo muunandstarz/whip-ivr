@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { initialInsuranceDirectDraft, directDemandItems, directMoney, directRepairDays, calculateDirectLou, validateInsuranceDirectDemand, inferInsuranceDirectMarket } from '@shared/insuranceDirect';
+import { initialInsuranceDirectDraft, directDemandItems, directMoney, directRepairDays, calculateDirectLou, validateInsuranceDirectDemand, inferInsuranceDirectMarket, isFullWhipClaimNumber } from '@shared/insuranceDirect';
 import { buildDvReportReference, dvReportConflicts } from '@shared/insuranceDirectDv';
 import { MARKET_PRICING, findLouVehicleRate, louRateSourceLabel } from '@shared/louRates';
 
@@ -26,7 +26,7 @@ const scope = {
   React, useState, useEffect, useRef,
   useAuth: () => ({ user, loading: false }), useImpersonation: () => ({ impersonating }),
   trpc: { handlers: { list: { useQuery: () => ({ data: directory }) } }, lou: { getMarketPricing: { useQuery: () => ({ data: MARKET_PRICING }) }, getUtilRows: { useQuery: () => ({ data: undefined }) } }, docgen: { readInsuranceDirectRepair: { useMutation: () => ({ mutateAsync: vi.fn() }) } } },
-  getHandlerExtension: () => null, initialInsuranceDirectDraft, directDemandItems, directMoney, directRepairDays, calculateDirectLou, validateInsuranceDirectDemand, inferInsuranceDirectMarket, buildDvReportReference, dvReportConflicts, findLouVehicleRate, louRateSourceLabel,
+  getHandlerExtension: () => null, initialInsuranceDirectDraft, directDemandItems, directMoney, directRepairDays, calculateDirectLou, validateInsuranceDirectDemand, inferInsuranceDirectMarket, isFullWhipClaimNumber, buildDvReportReference, dvReportConflicts, findLouVehicleRate, louRateSourceLabel,
   summarizeLouUtilizationRows: () => [], louUtilizationSourceNote: () => 'Synthetic source', louUtilizationReconciliation: () => 'Synthetic reconciliation', formatLouUtilization: (value: any) => `${value}%`,
   formatNorthAmericanLetterDate: (value: any) => value, WHIP_LOGO_B64: '', createStandaloneLouPdf: pdf, createInsuranceDirectPdf: pdf, appendInsuranceDirectDvReport: appendPacket, getPDFDataUrl: () => 'data:application/pdf,synthetic', downloadPDF: vi.fn(), toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
   Field, Input, Button, Panel, Label: ({ children, ...props }: any) => React.createElement('label', props, children), TextareaField: Field,

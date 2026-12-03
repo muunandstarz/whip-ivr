@@ -2,6 +2,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import mysql from 'mysql2/promise';
 import { appRouter } from '../routers.js';
 import type { TrpcContext } from '../_core/context.js';
+import { companyBusinessDaysAfter } from '../../shared/companyBusinessTime.js';
+import { TEAM_RELEASE_NOTES } from '../../shared/teamReleaseNotes.js';
+import { buildTeamUpdates } from '../../shared/teamUpdates.js';
 
 let conn: mysql.Connection;
 let userId: number;
@@ -77,24 +80,24 @@ describe('dashboard announcements', () => {
     const user = appRouter.createCaller(context('user'));
     const dashboard = await user.announcements.getDashboardMessage();
     expect(dashboard.announcement).toMatchObject({ id: announcementId, kind: 'feature', actionHref: '/claims-workspace' });
-    expect(new Date(dashboard.announcement!.endsAt!).getTime() - new Date(dashboard.announcement!.startsAt!).getTime()).toBe(48 * 60 * 60 * 1000);
+    expect(new Date(dashboard.announcement!.endsAt!)).toEqual(companyBusinessDaysAfter(new Date(dashboard.announcement!.startsAt!), 2));
     expect(dashboard.fallback.message).toBeTruthy();
   });
 
-  it('keeps an active feature update in the weekly recap after its 48-hour lead window closes', async () => {
+  it('removes a feature entirely after two business days rather than retaining a weekly recap', async () => {
     const admin = appRouter.createCaller(context('admin'));
     const saved = await admin.announcements.save({
-      title: 'Weekly recap test',
-      message: 'Visible in the dashboard weekly updates section.',
+      title: 'Expired feature test',
+      message: 'Not retained in a hidden weekly recap.',
       kind: 'feature',
       isActive: true,
-      startsAt: new Date(Date.now() - 4 * 24 * 60 * 60 * 1000),
+      startsAt: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000),
     });
     weeklyAnnouncementId = saved.id;
     const dashboard = await appRouter.createCaller(context('user')).announcements.getDashboardMessage();
-    expect(dashboard.weeklyUpdates).toEqual(expect.arrayContaining([
-      expect.objectContaining({ id: weeklyAnnouncementId, title: 'Weekly recap test', kind: 'feature' }),
-    ]));
+    expect(dashboard.weeklyUpdates.some(item => item.id === weeklyAnnouncementId)).toBe(false);
+    expect(dashboard.activeAnnouncements.some(item => item.id === weeklyAnnouncementId)).toBe(false);
+    expect(dashboard.teamUpdates.items.some(item => item.id === `announcement:${weeklyAnnouncementId}`)).toBe(false);
   });
 
   it('stores only an opt-in month and day for birthday recognition', async () => {
@@ -124,11 +127,9 @@ describe('dashboard announcements', () => {
     const preview = await appRouter.createCaller(context('admin', previewHandlerId)).announcements.getDashboardMessage({ previewHandlerId });
     expect(handler.teamUpdates).toEqual(admin.teamUpdates);
     expect(preview.teamUpdates).toEqual(admin.teamUpdates);
-    expect(handler.teamUpdates.windowDays).toBe(7);
-    expect(handler.teamUpdates.majorWindowDays).toBe(30);
-    expect(handler.teamUpdates.items).toEqual(expect.arrayContaining([
-      expect.objectContaining({ id: 'release-metrocars-fields-20261201', actionHref: '/kb/metrocars-coi', source: 'release' }),
-    ]));
+    expect(handler.teamUpdates.retentionPolicy).toBe('twoBusinessDays');
+    expect(handler.teamUpdates.windowBusinessDays).toBe(2);
+    expect(handler.teamUpdates.items.filter(item => item.source === 'release')).toEqual(buildTeamUpdates(TEAM_RELEASE_NOTES, [], new Date()).items);
     expect(handler.teamUpdates.items.some(item => item.id === `announcement:${weeklyAnnouncementId}`)).toBe(false);
     expect(handler.weeklyUpdates.some(item => item.id === weeklyAnnouncementId)).toBe(false);
     expect(handler.teamUpdates.latest?.id).not.toBe(`announcement:${weeklyAnnouncementId}`);
@@ -137,7 +138,7 @@ describe('dashboard announcements', () => {
     }
   });
 
-  it('removes an explicitly archived manual update from the weekly recap', async () => {
+  it('removes an explicitly archived manual update from all feature surfaces', async () => {
     await appRouter.createCaller(context('admin')).announcements.archive({ id: weeklyAnnouncementId });
     const dashboard = await appRouter.createCaller(context('user')).announcements.getDashboardMessage();
     expect(dashboard.teamUpdates.items.some(item => item.id === `announcement:${weeklyAnnouncementId}`)).toBe(false);

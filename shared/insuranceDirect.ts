@@ -1,9 +1,14 @@
 export type InsuranceDirectMode = "lou" | "dv" | "both";
 
 export const INSURANCE_DIRECT_ACCEPTED_LIABILITY = "The handling carrier has accepted liability for this loss. This demand addresses the remaining documented damages.";
+/** Member/customer identifiers may contain four or five digits. Do not pad,
+ * shorten or rewrite an entered reference; both six-digit suffixes are required. */
+export function isFullWhipClaimNumber(value: string): boolean {
+  return /^[A-Z]{2,3}-\d{4,5}-\d{6}-\d{6}$/i.test(value.trim());
+}
 /** Only complete Whip references identify a market; short/unknown prefixes must be selected. */
 export function inferInsuranceDirectMarket(claimNumber: string): string {
-  const match = /^(RCK|GB|ATL|GA|CHI|RVA|PHL|MIA|ORL|BOS|DAL)-\d{4}-\d{6}-\d{6}$/i.exec(claimNumber.trim());
+  const match = /^(RCK|GB|ATL|GA|CHI|RVA|PHL|MIA|ORL|BOS|DAL)-\d{4,5}-\d{6}-\d{6}$/i.exec(claimNumber.trim());
   if (!match) return "";
   const aliases: Record<string, string> = { RCK: "DC", GB: "BWI", ATL: "ATL", GA: "ATL", CHI: "CHI", RVA: "RIC", PHL: "PHL", MIA: "MIA", ORL: "ORL", BOS: "BOS", DAL: "DAL" };
   return aliases[match[1].toUpperCase()] || "";
@@ -121,7 +126,7 @@ export function validateInsuranceDirectDemand(input: {
   const errors: string[] = [];
   const required = { "letter date": input.draft.letterDate, "Whip claim number": input.claimNumber, "carrier claim number": input.carrierClaimNumber, "carrier name": input.carrier, "date of loss": input.dateOfLoss, "driver": input.driver, "vehicle year/make/model": input.vehicle, "repair facility": input.repairFacility, "repair completed date": input.draft.repairCompleted || input.repairEnd, "liability statement": input.draft.liabilityStatement, "handler": input.handlerName, "handler title": input.handlerTitle };
   for (const [label, value] of Object.entries(required)) if (!value.trim()) errors.push(`Enter the ${label}.`);
-  if (input.claimNumber.trim() && !/^[A-Z]{2,3}-\d{4}-\d{6}-\d{6}$/i.test(input.claimNumber.trim())) errors.push("Enter the full Whip claim number (XXX-1234-123456-123456).");
+  if (input.claimNumber.trim() && !isFullWhipClaimNumber(input.claimNumber)) errors.push("Enter the full Whip claim number: a 2–3 letter prefix, a 4–5 digit member number, and both 6-digit suffixes (for example, MD-12345-123456-123456).");
   if (/[\[\]{}]/.test(input.draft.liabilityStatement)) errors.push("Replace every square-bracket or brace placeholder in the liability statement with verified claim facts and source/exhibit references, or remove unused placeholders before generating the letter.");
   for (const [label, value] of [["letter date", input.draft.letterDate], ["date of loss", input.dateOfLoss], ["repair completed date", input.draft.repairCompleted || input.repairEnd]]) {
     const time = Date.parse(`${value}T00:00:00Z`);

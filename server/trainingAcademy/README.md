@@ -1,0 +1,38 @@
+# Claims Academy server assets
+
+These 36 HTML files are from the provided `claims-academy-modules.zip`, not newly authored training. `manifest.source.json` preserves the original ordered manifest; `README.source.md` preserves the original protocol notes. Unsupported extra entries in the shared embedded source dataset are not catalog modules and have no allowlisted endpoint.
+
+## Content-preserving integration
+
+Image paths were replaced with uploaded same-origin `/manus-storage/public/...` paths using `asset-map.json`. All 57 included image originals stay outside the repository under `/home/ubuntu/webdev-static-assets/claims-academy`. The source references two images that were NOT supplied (`pulse-home.png`, `pulse-quality.png` in `o-pulse`). The renderer shows `Image not included in supplied bundle` and retains their captions and callouts. No invented screenshots, embedded image bytes, or local project media.
+
+`source-audit.json` records each original HTML SHA-256 and source-parsed slide/quiz totals. Shared generated catalog metadata adds a source version and allowlisted route. Counts are derived by parsing the source JSON declarations using the TypeScript parser, structurally mirroring its slide segmentation, and verified against actual happy-dom execution of all 36 native player scripts.
+
+To regenerate after an explicitly approved source/asset update (no asset uploading is done by this script):
+
+```sh
+ACADEMY_SOURCE_DIR=/absolute/path/to/original/extracted-bundle \
+  node server/trainingAcademy/integrate-source.mjs
+```
+
+An optional `ACADEMY_ASSET_MAP` chooses a reviewed mapping. Do not point the generator at already rewritten files. Keep source changes under review because HTML is executable content.
+
+## Hosting and security
+
+`/api/training-academy/modules/:id` authenticates via the existing SDK, looks up only catalog IDs, and reads constant allowlisted filesystem paths. Module assets are outside `client/public`. Docker's existing `COPY . .` retains this directory for runtime. Missing/unknown filenames do not resolve arbitrary paths. Responses are HTML, no-store, no-referrer, nosniff, and frame-ancestors self.
+
+The response enforces opaque CSP `sandbox allow-scripts` **without allow-same-origin**. The frontend iframe must use the same sandbox. This is a deliberate security adaptation to the original README: opaque messages have origin `"null"`, so the parent must use `readSandboxedAcademyMessageEvent`, exact live iframe WindowProxy, source/version/expected module/count checks, and bind accepted events to its active server-issued attempt. Never whitelist `null` independently, never use an unsandboxed iframe, and never combine same-app `allow-scripts allow-same-origin`.
+
+Existing inline scripts, inline generated handlers, and styles require the explicit inline CSP allowance. External scripts/eval, connect, forms, objects, base overrides and child frames are blocked. Original Inter font requests permit only `fonts.googleapis.com` and `fonts.gstatic.com`; images permit self and this project's verified signed-image CDN origin. External `_blank` teaching links/fullscreen/clipboard can be restricted by the sandbox. Parent native-browser verification is required; unit DOM execution is not a real browser CSP test.
+
+Full-bundle text audit found no fetch/XHR/WebSocket/EventSource/beacon/eval/new-Function/parent-DOM access or remote scripts. LocalStorage accesses are already wrapped by the original source; failures in opaque sandbox do not break its runtime. No generic app-storage progress is used for account records.
+
+## Persistence and guarantees
+
+`trainingAcademyRuns` is separate from legacy `trainingCompletions`. Each start creates a fresh server UUID with authenticated user, original-source version, exact slide/quiz totals, slide 0 and 24-hour expiry. Reports are 1-based sequential forward progress; duplicates/backwards are idempotent and never lower highest progress. Completion requires final reported slide, exact quiz total and integer 0 <= correct <= total; server computes >=70% (0/0 passes) and stores UTC epoch milliseconds. Transaction row locks serialize updates. Same-score completion replay returns the original time; score changes conflict. All attempts remain; summary selects best passing completion, else latest finished score. A failed retry does not erase a previous pass. Restarting native player does not resume answers/slides.
+
+This is a client-reported knowledge check, **not independent proof of learning or certification**. A knowledgeable authenticated caller can submit sequential reports and a score; server validation prevents malformed, cross-account, skipped-slide, stale-version, expired and replay-overwrite writes, but cannot prove activities were read or quiz answers earned.
+
+## Migration
+
+Reviewed additive SQL: `drizzle/0034_training_academy_runs.sql` (one new table, two indexes). Offline generator config is in this directory; its isolated scratch output also includes the unchanged legacy table and must NOT be applied wholesale. The reviewed SQL intentionally excludes that legacy CREATE. No seeding/backfill/legacy ALTER/DELETE is required. Parent handles managed database review/application and journal convention. Never run `db:push` automatically.

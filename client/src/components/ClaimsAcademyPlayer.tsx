@@ -1,0 +1,344 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  Loader2,
+  RotateCcw,
+} from "lucide-react";
+import { trpc } from "@/lib/trpc";
+import {
+  AcademySaveQueue,
+  validateAcademyMessage,
+  type AcademyModule,
+  type SaveState,
+} from "./ClaimsAcademyProtocol";
+
+type Target = "next" | "prev" | "index";
+interface SavedResult {
+  passed: boolean;
+  correct: number;
+  total: number;
+  completedAt: number;
+}
+export default function ClaimsAcademyPlayer({
+  module,
+  modules,
+  preview,
+  canWrite,
+  onNavigate,
+  onSaved,
+}: {
+  module: AcademyModule;
+  modules: AcademyModule[];
+  preview: boolean;
+  canWrite: boolean;
+  onNavigate: (target: Target) => void;
+  onSaved: () => void;
+}) {
+  const start = trpc.training.startAcademyModule.useMutation();
+  const progress = trpc.training.reportAcademyProgress.useMutation();
+  const complete = trpc.training.completeAcademyModule.useMutation();
+  const iframe = useRef<HTMLIFrameElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const generation = useRef(0);
+  const queue = useRef<AcademySaveQueue | null>(null);
+  const pendingNavigation = useRef<Target | null>(null);
+  const loaded = useRef(false);
+  const [restart, setRestart] = useState(0);
+  const [attempt, setAttempt] = useState<string | null>(null);
+  const [startFailed, setStartFailed] = useState(false);
+  const [state, setState] = useState<SaveState>("idle");
+  const [result, setResult] = useState<SavedResult | null>(null);
+  const [slide, setSlide] = useState(0);
+  const [notice, setNotice] = useState("");
+  // Latest callbacks without resetting a run on summary refresh.
+  const callbacks = useRef({ onNavigate, onSaved });
+  callbacks.current = { onNavigate, onSaved };
+  const access = useRef({ preview, canWrite });
+  access.current = { preview, canWrite };
+
+  useEffect(() => {
+    heading.current?.focus({ preventScroll: true });
+  }, [module.id]);
+
+  useEffect(() => {
+    const run = ++generation.current;
+    let active = true;
+    loaded.current = false;
+    pendingNavigation.current = null;
+    setAttempt(null);
+    setResult(null);
+    setSlide(0);
+    setStartFailed(false);
+    setState("idle");
+    setNotice("");
+    const current = () => active && generation.current === run;
+    const begin = async () => {
+      if (preview) {
+        if (current()) setAttempt(`preview-${run}`);
+        return;
+      }
+      if (!canWrite) {
+        setStartFailed(true);
+        return;
+      }
+      try {
+        const started = await start.mutateAsync({
+          moduleId: module.id,
+          previewHandlerId: null,
+        });
+        if (!current() || access.current.preview || !access.current.canWrite)
+          return;
+        if (
+          started.moduleId !== module.id ||
+          started.slides !== module.slides ||
+          started.quizTotal !== module.quizTotal ||
+          !started.attemptId
+        )
+          throw new Error("Module metadata changed");
+        const savedResult: { current: SavedResult | null } = { current: null };
+        const saveQueue = new AcademySaveQueue({
+          module,
+          progress: async nextSlide => {
+            if (
+              !current() ||
+              access.current.preview ||
+              !access.current.canWrite
+            )
+              throw new Error("Run changed");
+            return progress.mutateAsync({
+              attemptId: started.attemptId,
+              slide: nextSlide,
+              previewHandlerId: null,
+            });
+          },
+          complete: async score => {
+            if (
+              !current() ||
+              access.current.preview ||
+              !access.current.canWrite
+            )
+              throw new Error("Run changed");
+            const saved = await complete.mutateAsync({
+              attemptId: started.attemptId,
+              correct: score.correct,
+              total: score.total,
+              previewHandlerId: null,
+            });
+            if (current()) savedResult.current = saved;
+          },
+          onCompleted: () => {
+            if (!current()) return;
+            setResult(savedResult.current);
+            callbacks.current.onSaved();
+          },
+          onState: next => {
+            if (!current()) return;
+            setState(next);
+            if (next === "saved" && pendingNavigation.current) {
+              const target = pendingNavigation.current;
+              pendingNavigation.current = null;
+              callbacks.current.onNavigate(target);
+            }
+          },
+        });
+        queue.current = saveQueue;
+        setAttempt(started.attemptId);
+      } catch {
+        if (current()) setStartFailed(true);
+      }
+    };
+    void begin();
+    return () => {
+      active = false;
+      generation.current++;
+      queue.current?.invalidate();
+      queue.current = null;
+    };
+    // A new module / identity is also a new keyed component in the catalog.
+  }, [module.id, preview, canWrite, restart]);
+
+  const navigate = (target: Target, native = false) => {
+    const activeQueue = queue.current;
+    if (!preview && activeQueue) {
+      if (native && !activeQueue.hasCompletion) {
+        setNotice(
+          "Finish every slide and knowledge-check question before using the module’s final navigation. You can return to the catalog at any time."
+        );
+        return;
+      }
+      if (activeQueue.pending || activeQueue.state === "failed") {
+        pendingNavigation.current = target;
+        setNotice(
+          "Navigation is paused until your saved progress and completion are confirmed. If saving fails, retry here; the module stays open."
+        );
+        return;
+      }
+    }
+    callbacks.current.onNavigate(target);
+  };
+  const navigateRef = useRef(navigate);
+  navigateRef.current = navigate;
+  useEffect(() => {
+    if (!attempt) return;
+    const run = generation.current;
+    const receive = (event: MessageEvent) => {
+      if (generation.current !== run) return;
+      const message = validateAcademyMessage(
+        event,
+        iframe.current?.contentWindow ?? null,
+        module,
+        new Set(modules.map(item => item.id))
+      );
+      if (!message) return;
+      if (message.type === "navigate") {
+        navigateRef.current(message.target, true);
+        return;
+      }
+      if (message.type === "progress") setSlide(message.slide);
+      if (access.current.preview || !access.current.canWrite) return;
+      queue.current?.receive(message);
+    };
+    window.addEventListener("message", receive);
+    return () => window.removeEventListener("message", receive);
+  }, [attempt, module.id, modules]);
+
+  const trackModules = modules.filter(item => item.track === module.track);
+  const index = trackModules.findIndex(item => item.id === module.id);
+  return (
+    <section
+      className="ca-player ca-surface"
+      aria-labelledby="academy-player-title"
+    >
+      <div className="ca-player-toolbar">
+        <button
+          type="button"
+          className="ca-button ca-quiet"
+          onClick={() => navigate("index")}
+        >
+          <ArrowLeft size={16} aria-hidden="true" /> Back to catalog
+        </button>
+        <span className="ca-kicker">
+          {module.track} · module {module.order} · {module.minutes} min
+        </span>
+      </div>
+      <h2 ref={heading} id="academy-player-title" tabIndex={-1}>
+        {module.title}
+      </h2>
+      <p className="ca-muted ca-small">
+        Next and previous follow manifest order within {module.track},
+        regardless of catalog filters. All modules returns to the full catalog.
+        Slide progress is recorded for visibility; reopening restarts the
+        module.
+      </p>
+      {preview && (
+        <p className="ca-banner" role="status">
+          View only · Handler Preview. You can explore this module, but no
+          attempt, slide progress, score or completion will be saved.
+        </p>
+      )}
+      {module.id === "o-pulse" && (
+        <p className="ca-source-note">
+          Source content gap: two screenshots (pulse-home.png and
+          pulse-quality.png) were not included in the supplied module files. The
+          original text and activities are unchanged.
+        </p>
+      )}
+      <div className="ca-savebar" aria-live="polite" role="status">
+        {preview ? (
+          "View only · nothing is recorded"
+        ) : startFailed ? (
+          "Module could not be started. No attempt has been assumed."
+        ) : !attempt ? (
+          <>
+            <Loader2 size={15} className="animate-spin" aria-hidden="true" />{" "}
+            Starting your new attempt…
+          </>
+        ) : state === "failed" ? (
+          "Saving failed. Your latest changes are not confirmed. Keep this module open and retry."
+        ) : state === "saving" ? (
+          <>
+            <Loader2 size={15} className="animate-spin" aria-hidden="true" />{" "}
+            Saving…
+          </>
+        ) : result ? (
+          <>
+            <CheckCircle2 size={16} aria-hidden="true" /> Saved ·{" "}
+            {result.passed ? "Passed" : "Finished, not passed"} ·{" "}
+            {result.correct}/{result.total} on the knowledge check
+          </>
+        ) : state === "saved" ? (
+          `Slide progress saved${slide ? ` · slide ${slide} of ${module.slides}` : ""}. Completion is not recorded until the end.`
+        ) : (
+          "Attempt started · completion is recorded at the end"
+        )}
+        {state === "failed" && (
+          <button
+            type="button"
+            className="ca-button"
+            onClick={() => queue.current?.retry()}
+          >
+            <RotateCcw size={15} aria-hidden="true" /> Retry saving
+          </button>
+        )}
+        {startFailed && (
+          <button
+            type="button"
+            className="ca-button"
+            onClick={() => setRestart(value => value + 1)}
+          >
+            Retry starting module
+          </button>
+        )}
+      </div>
+      {notice && (
+        <p role="status" className="ca-source-note">
+          {notice}
+        </p>
+      )}
+      {attempt && (
+        <iframe
+          ref={iframe}
+          key={attempt}
+          src={`/api/training-academy/modules/${encodeURIComponent(module.id)}`}
+          title={`Claims Academy: ${module.title}`}
+          className="ca-module-frame"
+          sandbox="allow-scripts"
+          allow="fullscreen"
+          onLoad={() => {
+            if (loaded.current) {
+              generation.current++;
+              queue.current?.invalidate();
+              setAttempt(null);
+              setRestart(value => value + 1);
+            } else loaded.current = true;
+          }}
+        />
+      )}
+      <div className="ca-player-bottom">
+        <button
+          className="ca-button ca-quiet"
+          type="button"
+          disabled={index <= 0}
+          onClick={() => navigate("prev")}
+        >
+          <ArrowLeft size={15} aria-hidden="true" /> Previous module
+        </button>
+        <button
+          className="ca-button ca-quiet"
+          type="button"
+          disabled={index === trackModules.length - 1 || (!preview && !result)}
+          onClick={() => navigate("next")}
+        >
+          Next module in track <ArrowRight size={15} aria-hidden="true" />
+        </button>
+      </div>
+      <p className="ca-muted ca-small">
+        Knowledge checks require 70% to pass (zero-question modules pass on
+        finishing). A quiz result is a knowledge check, not proof of learning or
+        certification.
+      </p>
+    </section>
+  );
+}

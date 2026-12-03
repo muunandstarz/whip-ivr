@@ -1,16 +1,11 @@
 import { and, eq, lt } from 'drizzle-orm';
 import { dashboardAnnouncements } from '../drizzle/schema.js';
 import { getDb } from './db.js';
+import { companyBusinessDaysAfter } from '../shared/companyBusinessTime.js';
+import { DAILY_ENCOURAGEMENT_MESSAGES, dailyEncouragement } from '../shared/dailyEncouragement.js';
 
-export const DAILY_MESSAGES = [
-  'Start with the facts, document the decision, and keep the next step clear.',
-  'Small, accurate follow-through is how a well-handled claim moves forward.',
-  'Keep the file organized, the communication clear, and the momentum steady.',
-  'Today’s advantage is a clear plan, a complete note, and one timely follow-up.',
-  'Good claims handling is disciplined work made visible through strong documentation.',
-  'Focus on the evidence, the timeline, and the action that keeps the claim moving.',
-  'A thoughtful next step now prevents a difficult follow-up later.',
-];
+/** Backwards-compatible catalog export; the shared helper owns daily rotation. */
+export const DAILY_MESSAGES = DAILY_ENCOURAGEMENT_MESSAGES;
 
 const TEAM_TIME_ZONE = 'America/New_York';
 
@@ -31,9 +26,7 @@ export function getTeamDateKey(now: Date) {
 }
 
 export function dailyMessage(now: Date) {
-  const { year, month, day } = dateParts(now);
-  const dayNumber = Math.floor(Date.UTC(year, month - 1, day) / 86_400_000);
-  return DAILY_MESSAGES[Math.abs(dayNumber) % DAILY_MESSAGES.length];
+  return dailyEncouragement(now).message;
 }
 
 export type BirthdayPreference = {
@@ -134,5 +127,5 @@ export async function publishScheduledDailyAnnouncement(now = new Date()) {
 }
 
 export function featureAnnouncementWindow(startsAt: Date) {
-  return { startsAt, endsAt: new Date(startsAt.getTime() + 48 * 60 * 60 * 1000) };
+  return { startsAt, endsAt: companyBusinessDaysAfter(startsAt, 2) };
 }

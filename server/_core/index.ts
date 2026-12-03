@@ -34,6 +34,7 @@ import { registerInsuranceDirectDvApi } from "../insuranceDirectDvApi";
 import { registerKlutchPolicyApi } from "../klutchPolicyApi";
 import { registerRentalRemindersApi } from "../rentalRemindersApi";
 import { registerRentalHandoffApi } from "../rentalHandoffApi";
+import { registerTrainingAcademyApi } from "../trainingAcademyApi";
 import { sdk } from "./sdk";
 import {
   MAIL_SLACK_EVENTS_PATH,
@@ -108,6 +109,7 @@ async function startServer() {
   registerInsuranceDirectDvApi(app);
   registerRentalHandoffApi(app);
   registerRentalRemindersApi(app);
+  registerTrainingAcademyApi(app);
 
   // ─── Document File Upload Endpoint ─────────────────────────────────────────
   // Used by Medical Bills Review, Carrier Rebuttal, PIP Exhaustion, TL Settlement

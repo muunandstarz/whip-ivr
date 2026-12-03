@@ -5,8 +5,13 @@ export type ClaimsDeskCardKey =
   | "voicemails"
   | "overdue"
   | "no_note";
+export type ClaimsDeskFocusSelection =
+  | "focus_overdue"
+  | "focus_due_soon"
+  | "focus_outside_hours";
 export type ClaimsDeskSelection =
   | ClaimsDeskCardKey
+  | ClaimsDeskFocusSelection
   | "inbound"
   | "inbound_missed"
   | "callbacks"
@@ -68,6 +73,16 @@ export type ClaimsDeskScope = {
   handlerId: number | null;
   handlerName: string | null;
   sourceHandlerIds: number[];
+};
+/** Current priorities are independent of reporting/chart/receipt filters. */
+export type ClaimsDeskFocus = {
+  now: Date;
+  scope: ClaimsDeskScope;
+  overdue: number;
+  dueSoon: number;
+  outsideHoursMissed: number;
+  dueSoonBusinessMinutes: 60;
+  outsideHoursWindowHours: 24;
 };
 export type ClaimsDeskPeriod = {
   key: string;

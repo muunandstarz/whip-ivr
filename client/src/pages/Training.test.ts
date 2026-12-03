@@ -77,7 +77,7 @@ vi.mock("@/lib/trpc", () => ({
     },
   },
 }));
-import Training from "./Training";
+import Training from "@/components/ClaimsAcademyLegacy";
 const modules = () => [
   {
     id: "recorded-statements",
@@ -164,7 +164,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-describe("Training actual React page", () => {
+describe("Legacy Training retained React panel", () => {
   it("renders only real queried progress, three audience-labeled modules, and a protected new-tab source", async () => {
     await render();
     expect(container.textContent).toContain("0 of 3 modules complete");

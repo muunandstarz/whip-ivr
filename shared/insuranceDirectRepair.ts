@@ -39,7 +39,7 @@ export type InsuranceDirectRepairFacts = z.infer<typeof insuranceDirectRepairFac
 
 /** Full, recognized Whip market prefixes only; a generic/partial claim is not Whip's. */
 export function isRecognizedWhipClaimNumber(value: string): boolean {
-  return /^(?:RCK|GA|GB|ATL|CHI|MIA|ORL|PHL|RVA|BOS|DAL|BWI)-\d{4}-\d{6}-\d{6}$/i.test(value.trim());
+  return /^(?:RCK|GA|GB|ATL|CHI|MIA|ORL|PHL|RVA|BOS|DAL|BWI|MD)-\d{4,5}-\d{6}-\d{6}$/i.test(value.trim());
 }
 
 export function repairDocumentConflicts(current: { claimNumber: string; vin: string }, facts: InsuranceDirectRepairFacts): string[] {

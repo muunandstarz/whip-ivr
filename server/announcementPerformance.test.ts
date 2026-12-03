@@ -10,11 +10,11 @@ describe('announcement automation helpers', () => {
     expect(dailyMessage(now)).toBe(dailyMessage(now));
   });
 
-  it('applies the required 48-hour new-feature window', () => {
+  it('applies the required two-business-day new-feature window across a weekend', () => {
     const start = new Date('2026-09-17T15:00:00.000Z');
     const window = featureAnnouncementWindow(start);
     expect(window.startsAt).toEqual(start);
-    expect(window.endsAt.getTime() - window.startsAt.getTime()).toBe(48 * 60 * 60 * 1000);
+    expect(window.endsAt.toISOString()).toBe('2026-09-21T15:00:00.000Z');
   });
 
   it('shows today and upcoming opted-in birthdays but not a distant or opted-out preference', () => {

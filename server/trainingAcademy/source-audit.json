@@ -1,0 +1,254 @@
+[
+  {
+    "id": "o-welcome",
+    "slides": 7,
+    "quizTotal": 1,
+    "sourceSha256": "456cfa94a458b72a6b6f002ecf3f1311501280fa7335f3c7bb7fe4acb5f8282a",
+    "rewrites": 1
+  },
+  {
+    "id": "o-members",
+    "slides": 12,
+    "quizTotal": 2,
+    "sourceSha256": "eec168d6c64c99a0d01c8a7b316ed43bc9595f8a42fa5dfcfca14e8cda13f5ec",
+    "rewrites": 1
+  },
+  {
+    "id": "o-teams",
+    "slides": 7,
+    "quizTotal": 1,
+    "sourceSha256": "2a9394ebb1046e4b1926447061a1cfcaf5bbab6644c3c0db0974e846d8a60ac6",
+    "rewrites": 1
+  },
+  {
+    "id": "o-roles",
+    "slides": 8,
+    "quizTotal": 2,
+    "sourceSha256": "49458361d0fdde0a3337f74d53eb79de53fbbc9d4335e54212a7979090bdd79d",
+    "rewrites": 1
+  },
+  {
+    "id": "o-flow",
+    "slides": 9,
+    "quizTotal": 2,
+    "sourceSha256": "b7e65e08f9ad2f5c391e0a26c0b9889c9aad309164b9e325ed2302b0e67c43f3",
+    "rewrites": 1
+  },
+  {
+    "id": "o-coverage",
+    "slides": 10,
+    "quizTotal": 2,
+    "sourceSha256": "4348838ad3f5420b58739628fc57c396a19ca42e9b10678c655fc34335f996f0",
+    "rewrites": 1
+  },
+  {
+    "id": "o-tnc",
+    "slides": 12,
+    "quizTotal": 2,
+    "sourceSha256": "b7187108e77ae946b66b079d8299994cf525b95a80b9b8101d1f1aeffc2515a0",
+    "rewrites": 1
+  },
+  {
+    "id": "o-intake",
+    "slides": 9,
+    "quizTotal": 1,
+    "sourceSha256": "2d2a38584dee86a4a96b972f607f2c3a50b517986693888f2bcc95eec7fe4e6d",
+    "rewrites": 1
+  },
+  {
+    "id": "o-systems",
+    "slides": 8,
+    "quizTotal": 1,
+    "sourceSha256": "1e81eadfd3f9fd7782eb5ed21711bf823839734137273f042b77dd9a76137a17",
+    "rewrites": 1
+  },
+  {
+    "id": "o-driveplus",
+    "slides": 11,
+    "quizTotal": 1,
+    "sourceSha256": "e89429c94b3789d64017a4f5c1928348f993bae574fa8eff3ff40752727eb805",
+    "rewrites": 1
+  },
+  {
+    "id": "o-places",
+    "slides": 7,
+    "quizTotal": 2,
+    "sourceSha256": "0a6ff0448ce7cd81305950b232a3ecc14291c18dc79120c3872a4899b92b4bab",
+    "rewrites": 1
+  },
+  {
+    "id": "o-slack",
+    "slides": 9,
+    "quizTotal": 1,
+    "sourceSha256": "f0b4316583ed7ac9da1b9c11ebf8524c7f69fe0975574ff64cf59be7c0e2686b",
+    "rewrites": 1
+  },
+  {
+    "id": "o-snapsheet",
+    "slides": 13,
+    "quizTotal": 2,
+    "sourceSha256": "becb217ebc5d16bbbfdab9556b0b69c2fbeb393fc37584055a66626b41606845",
+    "rewrites": 1
+  },
+  {
+    "id": "o-ivr",
+    "slides": 8,
+    "quizTotal": 1,
+    "sourceSha256": "ca32c003d7fcb0c2aef305c71d92b16d9dd12584ca0ef5e1ca812a6bf639d6b8",
+    "rewrites": 1
+  },
+  {
+    "id": "o-notes",
+    "slides": 9,
+    "quizTotal": 2,
+    "sourceSha256": "9b94a92b672c49e39fd7adef75f84846cbccaa966925ec61fb3f0b8b064514d4",
+    "rewrites": 1
+  },
+  {
+    "id": "o-pulse",
+    "slides": 8,
+    "quizTotal": 1,
+    "sourceSha256": "0959eaca7118d791f432e39ebd279f1e38a298a3076ac803f5a6b270901e9825",
+    "rewrites": 1
+  },
+  {
+    "id": "o-desk",
+    "slides": 10,
+    "quizTotal": 2,
+    "sourceSha256": "6bb5784c1a97dbb4da8e976b9cd2a4500dd2eac4832f35a7981543550491e42e",
+    "rewrites": 1
+  },
+  {
+    "id": "o-together",
+    "slides": 8,
+    "quizTotal": 1,
+    "sourceSha256": "8dc0d3c23a478a3e5f3e5d127e22fd4c7482b332dd09d8241fd57fec3771c160",
+    "rewrites": 1
+  },
+  {
+    "id": "o-success",
+    "slides": 8,
+    "quizTotal": 1,
+    "sourceSha256": "b41d64bd0fa878c1bccb920e3378aca98d4df969da45aaedb6ad776f86bc682e",
+    "rewrites": 1
+  },
+  {
+    "id": "i-role",
+    "slides": 8,
+    "quizTotal": 2,
+    "sourceSha256": "5ed232d04ba1ef3f9a52e0b39286f0f2b6297382e4a5cca02eabfe40d7dbe871",
+    "rewrites": 1
+  },
+  {
+    "id": "i-coverage",
+    "slides": 9,
+    "quizTotal": 1,
+    "sourceSha256": "2b9c7d3bf9fe5e919ae09d0da93a492d792e8e449c913ce52a7993e85aa2e4c5",
+    "rewrites": 1
+  },
+  {
+    "id": "i-states",
+    "slides": 8,
+    "quizTotal": 1,
+    "sourceSha256": "fcb59bcbea301efccc62a4370bbdfcf46a7a396a8c269528933c935755f396ed",
+    "rewrites": 1
+  },
+  {
+    "id": "i-investigate",
+    "slides": 11,
+    "quizTotal": 1,
+    "sourceSha256": "7254e7147df3d1fcfea60cc3b914482cdf7b07c7b874cbb1f3c92534402fbc8e",
+    "rewrites": 1
+  },
+  {
+    "id": "i-snapsheet",
+    "slides": 10,
+    "quizTotal": 1,
+    "sourceSha256": "722545972325ee2f8b8991b458dadb12b6141a5408c96ed310ae562ba029a0e5",
+    "rewrites": 1
+  },
+  {
+    "id": "i-slack",
+    "slides": 5,
+    "quizTotal": 1,
+    "sourceSha256": "5e485c0cc5e96aabcabccc07a8dd660c61d204a69f0be8a357b27216147df785",
+    "rewrites": 1
+  },
+  {
+    "id": "i-docs",
+    "slides": 11,
+    "quizTotal": 1,
+    "sourceSha256": "7c0dc819255badd63b2ec61f477281ed562c629f254ae57da093d759a42d3b10",
+    "rewrites": 1
+  },
+  {
+    "id": "i-thursday",
+    "slides": 8,
+    "quizTotal": 2,
+    "sourceSha256": "483c853379d021e2a3e7172c5733c59dbeb55307bb7352bcd22e987fd0929957",
+    "rewrites": 1
+  },
+  {
+    "id": "i-settle",
+    "slides": 6,
+    "quizTotal": 2,
+    "sourceSha256": "f13683ebead58e50097338b0c853b3f613d7a9f079fbae7bcf6f3321565732c5",
+    "rewrites": 1
+  },
+  {
+    "id": "i-limits",
+    "slides": 8,
+    "quizTotal": 1,
+    "sourceSha256": "595755244b60b4896a6f86d37b7811668514106504cc9616fdf251c2340a1178",
+    "rewrites": 1
+  },
+  {
+    "id": "p-role",
+    "slides": 9,
+    "quizTotal": 2,
+    "sourceSha256": "4d705bb396b2cf2c09736e187fd70ce7d8e0599567c6e6ba6f41129c91fe5e47",
+    "rewrites": 1
+  },
+  {
+    "id": "p-limits",
+    "slides": 5,
+    "quizTotal": 1,
+    "sourceSha256": "fc2ac166072b1d80d56f1662a1eb826108ddb4fc1a7971753a909da5de66acde",
+    "rewrites": 1
+  },
+  {
+    "id": "p-estimates",
+    "slides": 6,
+    "quizTotal": 1,
+    "sourceSha256": "b9f64d420af613f4ab245f5c32cb7a14b0babf0c857dd838465d9f256c01d439",
+    "rewrites": 1
+  },
+  {
+    "id": "p-flow",
+    "slides": 4,
+    "quizTotal": 1,
+    "sourceSha256": "50ae99e466b947c84d2b7141596f427137303e6009b221c860a91d3339ad3cb8",
+    "rewrites": 1
+  },
+  {
+    "id": "f-role",
+    "slides": 9,
+    "quizTotal": 2,
+    "sourceSha256": "2904c72ff8fd2ee25ef728c615f1e3e01ccae3e06142d6b96287da16f195ffa4",
+    "rewrites": 1
+  },
+  {
+    "id": "f-klutch",
+    "slides": 8,
+    "quizTotal": 2,
+    "sourceSha256": "20adfe895fa6d98ae99f4feecb02ef5aae52485955031983dce256c9d3fee004",
+    "rewrites": 1
+  },
+  {
+    "id": "f-boards",
+    "slides": 6,
+    "quizTotal": 2,
+    "sourceSha256": "fb20296895dca7b40fbee895b889f9643d408d53c903b459cf82e47082f34ea6",
+    "rewrites": 1
+  }
+]
