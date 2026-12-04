@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { academyPilotPresence } from "./ClaimsAcademyPresence";
+import { fetchAcademyDocument } from "./ClaimsAcademyDocument";
 import {
   AcademySaveQueue,
   validateAcademyMessage,
@@ -16,6 +17,7 @@ import {
 } from "./ClaimsAcademyProtocol";
 
 type Target = "next" | "prev" | "index";
+const RUN_LOAD_TIMEOUT_MS = 20_000;
 interface SavedResult {
   passed: boolean;
   correct: number;
@@ -46,9 +48,16 @@ export default function ClaimsAcademyPlayer({
   const queue = useRef<AcademySaveQueue | null>(null);
   const pendingNavigation = useRef<Target | null>(null);
   const loaded = useRef(false);
+  const attemptRun = useRef(0);
   const [restart, setRestart] = useState(0);
   const [attempt, setAttempt] = useState<string | null>(null);
   const [startFailed, setStartFailed] = useState(false);
+  const [document, setDocument] = useState<{
+    run: number;
+    html: string;
+  } | null>(null);
+  const [documentFailed, setDocumentFailed] = useState(false);
+  const [documentRetry, setDocumentRetry] = useState(0);
   const [state, setState] = useState<SaveState>("idle");
   const [result, setResult] = useState<SavedResult | null>(null);
   const [slide, setSlide] = useState(0);
@@ -66,9 +75,13 @@ export default function ClaimsAcademyPlayer({
   useEffect(() => {
     const run = ++generation.current;
     let active = true;
+    let startExpired = false;
+    let startTimer: ReturnType<typeof setTimeout> | undefined;
     loaded.current = false;
     pendingNavigation.current = null;
     setAttempt(null);
+    setDocument(null);
+    setDocumentFailed(false);
     setResult(null);
     setSlide(0);
     setStartFailed(false);
@@ -77,19 +90,31 @@ export default function ClaimsAcademyPlayer({
     const current = () => active && generation.current === run;
     const begin = async () => {
       if (preview) {
-        if (current()) setAttempt(`preview-${run}`);
+        if (current()) {
+          attemptRun.current = run;
+          setAttempt(`preview-${run}`);
+        }
         return;
       }
       if (!canWrite) {
         setStartFailed(true);
         return;
       }
+      startTimer = setTimeout(() => {
+        startExpired = true;
+        if (current()) setStartFailed(true);
+      }, RUN_LOAD_TIMEOUT_MS);
       try {
         const started = await start.mutateAsync({
           moduleId: module.id,
           previewHandlerId: null,
         });
-        if (!current() || access.current.preview || !access.current.canWrite)
+        if (
+          startExpired ||
+          !current() ||
+          access.current.preview ||
+          !access.current.canWrite
+        )
           return;
         if (
           started.moduleId !== module.id ||
@@ -145,14 +170,18 @@ export default function ClaimsAcademyPlayer({
           },
         });
         queue.current = saveQueue;
+        attemptRun.current = run;
         setAttempt(started.attemptId);
       } catch {
         if (current()) setStartFailed(true);
+      } finally {
+        clearTimeout(startTimer);
       }
     };
     void begin();
     return () => {
       active = false;
+      clearTimeout(startTimer);
       generation.current++;
       queue.current?.invalidate();
       queue.current = null;
@@ -161,9 +190,47 @@ export default function ClaimsAcademyPlayer({
   }, [module.id, preview, canWrite, restart]);
 
   useEffect(() => {
-    if (module.id !== "f-klutch" || !attempt || !iframe.current) return;
+    if (!attempt || attemptRun.current !== generation.current) return;
+    const run = generation.current;
+    const controller = new AbortController();
+    let active = true;
+    setDocument(null);
+    setDocumentFailed(false);
+    const timer = setTimeout(() => {
+      controller.abort();
+      if (active && generation.current === run) setDocumentFailed(true);
+    }, RUN_LOAD_TIMEOUT_MS);
+    void fetchAcademyDocument(
+      module.id,
+      window.location.origin,
+      controller.signal
+    )
+      .then(html => {
+        if (active && generation.current === run && !controller.signal.aborted)
+          setDocument({ run, html });
+      })
+      .catch(() => {
+        if (active && generation.current === run && !controller.signal.aborted)
+          setDocumentFailed(true);
+      })
+      .finally(() => clearTimeout(timer));
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [attempt, module.id, preview, canWrite, restart, documentRetry]);
+
+  const loadedHTML =
+    attemptRun.current === generation.current &&
+    document?.run === generation.current
+      ? document.html
+      : null;
+  useEffect(() => {
+    if (module.id !== "f-klutch" || !attempt || !loadedHTML || !iframe.current)
+      return;
     return academyPilotPresence(iframe.current);
-  }, [module.id, attempt, preview, canWrite]);
+  }, [module.id, attempt, loadedHTML, preview, canWrite]);
 
   const navigate = (target: Target, native = false) => {
     const activeQueue = queue.current;
@@ -187,7 +254,7 @@ export default function ClaimsAcademyPlayer({
   const navigateRef = useRef(navigate);
   navigateRef.current = navigate;
   useEffect(() => {
-    if (!attempt) return;
+    if (!attempt || !loadedHTML) return;
     const run = generation.current;
     const receive = (event: MessageEvent) => {
       if (generation.current !== run) return;
@@ -198,6 +265,20 @@ export default function ClaimsAcademyPlayer({
         new Set(modules.map(item => item.id))
       );
       if (!message) return;
+      // A native document emits ready once. A second ready means it restarted:
+      // bind it to a fresh run, never reuse the previous save queue. iframe load
+      // is not a document identity signal (initial about:blank may load too).
+      if (message.type === "ready") {
+        if (loaded.current) {
+          generation.current++;
+          queue.current?.invalidate();
+          setAttempt(null);
+          setDocument(null);
+          setRestart(value => value + 1);
+          return;
+        }
+        loaded.current = true;
+      }
       if (message.type === "navigate") {
         navigateRef.current(message.target, true);
         return;
@@ -208,7 +289,7 @@ export default function ClaimsAcademyPlayer({
     };
     window.addEventListener("message", receive);
     return () => window.removeEventListener("message", receive);
-  }, [attempt, module.id, modules]);
+  }, [attempt, loadedHTML, module.id, modules]);
 
   const trackModules = modules.filter(item => item.track === module.track);
   const index = trackModules.findIndex(item => item.id === module.id);
@@ -298,6 +379,30 @@ export default function ClaimsAcademyPlayer({
           </button>
         )}
       </div>
+      {attempt && !loadedHTML && (
+        <div className="ca-state" role={documentFailed ? "alert" : "status"}>
+          {documentFailed ? (
+            <>
+              <p>
+                Lesson HTML could not be loaded securely. The lesson has not
+                opened. No progress or completion has been assumed.
+              </p>
+              <button
+                type="button"
+                className="ca-button"
+                onClick={() => setDocumentRetry(value => value + 1)}
+              >
+                <RotateCcw size={15} aria-hidden="true" /> Retry loading lesson
+              </button>
+            </>
+          ) : (
+            <>
+              <Loader2 size={15} className="animate-spin" aria-hidden="true" />{" "}
+              Loading protected lesson…
+            </>
+          )}
+        </div>
+      )}
       {notice && (
         <p role="status" className="ca-source-note">
           {notice}
@@ -311,23 +416,16 @@ export default function ClaimsAcademyPlayer({
           their current format while this pilot is reviewed.
         </p>
       )}
-      {attempt && (
+      {attempt && loadedHTML && (
         <iframe
           ref={iframe}
           key={attempt}
-          src={`/api/training-academy/modules/${encodeURIComponent(module.id)}`}
+          srcDoc={loadedHTML}
           title={`Claims Academy: ${module.title}`}
           className="ca-module-frame"
           sandbox="allow-scripts"
+          referrerPolicy="no-referrer"
           allow="fullscreen"
-          onLoad={() => {
-            if (loaded.current) {
-              generation.current++;
-              queue.current?.invalidate();
-              setAttempt(null);
-              setRestart(value => value + 1);
-            } else loaded.current = true;
-          }}
         />
       )}
       <div className="ca-player-bottom">

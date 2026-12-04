@@ -7,6 +7,12 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-academy-embedded-loading-20261203', publishedAt: Date.parse('2026-12-04T06:20:00Z'), source: 'release',
+    title: 'Academy lessons load within the embedded preview',
+    message: 'Academy loads signed-in lesson content inside its isolated player, with a clear retry if loading fails. The read/listen format remains a Klutch-only pilot; lesson content and prior learning history are unchanged.',
+    actionLabel: 'Open Claims Academy', actionHref: '/training',
+  },
+  {
     id: 'release-academy-klutch-read-listen-pilot-20261203', publishedAt: Date.parse('2026-12-04T06:00:00Z'), source: 'release',
     title: 'Try the Klutch lesson’s read/listen pilot',
     message: 'Klutch has paced Read, optional browser read-aloud and section confirmations. Pause and resume as needed; questions remain. The other 35 lessons keep their format while this pilot is reviewed. Timing is not proof of attention.',

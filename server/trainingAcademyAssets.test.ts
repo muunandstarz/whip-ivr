@@ -86,6 +86,16 @@ describe("authenticated isolated module hosting", () => {
     expect(response.status).toBe(401);
     expect(response.headers.get("cache-control")).toBe("private, no-store");
   });
+  it("continues to reject invalid and cron identities before protected HTML is read", async () => {
+    const base = await endpoint();
+    for (const identity of [{}, { id: 0 }, { id: -1 }, { id: 1.5 }, { id: "41" }, { id: 41, isCron: true }]) {
+      mocks.authenticated = identity;
+      const response = await fetch(base + m.moduleHref);
+      expect(response.status).toBe(401);
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+      expect(await response.text()).not.toContain("const SINGLE=");
+    }
+  });
   it("serves raw allowlisted HTML only, with opaque sandbox and restrictive CSP", async () => {
     mocks.authenticated = { id: 41 };
     const base = await endpoint();
@@ -94,6 +104,10 @@ describe("authenticated isolated module hosting", () => {
     expect(await response.text()).toContain('const SINGLE={"id": "o-welcome"');
     expect(response.headers.get("content-security-policy")).toBe(ACADEMY_CONTENT_SECURITY_POLICY);
     expect(response.headers.get("content-type")).toContain("text/html");
+    expect(response.headers.get("x-frame-options")).toBe("SAMEORIGIN");
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
     expect(ACADEMY_CONTENT_SECURITY_POLICY).toContain("sandbox allow-scripts;");
     expect(ACADEMY_CONTENT_SECURITY_POLICY).not.toContain("allow-same-origin");
     expect(ACADEMY_CONTENT_SECURITY_POLICY).toContain("connect-src 'none'");

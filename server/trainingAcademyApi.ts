@@ -5,27 +5,8 @@ import { ACADEMY_MODULES, getAcademyModule } from "../shared/trainingAcademy";
 import { sdk } from "./_core/sdk";
 import { enhanceAcademyLessonDelivery } from "./trainingAcademyActiveReading";
 
-/** Verified from this project's returned storage signed URL; no wildcard media hosts. */
-export const ACADEMY_IMAGE_CDN_ORIGIN = "https://d36hbw14aib5lz.cloudfront.net";
-/** The source uses inline event handlers/styles. Inline execution is allowed, but
- * no external script, eval, network connections, forms, objects or child frames.
- * Opaque sandbox blocks access to parent DOM, auth/session storage and cookies.
- * The Google stylesheet/font hosts appear in the supplied source, unchanged.
- */
-export const ACADEMY_CONTENT_SECURITY_POLICY = [
-  "default-src 'none'",
-  "sandbox allow-scripts",
-  "script-src 'unsafe-inline'",
-  "style-src 'unsafe-inline' https://fonts.googleapis.com",
-  "font-src https://fonts.gstatic.com",
-  `img-src 'self' ${ACADEMY_IMAGE_CDN_ORIGIN}`,
-  "connect-src 'none'",
-  "frame-src 'none'",
-  "frame-ancestors 'self'",
-  "object-src 'none'",
-  "base-uri 'none'",
-  "form-action 'none'",
-].join("; ");
+import { ACADEMY_CONTENT_SECURITY_POLICY } from "../shared/trainingAcademySecurity";
+export { ACADEMY_CONTENT_SECURITY_POLICY, ACADEMY_IMAGE_CDN_ORIGIN } from "../shared/trainingAcademySecurity";
 
 // Never join request parameters into a filesystem path, even after validation.
 const files = new Map(ACADEMY_MODULES.map(module => [

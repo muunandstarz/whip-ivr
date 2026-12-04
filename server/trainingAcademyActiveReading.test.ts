@@ -7,10 +7,11 @@ import { enhanceAcademyLessonDelivery } from "./trainingAcademyActiveReading";
 
 const root = path.join(process.cwd(), "server/trainingAcademy/modules");
 const windows: Window[] = [];
-async function runtime(id = "f-klutch") {
+async function runtime(id = "f-klutch", embeddedHost?: string) {
   const module = ACADEMY_MODULES.find(m => m.id === id)!;
-  const html = enhanceAcademyLessonDelivery(id, fs.readFileSync(path.join(root, module.file), "utf8"));
-  const w = new Window({ url: "https://academy.test/api/training-academy/modules/" + id,
+  let html = enhanceAcademyLessonDelivery(id, fs.readFileSync(path.join(root, module.file), "utf8"));
+  if (embeddedHost !== undefined) html = html.replace("<head>", '<head><meta name="whip-academy-host-origin" content="' + embeddedHost + '">');
+  const w = new Window({ url: embeddedHost === undefined ? "https://academy.test/api/training-academy/modules/" + id : "about:srcdoc",
     settings: { enableJavaScriptEvaluation: true, disableCSSFileLoading: true, disableJavaScriptFileLoading: true, disableIframePageLoading: true } });
   windows.push(w);
   let now = 0;
@@ -215,5 +216,23 @@ describe("Klutch active reading delivery pilot", () => {
     const frozen = seconds(); r.tick(30000); r.button("read").click();
     expect(seconds()).toBe(frozen);
     expect(r.messages.some(m => m.type === "complete")).toBe(false);
+  });
+
+  it("uses only the app-owned exact parent origin in opaque srcDoc and fails closed without a usable host", async () => {
+    const r = await runtime("f-klutch", "https://academy.test");
+    r.presence(false);
+    const data = { source: "whip-claims-academy-host", version: 1, module: "f-klutch", type: "presence", active: true };
+    for (const [source, origin] of [[{}, "https://academy.test"], [r.parent, "null"], [r.parent, "https://evil.test"]] as const) {
+      r.w.dispatchEvent(new r.w.MessageEvent("message", { source: source as any, origin, data }));
+      r.button("read").click();
+      expect(r.button("pause").disabled).toBe(true);
+    }
+    r.presence(); r.button("read").click(); r.tick(1000);
+    expect(r.button("pause").disabled).toBe(false);
+    for (const invalid of ["", "null", "data:text/html,blocked", "javascript:alert(1)"]) {
+      const closed = await runtime("f-klutch", invalid);
+      closed.presence(); closed.button("read").click(); closed.tick(1000);
+      expect(closed.button("pause").disabled, invalid).toBe(true);
+    }
   });
 });

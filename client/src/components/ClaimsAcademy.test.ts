@@ -26,6 +26,9 @@ const mocks = vi.hoisted(() => ({
   start: vi.fn(),
   progress: vi.fn(),
   complete: vi.fn(),
+  fetch: vi.fn(),
+  presence: vi.fn(),
+  shutdown: vi.fn(),
   invalidate: vi.fn(),
   invalidateTeam: vi.fn(),
 }));
@@ -83,7 +86,12 @@ vi.mock("@/lib/trpc", () => ({
     },
   },
 }));
-vi.mock("@/hooks/useAcademyPresenter", () => ({ useAcademyPresenter: () => ({ access: null }) }));
+vi.mock("@/hooks/useAcademyPresenter", () => ({
+  useAcademyPresenter: () => ({ access: null }),
+}));
+vi.mock("./ClaimsAcademyPresence", () => ({
+  academyPilotPresence: mocks.presence,
+}));
 import Training from "@/pages/Training";
 const ownSummary = () => ({
   modules: ACADEMY_MODULES.map(module => ({
@@ -118,6 +126,30 @@ const openButton = (id = "o-welcome") =>
     `[aria-labelledby="academy-module-${id}"] button`
   )!;
 const frame = () => container.querySelector<HTMLIFrameElement>("iframe")!;
+const nativeHTML = (id = "o-welcome") =>
+  `<!DOCTYPE html><html lang="en"><head><style>body{color:black}</style></head><body><script>const SINGLE={"id":"${id}"};const signature={source:'whip-claims-academy'};function boot(){emit('ready',{slides:beatsEl().length})}</script><h1>Protected lesson ${id}</h1></body></html>`;
+const htmlResponse = (
+  id = "o-welcome",
+  options: {
+    status?: number;
+    contentType?: string;
+    html?: string;
+    url?: string;
+    redirected?: boolean;
+  } = {}
+) =>
+  ({
+    ok: (options.status ?? 200) === 200,
+    status: options.status ?? 200,
+    headers: new Headers({
+      "Content-Type": options.contentType ?? "text/html; charset=utf-8",
+    }),
+    url:
+      options.url ??
+      `${window.location.origin}/api/training-academy/modules/${id}`,
+    redirected: options.redirected ?? false,
+    text: vi.fn().mockResolvedValue(options.html ?? nativeHTML(id)),
+  }) as unknown as Response;
 async function render() {
   await act(async () => {
     root.render(React.createElement(Training));
@@ -166,6 +198,12 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.stubGlobal("React", React);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("fetch", mocks.fetch);
+  mocks.fetch.mockReset();
+  mocks.fetch.mockImplementation(async (url: string) =>
+    htmlResponse(url.split("/").at(-1))
+  );
+  mocks.presence.mockReturnValue(mocks.shutdown);
   const frameWindows = new WeakMap<HTMLIFrameElement, Window>();
   vi.spyOn(
     HTMLIFrameElement.prototype,
@@ -222,6 +260,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await act(async () => root.unmount());
+  vi.useRealTimers();
   container.remove();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -281,11 +320,21 @@ describe("Claims Academy React catalog", () => {
   it("returns to all 36 modules and clears filters on source All modules navigation", async () => {
     await render();
     await act(async () => {
-      const input = container.querySelector<HTMLInputElement>('input[type="search"]')!;
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "Welcome");
+      const input = container.querySelector<HTMLInputElement>(
+        'input[type="search"]'
+      )!;
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )!.set!.call(input, "Welcome");
       input.dispatchEvent(new Event("input", { bubbles: true }));
-      for (const [label, value] of [["Filter by track", "Orientation"], ["Filter by status", "new"]]) {
-        const select = container.querySelector<HTMLSelectElement>(`[aria-label="${label}"]`)!;
+      for (const [label, value] of [
+        ["Filter by track", "Orientation"],
+        ["Filter by status", "new"],
+      ]) {
+        const select = container.querySelector<HTMLSelectElement>(
+          `[aria-label="${label}"]`
+        )!;
         select.value = value;
         select.dispatchEvent(new Event("change", { bubbles: true }));
       }
@@ -296,9 +345,19 @@ describe("Claims Academy React catalog", () => {
     await send({ type: "navigate", target: "index" });
     expect(frame()).toBeNull();
     expect(container.querySelectorAll(".ca-module")).toHaveLength(36);
-    expect(container.querySelector<HTMLInputElement>('input[type="search"]')!.value).toBe("");
-    expect(container.querySelector<HTMLSelectElement>('[aria-label="Filter by track"]')!.value).toBe("all");
-    expect(container.querySelector<HTMLSelectElement>('[aria-label="Filter by status"]')!.value).toBe("all");
+    expect(
+      container.querySelector<HTMLInputElement>('input[type="search"]')!.value
+    ).toBe("");
+    expect(
+      container.querySelector<HTMLSelectElement>(
+        '[aria-label="Filter by track"]'
+      )!.value
+    ).toBe("all");
+    expect(
+      container.querySelector<HTMLSelectElement>(
+        '[aria-label="Filter by status"]'
+      )!.value
+    ).toBe("all");
     expect(mocks.complete).toHaveBeenCalledTimes(1);
   });
   it("distinguishes finished from passed and filters failed finished attempts", async () => {
@@ -345,7 +404,7 @@ describe("Claims Academy React catalog", () => {
     expect(mocks.start).not.toHaveBeenCalled();
     await finish();
     await send({ type: "navigate", target: "next" });
-    expect(frame().src).toContain("o-members");
+    expect(frame().srcdoc).toContain("Protected lesson o-members");
     expect(mocks.progress).not.toHaveBeenCalled();
     expect(mocks.complete).not.toHaveBeenCalled();
   });
@@ -414,17 +473,231 @@ describe("Claims Academy actual iframe lifecycle", () => {
     await click(openButton());
     expect(frame()).toBeNull();
     expect(container.textContent).toContain("Starting your new attempt");
+    expect(mocks.fetch).not.toHaveBeenCalled();
     const module = ACADEMY_MODULES[0];
     await act(async () =>
       release({ ...module, moduleId: module.id, attemptId: "fresh" })
     );
     expect(frame().getAttribute("sandbox")).toBe("allow-scripts");
-    expect(frame().getAttribute("src")).toBe(
-      "/api/training-academy/modules/o-welcome"
+    expect(frame().hasAttribute("src")).toBe(false);
+    expect(frame().getAttribute("referrerpolicy")).toBe("no-referrer");
+    expect(frame().srcdoc).toContain("Protected lesson o-welcome");
+    expect(mocks.fetch).toHaveBeenCalledWith(
+      `${window.location.origin}/api/training-academy/modules/o-welcome`,
+      {
+        credentials: "same-origin",
+        cache: "no-store",
+        redirect: "error",
+        signal: expect.any(AbortSignal),
+      }
     );
     await click(findButton("Back to catalog"));
     expect(container.querySelectorAll(".ca-module")).toHaveLength(36);
     expect(mocks.complete).not.toHaveBeenCalled();
+  });
+  it("waits for both protected HTML and attempt readiness before mounting", async () => {
+    let release!: (response: Response) => void;
+    mocks.fetch.mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          release = resolve;
+        })
+    );
+    await render();
+    await click(openButton());
+    expect(mocks.start).toHaveBeenCalledTimes(1);
+    expect(frame()).toBeNull();
+    expect(container.textContent).toContain("Loading protected lesson");
+    await act(async () => release(htmlResponse()));
+    expect(frame().srcdoc).toContain("Content-Security-Policy");
+    expect(frame().hasAttribute("src")).toBe(false);
+  });
+  it.each([401, 403, 404, 503, 204, 302])(
+    "fails closed on protected HTML status %s and retries without duplicating an attempt",
+    async status => {
+      mocks.fetch.mockResolvedValueOnce(htmlResponse("o-welcome", { status }));
+      await render();
+      await click(openButton());
+      expect(frame()).toBeNull();
+      expect(container.textContent).toContain(
+        "Lesson HTML could not be loaded securely"
+      );
+      expect(mocks.progress).not.toHaveBeenCalled();
+      expect(mocks.complete).not.toHaveBeenCalled();
+      await click(findButton("Retry loading lesson"));
+      expect(frame()).toBeTruthy();
+      expect(mocks.start).toHaveBeenCalledTimes(1);
+      expect(mocks.fetch).toHaveBeenCalledTimes(2);
+    }
+  );
+  it.each([
+    { contentType: "text/plain" },
+    { html: "<!doctype html><html><head></head><body>Sign in</body></html>" },
+    { html: nativeHTML("o-members") },
+    { redirected: true },
+    { url: `${window.location.origin}/login` },
+  ])("rejects non-lesson/non-HTML/redirect responses %j", async options => {
+    mocks.fetch.mockResolvedValueOnce(htmlResponse("o-welcome", options));
+    await render();
+    await click(openButton());
+    expect(frame()).toBeNull();
+    expect(container.textContent).toContain(
+      "Lesson HTML could not be loaded securely"
+    );
+    expect(mocks.progress).not.toHaveBeenCalled();
+    expect(mocks.complete).not.toHaveBeenCalled();
+  });
+  it("shows network errors explicitly and retries protected loading", async () => {
+    mocks.fetch.mockRejectedValueOnce(new Error("offline"));
+    await render();
+    await click(openButton());
+    expect(frame()).toBeNull();
+    expect(container.textContent).toContain(
+      "Lesson HTML could not be loaded securely"
+    );
+    await click(findButton("Retry loading lesson"));
+    expect(frame()).toBeTruthy();
+    expect(mocks.start).toHaveBeenCalledTimes(1);
+  });
+  it("bounds stalled HTML loading, aborts it and ignores a late successful response", async () => {
+    vi.useFakeTimers();
+    let release!: (response: Response) => void;
+    mocks.fetch.mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          release = resolve;
+        })
+    );
+    await render();
+    await click(openButton());
+    const signal = mocks.fetch.mock.calls[0][1].signal as AbortSignal;
+    await act(async () => vi.advanceTimersByTime(20_000));
+    expect(signal.aborted).toBe(true);
+    expect(container.textContent).toContain(
+      "Lesson HTML could not be loaded securely"
+    );
+    await act(async () => release(htmlResponse()));
+    expect(frame()).toBeNull();
+    await click(findButton("Retry loading lesson"));
+    expect(frame()).toBeTruthy();
+  });
+  it("bounds a stalled attempt start and discards its late result", async () => {
+    vi.useFakeTimers();
+    let release!: (value: unknown) => void;
+    mocks.start.mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          release = resolve;
+        })
+    );
+    await render();
+    await click(openButton());
+    await act(async () => vi.advanceTimersByTime(20_000));
+    expect(container.textContent).toContain("Module could not be started");
+    const module = ACADEMY_MODULES[0];
+    await act(async () =>
+      release({ ...module, moduleId: module.id, attemptId: "late" })
+    );
+    expect(frame()).toBeNull();
+    expect(mocks.fetch).not.toHaveBeenCalled();
+    await click(findButton("Retry starting module"));
+    expect(frame()).toBeTruthy();
+  });
+  it.each(["account", "preview", "module", "unmount"])(
+    "aborts old protected loading and discards late HTML on %s change",
+    async change => {
+      let release!: (response: Response) => void;
+      mocks.fetch.mockImplementationOnce(
+        () =>
+          new Promise(resolve => {
+            release = resolve;
+          })
+      );
+      await render();
+      await click(openButton());
+      const signal = mocks.fetch.mock.calls[0][1].signal as AbortSignal;
+      if (change === "account") {
+        mocks.user = { id: 99, role: "user" };
+        await render();
+      } else if (change === "preview") {
+        mocks.preview = true;
+        mocks.handler = { id: 7, name: "Teammate" };
+        mocks.summary.data.viewer = {
+          name: "Teammate",
+          isPreview: true,
+          canWrite: false,
+          accountLinked: true,
+        };
+        await render();
+      } else if (change === "module") {
+        await click(findButton("Previous module")); // disabled on the first module
+        await click(findButton("Back to catalog"));
+        await click(openButton("o-members"));
+      } else {
+        await act(async () => root.render(null));
+      }
+      expect(signal.aborted).toBe(true);
+      await act(async () => release(htmlResponse()));
+      expect(frame()?.srcdoc ?? "").not.toContain("Protected lesson o-welcome");
+      expect(mocks.progress).not.toHaveBeenCalled();
+      expect(mocks.complete).not.toHaveBeenCalled();
+    }
+  );
+  it("discards a late response body after navigation even when fetch already resolved", async () => {
+    let release!: (html: string) => void;
+    const response = htmlResponse();
+    response.text = () =>
+      new Promise(resolve => {
+        release = resolve;
+      });
+    mocks.fetch.mockResolvedValueOnce(response);
+    await render();
+    await click(openButton());
+    const signal = mocks.fetch.mock.calls[0][1].signal as AbortSignal;
+    await click(findButton("Back to catalog"));
+    await act(async () => release(nativeHTML()));
+    expect(signal.aborted).toBe(true);
+    expect(frame()).toBeNull();
+    expect(container.querySelectorAll(".ca-module")).toHaveLength(36);
+  });
+  it("attaches the pilot lease only when fetched HTML mounts and shuts it down on navigation", async () => {
+    let release!: (response: Response) => void;
+    mocks.fetch.mockImplementationOnce(
+      () =>
+        new Promise(resolve => {
+          release = resolve;
+        })
+    );
+    await render();
+    await click(openButton("f-klutch"));
+    expect(mocks.presence).not.toHaveBeenCalled();
+    await act(async () => release(htmlResponse("f-klutch")));
+    expect(mocks.presence).toHaveBeenCalledWith(frame());
+    await click(findButton("Back to catalog"));
+    expect(mocks.shutdown).toHaveBeenCalledTimes(1);
+  });
+  it("does not restart on repeated load events but starts a fresh run on repeated native ready", async () => {
+    await render();
+    await click(openButton());
+    const oldFrame = frame();
+    const signal = mocks.fetch.mock.calls[0][1].signal as AbortSignal;
+    await act(async () => {
+      oldFrame.dispatchEvent(new Event("load"));
+      oldFrame.dispatchEvent(new Event("load"));
+    });
+    expect(frame()).toBe(oldFrame);
+    expect(mocks.start).toHaveBeenCalledTimes(1);
+    await send({ type: "ready", slides: ACADEMY_MODULES[0].slides });
+    await send({ type: "ready", slides: ACADEMY_MODULES[0].slides });
+    expect(frame()).not.toBe(oldFrame);
+    expect(signal.aborted).toBe(true);
+    expect(mocks.start).toHaveBeenCalledTimes(2);
+    expect(mocks.fetch).toHaveBeenCalledTimes(2);
+    await send(
+      { type: "progress", slide: 1, of: ACADEMY_MODULES[0].slides },
+      { source: oldFrame.contentWindow }
+    );
+    expect(mocks.progress).not.toHaveBeenCalled();
   });
   it("ignores wrong origin, source, module, version and malformed completion", async () => {
     await render();
@@ -463,11 +736,11 @@ describe("Claims Academy actual iframe lifecycle", () => {
     expect(container.textContent).toContain("Saving failed");
     expect(container.textContent).not.toContain("Saved · Passed");
     await send({ type: "navigate", target: "next" });
-    expect(frame().src).toContain("o-welcome");
+    expect(frame().srcdoc).toContain("Protected lesson o-welcome");
     expect(container.textContent).toContain("Navigation is paused");
     await click(findButton("Retry saving"));
     expect(mocks.complete).toHaveBeenCalledTimes(2);
-    expect(frame().src).toContain("o-members");
+    expect(frame().srcdoc).toContain("Protected lesson o-members");
     expect(mocks.start).toHaveBeenCalledTimes(2);
   });
   it("shows failed knowledge check as finished only after server confirms", async () => {
@@ -551,7 +824,7 @@ describe("Claims Academy actual iframe lifecycle", () => {
     await render();
     await click(openButton("o-success"));
     await send({ type: "navigate", target: "next" }, { moduleId: "o-success" });
-    expect(frame().src).toContain("o-success");
+    expect(frame().srcdoc).toContain("Protected lesson o-success");
   });
   it("shows source gap only for the supplied Claims Pulse module", async () => {
     await render();

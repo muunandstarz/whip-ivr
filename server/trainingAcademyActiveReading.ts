@@ -15,6 +15,17 @@ export const ACADEMY_ACTIVE_READING_SCRIPT = String.raw`
   let speechTimer = null, pendingComplete = null, finished = false;
   let refreshQueued = false;
   const listeners = [];
+  // srcDoc has an about: URL, not the authenticated app origin. The app-owned
+  // wrapper supplies this exact origin before any lesson script; direct HTTP
+  // delivery retains its original origin check. Never trust a message's origin
+  // as the configuration or accept a null/opaque host.
+  const hostOrigin = (() => {
+    try {
+      const configured = document.querySelector('meta[name="whip-academy-host-origin"]')?.content;
+      const url = new URL(configured || location.href);
+      return /^(https?:)$/.test(url.protocol) && url.origin !== 'null' ? url.origin : null;
+    } catch (_) { return null; }
+  })();
   const listen = (target, type, fn, capture = false) => {
     target.addEventListener(type, fn, capture);
     listeners.push(() => target.removeEventListener(type, fn, capture));
@@ -232,7 +243,7 @@ export const ACADEMY_ACTIVE_READING_SCRIPT = String.raw`
   };
   listen(window, 'message', event => {
     const d = event.data;
-    if (event.source !== window.parent || event.origin !== new URL(location.href).origin || !d ||
+    if (!hostOrigin || event.source !== window.parent || event.origin !== hostOrigin || !d ||
       d.source !== 'whip-claims-academy-host' || d.version !== 1 || d.module !== SINGLE.id ||
       Object.keys(d).some(k => !['source','version','module','type','active'].includes(k))) return;
     if (d.type === 'shutdown' && !Object.hasOwn(d, 'active')) { cleanup(); return; }

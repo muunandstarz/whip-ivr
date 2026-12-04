@@ -214,4 +214,14 @@ describe('team-facing published release catalogue', () => {
     expect(note.message).not.toMatch(/certif|proctor|all lessons now|deployed|published/i);
   });
 
+  it('announces protected Academy loading without extending the Klutch-only format', () => {
+    const note = TEAM_RELEASE_NOTES.find(item => item.id === 'release-academy-embedded-loading-20261203')!;
+    expect(note.actionHref).toBe('/training');
+    expect(note.message.length).toBeLessThanOrEqual(240);
+    for (const phrase of ['signed-in', 'isolated player', 'retry', 'Klutch-only pilot', 'history are unchanged']) expect(note.message).toContain(phrase);
+    expect(buildTeamUpdates([note], [], new Date(note.publishedAt - 1)).latest).toBeNull();
+    expect(buildTeamUpdates([note], [], new Date(note.publishedAt)).latest).toEqual(note);
+    expect(note.message).not.toMatch(/published|deployed|public lesson|all lessons now read/i);
+  });
+
 });
