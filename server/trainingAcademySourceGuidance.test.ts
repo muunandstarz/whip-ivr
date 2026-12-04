@@ -18,6 +18,7 @@ const audit = JSON.parse(read("source-audit.json"));
 const assets = JSON.parse(read("asset-map.json"));
 const patchesText = read("review-patches.json");
 const patches = JSON.parse(patchesText);
+const ownerReviews = JSON.parse(read("owner-review.json"));
 function selected(id: string) {
   const html = read("modules/" + id + ".html");
   const match = html.match(/const M=(.*);\n/)!;
@@ -29,6 +30,25 @@ function selected(id: string) {
   const element = array.elements.find(node => JSON.parse(node.getText(ast)).id === id)!;
   const start = match.index! + element.getStart(ast), end = match.index! + element.getEnd();
   return { html, records, lesson, masked: html.slice(0, start) + "__SELECTED_LESSON__" + html.slice(end) };
+}
+// The original baseline is immutable. Reverse only the explicit later owner
+// corrections to keep every original block/quiz/unselected-byte assertion intact.
+function beforeOwnerReview(id: string) {
+  const current = selected(id);
+  const review = ownerReviews.modules.find((m: any) => m.id === id);
+  if (!review) return current;
+  const restored = structuredClone(current.lesson);
+  for (const change of review.changes) {
+    let node = restored;
+    for (const key of change.path.slice(0, -1)) node = node[key];
+    expect(node[change.path.at(-1)], id + ": " + change.path.join(".")).toBe(change.after);
+    node[change.path.at(-1)] = change.before;
+  }
+  const layout = `/* academy-owner-layout-${id}: rendering only */\n${review.css}\n`;
+  expect(current.html.split(layout)).toHaveLength(2);
+  const html = current.html.replace(JSON.stringify(current.lesson), JSON.stringify(restored)).replace(layout, "");
+  expect(hash(html), id).toBe(review.baseRenderedSha256);
+  return { html, records: current.records.map((m: any) => m.id === id ? restored : m), lesson: restored, masked: current.masked.replace(layout, "") };
 }
 const taught = (id: string) => JSON.stringify(selected(id).lesson);
 const instructionText = (id: string) => JSON.stringify(additions.modules.find((m: any) => m.id === id).additions);
@@ -66,12 +86,12 @@ describe("controlled Academy source-guidance integration", () => {
     const previous = baseline.modules.find((m: any) => m.id === id);
     const current = audit.find((m: any) => m.id === id);
     const catalog = ACADEMY_MODULES.find(m => m.id === id)!;
-    const { html, records, lesson, masked } = selected(id);
+    const { records, lesson, masked } = beforeOwnerReview(id);
     expect(layer.sourceSha256).toBe(previous.sourceSha256);
     expect(layer.baseReviewedSourceSha256).toBe(previous.reviewedSourceSha256);
     expect(layer.renderedSha256).toBe(previous.renderedSha256);
     expect(layer.previousVersion).toBe(previous.version);
-    expect(hash(html)).toBe(current.renderedSha256);
+    expect(hash(selected(id).html)).toBe(current.renderedSha256);
     expect(current.baseReviewedSourceSha256).toBe(layer.baseReviewedSourceSha256);
     expect(current.baseRenderedSha256).toBe(layer.renderedSha256);
     expect(current.previousVersion).toBe(previous.version);
@@ -114,22 +134,26 @@ describe("controlled Academy source-guidance integration", () => {
     for (const id of [...additions.unchangedModuleIds, ...additions.preservedModuleIds]) {
       const previous = baseline.modules.find((m: any) => m.id === id);
       const { selectedLessonSha256, blocksSha256, blockCount, quizBlocksSha256, unselectedRecordsSha256, maskedRenderedSha256, ...previousAudit } = previous;
-      const { html, lesson, records, masked } = selected(id);
+      const { html, lesson, records, masked } = beforeOwnerReview(id);
       const normalized = id === "o-coverage" ? html.replace(coverageWrap, "") : html;
       if (id === "o-coverage") expect(html.split(coverageWrap)).toHaveLength(2);
       else expect(html).not.toContain("academy-coverage-mobile-wrap");
       expect(hash(normalized), id).toBe(previous.renderedSha256);
-      expect(audit.find((m: any) => m.id === id), id).toEqual({ ...previousAudit, renderedSha256: hash(html) });
+      const currentAudit = audit.find((m: any) => m.id === id);
+      if (id === "o-welcome") {
+        const { ownerReviewPreviousVersion, ownerReviewBaseSourceSha256, ownerReviewBaseRenderedSha256, ownerReviewVersionPolicy, ownerReviewedOn, ownerReviewChangeCount, ...rest } = currentAudit;
+        expect({ ...rest, reviewedSourceSha256: ownerReviewBaseSourceSha256, renderedSha256: ownerReviewBaseRenderedSha256, version: ownerReviewPreviousVersion, versionPolicy: "compatible" }).toEqual(previousAudit);
+      } else expect(currentAudit, id).toEqual({ ...previousAudit, renderedSha256: hash(html) });
       expect(objectHash(lesson), id).toBe(selectedLessonSha256);
       expect(objectHash(lesson.blocks), id).toBe(blocksSha256);
       expect(objectHash(lesson.blocks.filter((b: any) => b.quiz)), id).toBe(quizBlocksSha256);
       expect(objectHash(records.filter((m: any) => m.id !== id)), id).toBe(unselectedRecordsSha256);
       expect(hash(id === "o-coverage" ? masked.replace(coverageWrap, "") : masked), id).toBe(maskedRenderedSha256);
-      expect(ACADEMY_MODULES.find(m => m.id === id)!.version, id).toBe(previous.version);
+      expect(id === "o-welcome" ? currentAudit.ownerReviewPreviousVersion : ACADEMY_MODULES.find(m => m.id === id)!.version, id).toBe(previous.version);
     }
     expect(ACADEMY_MODULES.find(m => m.id === "o-coverage")!.version).toBe("1ce1d90139b9550e3bde6c0a5a608167f4e37ee2993ce131f4c90dcf02e5d670");
-    expect(audit.filter((m: any) => m.versionPolicy === "material")).toHaveLength(31);
-    expect(audit.filter((m: any) => m.versionPolicy === "compatible")).toHaveLength(5);
+    expect(audit.filter((m: any) => m.versionPolicy === "material")).toHaveLength(32);
+    expect(audit.filter((m: any) => m.versionPolicy === "compatible")).toHaveLength(4);
     expect(ACADEMY_MODULES.reduce((n, m) => n + m.quizTotal, 0)).toBe(60);
     expect(ACADEMY_MODULES.reduce((n, m) => n + m.slides, 0)).toBe(330);
     expect(ACADEMY_MODULES.reduce((n, m) => n + selected(m.id).lesson.blocks.length, 0)).toBe(518);
@@ -205,13 +229,14 @@ describe("controlled Academy source-guidance integration", () => {
     const oldRows: TrainingAcademyRun[] = baseline.modules.map((m: any, i: number) => ({ attemptId: `historical-${i}`, userId: 41, moduleId: m.id, version: m.version, slides: m.slides, quizTotal: m.quizTotal, slide: m.slides, correct: m.quizTotal, total: m.quizTotal, passed: true, startedAt: 100, expiresAt: 1000, completedAt: 200, updatedAt: 200 }));
     const before = JSON.stringify(oldRows);
     const historicalSummary = academySummary(oldRows);
-    expect(historicalSummary.completed).toBe(8);
-    for (const layer of additions.modules) {
+    expect(historicalSummary.completed).toBe(7); // Welcome now has a material owner correction too.
+    const revised = [...additions.modules, ...ownerReviews.modules.filter((m: any) => !additions.modules.some((layer: any) => layer.id === m.id))];
+    for (const layer of revised) {
       expect(historicalSummary.modules.find(m => m.id === layer.id)).toMatchObject({ complete: false, finished: false, correct: null, currentProgress: null });
       const old = oldRows.find(m => m.moduleId === layer.id)!;
       expect(() => requireAcademyRun(old, 41, 300)).toThrow("This module version has changed");
     }
-    const newRows = additions.modules.map((layer: any, i: number) => {
+    const newRows = revised.map((layer: any, i: number) => {
       const m = ACADEMY_MODULES.find(m => m.id === layer.id)!;
       return { ...oldRows.find(r => r.moduleId === layer.id)!, attemptId: `current-${i}`, version: m.version, slides: m.slides, slide: m.slides, startedAt: 300, completedAt: 400 };
     });

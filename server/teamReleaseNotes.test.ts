@@ -219,4 +219,15 @@ describe('team-facing published release catalogue', () => {
     expect(note.message).not.toMatch(/published|deployed|public lesson|all lessons now read/i);
   });
 
+  it('links the two owner-reviewed orientation lessons without claiming a wider rollout', () => {
+    const note = TEAM_RELEASE_NOTES.find(item => item.id === 'release-academy-owner-orientation-20261204')!;
+    expect(note.actionHref).toBe('/training');
+    expect(note.publishedAt).toBe(Date.parse('2026-12-04T22:20:00Z'));
+    expect(note.message.length).toBeLessThanOrEqual(240);
+    for (const phrase of ['Welcome and Members', 'balanced cards', 'Protection Plan', 'Maryland self-insurance', 'permissive use', 'matching quiz feedback']) expect(note.message).toContain(phrase);
+    expect(note.message).not.toMatch(/all 36|read-aloud|deductible|published|deployed|policy change/i);
+    expect(buildTeamUpdates([note], [], new Date(note.publishedAt - 1)).latest).toBeNull();
+    expect(buildTeamUpdates([note], [], new Date(note.publishedAt)).latest).toEqual(note);
+  });
+
 });

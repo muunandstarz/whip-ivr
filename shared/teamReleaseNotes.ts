@@ -7,6 +7,12 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-academy-owner-orientation-20261204', publishedAt: Date.parse('2026-12-04T22:20:00Z'), source: 'release',
+    title: 'Welcome and rental basics are clearer',
+    message: 'Welcome and Members lessons have balanced cards and clearer payment, insurance and Protection Plan guidance. Maryland self-insurance, permissive use and fault-independent damage fees/forgiveness are explained with matching quiz feedback.',
+    actionLabel: 'Open Claims Academy', actionHref: '/training',
+  },
+  {
     id: 'release-academy-embedded-loading-20261203', publishedAt: Date.parse('2026-12-04T06:20:00Z'), source: 'release',
     title: 'Academy lessons load within the embedded preview',
     message: 'Academy loads signed-in lesson content inside its isolated player, with a clear retry if loading fails. Standard lesson navigation, questions, content and prior learning history are unchanged.',

@@ -122,18 +122,20 @@ describe('announcement birthday identity and calendar API (mocked storage)', () 
     expect(writes[0].values).toMatchObject({ startsAt, endsAt });
   });
   it('applies the exact two-business-day feature boundary to every feed without rewriting legacy rows', async () => {
-    const publication = new Date('2026-12-04T16:00:00Z');
-    const now = new Date('2026-12-08T16:00:00Z');
+    // Synthetic Friday/Tuesday boundary is outside the dated release catalogue
+    // window, so newly shipped notes cannot obscure the legacy-row TTL assertions.
+    const publication = new Date('2027-01-08T16:00:00Z');
+    const now = new Date('2027-01-12T16:00:00Z');
     vi.setSystemTime(now);
     const feature = (id: number, changes: any = {}) => ({
       id, kind: 'feature', title: `Feature ${id}`, message: 'Original content', isActive: true,
       isAutomated: false, startsAt: publication, createdAt: new Date('2026-11-01T16:00:00Z'),
-      endsAt: new Date('2026-12-06T16:00:00Z'), updatedAt: now,
+      endsAt: new Date('2027-01-10T16:00:00Z'), updatedAt: now,
       actionHref: '/training?tab=one#start', actionLabel: ' Training ', ...changes,
     });
     announcementRows = [
       feature(1),
-      feature(2, { startsAt: new Date(publication.getTime() - 1), endsAt: new Date('2027-01-01T16:00:00Z') }),
+      feature(2, { startsAt: new Date(publication.getTime() - 1), endsAt: new Date('2027-02-01T16:00:00Z') }),
       feature(3, { isActive: false }),
       feature(4, { startsAt: new Date(now.getTime() + 60_000) }),
       feature(5, { startsAt: null, createdAt: publication, actionHref: '//unsafe.test' }),
@@ -145,7 +147,7 @@ describe('announcement birthday identity and calendar API (mocked storage)', () 
     expect(at.weeklyUpdates.map(item => item.id)).toEqual([1, 5]);
     expect(at.teamUpdates.items.map(item => item.id)).toEqual(['announcement:1', 'announcement:5']);
     expect(at.teamUpdates.latest?.publishedAt).toBe(publication.getTime());
-    expect(at.announcement).toMatchObject({ id: 1, startsAt: publication, endsAt: new Date('2026-12-06T16:00:00Z'), actionLabel: 'Training' });
+    expect(at.announcement).toMatchObject({ id: 1, startsAt: publication, endsAt: new Date('2027-01-10T16:00:00Z'), actionLabel: 'Training' });
     expect(at.activeAnnouncements[1]).toMatchObject({ actionHref: null, actionLabel: null });
     expect(at.teamUpdates).toMatchObject({ retentionPolicy: 'twoBusinessDays', windowBusinessDays: 2 });
     vi.setSystemTime(new Date(now.getTime() + 1));

@@ -9,7 +9,7 @@ export const ACADEMY_MODULES = [
     "file": "o-welcome.html",
     "slides": 7,
     "quizTotal": 1,
-    "version": "456cfa94a458b72a6b6f002ecf3f1311501280fa7335f3c7bb7fe4acb5f8282a",
+    "version": "3ef5f2d1bf2f2d588f6ae9edb1a7809978303b48160b59c24bcf4ae4318a3885",
     "moduleHref": "/api/training-academy/modules/o-welcome"
   },
   {
@@ -21,7 +21,7 @@ export const ACADEMY_MODULES = [
     "file": "o-members.html",
     "slides": 12,
     "quizTotal": 2,
-    "version": "92bcd52cc5ab9299588a71f40072b2e01e4f4030217bb4f17c61a31e53e07faf",
+    "version": "0ed298567c644418e48555846f995da585ed98b710cb00ebb1fdddcf58b8a5f2",
     "moduleHref": "/api/training-academy/modules/o-members"
   },
   {

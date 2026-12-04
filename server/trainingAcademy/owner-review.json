@@ -1,0 +1,156 @@
+{
+  "schemaVersion": 1,
+  "reviewedOn": "2026-12-04",
+  "source": "Owner-directed corrections after the original reviewed source and insertion layers; original bundle and source-guidance baseline remain immutable.",
+  "modules": [
+    {
+      "id": "o-welcome",
+      "versionPolicy": "material",
+      "previousVersion": "456cfa94a458b72a6b6f002ecf3f1311501280fa7335f3c7bb7fe4acb5f8282a",
+      "baseSourceSha256": "3768282f18cda268c7ce2b3a5cfd3e08a27dbd89b8777b60f6cbb02deaf33c9c",
+      "baseRenderedSha256": "55f249586c83b867b16b942e974db2d7f99bc5d1572ac4a6600d06b6774f05fa",
+      "sourceEvidence": [
+        "Owner spoken review, /home/ubuntu/upload/pasted_content_2.txt, received 2026-12-04; internal program instructions, not an independently verified policy instrument."
+      ],
+      "changes": [
+        {
+          "path": [
+            "blocks",
+            0,
+            "p"
+          ],
+          "before": "Whip is a rental car operator built for the gig economy. Bobby Taheri founded it in July 2017 with fewer than 50 cars and one location. Rentals grew from about 1,000 to more than 2,000 in 2025. The fleet is late-model Teslas and Toyotas, and nothing else.",
+          "after": "Whip is a rental car operator built for the gig economy. Bobby Taheri founded it in July 2017 with fewer than 50 cars and one location. Rentals grew from about 1,000 to more than 2,000 in 2025. As of December 2026, leadership estimates just over 3,000 rentals; the market bars below remain a historical 2025 snapshot. The fleet is late-model Teslas and Toyotas, and nothing else.",
+          "reason": "Keep historical chart figures intact and clearly date the approximate owner-provided current rental count."
+        }
+      ],
+      "css": "body.single .team{grid-template-columns:repeat(2,minmax(0,1fr));gap:32px;max-width:760px;margin:24px auto}\nbody.single .tm{min-width:0}\nbody.single .tm b,body.single .tm span{overflow-wrap:anywhere}\n@media(max-width:560px){body.single .team{grid-template-columns:minmax(0,1fr);gap:24px;max-width:340px}}\nbody.single .secban>div{min-width:0;overflow-wrap:anywhere}\n@media(max-width:520px){body.single .secban{flex-direction:column;align-items:flex-start;gap:12px;padding:20px}body.single .secban .ico{width:48px;height:48px;border-radius:16px}body.single .secban .ico svg{width:30px;height:30px}}"
+    },
+    {
+      "id": "o-members",
+      "versionPolicy": "material",
+      "previousVersion": "92bcd52cc5ab9299588a71f40072b2e01e4f4030217bb4f17c61a31e53e07faf",
+      "baseSourceSha256": "92bcd52cc5ab9299588a71f40072b2e01e4f4030217bb4f17c61a31e53e07faf",
+      "baseRenderedSha256": "c5daa57f3d61f5a9be8781818284a184e859da22275cc5c266d3030f41b48109",
+      "sourceEvidence": [
+        "Owner spoken review, /home/ubuntu/upload/pasted_content_2.txt, received 2026-12-04; internal program instructions, not an independently verified policy instrument.",
+        "Owner clarification 2026-12-04T22:25:52Z: Refundable up-front deposit ($200\u2013$400)."
+      ],
+      "changes": [
+        {
+          "path": [
+            "blocks",
+            3,
+            "split",
+            "html"
+          ],
+          "before": "<ul class=\"l\"><li class=\"rv\">Weekly payments only, due up front.</li><li class=\"rv\">Refundable deposit up front, $200 to $400.</li><li class=\"rv\">Insurance is built into the weekly rate. We call it the Protection Plan.</li><li class=\"rv\">Members are charged automatically at the start of each weekly billing cycle.</li></ul>",
+          "after": "<p>These are the member\u2019s rental payments. Payments are due weekly, up front, and members are charged automatically at the start of each weekly billing cycle.</p><ul class=\"l\"><li class=\"rv\">A refundable deposit of $200 to $400 is paid up front.</li><li class=\"rv\">Insurance is included in the weekly rate.</li><li class=\"rv\">The Protection Plan, the separate benefit for damage to the rented vehicle, is also included in the weekly rate.</li></ul><p>Insurance and the vehicle Protection Plan are separate benefits\u2014not two names for the same coverage.</p>",
+          "reason": "Introduce member payments, keep the owner-confirmed refundable up-front deposit, and separate insurance from vehicle Protection Plan."
+        },
+        {
+          "path": [
+            "blocks",
+            10,
+            "flip",
+            5,
+            "d"
+          ],
+          "before": "$500 on all vehicles. $1,000 on a 2026 Tesla Model Y.",
+          "after": "$500, or $1,000 on a 2026 Tesla Model Y. Charged when the vehicle is returned with new damage, regardless of fault.",
+          "reason": "Explain the damage fee trigger and retain the existing fee amounts."
+        },
+        {
+          "path": [
+            "blocks",
+            11,
+            "note",
+            "text"
+          ],
+          "before": "Members can add forgiveness for $15 a week. After an accident the damage fee is waived, once every 6 months. Claims can take anywhere from 2 weeks to several months, and a member may rent another vehicle while the claim is open depending on the situation.",
+          "after": "Members can add damage fee forgiveness for $15 a week. If elected in the rental agreement, it applies to qualifying damage fees regardless of fault, up to two times per year, and only while the member is in good standing. Confirm the member\u2019s agreement, election and good-standing status before applying it. Claims can take anywhere from 2 weeks to several months, and a member may rent another vehicle while the claim is open depending on the situation.",
+          "reason": "Replace the unsupported once-every-six-month spacing with the owner-confirmed annual allowance and good-standing condition."
+        },
+        {
+          "path": [
+            "blocks",
+            13,
+            "pause",
+            "a"
+          ],
+          "before": "Metrocars Leasing Corp. is the named insured. Members are covered under the policy but are not employees. The damage fee and forgiveness live in the rental agreement, separate from fault. Listen for carrier assumptions about deductibles, premiums and policy versus agreement.",
+          "after": "MetroCars Leasing Corp. owns the fleet and is the named insured under its state self-insurance in Maryland. Members are covered by permissive use during their rental, but they are not employees. Damage fees are charged when a vehicle returns with new damage, regardless of who was at fault. Elected damage fee forgiveness also applies regardless of fault, up to two times per year and only while the member is in good standing. The damage fee and forgiveness are rental-agreement benefits; they are not the insurance policy.",
+          "reason": "Explain ownership and Maryland self-insurance context, permissive use, and the actual fault-independent fee/forgiveness rules; remove irrelevant carrier-assumptions instruction."
+        },
+        {
+          "path": [
+            "blocks",
+            15,
+            "quiz",
+            "items",
+            0,
+            "q"
+          ],
+          "before": "Who is the named insured on a Whip fleet claim?",
+          "after": "Who owns the Whip fleet and is the named insured under MetroCars\u2019 Maryland state self-insurance?",
+          "reason": "Scope the named-insured question to the Maryland fleet self-insurance rather than every Whip policy."
+        },
+        {
+          "path": [
+            "blocks",
+            15,
+            "quiz",
+            "items",
+            0,
+            "o",
+            2
+          ],
+          "before": "Metrocars Leasing Corp.",
+          "after": "MetroCars Leasing Corp.",
+          "reason": "Normalize the owner\u2019s company name in the same correct option; answer index stays 2."
+        },
+        {
+          "path": [
+            "blocks",
+            15,
+            "quiz",
+            "items",
+            0,
+            "w"
+          ],
+          "before": "Metrocars Leasing Corp. is the named insured. Members are covered under the policy but are not employees.",
+          "after": "MetroCars Leasing Corp. owns the fleet and is the named insured under its state self-insurance in Maryland. Members are covered by permissive use during their rental, but they are not employees.",
+          "reason": "Align the explanation to the scoped ownership and permissive-use teaching."
+        },
+        {
+          "path": [
+            "blocks",
+            15,
+            "quiz",
+            "items",
+            1,
+            "o",
+            1
+          ],
+          "before": "In the rental agreement, separate from fault",
+          "after": "In the rental agreement; they apply regardless of fault",
+          "reason": "Replace unclear separate-from-fault wording without changing correct answer index 1."
+        },
+        {
+          "path": [
+            "blocks",
+            15,
+            "quiz",
+            "items",
+            1,
+            "w"
+          ],
+          "before": "They are part of the rental agreement and are separate from fault.",
+          "after": "Damage fees and forgiveness are governed by the rental agreement and apply regardless of fault. Forgiveness must be elected, is available up to two times per year, and requires the member to be in good standing.",
+          "reason": "Reinforce the agreement, election, allowance and good-standing checks."
+        }
+      ],
+      "css": "body.single .fleet,body.single .flips{grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}\nbody.single .vc,body.single .flip{min-width:0}\nbody.single .fr2,body.single .bk,body.single .secban>div{min-width:0;overflow-wrap:anywhere}\n@media(max-width:760px){body.single .fleet,body.single .flips{grid-template-columns:repeat(2,minmax(0,1fr))}}\n@media(max-width:520px){body.single .fleet,body.single .flips{grid-template-columns:minmax(0,1fr)}}\nbody.single .secban>div{min-width:0;overflow-wrap:anywhere}\n@media(max-width:520px){body.single .secban{flex-direction:column;align-items:flex-start;gap:12px;padding:20px}body.single .secban .ico{width:48px;height:48px;border-radius:16px}body.single .secban .ico svg{width:30px;height:30px}}"
+    }
+  ]
+}

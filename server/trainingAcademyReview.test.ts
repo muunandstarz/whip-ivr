@@ -32,8 +32,8 @@ describe("2026-12-03 learner review source integrity", () => {
     expect(patches.modules.filter((m: any) => m.versionPolicy === "material")).toHaveLength(21);
     expect(patches.modules.reduce((n: number, m: any) => n + m.changes.length, 0)).toBe(104);
     expect(instructions.modules).toHaveLength(28);
-    expect(audit.filter((m: any) => m.versionPolicy === "material")).toHaveLength(31);
-    expect(audit.filter((m: any) => m.versionPolicy === "compatible")).toHaveLength(5);
+    expect(audit.filter((m: any) => m.versionPolicy === "material")).toHaveLength(32);
+    expect(audit.filter((m: any) => m.versionPolicy === "compatible")).toHaveLength(4);
     for (const module of ACADEMY_MODULES) {
       const row = audit.find((r: any) => r.id === module.id);
       expect(crypto.createHash("sha256").update(html(module.id)).digest("hex"), module.id).toBe(row.renderedSha256);

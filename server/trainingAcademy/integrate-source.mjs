@@ -3,6 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import ts from 'typescript';
 import { applyInstructionLayer } from './source-guidance.mjs';
+import { applyOwnerReview, applyOwnerLayout } from './owner-review.mjs';
 const source=process.env.ACADEMY_SOURCE_DIR;
 if(!source) throw Error('Set ACADEMY_SOURCE_DIR to extracted original bundle; this script does not upload assets');
 const target=process.cwd();
@@ -11,6 +12,8 @@ const manifest=JSON.parse(fs.readFileSync(path.join(source,'manifest.json'),'utf
 const assets=JSON.parse(fs.readFileSync(process.env.ACADEMY_ASSET_MAP || path.join(root,'asset-map.json'),'utf8'));
 const review=JSON.parse(fs.readFileSync(path.join(root,'review-patches.json'),'utf8'));
 const instructions=JSON.parse(fs.readFileSync(path.join(root,'instruction-additions.json'),'utf8'));
+const ownerReviews=JSON.parse(fs.readFileSync(path.join(root,'owner-review.json'),'utf8'));
+if(ownerReviews.schemaVersion!==1||ownerReviews.modules.length!==2||ownerReviews.modules.map(m=>m.id).join(',')!=='o-welcome,o-members')throw Error('Invalid owner-review inventory');
 if(instructions.schemaVersion!==1||instructions.modules.length!==28||new Set(instructions.modules.map(m=>m.id)).size!==28||instructions.modules.reduce((n,m)=>n+m.additions.length,0)!==34||instructions.modules.reduce((n,m)=>n+m.additions.reduce((sum,g)=>sum+g.blocks.length,0),0)!==43)throw Error('Invalid source-guidance inventory');
 const dispositions=[...instructions.modules.map(m=>m.id),...instructions.unchangedModuleIds,...instructions.preservedModuleIds];
 if(dispositions.length!==36||new Set(dispositions).size!==36||dispositions.some(id=>!manifest.some(m=>m.id===id)))throw Error('Invalid source-guidance dispositions');
@@ -122,7 +125,10 @@ const catalog=manifest.map(item=>{
  const patch=review.modules.find(p=>p.id===item.id);
  const previousVersion=patch?.versionPolicy==='material'?sha(baseReviewed):sha(original);
  if(instruction&&instruction.previousVersion!==previousVersion)throw Error('Source guidance previous version changed: '+item.id);
- const current=instruction?applyInstructionLayer(original,baseReviewed,renderSource(baseReviewed,item).rewritten,item,instruction):baseReviewed;
+ const baseCurrent=instruction?applyInstructionLayer(original,baseReviewed,renderSource(baseReviewed,item).rewritten,item,instruction):baseReviewed;
+ const ownerReview=ownerReviews.modules.find(m=>m.id===item.id);
+ if(ownerReview&&(ownerReview.previousVersion!==(instruction||patch?.versionPolicy==='material'?sha(baseCurrent):sha(original))||ownerReview.baseRenderedSha256!==sha(renderSource(baseCurrent,item).rewritten)))throw Error('Owner review previous version/rendering changed: '+item.id);
+ const current=ownerReview?applyOwnerReview(baseCurrent,item,ownerReview):baseCurrent;
  const script=current.slice(current.indexOf('<script>')+8,current.lastIndexOf('</script>'));
  const ast=ts.createSourceFile(item.file,script,ts.ScriptTarget.Latest,true,ts.ScriptKind.JS);
  const declarations=new Map();
@@ -144,13 +150,14 @@ const catalog=manifest.map(item=>{
  for(let i=beats.length-1;i>0;i--)if(beats[i].length&&beats[i].onlyTrainer){beats[i-1].length+=beats[i].length;beats[i].length=0;}
  const slides=beats.filter((b,i)=>b.length||i===0).length+1;
  const quizTotal=module.blocks.reduce((sum,b)=>sum+(b.quiz?.items.length||0),0);
- const {rewritten,rewrites}=renderSource(current,item);
- const versionPolicy=instruction?'material':patch?.versionPolicy||'compatible';
+ const rendered=renderSource(current,item);
+ const rewritten=applyOwnerLayout(rendered.rewritten,item.id,ownerReview),rewrites=rendered.rewrites;
+ const versionPolicy=ownerReview||instruction?'material':patch?.versionPolicy||'compatible';
  const version=versionPolicy==='material'?sha(current):sha(original);
  if(instruction&&version===previousVersion)throw Error('Source guidance did not change reviewed content: '+item.id);
  fs.mkdirSync(path.join(root,'modules'),{recursive:true});
  writeOrCheck(path.join(root,'modules',item.file),rewritten);
- audit.push({id:item.id,slides,quizTotal,sourceSha256:sha(original),reviewedSourceSha256:sha(current),renderedSha256:sha(rewritten),version,versionPolicy,reviewedOn:review.reviewedOn,lessonChangeCount:patch?.changes.length||0,rewrites,...(instruction?{baseReviewedSourceSha256:sha(baseReviewed),baseRenderedSha256:instruction.renderedSha256,previousVersion,instructionVersionPolicy:'material',instructionReviewedOn:instructions.reviewedOn,instructionGroupCount:instruction.additions.length,instructionBlockCount:instruction.additions.reduce((n,g)=>n+g.blocks.length,0)}:{})});
+ audit.push({id:item.id,slides,quizTotal,sourceSha256:sha(original),reviewedSourceSha256:sha(current),renderedSha256:sha(rewritten),version,versionPolicy,reviewedOn:review.reviewedOn,lessonChangeCount:patch?.changes.length||0,rewrites,...(instruction?{baseReviewedSourceSha256:sha(baseReviewed),baseRenderedSha256:instruction.renderedSha256,previousVersion,instructionVersionPolicy:'material',instructionReviewedOn:instructions.reviewedOn,instructionGroupCount:instruction.additions.length,instructionBlockCount:instruction.additions.reduce((n,g)=>n+g.blocks.length,0)}:{}),...(ownerReview?{ownerReviewPreviousVersion:ownerReview.previousVersion,ownerReviewBaseSourceSha256:sha(baseCurrent),ownerReviewBaseRenderedSha256:ownerReview.baseRenderedSha256,ownerReviewVersionPolicy:'material',ownerReviewedOn:ownerReviews.reviewedOn,ownerReviewChangeCount:ownerReview.changes.length}:{})});
  return {...item,slides,quizTotal,version,moduleHref:'/api/training-academy/modules/'+item.id};
 });
 writeOrCheck(path.join(root,'manifest.source.json'),JSON.stringify(manifest,null,2)+'\n');
