@@ -152,6 +152,301 @@
         }
       ],
       "css": "body.single .fleet,body.single .flips{grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}\nbody.single .vc,body.single .flip{min-width:0}\nbody.single .fr2,body.single .bk,body.single .secban>div{min-width:0;overflow-wrap:anywhere}\n@media(max-width:760px){body.single .fleet,body.single .flips{grid-template-columns:repeat(2,minmax(0,1fr))}}\n@media(max-width:520px){body.single .fleet,body.single .flips{grid-template-columns:minmax(0,1fr)}}\nbody.single .secban>div{min-width:0;overflow-wrap:anywhere}\n@media(max-width:520px){body.single .secban{flex-direction:column;align-items:flex-start;gap:12px;padding:20px}body.single .secban .ico{width:48px;height:48px;border-radius:16px}body.single .secban .ico svg{width:30px;height:30px}}"
+    },
+    {
+      "id": "o-teams",
+      "versionPolicy": "material",
+      "previousVersion": "2a9394ebb1046e4b1926447061a1cfcaf5bbab6644c3c0db0974e846d8a60ac6",
+      "baseSourceSha256": "4c3afc6615a89dc2aecb21ddb5ec629a7fa286ad7aa5e79347fdbcf271402e4c",
+      "baseRenderedSha256": "dea8de81cdea1eacbf3e8d8f2e49fc5308ef00f6411659332a1d3e6a3526b324",
+      "sourceEvidence": [
+        "Owner instructions December 4, 2026: compact expandable leadership/operations guide; Erica handles titling for claims vehicles, MetroCars, Carplex and other businesses.",
+        "Owner confirms First Party Natashia/Jovel/Annie/Lorraine; Intakes Ana/Bennet/Carlito; processors MJ/Daryl; corrects Mallory to Maury; removes unrelated bodily-injury-call scenario/question.",
+        "Leapsome org chart and employee directory https://www.leapsome.com/app/#/orgchart and #/team/members, checked 2026-12-04; 149 displayed professional profiles, not a deduplicated payroll count.",
+        "Slack user-group evidence captured in the scoped source notes; professional membership only, no messages, private HR details, permissions or availability inferred."
+      ],
+      "changes": [
+        {
+          "path": [
+            "blocks",
+            0,
+            "flip",
+            0,
+            "w"
+          ],
+          "before": "Jae\u2019lin Lewis, Head of Store Operations, leads the stores.",
+          "after": "Jae\u2019lin Kamara, listed in Leapsome as Head of Stores, leads Store Operations.",
+          "reason": "Current professional directory name and title, not a claim about unchanged historical names."
+        },
+        {
+          "path": [
+            "blocks",
+            0,
+            "flip",
+            2,
+            "w"
+          ],
+          "before": "Joana disables vehicles when a member stops responding after an accident.",
+          "after": "Sara Cruz leads Remote Operations under Chris Romero. Coordinate vehicle-status actions with the responsible operations team.",
+          "reason": "Use verified Remote Ops leadership; do not carry forward a sole-person deactivation instruction as a current org-chart fact."
+        },
+        {
+          "path": [
+            "blocks",
+            0,
+            "flip",
+            6,
+            "w"
+          ],
+          "before": "Chris Romero, Head of Customer Support.",
+          "after": "Chris Romero leads Customer Support, Billing and Remote Ops. Voohadyk Benitez Arellano is the Helpdesk Manager.",
+          "reason": "Current directory leadership and professional title."
+        },
+        {
+          "path": [
+            "blocks",
+            0,
+            "flip",
+            7,
+            "w"
+          ],
+          "before": "Jasmine Lane Acosta, Head of Claims. Jayla Bernard, injury. Giovanni Cabrera, property damage. D\u2019emily and Daniel Giono, First Party. Tim Chan, subrogation.",
+          "after": "Jasmine Lane Acosta leads Claims. First Party: Natashia Edulan, Jovel Villa, Annie Ortiz and Lorraine Tria; D\u2019emily supervises. D\u2019emily and Daniel Giono handle first-party total loss. Intakes: Ana, Bennet and Carlito. Processors: MJ and Daryl. Injury, third-party property damage and recovery have their own exposure handlers.",
+          "reason": "Owner confirmed full First Party/Intake/Processor rosters; retain distinct claims teams and exposure ownership."
+        },
+        {
+          "path": [
+            "blocks",
+            2,
+            "table",
+            "rows",
+            1,
+            1
+          ],
+          "before": "Jayla",
+          "after": "Jayla Bernard; route work to the assigned injury exposure handler",
+          "reason": "Expand existing known first name; do not infer every file belongs to one person."
+        },
+        {
+          "path": [
+            "blocks",
+            2,
+            "table",
+            "rows",
+            2,
+            1
+          ],
+          "before": "Giovanni (Gio)",
+          "after": "Geovanni (Gio) Cabrera; Monique Scott joins December 7 as Sr PD/Appraisal Specialist",
+          "reason": "Current Leapsome professional name plus owner-announced December 7 hire; no identity/profile rewrite."
+        },
+        {
+          "path": [
+            "blocks",
+            2,
+            "table",
+            "rows",
+            3,
+            0
+          ],
+          "before": "First Party team lead; total loss",
+          "after": "First Party \u2014 Whip vehicle; first-party total loss",
+          "reason": "Make the First Party roster explicit, rather than listing only leads."
+        },
+        {
+          "path": [
+            "blocks",
+            2,
+            "table",
+            "rows",
+            3,
+            1
+          ],
+          "before": "D\u2019emily, with Daniel Giono",
+          "after": "Natashia Edulan, Jovel Villa, Annie Ortiz and Lorraine Tria. D\u2019emily Flores supervises; D\u2019emily and Daniel Giono handle first-party total loss.",
+          "reason": "Owner confirms all four First Party handlers; original total-loss ownership retained."
+        },
+        {
+          "path": [
+            "blocks",
+            2,
+            "table",
+            "rows",
+            5,
+            0
+          ],
+          "before": "Claims intake",
+          "after": "Intakes and processors \u2014 different responsibilities",
+          "reason": "Make both confirmed teams visible directly on Inside Claims."
+        },
+        {
+          "path": [
+            "blocks",
+            2,
+            "table",
+            "rows",
+            5,
+            1
+          ],
+          "before": "Intake team",
+          "after": "Intakes: Ana Padillas Irias, Bennet Carlos and Carlito Legarde Jr. Processors: Mary Joy (MJ) Badua and Daryl Ochate. Intakes gather the member statement; processors file the claim.",
+          "reason": "Owner confirms both rosters and existing source assigns member contact to intakes, filing to processors."
+        },
+        {
+          "path": [
+            "blocks",
+            3,
+            "pause",
+            "q"
+          ],
+          "before": "A call comes in about a bodily injury claim that is not yours. Who owns it here, and what do you say to the caller?",
+          "after": "A vehicle damage report needs a member statement, a claim number and title paperwork. Which teams do you involve, and what does each own?",
+          "reason": "Replace the unrelated bodily-injury-call scenario with a team-handoff discussion."
+        },
+        {
+          "path": [
+            "blocks",
+            3,
+            "pause",
+            "a"
+          ],
+          "before": "Injury goes to the injury handler. Take the details and route the call. Do not discuss settlement, and never discuss a litigated file. Jasmine works litigated claims.",
+          "after": "Intakes own member contact and the statement. MJ or Daryl, the processors, file the claim and post its claim number. First Party works the Whip vehicle exposure. Erica\u2019s titling team handles the title paperwork; that team also supports MetroCars, Carplex and the other businesses, not just claims. Put the full claim number, VIN, what is needed and the next owner in the handoff.",
+          "reason": "Teach the actual role boundaries and owner-confirmed cross-business titling responsibilities."
+        },
+        {
+          "path": [
+            "blocks",
+            5,
+            "quiz",
+            "items",
+            0,
+            "q"
+          ],
+          "before": "A call comes in about a bodily injury claim that is not yours. What do you do?",
+          "after": "Which option correctly matches the teams to their work?",
+          "reason": "Owner requested a knowledge check about teams and responsibilities, not an unrelated injury call."
+        },
+        {
+          "path": [
+            "blocks",
+            5,
+            "quiz",
+            "items",
+            0,
+            "o",
+            0
+          ],
+          "before": "Discuss settlement ranges to be helpful",
+          "after": "Processors take the member statement; Intakes handle title transfers; First Party handles payroll.",
+          "reason": "Align options with the taught team responsibilities; correct answer remains index 1."
+        },
+        {
+          "path": [
+            "blocks",
+            5,
+            "quiz",
+            "items",
+            0,
+            "o",
+            1
+          ],
+          "before": "Take the details and route it to the injury handler",
+          "after": "Intakes gather the member statement; processors file the claim; First Party works the Whip vehicle; Erica\u2019s team handles titling.",
+          "reason": "Align options with the taught team responsibilities; correct answer remains index 1."
+        },
+        {
+          "path": [
+            "blocks",
+            5,
+            "quiz",
+            "items",
+            0,
+            "o",
+            2
+          ],
+          "before": "Transfer to Jasmine",
+          "after": "CSAs determine every claim\u2019s liability and approve settlements; Claims only schedules pickups.",
+          "reason": "Align options with the taught team responsibilities; correct answer remains index 1."
+        },
+        {
+          "path": [
+            "blocks",
+            5,
+            "quiz",
+            "items",
+            0,
+            "o",
+            3
+          ],
+          "before": "Tell them to call back",
+          "after": "Every team does the same work, so a handoff does not need a named owner.",
+          "reason": "Align options with the taught team responsibilities; correct answer remains index 1."
+        },
+        {
+          "path": [
+            "blocks",
+            5,
+            "quiz",
+            "items",
+            0,
+            "w"
+          ],
+          "before": "Do not discuss settlement, and never discuss a litigated file. Jasmine works litigated claims.",
+          "after": "Intakes own member contact and the statement; processors file and share the claim number; First Party owns the Whip vehicle exposure; Erica\u2019s team handles title paperwork across the businesses. Clear handoffs name the next team and the specific work needed.",
+          "reason": "Replace the removed injury scenario explanation with the taught team handoff."
+        }
+      ],
+      "additions": [
+        {
+          "afterBlockIndex": 2,
+          "afterBlock": {
+            "table": {
+              "head": [
+                "Work",
+                "Who owns it"
+              ],
+              "rows": [
+                [
+                  "Head of Claims, litigated matters, final approvals",
+                  "Jasmine Lane Acosta"
+                ],
+                [
+                  "Injury (PIP and BI)",
+                  "Jayla"
+                ],
+                [
+                  "Property damage, inbound subrogation",
+                  "Giovanni (Gio)"
+                ],
+                [
+                  "First Party team lead; total loss",
+                  "D\u2019emily, with Daniel Giono"
+                ],
+                [
+                  "Outbound subrogation",
+                  "Tim Chan or Daniel Giono, whoever holds the exposure"
+                ],
+                [
+                  "Claims intake",
+                  "Intake team"
+                ]
+              ]
+            }
+          },
+          "anchorSha256": "ed8a5f0149e986674dc3a1664c9077b5a659ba36f8319845b701dfd99055a35b",
+          "blocks": [
+            {
+              "note": {
+                "tone": "info",
+                "title": "Who\u2019s who across Whip",
+                "text": "<div class=\"academy-who\"><p class=\"academy-who-intro\"><strong>Roughly 150 people work across the organization.</strong> Leapsome listed 149 employee profiles on December 4, 2026; this is an approximate directory-based size, not a payroll headcount. Expand only the part you need.</p><details><summary>Leadership &amp; shared services</summary><div class=\"academy-who-content\"><div class=\"academy-who-row\"><strong>Bobby Taheri</strong><span>CEO</span><p>Leads the business; the department leaders connect their work to the company\u2019s priorities.</p></div><div class=\"academy-who-row\"><strong>Gregory Bauder</strong><span>Director of Operations</span><p>Connects operational leadership, including stores, customer support and Claims.</p></div><div class=\"academy-who-row\"><strong>Jasmine Lane Acosta</strong><span>Head of Claims</span><p>Claims leadership, litigated matters and final claims approvals. Claims coordinates with operations without handing off investigation or exposure ownership.</p></div><div class=\"academy-who-row\"><strong>Federico Garcia Lopez (Feddy)</strong><span>CFO</span><p>Leads Finance. Claims supplies the approved claim and payment information Finance needs.</p></div><div class=\"academy-who-row\"><strong>Erica Magaro</strong><span>Head of Fleet Management / titling</span><p>Handles titling across claims vehicles, MetroCars, Carplex and the other businesses. Involve her team for title, lien and salvage paperwork\u2014not only claim-related vehicles.</p></div><div class=\"academy-who-row\"><strong>Arman Cannon</strong><span>Head of Fleet &amp; Service</span><p>Leads the fleet/service side; vehicle movement and repair work must stay aligned with the claim.</p></div><div class=\"academy-who-row\"><strong>Mauricio Hernandez (Maury)</strong><span>Head of Technology</span><p>Leads Technology. Bring system/access problems to the technology team with the affected tool and a clear description.</p></div><div class=\"academy-who-row\"><strong>Alexis Matthews</strong><span>Head of People Operations</span><p>People Operations is the people/HR team, separate from operational claim ownership.</p></div><div class=\"academy-who-row\"><strong>Bradley Burge</strong><span>Head of Market Expansion and Sales</span><p>Leads market expansion and the sales/applications side of bringing members into the business.</p></div></div></details><details><summary>Claims: the teams behind the file</summary><div class=\"academy-who-content\"><p>Use the roster above to know the team, then check the claim\u2019s assigned exposure handler for the actual file owner.</p><div class=\"academy-who-row\"><strong>Natashia \u00b7 Jovel \u00b7 Annie \u00b7 Lorraine</strong><span>First Party</span><p>The Whip vehicle: TNC status, investigation and the repair/total-loss path. D\u2019emily supervises.</p></div><div class=\"academy-who-row\"><strong>Ana \u00b7 Bennet \u00b7 Carlito</strong><span>Intakes</span><p>Member contact, statement and the intake facts handed to the processor and handler.</p></div><div class=\"academy-who-row\"><strong>MJ \u00b7 Daryl</strong><span>Processors</span><p>File with the information available and return the claim number to the thread. Intake still owns member contact.</p></div><div class=\"academy-who-row\"><strong>Jayla \u00b7 Gio \u00b7 Tim / Daniel</strong><span>Injury \u00b7 third-party PD \u00b7 recovery</span><p>Different exposure work: injury benefits/BI, third-party property damage/inbound subrogation, and outbound recovery. Do not treat all of these as First Party.</p></div><div class=\"academy-who-row\"><strong>Tanasia Brown \u00b7 Monique Scott</strong><span>Owner-announced December 7 starters</span><p>Tanasia: Injury Specialist. Monique: Sr PD/Appraisal Specialist. These are announced upcoming additions, not a claim that both are already working today.</p></div></div></details><details><summary>Operations: how we work together</summary><div class=\"academy-who-content\"><div class=\"academy-who-row\"><strong>Jae\u2019lin Kamara</strong><span>Head of Stores</span><p>Store CSAs and managers support the rental, walkthroughs and first damage report. Claims needs the photos, VIN and reported facts, not an unrecorded assumption.</p></div><div class=\"academy-who-row\"><strong>Chris Romero</strong><span>Head of Customer Support, Billing and Remote Ops</span><p>Connects customer-facing teams with Claims. A billing or rental issue is not automatically a coverage decision.</p></div><div class=\"academy-who-row\"><strong>Sara Cruz</strong><span>Remote Ops Manager</span><p>Remote member support and damage documentation use phone, text, email and FaceTime.</p></div><div class=\"academy-who-row\"><strong>Voohadyk Benitez Arellano</strong><span>Helpdesk Manager</span><p>HelpDesk triages general member calls, tows and roadside needs; the claim goes to the responsible Claims team.</p></div><div class=\"academy-who-row\"><strong>Daina Tapia Torres \u00b7 Maria Joana Fausto-Golez</strong><span>Billing Managers</span><p>Billing handles invoices, balances and account-payment work. Give the team the claim reference and verified rental/account facts for a claim-related issue.</p></div><div class=\"academy-who-row\"><strong>Store / Remote Ops \u2192 Intakes \u2192 Processors \u2192 Claims</strong><span>How the work connects</span><p>Customer-facing teams report the incident; Intakes builds member facts; processors file; the exposure handler investigates and resolves. Fleet/Service, titling and Finance support the specific next step.</p></div></div></details><details><summary>Market CSAs &amp; customer-facing teams</summary><div class=\"academy-who-content\"><p><strong>CSA means Customer Service Associate.</strong> Store CSAs help with rental orientation, walkthroughs, vehicle questions and damage documentation. Market groups also include managers; membership does not make everyone a CSA or a claim decision-maker.</p>\n<details><summary>Rockville \u2014 @rv-team</summary><div class=\"academy-who-content\"><p><strong>CSAs:</strong> James Forna, Todd Thoman and Yameliz Lopez. Todd is listed as CSA / Interim-Lead in Leapsome.</p></div></details>\n<details><summary>Glen Burnie \u2014 @gbteam</summary><div class=\"academy-who-content\"><p><strong>CSAs:</strong> Anthony N., Ian West, Jazzmine Peterson and Marshall Weeks. <strong>Store manager:</strong> Patricia Monyei. Slack\u2019s group labels are shown here; Leapsome lists Patricia as Store Manager.</p></div></details>\n<details><summary>Chicago \u2014 @chiteam</summary><div class=\"academy-who-content\"><p><strong>CSAs:</strong> Brenda, Nadia and Zully. Nadia also handles office administration. <strong>Leadership:</strong> Noemi is the Store Manager; Peter is the Market Manager. Those two are not being counted as CSAs.</p></div></details>\n<details><summary>Atlanta \u2014 @atlteam</summary><div class=\"academy-who-content\"><p><strong>CSAs:</strong> Lisa Carter, Patrice Hayes and Shadelle Walker (Shelly ATL in Slack). <strong>Market/store leadership contact:</strong> Cali Williams, also in @gmteam.</p></div></details>\n<details><summary>Miami \u00b7 Orlando \u00b7 Richmond \u00b7 Boston \u00b7 Philadelphia</summary><div class=\"academy-who-content\"><p><strong>Shared remote contact team \u2014 @remoteopsteam:</strong> Camila Gallardo, Gio Francoise Gapul, Luis Barrios, Regina Lujan and Sara Cruz Morales. Luis is the Team Lead for Remote Markets; Sara is the Remote Ops Manager.</p><p>Slack lists this team for all five markets. It does not identify one exclusive CSA for each of them, so use the shared group and confirm who owns the specific rental or incident. Remote Ops provides the store-style support remotely; Fleet/Service handles the vehicle work.</p></div></details>\n<details><summary>HelpDesk \u2014 @helpdeskteam</summary><div class=\"academy-who-content\"><p><strong>Manager:</strong> Voohadyk Benitez. <strong>Team:</strong> April Ann Cayetano (Ace), Edelyn Papa (Eds), Jie, Julius Ceasar Cano, Karl Davidson Capati, Luis Aziel, Marlon Abelida Lowaton and Michaela Joy (Mica).</p><p>General calls and texts, triage, tows and roadside support start here. Claim investigation, liability and exposure decisions stay with Claims. Technology/access problems are a different handoff to Maury\u2019s Technology team, @tech.</p></div></details>\n<details><summary>Sales & account managers \u2014 @salesteam</summary><div class=\"academy-who-content\"><p><strong>Leader:</strong> Brad Burge. <strong>Lead Account Manager \u2014 Remote:</strong> Louie. <strong>Group roster:</strong> Brad, Demian, Irving Flores, Juan Carlos Gonzalez, Judith, Louie and Rio.</p><p>This Slack group\u2019s description calls it the AM team. Applications approves the new-member application; account management is the first contact after approval, sets up the first rental and follows up with late renters. Give the team verified rental/account facts, not a claim coverage conclusion.</p></div></details>\n<details><summary>Applications & verification requests \u2014 @applicationsteam</summary><div class=\"academy-who-content\"><p><strong>Applications roster:</strong> Jackie, Even David Golez (KurtG) and Rhea Abad (Rara). Applications reviews potential new members and gives final application approval.</p><p>A separate verification user group was not found in the December 4 directory search. Confirm the current verification reviewer with Applications instead of assigning that authority to Sales or Claims by assumption.</p></div></details>\n<p><strong>A useful handoff:</strong> include the member/rental reference, full claim number when available, VIN, incident date, documents or photos already collected, the specific request and the next owner. Check the current Slack group before tagging; these are dated contact rosters.</p></div></details><p class=\"academy-who-source\">Directory snapshot checked December 4, 2026: Leapsome professional titles and Slack user groups, with owner-confirmed Claims rosters and Erica\u2019s cross-business titling scope. Group membership is a contact roster, not claim authority or proof of today\u2019s availability.</p></div>"
+              }
+            }
+          ]
+        }
+      ],
+      "css": "body.single .academy-who{min-width:0;color:var(--fg);font-size:14px;line-height:1.6}\nbody.single .academy-who p{margin:8px 0}\nbody.single .academy-who details{margin:10px 0;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--fg)}\nbody.single .academy-who summary{cursor:pointer;padding:12px 14px;font-weight:700;line-height:1.45;overflow-wrap:anywhere}\nbody.single .academy-who summary:focus-visible{outline:3px solid var(--sun);outline-offset:2px;border-radius:10px}\nbody.single .academy-who-content{padding:0 14px 12px;min-width:0}\nbody.single .academy-who-row{padding:12px 0;border-top:1px solid var(--line);min-width:0;overflow-wrap:anywhere}\nbody.single .academy-who-row strong,body.single .academy-who-row span{display:block}\nbody.single .academy-who-row span,body.single .academy-who-source{color:var(--muted)}\nbody.single .academy-who-source{font-size:12px}\nbody.single .secban>div,body.single .bk{min-width:0;overflow-wrap:anywhere}\nbody.single .tw table{min-width:0;width:100%;table-layout:fixed}\nbody.single .tw th,body.single .tw td{overflow-wrap:anywhere;white-space:normal;vertical-align:top}\nbody.single .tw th:first-child,body.single .tw td:first-child{width:34%}\n@media(max-width:520px){body.single .secban{flex-direction:column;align-items:flex-start;gap:12px;padding:20px}body.single .secban .ico{width:48px;height:48px;border-radius:16px}body.single .secban .ico svg{width:30px;height:30px}body.single .tw th,body.single .tw td{padding:10px 8px;font-size:13px}body.single .tw th:first-child,body.single .tw td:first-child{width:32%}body.single .academy-who summary{padding:12px}}"
     }
   ]
 }

@@ -14,7 +14,7 @@ const reviews = JSON.parse(read('owner-review.json'));
 const audit = JSON.parse(read('source-audit.json'));
 const html = (id: string) => read('modules/' + id + '.html');
 const selected = (id: string) => JSON.parse(html(id).match(/const M=(.*);\n/)![1]).find((m: any) => m.id === id);
-const welcome = selected('o-welcome'), members = selected('o-members');
+const welcome = selected('o-welcome'), members = selected('o-members'), teams = selected('o-teams');
 
 function fixture() {
   const source = 'const M=[ { "id": "other", "blocks": [{"p":"unchanged"}] }, {"id":"target","blocks":[{"p":"old text"}]}];\nconst SINGLE={"id":"target"};\n';
@@ -23,12 +23,12 @@ function fixture() {
   return { source, item, review };
 }
 
-describe('December 4 owner-reviewed Welcome and Members lessons', () => {
-  it('targets exactly two lessons without modifying the original review or insertion inventory', () => {
+describe('December 4 owner-reviewed orientation lessons', () => {
+  it('targets exactly three lessons without modifying the original review or insertion inventory', () => {
     expect(reviews.schemaVersion).toBe(1);
     expect(reviews.reviewedOn).toBe('2026-12-04');
-    expect(reviews.modules.map((m: any) => m.id)).toEqual(['o-welcome', 'o-members']);
-    expect(audit.filter((m: any) => m.ownerReviewedOn).map((m: any) => m.id)).toEqual(['o-welcome', 'o-members']);
+    expect(reviews.modules.map((m: any) => m.id)).toEqual(['o-welcome', 'o-members', 'o-teams']);
+    expect(audit.filter((m: any) => m.ownerReviewedOn).map((m: any) => m.id)).toEqual(['o-welcome', 'o-members', 'o-teams']);
     expect(JSON.parse(read('review-patches.json')).modules).toHaveLength(29);
     expect(JSON.parse(read('instruction-additions.json')).modules).toHaveLength(28);
     for (const review of reviews.modules) {
@@ -45,6 +45,90 @@ describe('December 4 owner-reviewed Welcome and Members lessons', () => {
     }
     expect(ACADEMY_MODULES.find(m => m.id === 'o-welcome')).toMatchObject({ slides: 7, quizTotal: 1 });
     expect(ACADEMY_MODULES.find(m => m.id === 'o-members')).toMatchObject({ slides: 12, quizTotal: 2 });
+  });
+
+  it('records Teams as a material owner entry against its unchanged source and prior-version baseline', () => {
+    const review = reviews.modules.find((m: any) => m.id === 'o-teams');
+    expect(review).toMatchObject({
+      id: 'o-teams', versionPolicy: 'material',
+      previousVersion: '2a9394ebb1046e4b1926447061a1cfcaf5bbab6644c3c0db0974e846d8a60ac6',
+      baseSourceSha256: '4c3afc6615a89dc2aecb21ddb5ec629a7fa286ad7aa5e79347fdbcf271402e4c',
+      baseRenderedSha256: 'dea8de81cdea1eacbf3e8d8f2e49fc5308ef00f6411659332a1d3e6a3526b324',
+    });
+    expect(review.additions).toHaveLength(1);
+    const addition = review.additions[0];
+    expect(addition.afterBlockIndex).toBe(2);
+    expect(addition.anchorSha256).toBe(hash(JSON.stringify(addition.afterBlock)));
+    expect(addition.blocks).toHaveLength(1);
+    expect(addition.blocks[0].note.title).toBe('Who’s who across Whip');
+    const guide = teams.blocks.filter((b: any) => b.note?.title === 'Who’s who across Whip');
+    expect(guide).toHaveLength(1);
+    expect(guide[0]).toEqual(addition.blocks[0]);
+    for (const keys of [
+      ['blocks', 0, 'flip', 7, 'w'], ['blocks', 2, 'table', 'rows', 3, 1], ['blocks', 2, 'table', 'rows', 5, 1],
+      ['blocks', 3, 'pause', 'q'], ['blocks', 3, 'pause', 'a'],
+      ['blocks', 5, 'quiz', 'items', 0, 'q'], ['blocks', 5, 'quiz', 'items', 0, 'w'],
+      ...[0, 1, 2, 3].map(i => ['blocks', 5, 'quiz', 'items', 0, 'o', i]),
+    ]) expect(review.changes.some((change: any) => JSON.stringify(change.path) === JSON.stringify(keys)), JSON.stringify(keys)).toBe(true);
+    expect(ACADEMY_MODULES.find(m => m.id === 'o-teams')).toMatchObject({ slides: 7, quizTotal: 1 });
+  });
+
+  it('lists the owner-confirmed First Party, Intakes and processors directly in Inside Claims', () => {
+    const inside = teams.blocks.findIndex((b: any) => b.h === 'Inside Claims');
+    expect(inside).toBeGreaterThanOrEqual(0);
+    const rows = teams.blocks[inside + 1].table.rows;
+    expect(rows).toHaveLength(6);
+    const firstParty = rows.find((row: string[]) => /^First Party/.test(row[0]));
+    expect(firstParty[0]).toContain('Whip vehicle');
+    for (const name of ['Natashia Edulan', 'Jovel Villa', 'Annie Ortiz', 'Lorraine Tria', 'D’emily', 'Daniel Giono']) expect(firstParty[1], name).toContain(name);
+    expect(firstParty[1]).toContain('supervises');
+    expect(firstParty[1]).toContain('first-party total loss');
+    const intake = rows.find((row: string[]) => /^Intakes and processors/.test(row[0]));
+    for (const name of ['Ana Padilla', 'Bennet Carlos', 'Carlito Legarde Jr.', 'Mary Joy (MJ) Badua', 'Daryl Ochate']) expect(intake[1], name).toContain(name);
+    expect(intake[1]).toContain('Intakes gather the member statement; processors file the claim');
+    const claimsCard = teams.blocks.find((b: any) => b.flip).flip.find((card: any) => card.t === 'Claims');
+    for (const name of ['Natashia', 'Jovel', 'Annie', 'Lorraine', 'Ana', 'Bennet', 'Carlito', 'MJ', 'Daryl']) expect(claimsCard.w, name).toContain(name);
+    expect(rows[0][1]).toBe('Jasmine Lane Acosta');
+    expect(rows[1][1]).toContain('assigned injury exposure handler');
+    expect(rows[4]).toEqual(['Outbound subrogation', 'Tim Chan or Daniel Giono, whoever holds the exposure']);
+  });
+
+  it('replaces the unrelated bodily-injury call with a taught team handoff and one native index-1 quiz', () => {
+    const pauseIndex = teams.blocks.findIndex((b: any) => b.pause);
+    const quizIndex = teams.blocks.findIndex((b: any) => b.quiz);
+    const pause = teams.blocks[pauseIndex].pause;
+    const items = teams.blocks[quizIndex].quiz.items;
+    expect(pauseIndex).toBeLessThan(quizIndex);
+    for (const phrase of ['member statement', 'claim number', 'title paperwork']) expect(pause.q, phrase).toContain(phrase);
+    for (const phrase of [
+      'Intakes own member contact and the statement', 'MJ or Daryl', 'processors', 'file the claim',
+      'First Party works the Whip vehicle exposure', 'Erica’s titling team', 'MetroCars', 'Carplex',
+      'other businesses, not just claims', 'full claim number, VIN', 'next owner',
+    ]) expect(pause.a, phrase).toContain(phrase);
+    expect(items).toHaveLength(1);
+    const item = items[0];
+    expect(item.q).toBe('Which option correctly matches the teams to their work?');
+    expect(item.o).toHaveLength(4);
+    expect(item.ans).toBe(1);
+    for (const phrase of ['Intakes gather the member statement', 'processors file the claim', 'First Party works the Whip vehicle', 'Erica’s team handles titling']) expect(item.o[item.ans], phrase).toContain(phrase);
+    for (const phrase of ['Intakes own member contact and the statement', 'processors file and share the claim number', 'First Party owns the Whip vehicle exposure', 'Erica’s team handles title paperwork across the businesses', 'next team']) expect(item.w, phrase).toContain(phrase);
+    expect(JSON.stringify({ pause, items })).not.toMatch(/bodily injury claim that is not yours|route it to the injury handler|discuss settlement ranges|never discuss a litigated file/i);
+    expect(teams.blocks.filter((b: any) => b.pause)).toHaveLength(1);
+    expect(teams.blocks.filter((b: any) => b.quiz)).toHaveLength(1);
+  });
+
+  it('uses dated Slack market and customer-team contact groups without inventing individual remote or verification ownership', () => {
+    const guide = teams.blocks.find((b: any) => b.note?.title === 'Who’s who across Whip').note.text;
+    for (const phrase of ['@rv-team', '@gbteam', '@chiteam', '@atlteam', '@remoteopsteam', '@helpdeskteam', '@salesteam', '@applicationsteam', '@gmteam', '@tech']) expect(guide, phrase).toContain(phrase);
+    for (const name of ['James Forna', 'Todd Thoman', 'Yameliz Lopez', 'Ian West', 'Jazzmine Peterson', 'Marshall Weeks', 'Patricia Monyei', 'Lisa Carter', 'Patrice Hayes', 'Shadelle Walker', 'Cali Williams']) expect(guide, name).toContain(name);
+    for (const name of ['April Ann Cayetano', 'Edelyn Papa', 'Jie', 'Julius Ceasar Cano', 'Karl Davidson Capati', 'Luis Aziel', 'Marlon Abelida Lowaton', 'Michaela Joy', 'Voohadyk Benitez']) expect(guide, name).toContain(name);
+    for (const name of ['Demian', 'Irving Flores', 'Juan Carlos Gonzalez', 'Judith', 'Louie', 'Rio', 'Jackie', 'Even David Golez', 'Rhea Abad']) expect(guide, name).toContain(name);
+    for (const market of ['Miami', 'Orlando', 'Richmond', 'Boston', 'Philadelphia']) expect(guide, market).toContain(market);
+    expect(guide).toContain('does not identify one exclusive CSA for each');
+    expect(guide).toContain('A separate verification user group was not found');
+    expect(guide).toContain('confirm the current verification reviewer'.replace('confirm', 'Confirm'));
+    expect(guide).toContain('Those two are not being counted as CSAs');
+    expect(guide).not.toMatch(/Tanasia Hall|Samantha Stone|Sabina Stone|Mallory/);
   });
 
   it('dates the approximate current count without changing historical market bars or leadership identities', () => {

@@ -7,6 +7,7 @@ import type { TrainingAcademyRun } from "../drizzle/trainingSchema";
 import { ACADEMY_MODULES } from "../shared/trainingAcademy";
 import { academySummary, requireAcademyRun } from "./trainingAcademy";
 import { applyInstructionLayer, validateInstructionBlock } from "./trainingAcademy/source-guidance.mjs";
+import { OWNER_TEAMS_KEYBOARD_ADDITION } from "./trainingAcademy/owner-review.mjs";
 
 const root = path.join(process.cwd(), "server/trainingAcademy");
 const read = (name: string) => fs.readFileSync(path.join(root, name), "utf8");
@@ -29,26 +30,45 @@ function selected(id: string) {
   const array = (ast.statements[0] as ts.VariableStatement).declarationList.declarations[0].initializer as ts.ArrayLiteralExpression;
   const element = array.elements.find(node => JSON.parse(node.getText(ast)).id === id)!;
   const start = match.index! + element.getStart(ast), end = match.index! + element.getEnd();
-  return { html, records, lesson, masked: html.slice(0, start) + "__SELECTED_LESSON__" + html.slice(end) };
+  return { html, records, lesson, start, end, masked: html.slice(0, start) + "__SELECTED_LESSON__" + html.slice(end) };
 }
 // The original baseline is immutable. Reverse only the explicit later owner
-// corrections to keep every original block/quiz/unselected-byte assertion intact.
+// additions, then leaves, to keep original block/quiz/unselected-byte assertions intact.
 function beforeOwnerReview(id: string) {
   const current = selected(id);
   const review = ownerReviews.modules.find((m: any) => m.id === id);
   if (!review) return current;
   const restored = structuredClone(current.lesson);
+  let offset = 0;
+  const groups = [...(review.additions ?? [])].sort((a: any, b: any) => a.afterBlockIndex - b.afterBlockIndex).map((group: any) => {
+    const start = group.afterBlockIndex + 1 + offset;
+    offset += group.blocks.length;
+    return { ...group, start };
+  });
+  for (const group of [...groups].reverse()) {
+    expect(restored.blocks.slice(group.start, group.start + group.blocks.length), id).toEqual(group.blocks);
+    for (const block of group.blocks) expect(() => validateInstructionBlock(block, id)).not.toThrow();
+    restored.blocks.splice(group.start, group.blocks.length);
+  }
   for (const change of review.changes) {
     let node = restored;
     for (const key of change.path.slice(0, -1)) node = node[key];
     expect(node[change.path.at(-1)], id + ": " + change.path.join(".")).toBe(change.after);
     node[change.path.at(-1)] = change.before;
   }
+  for (const group of groups) {
+    expect(objectHash(group.afterBlock), id).toBe(group.anchorSha256);
+    expect(restored.blocks[group.afterBlockIndex], id).toEqual(group.afterBlock);
+  }
   const layout = `/* academy-owner-layout-${id}: rendering only */\n${review.css}\n`;
   expect(current.html.split(layout)).toHaveLength(2);
-  const html = current.html.replace(JSON.stringify(current.lesson), JSON.stringify(restored)).replace(layout, "");
+  const keyboard = id === "o-teams" && groups.length ? OWNER_TEAMS_KEYBOARD_ADDITION : "";
+  if (keyboard) expect(current.html.split(keyboard)).toHaveLength(2);
+  else expect(current.html).not.toContain("academy-owner-who-keyboard-o-teams:");
+  const stripAdapters = (text: string) => keyboard ? text.replace(layout, "").replace(keyboard, "") : text.replace(layout, "");
+  const html = stripAdapters(current.html.slice(0, current.start) + JSON.stringify(restored) + current.html.slice(current.end));
   expect(hash(html), id).toBe(review.baseRenderedSha256);
-  return { html, records: current.records.map((m: any) => m.id === id ? restored : m), lesson: restored, masked: current.masked.replace(layout, "") };
+  return { html, records: current.records.map((m: any) => m.id === id ? restored : m), lesson: restored, masked: stripAdapters(current.masked) };
 }
 const taught = (id: string) => JSON.stringify(selected(id).lesson);
 const instructionText = (id: string) => JSON.stringify(additions.modules.find((m: any) => m.id === id).additions);
@@ -65,6 +85,38 @@ function guardFixture() {
 }
 
 describe("controlled Academy source-guidance integration", () => {
+  it("adds only Teams to the later owner layer and keeps all 35 other modules and metadata at the independent f31e827c checkpoint", () => {
+    expect(ownerReviews.schemaVersion).toBe(1);
+    expect(ownerReviews.modules.map((m: any) => m.id)).toEqual(["o-welcome", "o-members", "o-teams"]);
+    expect(audit.filter((m: any) => m.ownerReviewedOn).map((m: any) => m.id)).toEqual(["o-welcome", "o-members", "o-teams"]);
+    expect(objectHash(ownerReviews.modules.slice(0, 2))).toBe("f7ba5c3773db05f9739c685988700dd89a8c8fa0b4641780595a3c6f09ddb378");
+    const others = ACADEMY_MODULES.filter(m => m.id !== "o-teams");
+    expect(others).toHaveLength(35);
+    // Fixed hashes captured from Git f31e827c, not mutable generated files at test time.
+    expect(objectHash(others.map(m => [m.id, hash(selected(m.id).html)]))).toBe("524efc3d0080f8277a2792d337d6e7432e0a2b1fce4b65ddf1b7275a3ba62588");
+    expect(objectHash(others)).toBe("2a746c084b71043bae10be9758ba0bc4554de531f5d8a4207854c071e3561339");
+    expect(objectHash(audit.filter((m: any) => m.id !== "o-teams"))).toBe("cf716abecaa90f0e010593c56ae4f6078d6ca9d680b94b7b182da47dac010c7d");
+    for (const row of audit.filter((m: any) => m.id !== "o-teams")) {
+      expect(row.ownerReviewGroupCount, row.id).toBeUndefined();
+      expect(row.ownerReviewBlockCount, row.id).toBeUndefined();
+    }
+    const review = ownerReviews.modules.find((m: any) => m.id === "o-teams");
+    expect(review.baseSourceSha256).toBe("4c3afc6615a89dc2aecb21ddb5ec629a7fa286ad7aa5e79347fdbcf271402e4c");
+    expect(review.baseRenderedSha256).toBe("dea8de81cdea1eacbf3e8d8f2e49fc5308ef00f6411659332a1d3e6a3526b324");
+    expect(review.previousVersion).toBe("2a9394ebb1046e4b1926447061a1cfcaf5bbab6644c3c0db0974e846d8a60ac6");
+    expect(review.additions).toHaveLength(1);
+    expect(review.additions[0].afterBlockIndex).toBe(2);
+    expect(review.additions[0].anchorSha256).toBe("ed8a5f0149e986674dc3a1664c9077b5a659ba36f8319845b701dfd99055a35b");
+    expect(review.additions[0].blocks).toHaveLength(1);
+    expect(Object.keys(review.additions[0].blocks[0])).toEqual(["note"]);
+    expect(audit.find((m: any) => m.id === "o-teams")).toMatchObject({ ownerReviewGroupCount: 1, ownerReviewBlockCount: 1, ownerReviewPreviousVersion: review.previousVersion, ownerReviewBaseSourceSha256: review.baseSourceSha256, ownerReviewBaseRenderedSha256: review.baseRenderedSha256, ownerReviewChangeCount: review.changes.length });
+    const current = ACADEMY_MODULES.find(m => m.id === "o-teams")!;
+    expect(current).toMatchObject({ slides: 7, quizTotal: 1 });
+    expect(current.version).toBe(audit.find((m: any) => m.id === "o-teams").reviewedSourceSha256);
+    expect(current.version).not.toBe(review.previousVersion);
+    expect(selected("o-teams").records.filter((m: any) => m.id !== "o-teams")).toHaveLength(47);
+  });
+
   it("keeps exact original review provenance and all 36 explicit dispositions", () => {
     expect(hash(patchesText)).toBe(baseline.reviewPatchesSha256);
     expect(patches.modules).toHaveLength(29);
@@ -140,8 +192,17 @@ describe("controlled Academy source-guidance integration", () => {
       else expect(html).not.toContain("academy-coverage-mobile-wrap");
       expect(hash(normalized), id).toBe(previous.renderedSha256);
       const currentAudit = audit.find((m: any) => m.id === id);
-      if (id === "o-welcome") {
-        const { ownerReviewPreviousVersion, ownerReviewBaseSourceSha256, ownerReviewBaseRenderedSha256, ownerReviewVersionPolicy, ownerReviewedOn, ownerReviewChangeCount, ...rest } = currentAudit;
+      const ownerReview = ownerReviews.modules.find((m: any) => m.id === id);
+      if (ownerReview) {
+        const { ownerReviewPreviousVersion, ownerReviewBaseSourceSha256, ownerReviewBaseRenderedSha256, ownerReviewVersionPolicy, ownerReviewedOn, ownerReviewChangeCount, ownerReviewGroupCount, ownerReviewBlockCount, ...rest } = currentAudit;
+        if (ownerReview.additions?.length) {
+          expect(id).toBe("o-teams");
+          expect(ownerReviewGroupCount).toBe(ownerReview.additions.length);
+          expect(ownerReviewBlockCount).toBe(ownerReview.additions.reduce((n: number, group: any) => n + group.blocks.length, 0));
+        } else {
+          expect(ownerReviewGroupCount).toBeUndefined();
+          expect(ownerReviewBlockCount).toBeUndefined();
+        }
         expect({ ...rest, reviewedSourceSha256: ownerReviewBaseSourceSha256, renderedSha256: ownerReviewBaseRenderedSha256, version: ownerReviewPreviousVersion, versionPolicy: "compatible" }).toEqual(previousAudit);
       } else expect(currentAudit, id).toEqual({ ...previousAudit, renderedSha256: hash(html) });
       expect(objectHash(lesson), id).toBe(selectedLessonSha256);
@@ -149,14 +210,14 @@ describe("controlled Academy source-guidance integration", () => {
       expect(objectHash(lesson.blocks.filter((b: any) => b.quiz)), id).toBe(quizBlocksSha256);
       expect(objectHash(records.filter((m: any) => m.id !== id)), id).toBe(unselectedRecordsSha256);
       expect(hash(id === "o-coverage" ? masked.replace(coverageWrap, "") : masked), id).toBe(maskedRenderedSha256);
-      expect(id === "o-welcome" ? currentAudit.ownerReviewPreviousVersion : ACADEMY_MODULES.find(m => m.id === id)!.version, id).toBe(previous.version);
+      expect(ownerReview ? currentAudit.ownerReviewPreviousVersion : ACADEMY_MODULES.find(m => m.id === id)!.version, id).toBe(previous.version);
     }
     expect(ACADEMY_MODULES.find(m => m.id === "o-coverage")!.version).toBe("1ce1d90139b9550e3bde6c0a5a608167f4e37ee2993ce131f4c90dcf02e5d670");
-    expect(audit.filter((m: any) => m.versionPolicy === "material")).toHaveLength(32);
-    expect(audit.filter((m: any) => m.versionPolicy === "compatible")).toHaveLength(4);
+    expect(audit.filter((m: any) => m.versionPolicy === "material")).toHaveLength(33);
+    expect(audit.filter((m: any) => m.versionPolicy === "compatible")).toHaveLength(3);
     expect(ACADEMY_MODULES.reduce((n, m) => n + m.quizTotal, 0)).toBe(60);
     expect(ACADEMY_MODULES.reduce((n, m) => n + m.slides, 0)).toBe(330);
-    expect(ACADEMY_MODULES.reduce((n, m) => n + selected(m.id).lesson.blocks.length, 0)).toBe(518);
+    expect(ACADEMY_MODULES.reduce((n, m) => n + selected(m.id).lesson.blocks.length, 0)).toBe(519);
   });
 
   it("teaches source priority, exact native Klutch Decode and field/role/date boundaries without changing the form", () => {
@@ -178,8 +239,9 @@ describe("controlled Academy source-guidance integration", () => {
     expect(taught("f-klutch")).toContain("CREATED_NOT_SENT");
   });
 
-  it("keeps the irrelevant demonstration name out of every selected learner record without sanitizing embedded records", () => {
-    for (const module of ACADEMY_MODULES) expect(taught(module.id), module.id).not.toMatch(/Mauricio/i);
+  it("keeps the irrelevant demonstration name out of the other 35 selected lessons and non-Teams source guidance", () => {
+    for (const module of ACADEMY_MODULES.filter(m => m.id !== "o-teams")) expect(taught(module.id), module.id).not.toMatch(/Mauricio/i);
+    for (const layer of additions.modules.filter((m: any) => m.id !== "o-teams")) expect(JSON.stringify(layer.additions), layer.id).not.toMatch(/Mauricio/i);
     for (const id of ["o-systems", "o-driveplus", "i-snapsheet", "f-klutch"]) {
       expect(instructionText(id), id).not.toMatch(/owner-authorized|sanitized|demonstration|walkthrough|exact.*control.*labels|must be shown|trainer must show|Do not assume DrivePlus has a decoder/i);
     }
@@ -229,7 +291,7 @@ describe("controlled Academy source-guidance integration", () => {
     const oldRows: TrainingAcademyRun[] = baseline.modules.map((m: any, i: number) => ({ attemptId: `historical-${i}`, userId: 41, moduleId: m.id, version: m.version, slides: m.slides, quizTotal: m.quizTotal, slide: m.slides, correct: m.quizTotal, total: m.quizTotal, passed: true, startedAt: 100, expiresAt: 1000, completedAt: 200, updatedAt: 200 }));
     const before = JSON.stringify(oldRows);
     const historicalSummary = academySummary(oldRows);
-    expect(historicalSummary.completed).toBe(7); // Welcome now has a material owner correction too.
+    expect(historicalSummary.completed).toBe(6); // Welcome and Teams now have material owner corrections too.
     const revised = [...additions.modules, ...ownerReviews.modules.filter((m: any) => !additions.modules.some((layer: any) => layer.id === m.id))];
     for (const layer of revised) {
       expect(historicalSummary.modules.find(m => m.id === layer.id)).toMatchObject({ complete: false, finished: false, correct: null, currentProgress: null });

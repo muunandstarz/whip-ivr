@@ -7,6 +7,12 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-academy-teams-directory-20261204', publishedAt: Date.parse('2026-12-04T23:27:00Z'), source: 'release',
+    title: 'Meet the teams and know who owns the next step',
+    message: 'Teams and who does what now has compact leadership, Claims, Operations and market contact guides, with complete First Party, Intakes and Processors rosters. The knowledge check teaches team handoffs; contact rosters are dated December 4.',
+    actionLabel: 'Open Claims Academy', actionHref: '/training',
+  },
+  {
     id: 'release-academy-welcome-fleet-portraits-20261204', publishedAt: Date.parse('2026-12-04T22:42:00Z'), source: 'release',
     title: 'Welcome reflects the broader fleet',
     message: 'Welcome to Whip now includes recently added vehicle types rather than describing the fleet as Tesla/Toyota only. Leadership portraits are smaller while keeping the balanced two-by-two desktop layout.',

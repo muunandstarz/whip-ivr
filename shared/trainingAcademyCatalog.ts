@@ -33,7 +33,7 @@ export const ACADEMY_MODULES = [
     "file": "o-teams.html",
     "slides": 7,
     "quizTotal": 1,
-    "version": "2a9394ebb1046e4b1926447061a1cfcaf5bbab6644c3c0db0974e846d8a60ac6",
+    "version": "afd248f6267ee7e58bdef6a0d321eec943b264678ea9a6be7e53c224beb1004a",
     "moduleHref": "/api/training-academy/modules/o-teams"
   },
   {
