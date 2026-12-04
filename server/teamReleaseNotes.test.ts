@@ -170,4 +170,18 @@ describe('team-facing published release catalogue', () => {
     expect(after.items.slice(0, 4).every(note => note.message.length <= 240)).toBe(true);
   });
 
+  it('links the insurance model and field-source guidance only within its dated release window', () => {
+    const id = 'release-academy-model-input-sources-20261203';
+    const before = buildTeamUpdates(TEAM_RELEASE_NOTES, [], new Date('2026-12-04T03:56:59.999Z'));
+    expect(before.items.some(note => note.id === id)).toBe(false);
+    const after = buildTeamUpdates(TEAM_RELEASE_NOTES, [], new Date('2026-12-04T03:57:00Z'));
+    expect(after.latest?.id).toBe(id);
+    expect(after.latest?.actionHref).toBe('/training');
+    expect(after.latest?.message).toContain('DrivePlus first, ChargeOver second');
+    expect(after.latest?.message).toContain('VIN entry and Decode');
+    expect(after.latest?.message).toContain('history is retained');
+    expect(after.latest?.message.length).toBeLessThanOrEqual(240);
+    expect(after.latest?.message).not.toMatch(/Mauricio|presenter|checkpoint|published|deployed|live profile/i);
+  });
+
 });

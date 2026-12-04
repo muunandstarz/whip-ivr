@@ -7,6 +7,12 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-academy-model-input-sources-20261203', publishedAt: Date.parse('2026-12-04T03:57:00Z'), source: 'release',
+    title: 'Academy connects the model to the source records',
+    message: 'Academy explains Whip’s insurance and rental model and where to find and verify inputs. Klutch guidance uses DrivePlus first, ChargeOver second, and covers VIN entry and Decode; prior learning history is retained.',
+    actionLabel: 'Open Claims Academy', actionHref: '/training',
+  },
+  {
     id: 'release-pip-editable-prepared-by-20261203', publishedAt: Date.parse('2026-12-03T23:55:00Z'), source: 'release',
     title: 'PIP documents use the working handler’s name and title',
     message: 'Edit Prepared by name and title before generating the PIP package. The payment letter, log, EOR and optional exhaustion output use the same attribution; changing it clears outdated previews.',

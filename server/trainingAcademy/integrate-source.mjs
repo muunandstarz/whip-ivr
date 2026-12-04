@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import ts from 'typescript';
+import { applyInstructionLayer } from './source-guidance.mjs';
 const source=process.env.ACADEMY_SOURCE_DIR;
 if(!source) throw Error('Set ACADEMY_SOURCE_DIR to extracted original bundle; this script does not upload assets');
 const target=process.cwd();
@@ -9,11 +10,16 @@ const root=path.join(target,'server/trainingAcademy');
 const manifest=JSON.parse(fs.readFileSync(path.join(source,'manifest.json'),'utf8'));
 const assets=JSON.parse(fs.readFileSync(process.env.ACADEMY_ASSET_MAP || path.join(root,'asset-map.json'),'utf8'));
 const review=JSON.parse(fs.readFileSync(path.join(root,'review-patches.json'),'utf8'));
+const instructions=JSON.parse(fs.readFileSync(path.join(root,'instruction-additions.json'),'utf8'));
+if(instructions.schemaVersion!==1||instructions.modules.length!==28||new Set(instructions.modules.map(m=>m.id)).size!==28||instructions.modules.reduce((n,m)=>n+m.additions.length,0)!==34||instructions.modules.reduce((n,m)=>n+m.additions.reduce((sum,g)=>sum+g.blocks.length,0),0)!==43)throw Error('Invalid source-guidance inventory');
+const dispositions=[...instructions.modules.map(m=>m.id),...instructions.unchangedModuleIds,...instructions.preservedModuleIds];
+if(dispositions.length!==36||new Set(dispositions).size!==36||dispositions.some(id=>!manifest.some(m=>m.id===id)))throw Error('Invalid source-guidance dispositions');
 if(Object.keys(assets).length!==57) throw Error('All 57 images must be uploaded first');
 const check=process.argv.includes('--check');
+const outputs=[];
 const writeOrCheck=(file,content)=>{
  if(check){if(!fs.existsSync(file)||fs.readFileSync(file,'utf8')!==content)throw Error('Generated Academy file is stale: '+file);}
- else fs.writeFileSync(file,content);
+ else outputs.push([file,content]); // Validate every module before writing any generated file.
 };
 const sha=text=>crypto.createHash('sha256').update(text).digest('hex');
 const replaceOnce=(text,from,to)=>{
@@ -71,6 +77,11 @@ function integrateShell(text,item){
  if(item.id==='o-welcome'){
   text=replaceOnce(text,'Tap a market. Storefronts are orange. Remote markets are yellow. Bars show 2025 rentals.','Historical 2025 snapshot: storefronts are orange and remote markets yellow. The current directory lists 10 markets across 8 states, including Dallas; Dallas rental counts and classification are not supplied here. Use the current Markets and Policy directory (/kb/markets) for operating details.');
  }
+ if(item.id==='o-coverage'){
+  // Rendering-only fix for the expanded lesson's long compound references and
+  // section banners at 268px iframe width. Keep local table scrolling intact.
+  text=replaceOnce(text,'</style>', '/* academy-coverage-mobile-wrap: rendering only */\nbody.single .beat{overflow-wrap:anywhere}body.single .secban>div{min-width:0}\n</style>');
+ }
  if(item.id==='o-snapsheet'){
   text=replaceOnce(text,'<div id="lb" role="dialog" aria-label="Enlarged photo"><img alt=""></div>','<div id="lb" role="dialog" aria-modal="true" aria-label="Enlarged screenshot" tabindex="-1" hidden><button id="lbClose" type="button" class="btn" aria-label="Close enlarged screenshot">Close</button><img alt=""></div>');
   text=replaceOnce(text,'#lb.on{display:grid}', '#lb[hidden]{display:none}#lb.on{display:grid}#lbClose{position:absolute;top:16px;right:16px;background:var(--surface);color:var(--ink)}');
@@ -82,10 +93,36 @@ function integrateShell(text,item){
  }
  return text;
 }
+const denied=[/\bfetch\s*\(/i,/XMLHttpRequest/i,/WebSocket/i,/EventSource/i,/sendBeacon/i,/\beval\s*\(/i,/new\s+Function/i,/(?:parent|top)\.\s*(?:document|location)/i,/<script[^>]+src=/i,/\bimport\s*\(/i,/@import/i];
+function renderSource(current,item){
+ if(denied.some(p=>p.test(current)))throw Error('Unsafe source '+item.id);
+ let rewritten=current;
+ let rewrites=0;
+ for(const [name,url] of Object.entries(assets)){
+  const key='img/'+name;
+  rewrites+=rewritten.split(key).length-1;
+  rewritten=rewritten.split(key).join(url);
+ }
+ const helper="const I=(n,alt,cls)=>'<img src=\"img/'+n+'\" alt=\"'+alt+'\" class=\"zoom '+(cls||'')+'\" loading=\"lazy\">';";
+ if(!rewritten.includes(helper))throw Error('Unknown image helper');
+ rewritten=rewritten.replace(helper,"const ACADEMY_IMAGES="+JSON.stringify(assets)+";\nconst I=(n,alt,cls)=>!ACADEMY_IMAGES[n]?'<div class=\"miss\">Image not included in supplied bundle</div>':'<img src=\"'+ACADEMY_IMAGES[n]+'\" alt=\"'+alt+'\" class=\"zoom '+(cls||'')+'\" loading=\"lazy\">';");
+ rewritten=rewritten.replaceAll("img/'+v.i+'","'+ACADEMY_IMAGES[v.i]+'").replaceAll("img/'+t.i+'","'+ACADEMY_IMAGES[t.i]+'").replaceAll("img/'+b.shot.f+'","'+ACADEMY_IMAGES[b.shot.f]+'");
+ rewritten=rewritten.replaceAll("'img/'+s.f",'ACADEMY_IMAGES[s.f]');
+ rewritten=rewritten.replace("  if(b.shot)return ","  if(b.shot&&!ACADEMY_IMAGES[b.shot.f])return '<figure class=\"fig rv\"><div class=\"miss\">Image not included in supplied bundle</div><ol>'+b.shot.calls.map(c=>'<li><span>'+c+'</span></li>').join('')+'</ol><figcaption>'+b.shot.cap+'</figcaption></figure>';\n  if(b.shot)return ");
+ if(rewritten.includes('img/'))throw Error('Unrewritten image reference '+item.id);
+ rewritten=integrateShell(rewritten,item);
+ if(denied.some(p=>p.test(rewritten)))throw Error('Unsafe integrated source '+item.id);
+ return {rewritten,rewrites};
+}
 const audit=[];
 const catalog=manifest.map(item=>{
  const original=fs.readFileSync(path.join(source,item.file),'utf8');
- const current=reviewedSource(original,item);
+ const baseReviewed=reviewedSource(original,item);
+ const instruction=instructions.modules.find(m=>m.id===item.id);
+ const patch=review.modules.find(p=>p.id===item.id);
+ const previousVersion=patch?.versionPolicy==='material'?sha(baseReviewed):sha(original);
+ if(instruction&&instruction.previousVersion!==previousVersion)throw Error('Source guidance previous version changed: '+item.id);
+ const current=instruction?applyInstructionLayer(original,baseReviewed,renderSource(baseReviewed,item).rewritten,item,instruction):baseReviewed;
  const script=current.slice(current.indexOf('<script>')+8,current.lastIndexOf('</script>'));
  const ast=ts.createSourceFile(item.file,script,ts.ScriptTarget.Latest,true,ts.ScriptKind.JS);
  const declarations=new Map();
@@ -107,33 +144,18 @@ const catalog=manifest.map(item=>{
  for(let i=beats.length-1;i>0;i--)if(beats[i].length&&beats[i].onlyTrainer){beats[i-1].length+=beats[i].length;beats[i].length=0;}
  const slides=beats.filter((b,i)=>b.length||i===0).length+1;
  const quizTotal=module.blocks.reduce((sum,b)=>sum+(b.quiz?.items.length||0),0);
- const denied=[/\bfetch\s*\(/i,/XMLHttpRequest/i,/WebSocket/i,/EventSource/i,/sendBeacon/i,/\beval\s*\(/i,/new\s+Function/i,/(?:parent|top)\.\s*(?:document|location)/i,/<script[^>]+src=/i,/\bimport\s*\(/i,/@import/i];
- if(denied.some(p=>p.test(current)))throw Error('Unsafe source '+item.id);
- let rewritten=current;
- let rewrites=0;
- for(const [name,url] of Object.entries(assets)){
-  const key='img/'+name;
-  rewrites+=rewritten.split(key).length-1;
-  rewritten=rewritten.split(key).join(url);
- }
- const helper="const I=(n,alt,cls)=>'<img src=\"img/'+n+'\" alt=\"'+alt+'\" class=\"zoom '+(cls||'')+'\" loading=\"lazy\">';";
- if(!rewritten.includes(helper))throw Error('Unknown image helper');
- rewritten=rewritten.replace(helper,"const ACADEMY_IMAGES="+JSON.stringify(assets)+";\nconst I=(n,alt,cls)=>!ACADEMY_IMAGES[n]?'<div class=\"miss\">Image not included in supplied bundle</div>':'<img src=\"'+ACADEMY_IMAGES[n]+'\" alt=\"'+alt+'\" class=\"zoom '+(cls||'')+'\" loading=\"lazy\">';");
- rewritten=rewritten.replaceAll("img/'+v.i+'","'+ACADEMY_IMAGES[v.i]+'").replaceAll("img/'+t.i+'","'+ACADEMY_IMAGES[t.i]+'").replaceAll("img/'+b.shot.f+'","'+ACADEMY_IMAGES[b.shot.f]+'");
- rewritten=rewritten.replaceAll("'img/'+s.f",'ACADEMY_IMAGES[s.f]');
- rewritten=rewritten.replace("  if(b.shot)return ","  if(b.shot&&!ACADEMY_IMAGES[b.shot.f])return '<figure class=\"fig rv\"><div class=\"miss\">Image not included in supplied bundle</div><ol>'+b.shot.calls.map(c=>'<li><span>'+c+'</span></li>').join('')+'</ol><figcaption>'+b.shot.cap+'</figcaption></figure>';\n  if(b.shot)return ");
- if(rewritten.includes('img/'))throw Error('Unrewritten image reference '+item.id);
- rewritten=integrateShell(rewritten,item);
- if(denied.some(p=>p.test(rewritten)))throw Error('Unsafe integrated source '+item.id);
- const patch=review.modules.find(p=>p.id===item.id);
- const version=patch?.versionPolicy==='material'?sha(current):sha(original);
+ const {rewritten,rewrites}=renderSource(current,item);
+ const versionPolicy=instruction?'material':patch?.versionPolicy||'compatible';
+ const version=versionPolicy==='material'?sha(current):sha(original);
+ if(instruction&&version===previousVersion)throw Error('Source guidance did not change reviewed content: '+item.id);
  fs.mkdirSync(path.join(root,'modules'),{recursive:true});
  writeOrCheck(path.join(root,'modules',item.file),rewritten);
- audit.push({id:item.id,slides,quizTotal,sourceSha256:sha(original),reviewedSourceSha256:sha(current),renderedSha256:sha(rewritten),version,versionPolicy:patch?.versionPolicy||'compatible',reviewedOn:review.reviewedOn,lessonChangeCount:patch?.changes.length||0,rewrites});
+ audit.push({id:item.id,slides,quizTotal,sourceSha256:sha(original),reviewedSourceSha256:sha(current),renderedSha256:sha(rewritten),version,versionPolicy,reviewedOn:review.reviewedOn,lessonChangeCount:patch?.changes.length||0,rewrites,...(instruction?{baseReviewedSourceSha256:sha(baseReviewed),baseRenderedSha256:instruction.renderedSha256,previousVersion,instructionVersionPolicy:'material',instructionReviewedOn:instructions.reviewedOn,instructionGroupCount:instruction.additions.length,instructionBlockCount:instruction.additions.reduce((n,g)=>n+g.blocks.length,0)}:{})});
  return {...item,slides,quizTotal,version,moduleHref:'/api/training-academy/modules/'+item.id};
 });
 writeOrCheck(path.join(root,'manifest.source.json'),JSON.stringify(manifest,null,2)+'\n');
 writeOrCheck(path.join(root,'asset-map.json'),JSON.stringify(assets,null,2)+'\n');
 writeOrCheck(path.join(root,'source-audit.json'),JSON.stringify(audit,null,2)+'\n');
 writeOrCheck(path.join(target,'shared/trainingAcademyCatalog.ts'),'// Generated from the provided manifest and parsed module source; no progress is seeded.\nexport const ACADEMY_MODULES = '+JSON.stringify(catalog,null,2)+' as const;\n');
+for(const [file,content] of outputs)fs.writeFileSync(file,content);
 console.log(check?'Academy source/metadata integrity: 36 modules match reviewed generation.':JSON.stringify(audit,null,2));

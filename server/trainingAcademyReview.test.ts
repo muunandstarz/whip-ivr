@@ -9,6 +9,7 @@ import { KLUTCH_DOCUMENT_LABELS, KLUTCH_DOCUMENT_TYPES, KLUTCH_STATES } from "..
 const root = path.join(process.cwd(), "server/trainingAcademy");
 const audit = JSON.parse(fs.readFileSync(path.join(root, "source-audit.json"), "utf8"));
 const patches = JSON.parse(fs.readFileSync(path.join(root, "review-patches.json"), "utf8"));
+const instructions = JSON.parse(fs.readFileSync(path.join(root, "instruction-additions.json"), "utf8"));
 function html(id: string) { return fs.readFileSync(path.join(root, "modules", id + ".html"), "utf8"); }
 function lesson(id: string) {
   return JSON.parse(html(id).match(/const M=(.*);\n/)![1]).find((m: { id: string }) => m.id === id);
@@ -27,8 +28,12 @@ function load(id: string) {
 describe("2026-12-03 learner review source integrity", () => {
   it("binds every rendered file and learning version to the explicit audit without invalidating compatible completions", () => {
     expect(audit).toHaveLength(36);
-    expect(patches.modules).toHaveLength(28);
-    expect(patches.modules.filter((m: any) => m.versionPolicy === "material")).toHaveLength(20);
+    expect(patches.modules).toHaveLength(29);
+    expect(patches.modules.filter((m: any) => m.versionPolicy === "material")).toHaveLength(21);
+    expect(patches.modules.reduce((n: number, m: any) => n + m.changes.length, 0)).toBe(104);
+    expect(instructions.modules).toHaveLength(28);
+    expect(audit.filter((m: any) => m.versionPolicy === "material")).toHaveLength(31);
+    expect(audit.filter((m: any) => m.versionPolicy === "compatible")).toHaveLength(5);
     for (const module of ACADEMY_MODULES) {
       const row = audit.find((r: any) => r.id === module.id);
       expect(crypto.createHash("sha256").update(html(module.id)).digest("hex"), module.id).toBe(row.renderedSha256);
@@ -52,7 +57,7 @@ describe("2026-12-03 learner review source integrity", () => {
   it("keeps the nine-jurisdiction training scope and numeric limits unchanged", () => {
     expect(lesson("i-states").title).toBe("Coverage and limits in our nine states");
     expect(lesson("p-limits").title).toBe("Property damage coverage and limits in our nine states");
-    const injury = lesson("i-states").blocks.find((b: any) => b.table).table.rows;
+    const injury = lesson("i-states").blocks.find((b: any) => b.table?.head[0] === "State").table.rows;
     expect(injury.map((r: any) => r.slice(0, 3))).toEqual([
       ["MD", "30 / 60", "15"], ["GA", "25 / 50", "25"], ["FL", "10 / 20", "10"],
       ["IL", "25 / 50", "20"], ["VA", "50 / 100", "25"], ["PA", "15 / 30", "5"],

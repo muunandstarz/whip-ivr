@@ -1834,6 +1834,768 @@
           ]
         }
       ]
+    },
+    {
+      "id": "o-coverage",
+      "originalSha256": "4348838ad3f5420b58739628fc57c396a19ca42e9b10678c655fc34335f996f0",
+      "versionPolicy": "material",
+      "changes": [
+        {
+          "path": [
+            "sum"
+          ],
+          "before": "The four TNC periods. This is the first question on every claim.",
+          "after": "Whip’s fleet model: parties, agreements, insurance, risk forms and TNC periods working together on a claim.",
+          "reason": "Expand the single existing coverage lesson into the owner-requested fleet/insurance model; no new catalog lesson.",
+          "evidence": [
+            "Owner instruction 2026-12-03",
+            "academy-model-20261203/Insurance_Model_Lesson.md"
+          ]
+        },
+        {
+          "path": [
+            "blocks"
+          ],
+          "before": [
+            {
+              "p": "Claims are handled by Whip Claims Management for Metrocars Leasing Corp., the named insured. Members drive the leased vehicles and are covered under the policy. They are not employees of any Whip entity."
+            },
+            {
+              "note": {
+                "tone": "crit",
+                "title": "Rule 1",
+                "text": "Find the TNC period before anything else. Whip coverage applies in Period 0 only. In Periods 1 to 3 the TNC carrier is the source of coverage. Argyle, Uber and Lyft inquiries go out at the same time, not one after another."
+              }
+            },
+            {
+              "h": "Explore the four periods"
+            },
+            {
+              "periods": 1
+            },
+            {
+              "h": "Find the period"
+            },
+            {
+              "h": "Tools for finding the period"
+            },
+            {
+              "ul": [
+                "Argyle shows trip status in rideshare and delivery apps. Send the member an Argyle link if needed.",
+                "Complete the Uber and Lyft inquiries on every claim.",
+                "Tags on the claim are authoritative for TNC status. If the tags say TNC, there is TNC."
+              ]
+            },
+            {
+              "h": "ROR versus denial"
+            },
+            {
+              "p": "While coverage is still being confirmed, send a reservation of rights to buy time. It is not a preliminary denial. A denial goes out only after the investigation is complete: correct-driver TNC reruns, a recorded statement from the actual driver on the police report, and ISO."
+            },
+            {
+              "pause": {
+                "q": "The driver was online with no ride accepted and a third party is injured. Their attorney demands Whip pay. What is your position, what do you send, and what do you need before you can deny?",
+                "a": "Period 1 is TNC primary: $50K per person, $100K per accident, $25K property damage, and no coverage for the Whip vehicle. Send a reservation of rights while confirming, not a denial. Deny only after the investigation is complete: Argyle and the Uber and Lyft inquiries sent at the same time, correct-driver TNC reruns, a recorded statement from the actual driver on the police report, and ISO."
+              }
+            },
+            {
+              "h": "Knowledge check"
+            },
+            {
+              "quiz": {
+                "items": [
+                  {
+                    "q": "The driver was online with no ride accepted and a third party is injured. What is your first move?",
+                    "o": [
+                      "Deny right away, the TNC is primary",
+                      "Send a reservation of rights while you confirm",
+                      "Pay up to the limit",
+                      "Open a Whip vehicle exposure"
+                    ],
+                    "ans": 1,
+                    "w": "Period 1 is TNC primary. Deny only after the investigation is complete: Argyle and the Uber and Lyft inquiries."
+                  },
+                  {
+                    "q": "In Period 1, what do the TNC limits look like?",
+                    "o": [
+                      "$15K per person",
+                      "$50K per person, $100K per accident, $25K property damage",
+                      "Whip limits only",
+                      "State minimum with no PD"
+                    ],
+                    "ans": 1,
+                    "w": "Period 1 is TNC primary. There is no coverage for the Whip vehicle."
+                  }
+                ]
+              }
+            }
+          ],
+          "after": [
+            {
+              "p": "Whip is the member-facing rental/leasing service for rideshare and delivery drivers, including Uber and Lyft. It brings together vehicle access, advance weekly billing, routine maintenance and claims coordination. A member rents access to a vehicle; renting does not transfer ownership, make the driver a Whip employee, guarantee platform approval or insure every business use. The public terms use Whip as a collective label for Whip Incorporated and related companies. That service umbrella is not a verified legal parent/subsidiary chart. [S1, S2]"
+            },
+            {
+              "note": {
+                "tone": "crit",
+                "title": "Start with the model, then the loss",
+                "text": "The owner confirms that MetroCars owns the fleet vehicles and that the prior Assurant program is retired. Whip Claims Management administers claims. These facts identify roles and current status; they do not identify an Assurant retirement date or decide a particular loss. On every claim establish the actual driver and TNC period early, then match the loss to its agreement and coverage instruments. [S1]"
+              }
+            },
+            {
+              "h": "Who does what in the Whip umbrella"
+            },
+            {
+              "table": {
+                "head": [
+                  "Party or function",
+                  "Job in this model",
+                  "What the name does not establish"
+                ],
+                "rows": [
+                  [
+                    "Whip",
+                    "The operating brand/service members use for membership, billing, maintenance and coordination.",
+                    "Not a verified corporate ownership chart. Obtain entity records and contracts before asserting legal parent/subsidiary relationships. [S2]"
+                  ],
+                  [
+                    "MetroCars Leasing Corp.",
+                    "Owner-confirmed vehicle owner; the public blank membership agreement names Metro Cars Leasing Corp. as contracting party. The MetroCars self-insurance instrument is separate from a Klutch carrier policy.",
+                    "Vehicle ownership is not fault, universal insured status, insurance priority or automatic loss-payee designation. VIN-specific title/registration and the applicable executed agreement are still needed. [S1, S3, S4]"
+                  ],
+                  [
+                    "Member / permitted driver",
+                    "Uses the leased vehicle under the applicable agreement. Members are not Whip employees merely because they rent.",
+                    "A driver may qualify as an insured without owning the car. Verify the actual insured definition, permission, use and dates; do not assume every driver is insured under every program. [S3, S5]"
+                  ],
+                  [
+                    "Klutch",
+                    "The insurer named in Klutch policy documents; RRG liability structure is explained next.",
+                    "Not the issuer of MetroCars’ self-insurance certificate. Member and commercial program documents have different named insureds and terms. [S5]"
+                  ],
+                  [
+                    "Whip Claims Management / handling teams",
+                    "Claims administration and exposure-specific investigation, documentation and authorized communications. First Party coordinates the MetroCars vehicle’s repair/valuation; Liability and Injury handle their respective exposures. Fleet coordinates vehicle movement.",
+                    "These are operational functions, not a new corporate hierarchy. First Party does not routinely open indemnity reserves. Total Recon is the listed repair/estimate operation, with Laurel and Rockville references; no additional partners are supplied. [S1, S6]"
+                  ]
+                ]
+              }
+            },
+            {
+              "h": "Five layers that must not be collapsed"
+            },
+            {
+              "cards": [
+                {
+                  "t": "Party",
+                  "d": "Who owns, leases, drives, administers or insures? Names and duties come from the appropriate records."
+                },
+                {
+                  "t": "Contract",
+                  "d": "The signed member or claimant rental agreement sets obligations, permitted use, payment and contractual damage benefits."
+                },
+                {
+                  "t": "Coverage instrument",
+                  "d": "An issued policy with endorsements/elections, or actual approved self-insurance security and agreement, defines the relevant insurance/financial-responsibility arrangement."
+                },
+                {
+                  "t": "Evidence",
+                  "d": "A COI, declaration, title, trip record, condition photo or signed form supports a fact. Each has a limited purpose."
+                },
+                {
+                  "t": "Coverage decision",
+                  "d": "Apply the governing instrument and law to the actual loss. A brand name, generated form or period label is not the decision."
+                }
+              ]
+            },
+            {
+              "p": "For example, MetroCars can own a damaged vehicle while a member is the named insured in a member-level Klutch document. A carrier may need separate loss-payable wording before paying the owner. A certificate holder is only the recipient of evidence, not automatically an additional insured or loss payee. The claim file must connect these roles rather than substitute one for another. [S3, S5, S9]"
+            },
+            {
+              "h": "Separate the money questions"
+            },
+            {
+              "table": {
+                "head": [
+                  "Question",
+                  "Mechanism to investigate",
+                  "Important distinction"
+                ],
+                "rows": [
+                  [
+                    "Injury for which an insured is legally responsible",
+                    "Bodily injury (BI) liability",
+                    "Third-party liability, not proof of medical-benefit eligibility."
+                  ],
+                  [
+                    "Damage to someone else’s property",
+                    "Property damage (PD) liability",
+                    "Does not fund repairs to MetroCars’ own car merely because a liability limit appears."
+                  ],
+                  [
+                    "Eligible injury benefits regardless of the liability question",
+                    "PIP / no-fault or another applicable injury benefit",
+                    "Separate benefit, state rules and signed elections. A liability certificate omitting PIP does not prove PIP is absent everywhere."
+                  ],
+                  [
+                    "Damage to the MetroCars vehicle",
+                    "Applicable own-vehicle physical-damage arrangement, responsible carrier or owner claim",
+                    "Collision/comprehensive must be established separately; an RRG label or S0137 liability COI does not prove it."
+                  ],
+                  [
+                    "How much the member owes for qualifying vehicle damage",
+                    "Contractual Protection Plan and any elected Damage Fee Forgiveness",
+                    "A contractual damage fee is not a carrier deductible and forgiveness is not a fault finding or liability insurance. [S2, S4, S5, S9]"
+                  ]
+                ]
+              }
+            },
+            {
+              "h": "MetroCars ownership and self-insured liability"
+            },
+            {
+              "p": "Self-insurance means MetroCars uses its own authorized financial-responsibility arrangement rather than buying a carrier-issued MetroCars liability policy. Maryland’s self-insurance framework requires annual certification, acceptable security, vehicle information and claims compliance. Those financial obligations belong to the self-insurer; they are not a direction for First Party to routinely open reserves. Maryland’s public minimum liability is $30,000 BI per person / $60,000 per accident / $15,000 PD. A public minimum is not proof that a particular VIN, use or out-of-state loss is within an approved arrangement. [S1, S4]"
+            },
+            {
+              "note": {
+                "tone": "crit",
+                "title": "The exact S0137 boundary",
+                "text": "Owner-confirmed application metadata records S0137 effective February 1, 2026, expiring January 31, 2027 at 12:00 a.m. Do not extend that expiration through the end of January 31 or invent a renewal. MetroCars ACORD is minimum auto-liability evidence and excludes PIP from its certificate row. The actual MVA approval, certificate class, VIN schedule, security, renewal/suspension status and non-Maryland authorizations were not supplied. These are the specific missing instruments needed to verify applicability. [S4]"
+              }
+            },
+            {
+              "p": "The generic MetroCars form MCLC-AP (08-2026) calls MetroCars self-insurer/named insured and describes permitted members as secondary insureds, with intended personal-policy-first wording and separate contractual vehicle protection. Its policy number, term and officer execution fields are blank. Its 12:01 a.m. template term is not authority to change S0137’s 12:00 a.m. boundary. Its state schedule, excess wording and TNC/delivery exclusions need approved-instrument and governing-law checks; Maryland rental-security rules protect permitted users and condition secondary coverage. The unexecuted form cannot establish a categorical exclusion or all-state authority. [S4]"
+            },
+            {
+              "h": "Klutch RRG is a separate insurance arrangement"
+            },
+            {
+              "p": "A risk retention group is a member-owned liability insurer for businesses with similar or related liability risks. The federal RRG framework permits operation beyond the domiciliary state subject to the applicable registration process; it does not prove Klutch’s registration in a particular state. RRGs do not participate in state insurance guaranty funds. Their liability-insurance authority does not itself establish collision/comprehensive insurance for their own vehicles. Do not infer that every Whip renter is an owner of the RRG. Klutch charter/registration, ownership/membership records and the physical-damage insurer or arrangement remain unverified. [S5]"
+            },
+            {
+              "table": {
+                "head": [
+                  "Document program",
+                  "What the reviewed source actually describes",
+                  "Do not merge it with"
+                ],
+                "rows": [
+                  [
+                    "Member-level Klutch generator",
+                    "Member named-insured field, MetroCars lessor field, selected 6/12-month calendar terms and 12:01 a.m. term boundaries. Premium formula: $35 times nearest whole coverage weeks. Comprehensive/collision rows and default $500 deductibles are generator settings, not proof of an applicable physical-damage contract.",
+                    "MetroCars self-insurance or every commercial fleet policy. The issued member base policy, schedules and physical-damage arrangement are still needed. [S5]"
+                  ],
+                  [
+                    "Generic Florida commercial policy",
+                    "Names Whip Inc.; printed September 1, 2026–September 1, 2027 term. Describes Period 0/1 liability, no comprehensive/collision, separate vehicle/month rating and commercial cancellation/nonrenewal conditions. Its declarations and inserted PIP wording conflict.",
+                    "The member generator’s limits, weekly premium formula or lease-termination cancellation. A generic Final filename and prefilled dates do not prove issuance. Obtain the approved program/version map and executed policy/schedules before applying this program. [S5]"
+                  ]
+                ]
+              }
+            },
+            {
+              "h": "Historical records are not an invented rollout timeline"
+            },
+            {
+              "p": "These are verified source labels, displayed dates and document observations—not a supersession chain. A file’s modification date tells us when the file changed, not when a member accepted its terms. Select the actual rental/loss documents rather than the newest filename. [S2, S7, S8]"
+            },
+            {
+              "table": {
+                "head": [
+                  "Record / observed date",
+                  "Substantive difference",
+                  "What is still needed"
+                ],
+                "rows": [
+                  [
+                    "Vehicle Membership Agreement 20May2025.docx",
+                    "Generic membership language renews weekly until the car is in Whip’s possession.",
+                    "The filename date is not adoption evidence; obtain the accepted version and effective dates. [S7]"
+                  ],
+                  [
+                    "Public Terms of Service: Effective 28 August 2025",
+                    "Insurance §9, Protection Plan §§10–11 and bilateral written-amendment §35. The saved in-app copy shows the same date but materially different §9 wording.",
+                    "An incorporated text snapshot and approval/adoption history; the shared displayed date cannot distinguish the texts. [S2]"
+                  ],
+                  [
+                    "Assurant > Klutch Checklist; modified December 8, 2025",
+                    "Tasks replace Assurant branding, domains, correspondence and claim information.",
+                    "Completion and transition authority; metadata is not the retirement date or transfer of liabilities. [S8]"
+                  ],
+                  [
+                    "S0137; February 1, 2026 to January 31, 2027 at 12:00 a.m.",
+                    "Owner-confirmed current certificate term in code.",
+                    "Underlying approval/VIN/security and any historical or renewed terms. [S4]"
+                  ],
+                  [
+                    "KIC-END-002 Ed. 07/26; printed July 1, 2026",
+                    "TNC/commercial-use exclusion wording, limited preservation of loss-payee rights and governing-law savings clause.",
+                    "Actual attachment, applicable policy/endorsement version and effectiveness for the loss. [S5]"
+                  ],
+                  [
+                    "v9 modified July 8, 2026; review variants modified September 28, 2026",
+                    "v9: 12 months, Maryland 30 days, no automatic renewal and signed amendments. Review MD/FL variants return to automatic week-to-week renewal after initial terms.",
+                    "Approved adoption and supersession dates; none establishes a universally current renewal rule. [S7]"
+                  ],
+                  [
+                    "Claimant packet label MLC-RP-11/2026-v7-e1-owner-approved",
+                    "Separate daily protection elections and e1 payment-signature controls.",
+                    "Rollout/adoption evidence; the label is not proof of deployment, executed use or policy issuance. [S7]"
+                  ]
+                ]
+              }
+            },
+            {
+              "h": "Assurant is retired; old claims do not disappear"
+            },
+            {
+              "p": "Jasmine confirms the prior Assurant program is retired. The Knowledge Base calls Whip Claims Management Formerly Assurant Claims Management, and the transition checklist concerns administrative branding and communications. These support a historical claims-management identity; the exact former underwriting entity and carrier-versus-administrator relationship were not verified. Current generic release builders still contain Assurant LLC and a company dropdown retains Assurant Claim Management. Those are residual references, not proof that Assurant insured or handles today’s loss. [S1, S8]"
+            },
+            {
+              "p": "Retirement does not automatically close, deny or transfer a historical claim. Preserve its loss date and recorded program identity, locate the loss-date policy and handling instructions, and confirm the responsible handler and approved release/correspondence wording. Missing beside this historical model: the retirement/effective date, former policy terms and limits, carrier/administrator contracts, and runoff/transfer/closure procedures. Do not invent those facts or remove a historical party merely because a current brand changed. [S8]"
+            },
+            {
+              "h": "Read the member agreement that actually applies"
+            },
+            {
+              "p": "The public blank Vehicle Membership Agreement says: “This Vehicle Membership Agreement and the Terms of Service (collectively the ‘Agreement’) between Metro Cars Leasing Corp (‘Whip’) and the individual listed below (‘Member’) sets out the rights and obligations of the parties…” It is reference wording, not an executed customer contract. Match member, VIN, signature/acceptance date, start date, incorporated terms snapshot, renewals/amendments and state elections to the rental and date of loss. The current website cannot retroactively replace those records. [S2]"
+            },
+            {
+              "p": "Existing o-systems guidance directs staff to #helpdesk for agreements from June 2025 onward and Membership Agreements for earlier agreements. That is a retrieval distinction, not a verified coverage change in June 2025; the exact older-location link remains unverified. Request the member name and agreement date and verify the returned version. Use existing /kb/markets → Terms of Service for wording/title searches and /kb/glossary for terms. No new Knowledge Base page is needed. Both are aids, not coverage authority. [S2]"
+            },
+            {
+              "h": "What the sourced public Terms of Service actually say"
+            },
+            {
+              "p": "The public Terms of Service display Effective: 28 August 2025. §3 starts the term at the agreement’s stated Start Date & Time; §8 says “Only Member is permitted to operate the Vehicle as authorized driver.” §9 requires prompt incident reporting, no later than 24 hours. Public payment/maintenance provisions describe advance payment followed by seven-day billing and inspection/maintenance every 60 days or 10,000 miles, whichever comes first; the radius provision requires prior written consent beyond 150 miles from the office. These are source-specific contractual rules, not automatic legal coverage findings. [S2]"
+            },
+            {
+              "note": {
+                "tone": "crit",
+                "title": "Public §9 is not the saved §9",
+                "text": "Public §9 says “The insurance maintained on the Vehicle applies only while Member is not online with any Digital Network and is using the Vehicle for personal, non-commercial purposes.” It also says no coverage during Digital Network/Business Use “except to the extent coverage is required by law and cannot be waived.” The in-app §9 instead describes state-minimum third-party liability if TNC coverage does not apply. Both show the same August 2025 label. Obtain the applicable incorporated snapshot, approved adoption history and policy/legal evidence; do not silently substitute either clause or quote it as a final denial. [S2]"
+              }
+            },
+            {
+              "p": "§12 addresses minimum financial responsibility and persons entitled to coverage under law; it is not a complete state-limit schedule. Public §35 says “This Agreement may be amended or modified from time to time only pursuant to a written agreement executed by both parties.” V9’s continued-use update clause differs. Public §36 concerns proofs of claim, payment endorsements and recovery actions, while §9 also addresses specified property-damage recoveries. Neither clause proves another carrier’s coverage or an automatic policy loss-payee designation. Resolve applicability from the accepted contract and approved authority, not a generic letter. [S2]"
+            },
+            {
+              "h": "Member Protection Plan and forgiveness are contractual benefits"
+            },
+            {
+              "p": "Public §§10–11 describe qualifying vehicle-damage responsibility up to $1,000 plus applicable taxes, subject to exclusions, and optional Damage Fee Forgiveness once in each six-month period measured from enrollment. After use, weekly program payments continue for the rest of that enrollment period. The public terms do not state the weekly forgiveness dollar price. This benefit limits specified collection from the member; it does not identify who funds a repair, create liability insurance or resolve fault. The generic MetroCars Part B and v9 likewise separate noninsurance damage protection from liability. [S2, S4, S7]"
+            },
+            {
+              "note": {
+                "tone": "crit",
+                "title": "Do not overwrite the member’s actual fee/election",
+                "text": "o-members teaches $500 generally, $1,000 for a 2026 Tesla Model Y and $15/week forgiveness. Those lesson amounts lack effective dates and differ from public/v9 wording. Keep the source/program distinction: obtain the executed agreement, dated fee schedule and enrollment/election records for this member before collecting or forgiving a fee. A damage fee is not a policy deductible. See o-members for member workflow, not an invented universal current price. [S2, S7]"
+              }
+            },
+            {
+              "h": "Claimant replacement rentals are a different program"
+            },
+            {
+              "p": "The claimant packet supplies a temporary vehicle while a claimant’s own car is repaired. It is not the member weekly rideshare lease or a Klutch policy. Current RP1 and v7-e1 code require one eligible, initialed election after insurance verification. Damage Waiver is not insurance; its specified collection waiver, exclusions and reporting conditions govern. The Maryland liability notice is an owner statement subject to the rental terms, not independent proof of issued insurance. [S7]"
+            },
+            {
+              "table": {
+                "head": [
+                  "Claimant election",
+                  "Price and purpose",
+                  "Eligibility / limitation"
+                ],
+                "rows": [
+                  [
+                    "Option A",
+                    "$20/day Damage Waiver",
+                    "RP1 describes own applicable liability insurance but no comprehensive/collision. Insurer-confirmed applicable liability is required. Code technically also allows full-insurance level; this form/code mismatch needs owner resolution, not an invented broader rule."
+                  ],
+                  [
+                    "Option B",
+                    "$40/day Damage Waiver plus Liability Protection",
+                    "Only no auto insurance AND confirmation no other liability insurance applies. Not extra liability for an insured renter; no additional drivers. Liability protection concerns qualifying injury/damage to others, not the rental car or the renter’s injury."
+                  ],
+                  [
+                    "Decline",
+                    "$0 protection election",
+                    "Insurer-confirmed applicable liability AND comprehensive/collision, with staff verification record. A declarations page alone is insufficient. [S7]"
+                  ]
+                ]
+              }
+            },
+            {
+              "p": "Claimant protection excludes rideshare/delivery/business use and unauthorized driving. Do not transplant the member’s commercial-use permissions or 150-mile rule. The packet’s own driver/territory restrictions apply. It uses separate daily protection charges, a $50 hold, 24-hour return notice, $50 per additional calendar day late charge and $25 violation-processing fee. Generating charges does not take payment, release a hold or affect the underlying claim/repair decision. Current adoption/launch dates and operative liability instruments remain missing. [S7]"
+            },
+            {
+              "h": "Risk controls document the transaction, not coverage"
+            },
+            {
+              "p": "Claimant handoff requires age 25+, a valid license with front/back evidence, a twelve-area walkaround, eleven pickup condition photos including VIN and dashboard, recorded mileage/fuel, an eligible election and section initials. Return evidence is compared with the signed pickup record. These controls establish identity, permission, condition and the chosen transaction; they do not alone determine accident fault or insurance payment. A blank alerts field is not proof that no warning was present. [S7]"
+            },
+            {
+              "p": "The e1 payment revision permits electronic signing for a renter-cardholder only with matching names, the packet-linked renter signature and explicit acknowledgment. A different cardholder needs witnessed, in-person original ink authorization and a government-photo-ID check; retain the original and scan. A setting may still require ink for renter-cardholders. Use the separate payment system for card details: the app keeps last four only, never full PAN/CVV. Signed packet snapshots remain immutable; replacement versions and substantive changes require fresh signatures. Do not apply a new election retroactively. [S7]"
+            },
+            {
+              "h": "Policy forms: what each record does"
+            },
+            {
+              "p": "For Klutch input identity fields, the owner prefers DrivePlus for the member number and mailing address; ChargeOver is another source. Check the member agreement in DrivePlus AND proof of insurance so the entered identity, address, vehicle and contract data are accurate and consistent. Record each source and reconcile differences rather than assuming ChargeOver is the latest record. The agreement establishes the relevant rental/contract facts; insurance proof is evidence to verify, not the complete policy. Current personal-insurance proof does not establish insurance on the date of loss: obtain the loss-date term, relevant policy/endorsements and carrier position separately. This input-source preference is owner-confirmed; it does not change f-klutch or grant issuance/delivery authority. [S1, S2, S5]"
+            },
+            {
+              "table": {
+                "head": [
+                  "Record",
+                  "Purpose",
+                  "Limit of its authority"
+                ],
+                "rows": [
+                  [
+                    "Declarations",
+                    "Identify insured, policy/VIN, state, exact term, limits, premium and deductible entries.",
+                    "Summary, not the complete policy. The current member generator uses 6/12-month terms; the older weekly-extension helper and commercial template are different sources. Actual issuance is needed."
+                  ],
+                  [
+                    "Renewal / correction",
+                    "Renewal keeps number/VIN with a contiguous new term; correction keeps the same term.",
+                    "Not a membership renewal amendment. Generator planning cannot create verified historical coverage."
+                  ],
+                  [
+                    "KIC-END-002",
+                    "TNC/commercial-use exclusion endorsement, printed Ed. 07/26 and July 1, 2026.",
+                    "Must be actually applicable/attached; another insurer’s denial does not automatically make an excluded Klutch loss covered. Lessor rights depend on actual loss-payable wording and governing law."
+                  ],
+                  [
+                    "Maryland PIP history / signed election",
+                    "Records confirmed signed-source dates, effective dates and limited scope.",
+                    "Does not obtain/cure a signature, establish legal effectiveness, restart the term or replace earlier declarations."
+                  ],
+                  [
+                    "Lease-termination cancellation",
+                    "Member generator prints 11:59 p.m. on recorded termination date, preserving history and otherwise covered earlier losses.",
+                    "Needs an issued applicable term, valid notice/delivery and law checks; not a universal commercial-policy cancellation rule. [S5]"
+                  ]
+                ]
+              }
+            },
+            {
+              "p": "See f-klutch for the packet workflow. Current records are CREATED_NOT_SENT: preview, creation, issuance recording and external delivery are different actions. Packet selection/printing is not permission to send. The existing attorney instruction allows Liability-team COIs but withholds Klutch declarations pages “yet”; no end date for that restriction was supplied. Follow approved recipient/delivery instructions rather than assuming every generated document belongs with every recipient. [S5, S9]"
+            },
+            {
+              "h": "COIs are evidence, not coverage grants"
+            },
+            {
+              "p": "A certificate of insurance summarizes documented facts for a recipient. It is not the policy, not new coverage, not a claim decision and not an automatic additional-insured/loss-payee designation. Check the actual coverage provision before a checkbox or name represents that status. A COI also cannot establish app status, fault or entitlement to a repair payment. [S9]"
+            },
+            {
+              "table": {
+                "head": [
+                  "Existing workspace",
+                  "Intended evidence / access",
+                  "Important boundary"
+                ],
+                "rows": [
+                  [
+                    "MetroCars ACORD — /kb/metrocars-coi",
+                    "Locked minimum self-insured auto-liability workspace for authorized Liability/admin; defaults to Maryland and S0137.",
+                    "No PIP in the certificate row and no proof of own-vehicle collision/comprehensive or blanket all-state authority."
+                  ],
+                  [
+                    "Klutch COIs — /kb/acord-coi",
+                    "Klutch Minimum Limits and Florida Uber Black presets. Management/Admin Only is advisory; current access is not an enforced exclusion of other authenticated staff.",
+                    "Program inputs need actual insured, policy, dates and limits. Split BI/PD limits are not a combined single limit; an Uber Black preset is not platform approval."
+                  ],
+                  [
+                    "Native MetroCars — /kb/metrocars-coi-original",
+                    "Separately preserved server-gated custom financial-responsibility form: Use only as permitted.",
+                    "Broader printed rows and contingent-TNC wording cannot create coverage or override exclusions. It is not interchangeable with minimum-liability ACORD. [S9]"
+                  ]
+                ]
+              }
+            },
+            {
+              "h": "The four TNC periods: preserve the model, verify the program"
+            },
+            {
+              "p": "Find the actual operator and loss timestamp before applying this rideshare model. The original lesson’s figures are retained below as reference material, not universal Whip/Klutch limits. A package/delivery platform may have a different insurance structure; do not extend a passenger-platform figure to every business use. [S6, S9]"
+            },
+            {
+              "table": {
+                "head": [
+                  "Period / activity",
+                  "Liability investigation reference",
+                  "MetroCars vehicle question"
+                ],
+                "rows": [
+                  [
+                    "Period 0 — app off, personal use",
+                    "Investigate the Whip/MetroCars personal-use path and any applicable member/personal policy; no universal payer follows from app off.",
+                    "Identify the actual own-vehicle funding/coverage arrangement. S0137 liability does not establish collision/comprehensive."
+                  ],
+                  [
+                    "Period 1 — app on, waiting, no trip accepted",
+                    "Original lesson/TNC reference: $50,000 BI per person / $100,000 per accident / $25,000 PD; investigate TNC response, not an automatic payment outcome.",
+                    "The original Period 1 TNC model has no own-vehicle physical-damage coverage. That is not a finding that every separate arrangement is absent."
+                  ],
+                  [
+                    "Period 2 — accepted trip, en route to pickup",
+                    "Original rideshare reference: $1 million liability and UM/UIM as required by applicable state law. Verify platform, jurisdiction and issued terms.",
+                    "Contingent collision/comprehensive may require qualifying underlying coverage and other conditions; not guaranteed repairs."
+                  ],
+                  [
+                    "Period 3 — trip underway to drop-off",
+                    "Original rideshare reference: $1 million liability and state-required UM/UIM, subject to the actual program. Passenger/package status must be documented.",
+                    "Investigate contingent physical damage separately. Comprehensive commonly addresses nature/animal losses, subject to actual wording. [S9]"
+                  ]
+                ]
+              }
+            },
+            {
+              "note": {
+                "tone": "crit",
+                "title": "Why period labels cannot decide the payer",
+                "text": "The generic Florida commercial source describes Period 0/1 liability, while the member endorsement and generic MetroCars form contain TNC/business exclusions. Native COI wording describes contingency; embedded KB glossary text also conflicts with the lesson. Needed: approved program/version mapping, applicable issued policies/schedules/endorsements, self-insurance authorization, personal/TNC policy terms and actual carrier positions. No single code table resolves these differences. [S4, S5, S9]"
+              }
+            },
+            {
+              "h": "Investigate period and coverage concurrently"
+            },
+            {
+              "ol": [
+                "Preserve the actual driver’s statement, loss timestamp, platform/use and vehicle identification. A driver’s “offline” statement remains evidence, not the established period.",
+                "Send Argyle and Uber/Lyft inquiries concurrently as the existing workflow teaches; obtain correct-driver reruns and available app/trip records. Do not wait for one inquiry before starting the others.",
+                "Reconcile Snapsheet tags/status with the latest notes and source records. A tag is a routing/status signal, not authoritative coverage proof. Obtain the actual driver’s recorded statement and ISO as required by the investigation; a police report is one identification/evidence source, not the only possible source.",
+                "Obtain the applicable member/personal and TNC policy provisions and carrier positions for the loss. Check non-owned/rental-auto provisions, business-use exclusions, rideshare endorsements and physical-damage conditions rather than assuming priority.",
+                "Document the proposed BI/PD, PIP and own-vehicle paths separately, with evidence, unresolved conditions and the responsible reviewer. Generic personal-policy-first wording does not establish who must pay first under governing law. [S4, S6, S9]"
+              ]
+            },
+            {
+              "h": "ROR, denial and Direction of Pay have different jobs"
+            },
+            {
+              "p": "A reservation of rights communicates an unresolved coverage issue while investigation continues; it is not a preliminary denial or simply a device to buy time. Route the fact-based issue and approved wording to the responsible coverage handler. Before a denial, complete the relevant investigation—including correct-driver TNC evidence, the actual driver’s statement and ISO where required—and verify the applicable agreement, policy/endorsements and non-waivable legal obligations. Finishing a checklist does not itself authorize a denial. The unauthorized-driver letter generator also requires agreement, terms, coverage and legal verification. [S2, S6]"
+            },
+            {
+              "p": "Direction of Pay and Vehicle Ownership Notice documents MetroCars’ ownership/payment interest. For a covered, payable repair, request payment to the selected Total Recon Laurel or Rockville location; for a total loss or subrogation recovery, request payment to MetroCars. Confirm title/lease evidence, applicable payment rights, actual attachments and the carrier’s requirements. This form requires an actual authorized representative’s signature/certifications, not just a shared handler sign-off. It does not create coverage, concede liability, assign a claim, waive rights, settle or authorize repairs. [S7, S9]"
+            },
+            {
+              "h": "Worked fictional claim: one accident, several questions"
+            },
+            {
+              "p": "Fictional training facts only: Maya rents a MetroCars car through Whip in Maryland in November 2026. On December 2 she reports a collision, a damaged fleet vehicle and an injured person in the other vehicle. She says she was offline. The file contains a MetroCars liability COI, an unsigned v9 template, an older Assurant-branded contact and no accepted terms snapshot. None of these is an executed customer record. [Scenario built from S2–S9]"
+            },
+            {
+              "table": {
+                "head": [
+                  "Observed evidence",
+                  "Supported next step",
+                  "Not established yet"
+                ],
+                "rows": [
+                  [
+                    "MetroCars owns the car; COI lists S0137",
+                    "Match VIN and loss date to actual authorization; December 2 falls within the recorded term dates, but that alone does not establish applicability.",
+                    "Approved VIN/use scope, actual coverage and payment priority."
+                  ],
+                  [
+                    "Maya says offline; concurrent platform records later show logged in, waiting, no accepted trip",
+                    "Preserve both records and reconcile the timestamp/driver. The supported rideshare classification is Period 1.",
+                    "Which insurer owes BI, PIP or vehicle repair; an offline statement or COI cannot decide."
+                  ],
+                  [
+                    "Unsigned v9 and no incorporated terms snapshot",
+                    "Request the actual signed/accepted agreement, dated amendments, fee schedule and forgiveness election through the existing lookup.",
+                    "Whether the member owes $500, up to $1,000, another applicable amount, or an eligible forgiven fee."
+                  ],
+                  [
+                    "Injury and fleet damage reported",
+                    "Route injury/third-party exposures appropriately; First Party coordinates Total Recon repair/valuation and vehicle-coverage investigation without routine reserve opening.",
+                    "Injury causation, fault, a collision grant or guaranteed recovery."
+                  ]
+                ]
+              }
+            },
+            {
+              "pause": {
+                "q": "The attorney demands Whip pay because the car is owned by MetroCars and the COI exists. Platform evidence supports Period 1. What do you explain and what do you need before a denial or payment direction?",
+                "a": "Explain that ownership, liability evidence and app period answer different questions. Retain the original Period 1 reference of $50K/$100K BI and $25K PD, without representing it as this file’s proven limits. Route an approved reservation of rights while the relevant coverage issue is unresolved—not an immediate denial. Obtain the actual applicable policies/endorsements, approved S0137/VIN scope, accepted agreement/terms and carrier positions. Separate third-party BI/PD, any PIP and fleet physical damage. The attorney-facing COI is not authority to send the full Klutch declarations packet. First Party coordinates the Total Recon estimate; an authorized Direction of Pay follows covered/payable repair confirmation and actual ownership/payment evidence. Assurant’s retirement does not resolve the historical name or close any historical claim. [S1–S9]"
+              }
+            },
+            {
+              "h": "Recovery depends on who actually paid"
+            },
+            {
+              "p": "Continue the fictional file: suppose a carrier confirms the applicable physical-damage coverage, approves repair and pays Total Recon directly. Save the actual acceptance scope and payment evidence. Remaining supported owner Loss of Use or Diminished Value may follow InsuranceDirect, whose workspace is marked ACTIVE CLAIM · NOT SUBROGATION. Do not call the directly paid repair a new Whip paid-loss recovery or demand it twice. If a responsible payer instead pays a loss and seeks reimbursement, paid-loss subrogation requires proof of who paid, what was paid and the applicable recovery rights. An estimate or a Subro tab is not payment proof. [S9]"
+            },
+            {
+              "p": "Reconcile payee wording: the current Direction of Pay requests total-loss/subrogation payment to MetroCars, while a retained subro template defaults to Whip. Verify the owner’s rights, approved directions and carrier requirements before correspondence. If no carrier accepts coverage, keep the disputed repair/funding path unresolved for authorized review; a TNC denial does not guarantee Klutch fallback, and no template guarantees recovery. [S5, S9]"
+            },
+            {
+              "h": "A defensible explanation connects the evidence"
+            },
+            {
+              "p": "The complete file explains: who owns/drives/administers; which accepted agreement and terms apply; which issued policy or approved self-insurance instrument is being evaluated; what establishes the app period; which BI/PD, PIP, own-vehicle and contractual-fee questions remain; who has decision/signature/delivery authority; and what actual payment supports any recovery. Cross-reference o-members for member operations, i-coverage for injury coverage/limit lookup and f-klutch for packet workflow. Do not quote a limit from memory, merge programs or use today’s form retroactively. [S2–S9]"
+            },
+            {
+              "note": {
+                "tone": "crit",
+                "title": "Specific source needs still outstanding",
+                "text": "Entity ownership/allocation contracts; approved S0137/VIN/security and non-Maryland authority; adopted member/claimant versions with effective/supersession and fee/election records; approved public/in-app ToS text mapping; issued Klutch member/commercial policies, schedules, attached endorsements, signed PIP/UM sources and the physical-damage arrangement; personal/TNC terms and carrier positions; Assurant retirement/underwriting/runoff instructions; and approved payee/recipient rules. These gaps belong beside the affected explanation—not in invented dates, states, policy limits or guaranteed outcomes. [S1–S9]"
+              }
+            },
+            {
+              "h": "Source register for this lesson"
+            },
+            {
+              "ul": [
+                "[S1] Owner confirmation supplied December 3, 2026: MetroCars owns vehicles; Assurant retired; First Party no routine reserves; no additional Total Recon partners. No retirement date or legal entity chart supplied. Owner feedback received December 3, 2026 also prefers DrivePlus member number/mailing address, permits ChargeOver as another source and requires DrivePlus agreement plus insurance-proof cross-check.",
+                "[S2] Drivewhip Terms of Service (www.drivewhip.com/terms-of-service/), displayed effective August 28, 2025, §§3, 8–12, 35–36 and maintenance/payment provisions; public blank Vehicle Membership Agreement (www.drivewhip.com/member-signature/); MarketsAndPolicy.tsx, Glossary.tsx and uadDenial.ts. Public/in-app §9 and v9 amendment conflicts remain. Checked December 3, 2026.",
+                "[S3] Selected SINGLE o-coverage/o-members/o-tnc lessons and public blank member agreement: owner/driver/claims roles; not an issued-policy or executed-contract finding.",
+                "[S4] shared/acordHandlerDefaults.ts (S0137 dates/conditional wording); shared/acordPresets.ts; MetroCarsCOI.tsx; generic Metrocars_Self_Insured_Auto_Policy, Form MCLC-AP 08-2026 (Google Doc 1RBgVfw5vP5l0g8EssKaFTDiBPxc21vpWFhLA2dkqvZI). Maryland MVA minimums; COMAR 11.18.02.03/.08; Transportation Article 18-102. Underlying approval and execution missing.",
+                "[S5] NAIC Risk Retention Groups and Liability Risk Retention Act; shared/klutchPolicy.ts, klutchMarylandPip.ts; server/klutchPolicies.ts; client/public/klutch-policy-documents.html and older declarations helper; generic Klutch Whip Florida 2026 FInal.docx (Google Doc 1PrGGfGlxWC08dye9lIroK0SwhEtEqw1S), and Klutch Cov_Position Letter (13RLLMQECqh8g495yCOFTPcSdqLzG-eVsUuYRyStBCtU). Generic/program settings, not issuance proof.",
+                "[S6] Original selected SINGLE o-coverage/o-tnc/o-roles/f-role and current Total Recon location reference. Existing TNC investigation and ROR/denial material retained with evidence/authority distinctions.",
+                "[S7] Generic Vehicle Membership Agreement 20May2025.docx (1IZuK8zeHTh19pB3C0uHCDfBkAwtwumnV), v9 (1IghKoRZASmBJvVpVSO4yx2WkukzLVHRbNdZj3vayxn0), Agreements Review (1FrrXmmNhGsG6-IFsKDYTS3NqBqvZLdYGpSp23BDHnvY); shared/rentalAgreement.ts, rentalHandoff.ts; server/rentalHandoffPdf.ts/rentalHandoffService.ts and rental/Steps.tsx. No approved adoption timeline inferred.",
+                "[S8] Owner retirement confirmation; MarketsAndPolicy.tsx former-name contact; DocGenerator.tsx residual release/dropdown wording; Assurant > Klutch Checklist (Google Doc 1PnxgglEmp-5wdFKy1d3ZGRYxhUYFAdbiq-w2QazdG_s). Branding task list, not liability transfer proof.",
+                "[S9] MetroCarsCOI.tsx, AcordCOI.tsx, LegacyMetroCarsCOI.tsx; ACORD shared defaults/presets/certificate; DocGenerator.tsx InsuranceDirect/Subro; shared/insuranceDirect.ts; Direction of Pay in klutch-policy-documents.html; NAIC Commercial Ride-Sharing and IRMI Avoiding Common Insurance Certificate Errors (July 17, 2015). All sources inspected December 3, 2026; full URLs/sections and remaining evidence needs are in the accompanying Insurance Model Lesson report."
+              ]
+            },
+            {
+              "h": "Knowledge check"
+            },
+            {
+              "quiz": {
+                "items": [
+                  {
+                    "q": "The driver was online with no ride accepted and a third party is injured. What is the appropriate first coverage response?",
+                    "o": [
+                      "Deny immediately because the TNC always pays",
+                      "Route an approved reservation of rights while confirming the relevant coverage issue and governing evidence",
+                      "Pay the reference limit from memory",
+                      "Treat the liability COI as proof of fleet collision coverage"
+                    ],
+                    "ans": 1,
+                    "w": "Preserve Period 1 investigation and the ROR-versus-denial distinction. Complete actual-driver/period work and verify the applicable instrument, agreement and legal requirements before an authorized final position. A checklist or period label alone does not authorize denial."
+                  },
+                  {
+                    "q": "Which Period 1 liability figures are retained from the original lesson as a reference—not proven limits for every claim?",
+                    "o": [
+                      "$15K per person",
+                      "$50K per person, $100K per accident, $25K property damage",
+                      "Only Whip limits",
+                      "State minimum with no PD"
+                    ],
+                    "ans": 1,
+                    "w": "The original reference is retained. It concerns liability to others; it does not establish own-vehicle repairs, every platform’s terms or this file’s payer. Verify the applicable policy/program and carrier evidence."
+                  },
+                  {
+                    "q": "MetroCars owns the car and a MetroCars liability COI is in the file. What does this establish?",
+                    "o": [
+                      "MetroCars is automatically every carrier’s loss payee",
+                      "Ownership identifies a party; the COI is limited liability evidence, not proof of collision coverage or claim payment",
+                      "Whip is the legal parent of every named company",
+                      "The member owns the RRG"
+                    ],
+                    "ans": 1,
+                    "w": "Keep owner, lessor, named insured, permitted-driver insured, loss payee and certificate holder separate. Actual title/lease, coverage and loss-payable provisions connect the roles."
+                  },
+                  {
+                    "q": "What is the exact S0137 expiration recorded in owner-confirmed code metadata?",
+                    "o": [
+                      "January 31, 2027 at 11:59 p.m.",
+                      "February 1, 2027 at 12:01 a.m.",
+                      "January 31, 2027 at 12:00 a.m.",
+                      "An automatic annual extension with no new evidence"
+                    ],
+                    "ans": 2,
+                    "w": "Preserve January 31, 2027 at 12:00 a.m. Do not extend through the end of that date. Actual approval, VIN scope and renewal evidence still require verification."
+                  },
+                  {
+                    "q": "The prior Assurant program is retired. How should an Assurant-referenced historical claim be handled?",
+                    "o": [
+                      "Close it automatically",
+                      "Treat Klutch as having assumed every liability",
+                      "Preserve loss-date program records and verify historical coverage, responsible handling and approved wording",
+                      "Remove every historical Assurant name from the file"
+                    ],
+                    "ans": 2,
+                    "w": "Owner-confirmed retirement is current status, not automatic closure, denial or transfer. The exact retirement date, underwriting identity and runoff/transfer procedures were not supplied."
+                  },
+                  {
+                    "q": "Which terms should govern the member’s loss analysis when the public and saved §9 texts show the same date but differ?",
+                    "o": [
+                      "Always the newest website text, retroactively",
+                      "The applicable accepted agreement, incorporated terms snapshot, amendments and state elections, evaluated with actual policy/legal evidence",
+                      "Any unsigned v9 template",
+                      "Whichever clause a generated letter quotes"
+                    ],
+                    "ans": 1,
+                    "w": "A displayed effective label and Drive modification time do not establish acceptance, adoption or precedence. Obtain the applicable documents; do not invent a supersession timeline."
+                  },
+                  {
+                    "q": "Who is eligible for claimant replacement Option B under the reviewed packet?",
+                    "o": [
+                      "Any insured renter who wants extra liability",
+                      "A renter with no auto insurance who confirms no other liability insurance applies; no additional drivers",
+                      "Every Whip rideshare member",
+                      "Anyone with a declarations page"
+                    ],
+                    "ans": 1,
+                    "w": "Option B is $40/day waiver plus qualifying liability protection for the no-other-insurance claimant program. It is not the member lease or an extra-liability option for an insured renter; claimant business/rideshare use is excluded."
+                  },
+                  {
+                    "q": "A different cardholder pays for the claimant rental. What is the reviewed e1 signature control?",
+                    "o": [
+                      "A checkbox and the renter’s signature are enough",
+                      "Email a full card number and CVV into the app",
+                      "Witnessed in-person original ink authorization with government-photo-ID check; retain original and scan",
+                      "Rewrite the already signed packet without new signatures"
+                    ],
+                    "ans": 2,
+                    "w": "Different-cardholder ink authorization is distinct from renter-cardholder electronic signing. The app keeps last four only; signed snapshots stay immutable and substantive replacement changes require fresh signatures."
+                  },
+                  {
+                    "q": "A carrier paid the repair shop directly, and documented owner Loss of Use remains. What is the correct recovery distinction?",
+                    "o": [
+                      "Demand the paid repair again as Whip subrogation",
+                      "Automatically guarantee recovery of all remaining items",
+                      "Evaluate the active-claim InsuranceDirect route for supported remaining items; paid-loss subrogation needs actual payer/payment and recovery-right evidence",
+                      "Assume a repair estimate proves Whip paid"
+                    ],
+                    "ans": 2,
+                    "w": "InsuranceDirect is ACTIVE CLAIM · NOT SUBROGATION. Document acceptance scope and actual direct payment, avoid duplicate demands and reconcile approved payee rights. No form guarantees recovery."
+                  },
+                  {
+                    "q": "What does an authorized Direction of Pay do after covered/payable repair is confirmed?",
+                    "o": [
+                      "Creates collision insurance and approves repairs",
+                      "Records ownership/payment instructions to selected Total Recon for repair, or MetroCars for total-loss/subro, subject to rights and carrier requirements",
+                      "Settles the claim and assigns all rights",
+                      "Allows First Party to routinely open indemnity reserves"
+                    ],
+                    "ans": 1,
+                    "w": "The form documents ownership/payment administration and requires actual representative authority/signature. It does not create coverage, concede liability, assign, settle, waive or authorize repairs. First Party coordinates repair/valuation without routine reserve opening."
+                  }
+                ]
+              }
+            }
+          ],
+          "reason": "Integrate parties, contracts, dated evidence, RRG/self-insurance, risk forms and fictional claim analysis. Preserve original period definitions and figures as source-scoped references, correct tag/ROR/payer overstatements, and add ten evidence-based checks. Only this SINGLE record is replaced; original bundle and prior patches remain unchanged.",
+          "evidence": [
+            "Owner confirmation 2026-12-03: MetroCars ownership, Assurant retired, First Party reserves and Total Recon partner limit",
+            "drivewhip.com/terms-of-service/: displayed 2025-08-28; sections 3, 8-12, 35-36",
+            "drivewhip.com/member-signature/: blank incorporation wording",
+            "shared/acordHandlerDefaults.ts: S0137 exact boundary and conditional description",
+            "shared/acordPresets.ts; client/src/pages/kb/MetroCarsCOI.tsx",
+            "shared/klutchPolicy.ts; shared/klutchMarylandPip.ts; server/klutchPolicies.ts",
+            "shared/rentalAgreement.ts; shared/rentalHandoff.ts; server/rentalHandoffPdf.ts; server/rentalHandoffService.ts",
+            "client/public/klutch-policy-documents.html: Direction of Pay, endorsement, election, cancellation",
+            "client/src/pages/kb/MarketsAndPolicy.tsx: public/saved terms and former Assurant contact conflicts",
+            "client/src/pages/DocGenerator.tsx; shared/insuranceDirect.ts: residual Assurant, native COI and recovery routes",
+            "research/whip-fleet.md; research/metrocars.md; research/agreements.md; research/terms.md; research/assurant.md; research/rrg.md; research/coi-coordination.md",
+            "NAIC Risk Retention Groups; NAIC Commercial Ride-Sharing; IRMI certificate guidance",
+            "Maryland COMAR 11.18.02.03/.08; Transportation Article 18-102; MVA minimum requirements"
+          ]
+        }
+      ]
     }
   ]
 }

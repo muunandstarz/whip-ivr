@@ -1,0 +1,1850 @@
+{
+  "schemaVersion": 1,
+  "reviewedOn": "2026-12-03",
+  "proposalSha256": "b7eaebe635412f14ae47f91b31a1a8e5b3fa979b9bc6c30ef6f9502f676da78b",
+  "source": "Validated source-location proposal; separate insertion-only layer after original learner review and completed insurance-model patch.",
+  "counts": {
+    "modules": 28,
+    "insertionGroups": 34,
+    "blocks": 43
+  },
+  "unchangedModuleIds": [
+    "i-limits",
+    "o-flow",
+    "o-pulse",
+    "o-success",
+    "o-teams",
+    "o-together",
+    "o-welcome"
+  ],
+  "preservedModuleIds": [
+    "o-coverage"
+  ],
+  "modules": [
+    {
+      "id": "o-members",
+      "versionPolicy": "material",
+      "sourceSha256": "eec168d6c64c99a0d01c8a7b316ed43bc9595f8a42fa5dfcfca14e8cda13f5ec",
+      "baseReviewedSourceSha256": "eec168d6c64c99a0d01c8a7b316ed43bc9595f8a42fa5dfcfca14e8cda13f5ec",
+      "renderedSha256": "0cbfd57761a6253dd0ea5be88e5b460f4714dd7c6cabda45b56d9b15943609b2",
+      "previousVersion": "eec168d6c64c99a0d01c8a7b316ed43bc9595f8a42fa5dfcfca14e8cda13f5ec",
+      "sourceEvidence": [
+        "/home/ubuntu/academy-source-guidance-20261203/reviews/o-members.md: supplied audit finding, reconciled to current insertion anchors.",
+        "/home/ubuntu/whip-ivr/server/trainingAcademy/modules/o-members.html: actual const M record o-members; original block indices 11; original blocks, quizzes, numeric and authority facts preserved.",
+        "/home/ubuntu/academy-source-guidance-20261203/audit-brief.txt lines 1–3: owner-confirmed DrivePlus preference for member number/address and executed agreement; ChargeOver secondary identity/address cross-check; compare applicable proof of insurance and resolve missing/conflicting evidence.",
+        "/home/ubuntu/academy-source-guidance-20261203/reducer-brief.txt lines 1–5: proposals only; keep sources field-specific, exact labels unknown when unconfirmed; current records/decode do not prove historical or coverage facts."
+      ],
+      "additions": [
+        {
+          "afterBlockIndex": 11,
+          "blocks": [
+            {
+              "note": {
+                "tone": "info",
+                "title": "Find the member's actual fee and election",
+                "text": "Open the applicable executed agreement in DrivePlus and confirm the signed version, vehicle and dates before applying a damage fee or forgiveness election. The figures here explain the program; they do not replace that member's contract. Compare the relevant insurance evidence separately when assessing coverage. Document missing or conflicting agreement/election evidence rather than selecting the general figure."
+              }
+            }
+          ],
+          "afterBlock": {
+            "note": {
+              "tone": "info",
+              "title": "Damage fee forgiveness",
+              "text": "Members can add forgiveness for $15 a week. After an accident the damage fee is waived, once every 6 months. Claims can take anywhere from 2 weeks to several months, and a member may rent another vehicle while the claim is open depending on the situation."
+            }
+          },
+          "anchorSha256": "6efc4526b8454b8c36e6611d08e8a60df9554febb7bda1d1e1dfaefd77947fce"
+        }
+      ]
+    },
+    {
+      "id": "o-roles",
+      "versionPolicy": "material",
+      "sourceSha256": "49458361d0fdde0a3337f74d53eb79de53fbbc9d4335e54212a7979090bdd79d",
+      "baseReviewedSourceSha256": "536ec68fc11b1a34338d217e1a403161656a07644fdc9428b4d8c020875f9702",
+      "renderedSha256": "1906205fc47fa817528f16ad189031f406c0f6f601ace2f881dd1655b51b184c",
+      "previousVersion": "49458361d0fdde0a3337f74d53eb79de53fbbc9d4335e54212a7979090bdd79d",
+      "sourceEvidence": [
+        "/home/ubuntu/academy-source-guidance-20261203/reviews/o-roles.md: supplied audit finding, reconciled to current insertion anchors.",
+        "/home/ubuntu/whip-ivr/server/trainingAcademy/modules/o-roles.html: actual const M record o-roles; original block indices 3; original blocks, quizzes, numeric and authority facts preserved.",
+        "/home/ubuntu/academy-source-guidance-20261203/audit-brief.txt lines 1–3: owner-confirmed DrivePlus preference for member number/address and executed agreement; ChargeOver secondary identity/address cross-check; compare applicable proof of insurance and resolve missing/conflicting evidence.",
+        "/home/ubuntu/academy-source-guidance-20261203/reducer-brief.txt lines 1–5: proposals only; keep sources field-specific, exact labels unknown when unconfirmed; current records/decode do not prove historical or coverage facts."
+      ],
+      "additions": [
+        {
+          "afterBlockIndex": 3,
+          "blocks": [
+            {
+              "p": "During the intake/processor sit-with, ask the trainer to show the source behind a hand-off: member number and mailing address in DrivePlus first, ChargeOver as a secondary cross-check, and the applicable executed agreement in DrivePlus for the vehicle and rental dates/terms. Ask which insurance evidence was compared and where a missing or conflicting value is recorded. Use the detailed Drive+ and Klutch lessons for the field-by-field exercise."
+            }
+          ],
+          "afterBlock": {
+            "table": {
+              "head": [
+                "Team",
+                "Who",
+                "What they own",
+                "Ask them"
+              ],
+              "rows": [
+                [
+                  "Intake",
+                  "Carlito Legarde Jr. (Chicago, Rockville), Bennet Carlos (Glen Burnie, Atlanta), Ana Padilla (remote markets)",
+                  "Member contact, the recorded statement, the intake template and the preliminary liability call. Not estimates, quotes, damage fees or billing.",
+                  "What makes a preliminary liability call wrong, and who feels it first?"
+                ],
+                [
+                  "Processors",
+                  "Daryl Ochate, MJ Badua",
+                  "Filing from the unfiled list, police reports, tows, impound recovery and third-party filings. They file with the information available and do not call the member.",
+                  "What do you do when the information is thin?"
+                ],
+                [
+                  "First Party",
+                  "Jovel Villa, Lorraine Tria, Natashia Edulan, Annie Ortiz. D’emily Flores supervises.",
+                  "The Whip vehicle exposure: TNC period, liability determination, Total Recon and total loss, the boards and the TNC inquiries. They do not set indemnity reserves.",
+                  "What is the first thing you open each morning, and why?"
+                ],
+                [
+                  "Injury",
+                  "Jayla Bernard",
+                  "PIP, BI and UMBI, from first contact to closing with a documented decision.",
+                  "How do you build your week around Thursday?"
+                ],
+                [
+                  "Property damage and inbound subro",
+                  "Giovanni Cabrera (Geo)",
+                  "Third-party property damage, claimant estimates, inbound subrogation and third-party total loss.",
+                  "How do you decide between Insurance Direct, subro and Whip Pay?"
+                ],
+                [
+                  "Outbound subro",
+                  "Tim Chan, Daniel Giono",
+                  "Recovery after Whip pays. Whoever holds the exposure owns it.",
+                  "What makes a recovery fail?"
+                ],
+                [
+                  "First-party total loss",
+                  "Daniel and D’emily",
+                  "Total losses on the Whip vehicle.",
+                  "What has to be in hand before a car goes to auction?"
+                ],
+                [
+                  "Litigation and approvals",
+                  "Jasmine Lane Acosta",
+                  "Litigated files, final approvals, coverage questions and anything you cannot resolve.",
+                  "What do you want to see in a file before Thursday?"
+                ],
+                [
+                  "Titling",
+                  "Erica Magaro, Sabina",
+                  "Titles, lien payoffs and salvage paperwork.",
+                  "What breaks a title transfer?"
+                ],
+                [
+                  "Fleet",
+                  "Arman Cannon and team",
+                  "Moving vehicles between locations, lots and auction. With Bobby and Manny, authorizes total losses.",
+                  "How do you want to be told a car needs to move?"
+                ],
+                [
+                  "Total Recon",
+                  "Will Brumby, General Manager",
+                  "Repairs and estimates for Whip vehicles.",
+                  "What slows an estimate down on your side?"
+                ]
+              ]
+            }
+          },
+          "anchorSha256": "f904d08973c63d97899199c26cddf942e7513204bbc53dcec94da23c4c426380"
+        }
+      ]
+    },
+    {
+      "id": "o-tnc",
+      "versionPolicy": "material",
+      "sourceSha256": "b7187108e77ae946b66b079d8299994cf525b95a80b9b8101d1f1aeffc2515a0",
+      "baseReviewedSourceSha256": "e873320b927b777d43f11c5b3559e3126bcc70c5dc6e65dd3e089ef227c7db38",
+      "renderedSha256": "d34cb2979a2070451314f4eb59e31c2450e82fea1b3f674244ae643b94d4bbf0",
+      "previousVersion": "e873320b927b777d43f11c5b3559e3126bcc70c5dc6e65dd3e089ef227c7db38",
+      "sourceEvidence": [
+        "/home/ubuntu/academy-source-guidance-20261203/reviews/o-tnc.md: supplied audit finding, reconciled to current insertion anchors.",
+        "/home/ubuntu/whip-ivr/server/trainingAcademy/modules/o-tnc.html: actual const M record o-tnc; original block indices 6; original blocks, quizzes, numeric and authority facts preserved.",
+        "/home/ubuntu/academy-source-guidance-20261203/audit-brief.txt lines 1–3: owner-confirmed DrivePlus preference for member number/address and executed agreement; ChargeOver secondary identity/address cross-check; compare applicable proof of insurance and resolve missing/conflicting evidence.",
+        "/home/ubuntu/academy-source-guidance-20261203/reducer-brief.txt lines 1–5: proposals only; keep sources field-specific, exact labels unknown when unconfirmed; current records/decode do not prove historical or coverage facts."
+      ],
+      "additions": [
+        {
+          "afterBlockIndex": 6,
+          "blocks": [
+            {
+              "table": {
+                "head": [
+                  "Inquiry input",
+                  "Where to find and verify it"
+                ],
+                "rows": [
+                  [
+                    "Handler name, phone, extension and email",
+                    "The assigned handler on the Snapsheet Whip exposure, as the existing workflow specifies—not a member's contact record."
+                  ],
+                  [
+                    "Member and Whip vehicle identifiers, if requested",
+                    "DrivePlus member/rental record; member number and mailing address use DrivePlus first and ChargeOver only as a secondary cross-check. Match the full VIN in the Vehicle record and applicable executed agreement. Last-six search locates a candidate; decoding only describes a VIN."
+                  ],
+                  [
+                    "Loss time and app activity",
+                    "The FNOL/statement and the actual trip-status evidence; reconcile the loss timestamp with Argyle and the TNC inquiry response."
+                  ],
+                  [
+                    "TNC Coverage Status and TNC Carrier",
+                    "The applicable carrier response/source evidence attached to the claim. Compare the vehicle, parties, dates and relevant coverage before recording the outcome; a member insurance card is not a TNC response."
+                  ]
+                ]
+              }
+            }
+          ],
+          "afterBlock": {
+            "ul": [
+              "File the claim in Snapsheet first. The inquiry uses the assigned handler on the Whip exposure: name, phone, extension and the email tied to the claim.",
+              "If there is no Snapsheet claim yet, an intake rep files it.",
+              "Uber: inquiries.uber.com. Lyft: lyft.com/arow.",
+              "On the form, never report that the driver says they were offline. Do not enter a loss payee. Include nothing the form does not ask for."
+            ]
+          },
+          "anchorSha256": "a11951ffa5c44ee203b407bedc62bf42a550345273a5daa2f8d2b5be536b0763"
+        }
+      ]
+    },
+    {
+      "id": "o-intake",
+      "versionPolicy": "material",
+      "sourceSha256": "2d2a38584dee86a4a96b972f607f2c3a50b517986693888f2bcc95eec7fe4e6d",
+      "baseReviewedSourceSha256": "30965b69671c16046f78beff68bfbd4119552ced3a9f2d90eb2621986829342b",
+      "renderedSha256": "87a9655e4300fbe909b8dce6dfef275934f80514c9d8151911968c6132690ebd",
+      "previousVersion": "30965b69671c16046f78beff68bfbd4119552ced3a9f2d90eb2621986829342b",
+      "sourceEvidence": [
+        "/home/ubuntu/academy-source-guidance-20261203/reviews/o-intake.md: supplied audit finding, reconciled to current insertion anchors.",
+        "/home/ubuntu/whip-ivr/server/trainingAcademy/modules/o-intake.html: actual const M record o-intake; original block indices 3; original blocks, quizzes, numeric and authority facts preserved.",
+        "/home/ubuntu/academy-source-guidance-20261203/audit-brief.txt lines 1–3: owner-confirmed DrivePlus preference for member number/address and executed agreement; ChargeOver secondary identity/address cross-check; compare applicable proof of insurance and resolve missing/conflicting evidence.",
+        "/home/ubuntu/academy-source-guidance-20261203/reducer-brief.txt lines 1–5: proposals only; keep sources field-specific, exact labels unknown when unconfirmed; current records/decode do not prove historical or coverage facts.",
+        "/home/ubuntu/whip-ivr/server/trainingAcademy/modules/o-driveplus.html: current taught blocks 4, 8–10, 13–14, 18–19 validate generic Rentals Board/Active Rentals/Rental History, Vehicle, Rental Docs and Lookup Docs navigation, not any Mauricio Hernandez customer values or exact member-number/address/decoder controls."
+      ],
+      "additions": [
+        {
+          "afterBlockIndex": 3,
+          "blocks": [
+            {
+              "table": {
+                "head": [
+                  "Before the accuracy review",
+                  "Source to open"
+                ],
+                "rows": [
+                  [
+                    "Member number and mailing address",
+                    "The authorized DrivePlus member record first; ChargeOver is a secondary cross-check. Confirm the matching member rather than accepting a name-only match."
+                  ],
+                  [
+                    "Whip vehicle, rental and agreement",
+                    "DrivePlus → Rentals Board → Active Rentals, or Rental History for returned rentals. Search the last six of VIN, plate, driver name or rental ID; open the rental. Compare the full VIN in Vehicle and the applicable signed agreement in Rental Docs, including relevant dates/version."
+                  ],
+                  [
+                    "Statement, loss date/time and third-party details",
+                    "The actual accident package/FNOL thread and recorded statement or other documented contact evidence. A DrivePlus profile does not establish the accident facts or the claimant's vehicle identity."
+                  ],
+                  [
+                    "Insurance facts",
+                    "Compare proof of insurance with the rental/agreement and the applicable policy evidence: parties, vehicle, effective dates and relevant coverage/elections. Current evidence alone does not establish loss-date coverage."
+                  ]
+                ]
+              }
+            },
+            {
+              "note": {
+                "tone": "info",
+                "title": "Search, decode, then confirm",
+                "text": "Use the full VIN when the destination asks for VIN; last six is a locator only. If an approved VIN decoder is used, enter the full VIN exactly and compare its vehicle attributes with the Vehicle record and source evidence. Decode does not establish the member, rental period, loss vehicle or coverage. Record and resolve a mismatch before carrying the value into intake."
+              }
+            }
+          ],
+          "afterBlock": {
+            "h": "Step 2. Intake reviews; a processor files"
+          },
+          "anchorSha256": "c4e9bda1a006202fc20431f44767df82edf7d774c37dda4a90933a00121c5fb6"
+        }
+      ]
+    },
+    {
+      "id": "o-systems",
+      "versionPolicy": "material",
+      "sourceSha256": "1e81eadfd3f9fd7782eb5ed21711bf823839734137273f042b77dd9a76137a17",
+      "baseReviewedSourceSha256": "0b197bd52b9f1fde68a15532b91613f7adc179bbc2a3d2083868c1e530fe77a1",
+      "renderedSha256": "bdf9bd02c315e9a90d5fccf3ff6d8e74515573502e311879ee02179c31689e52",
+      "previousVersion": "0b197bd52b9f1fde68a15532b91613f7adc179bbc2a3d2083868c1e530fe77a1",
+      "sourceEvidence": [
+        "/home/ubuntu/academy-source-guidance-20261203/reviews/o-systems.md: supplied audit finding, reconciled to current insertion anchors.",
+        "/home/ubuntu/whip-ivr/server/trainingAcademy/modules/o-systems.html: actual const M record o-systems; original block indices 2, 6; original blocks, quizzes, numeric and authority facts preserved.",
+        "/home/ubuntu/academy-source-guidance-20261203/audit-brief.txt lines 1–3: owner-confirmed DrivePlus preference for member number/address and executed agreement; ChargeOver secondary identity/address cross-check; compare applicable proof of insurance and resolve missing/conflicting evidence.",
+        "/home/ubuntu/academy-source-guidance-20261203/reducer-brief.txt lines 1–5: proposals only; keep sources field-specific, exact labels unknown when unconfirmed; current records/decode do not prove historical or coverage facts.",
+        "/home/ubuntu/whip-ivr/server/trainingAcademy/modules/o-driveplus.html: current taught blocks 4, 8–10, 13–14, 18–19 validate generic Rentals Board/Active Rentals/Rental History, Vehicle, Rental Docs and Lookup Docs navigation, not any Mauricio Hernandez customer values or exact member-number/address/decoder controls."
+      ],
+      "additions": [
+        {
+          "afterBlockIndex": 2,
+          "blocks": [
+            {
+              "note": {
+                "tone": "info",
+                "title": "Agreement retrieval starts in DrivePlus",
+                "text": "For the applicable executed agreement, start in DrivePlus, not the historical channel listings above. Open the matching rental and Rental Docs; confirm the signed version and relevant vehicle/dates. Rental History and the older locations described in the Drive+ lesson remain retrieval fallbacks when the agreement is missing. Record which version was found and escalate unresolved gaps."
+              }
+            }
+          ],
+          "afterBlock": {
+            "table": {
+              "head": [
+                "Channel",
+                "Use"
+              ],
+              "rows": [
+                [
+                  "#claims",
+                  "A retained accident-reporting channel, with FNOL threads, inspection photos and footage. Notices may also be in #claims-remotemarkets or #escalations; check the applicable source and duplicates before filing."
+                ],
+                [
+                  "#claims-hub",
+                  "Claims team chat."
+                ],
+                [
+                  "#liability-auth-requests",
+                  "Request liability authority here."
+                ],
+                [
+                  "#payments-dev",
+                  "Every payment request goes here."
+                ],
+                [
+                  "#helpdesk",
+                  "Member agreements from June 2025 onward."
+                ],
+                [
+                  "Membership Agreements",
+                  "Member agreements from before June 2025."
+                ]
+              ]
+            }
+          },
+          "anchorSha256": "1d01d0418174ede39d23091a12079dffc9ab2fe133106158895f5e3a2e0d0fa8"
+        },
+        {
+          "afterBlockIndex": 6,
+          "blocks": [
+            {
+              "table": {
+                "head": [
+                  "Source priority",
+                  "Use it for"
+                ],
+                "rows": [
+                  [
+                    "DrivePlus first",
+                    "Klutch member number and mailing address in the authorized member record; applicable executed agreement in the matching rental. Exact member-number/address control labels must be shown by the trainer."
+                  ],
+                  [
+                    "ChargeOver second",
+                    "Cross-check member number/address. A displayed current value is not evidence of a historical rental or loss-date coverage."
+                  ],
+                  [
+                    "DrivePlus Vehicle + source documents",
+                    "Match the full VIN and vehicle with the rental/agreement. Last-six search locates records; an approved VIN decode returns attributes, not proof of rental assignment or coverage."
+                  ],
+                  [
+                    "Applicable insurance evidence",
+                    "Compare parties, vehicle, dates and relevant coverage/elections with the agreement before entering coverage facts. Document and resolve conflicts rather than guessing."
+                  ]
+                ]
+              }
+            },
+            {
+              "p": "In the approved environment, the trainer may demonstrate the authorized Mauricio Hernandez DrivePlus record. If using a sanitized demo instead, show where each real source above is opened and identify any unconfirmed control/decoder name. No customer values belong in the lesson."
+            }
+          ],
+          "afterBlock": {
+            "tools": [
+              {
+                "n": "Aircall",
+                "d": "Phone calls. Most support is SMS, with open lines for claims, HelpDesk and roadside.",
+                "i": "aircall.jpg"
+              },
+              {
+                "n": "ChargeOver",
+                "d": "Billing only. Also confirms reservation status and the most current member info.",
+                "i": "chargeover.jpg"
+              },
+              {
+                "n": "Smartsheet",
+                "d": "Whip’s database: active members and rentals, vehicles, condition reports, invoices, swaps.",
+                "i": "smartsheet.jpg"
+              },
+              {
+                "n": "Textline",
+                "d": "SMS with members. More than 60,000 texts are sent and received each month. Lines: Billing, HelpDesk, Claims, Service.",
+                "i": "textline.jpg"
+              },
+              {
+                "n": "Ikon, Standard Fleet, Tesla app",
+                "d": "Vehicle GPS and deactivation. Standard Fleet locates cars. The Tesla site deactivates Teslas. Ikon deactivates gas vehicles.",
+                "i": "ikon.jpg"
+              }
+            ]
+          },
+          "anchorSha256": "03aad1cd1c289f702128a9a4cd169b0320bef4a4981047b961d0deca53637c94"
+        }
+      ]
+    },
+    {
+      "id": "o-driveplus",
+      "versionPolicy": "material",
+      "sourceSha256": "e89429c94b3789d64017a4f5c1928348f993bae574fa8eff3ff40752727eb805",
+      "baseReviewedSourceSha256": "e89429c94b3789d64017a4f5c1928348f993bae574fa8eff3ff40752727eb805",
+      "renderedSha256": "7409fca4194d76c8f0533a21f21755db4577c109180803118357aa9f60b570d8",
+      "previousVersion": "e89429c94b3789d64017a4f5c1928348f993bae574fa8eff3ff40752727eb805",
+      "sourceEvidence": [
+        "/home/ubuntu/academy-source-guidance-20261203/reviews/o-driveplus.md: supplied audit finding, reconciled to current insertion anchors.",
+        "/home/ubuntu/whip-ivr/server/trainingAcademy/modules/o-driveplus.html: actual const M record o-driveplus; original block indices 4, 9, 10, 13; original blocks, quizzes, numeric and authority facts preserved.",
+        "/home/ubuntu/academy-source-guidance-20261203/audit-brief.txt lines 1–3: owner-confirmed DrivePlus preference for member number/address and executed agreement; ChargeOver secondary identity/address cross-check; compare applicable proof of insurance and resolve missing/conflicting evidence.",
+        "/home/ubuntu/academy-source-guidance-20261203/reducer-brief.txt lines 1–5: proposals only; keep sources field-specific, exact labels unknown when unconfirmed; current records/decode do not prove historical or coverage facts."
+      ],
+      "additions": [
+        {
+          "afterBlockIndex": 4,
+          "blocks": [
+            {
+              "p": "For the owner-authorized Mauricio Hernandez demonstration, use the approved DrivePlus session and the navigation above; do not guess which name match is the right person. Open the applicable rental and confirm member identity in Customer/Drivers. DrivePlus is preferred for member number and mailing address; the trainer must show their exact current field location. ChargeOver is a secondary cross-check. If a sanitized record is used, explicitly show this same real-source path without embedding customer values."
+            }
+          ],
+          "afterBlock": {
+            "ol": [
+              "Open <a href=\"https://whipflow.drivewhip.com\" target=\"_blank\" rel=\"noopener\">whipflow.drivewhip.com</a>. Choose <b>drivewhip.com</b> and sign in with your Google account.",
+              "Left menu: <b>Rentals Board</b> under Production Board. <b>Active Rentals</b> is current members. <b>Rental History</b> is returned and completed rentals.",
+              "Search by VIN, plate, driver name or rental ID. Use the last six of the VIN.",
+              "Narrow with Market, Location, Rental Status, Agreement, CC Auth, Days Out, Overdue and LTV. Export Excel is top right.",
+              "Open the rental to see the agreement, license, insurance card, photos and condition report."
+            ]
+          },
+          "anchorSha256": "72f52e959c6a1f48dbf0bb085c3519fe2e52afa2c0257063540af60f52f5f8fa"
+        },
+        {
+          "afterBlockIndex": 9,
+          "blocks": [
+            {
+              "note": {
+                "tone": "info",
+                "title": "Current version and loss-period applicability",
+                "text": "The agreement marked Current is the retrieval starting point. For a historical loss, also confirm which executed version, vehicle, incorporated terms/elections and dates applied then; a later re-signed agreement is not automatically retrospective. Use Rental History and the older retrieval paths below when needed, and record the version and any unresolved gap."
+              }
+            }
+          ],
+          "afterBlock": {
+            "shot": {
+              "f": "dp-docs.jpg",
+              "mid": 1,
+              "cap": "Rental Docs tab, the membership agreement.",
+              "want": "Rental Docs",
+              "calls": [
+                "Membership Agreement shows Signed or not, with the signed date.",
+                "Signed copies are listed by version. Use the one marked Current. View opens it and the arrow downloads it.",
+                "Imported agreements from the older system show here too, with a note about which car they were signed for.",
+                "A copy signed for another car is a copy for the record, not the agreement for this rental."
+              ]
+            }
+          },
+          "anchorSha256": "730215afdcdb1ed9ed544ea6a2513af00a06837050597a17bbaeadaed8703cbe"
+        },
+        {
+          "afterBlockIndex": 10,
+          "blocks": [
+            {
+              "note": {
+                "tone": "warn",
+                "title": "Read the insurance document before entry",
+                "text": "Open the Insurance Card in Rental Docs and compare parties, vehicle/VIN, effective dates and relevant coverage/elections with the agreement and applicable policy evidence. The card shows what was supplied, not an automatic loss-date coverage determination. Record missing dates or conflicts for resolution."
+              }
+            }
+          ],
+          "afterBlock": {
+            "shot": {
+              "f": "dp-insurance.jpg",
+              "mid": 1,
+              "cap": "Rental Docs, scrolled down.",
+              "want": "Insurance card",
+              "calls": [
+                "CC Authorization is a separate signed document.",
+                "<b>Insurance Card</b> is what the member was given. Open it to see which template was issued.",
+                "Registration Card is below it."
+              ]
+            }
+          },
+          "anchorSha256": "6e58897e2c37cc9db22062280010b1188066a1782862c5b7a82e0d7015b0c2f1"
+        },
+        {
+          "afterBlockIndex": 13,
+          "blocks": [
+            {
+              "flow": [
+                {
+                  "t": "Enter the complete VIN",
+                  "d": "Copy the full 17-character VIN from the Vehicle/source record exactly into the approved destination or decoder. The documented last-six search is only for locating a record; do not replace a full-VIN field with it."
+                },
+                {
+                  "t": "Decode as an attribute check",
+                  "d": "If the approved workflow provides a decoder, compare decoded year, make, model and trim with Vehicle and registration. The decoder's exact control/tool name is not established here and must be shown by the trainer."
+                },
+                {
+                  "t": "Confirm the relationships separately",
+                  "d": "Match the full VIN to the rental, applicable executed agreement and loss evidence; confirm ownership from the relevant title/registration evidence and coverage from the applicable insurance records. Decode proves none of those relationships. Document and resolve any mismatch."
+                }
+              ]
+            }
+          ],
+          "afterBlock": {
+            "shot": {
+              "f": "dp-vehicle.jpg",
+              "mid": 1,
+              "cap": "Vehicle tab.",
+              "want": "Vehicle tab",
+              "calls": [
+                "VIN, year, make, model, trim and color.",
+                "Current mileage and master odometer.",
+                "Inspection expiration dates and DC tag balance."
+              ]
+            }
+          },
+          "anchorSha256": "d3cb54508ad549c93a42be2f5e25006f11259bf5841d1bc7a54d0811b2066038"
+        }
+      ]
+    },
+    {
+      "id": "o-places",
+      "versionPolicy": "material",
+      "sourceSha256": "0a6ff0448ce7cd81305950b232a3ecc14291c18dc79120c3872a4899b92b4bab",
+      "baseReviewedSourceSha256": "5cec827562c7f86a2f2a25cb4b0aea7afab575167ee2cdc425ad08cbeafdebf1",
+      "renderedSha256": "69e1b0bac6b31643f4c1af2ea6282d9b04003d6dcf1ea9ff01edf9ebdddb0386",
+      "previousVersion": "5cec827562c7f86a2f2a25cb4b0aea7afab575167ee2cdc425ad08cbeafdebf1",
+      "sourceEvidence": [
+        "/home/ubuntu/academy-source-guidance-20261203/reviews/o-places.md: supplied audit finding, reconciled to current insertion anchors.",
+        "/home/ubuntu/whip-ivr/server/trainingAcademy/modules/o-places.html: actual const M record o-places; original block indices 4; original blocks, quizzes, numeric and authority facts preserved.",
+        "/home/ubuntu/academy-source-guidance-20261203/audit-brief.txt lines 1–3: owner-confirmed DrivePlus preference for member number/address and executed agreement; ChargeOver secondary identity/address cross-check; compare applicable proof of insurance and resolve missing/conflicting evidence.",
+        "/home/ubuntu/academy-source-guidance-20261203/reducer-brief.txt lines 1–5: proposals only; keep sources field-specific, exact labels unknown when unconfirmed; current records/decode do not prove historical or coverage facts."
+      ],
+      "additions": [
+        {
+          "afterBlockIndex": 4,
+          "blocks": [
+            {
+              "table": {
+                "head": [
+                  "Movement detail",
+                  "Find and verify it"
+                ],
+                "rows": [
+                  [
+                    "VIN and vehicle",
+                    "For a Whip car, locate the DrivePlus rental by last six, then confirm the full VIN in Vehicle against the claim and relevant registration. For a claimant car, use that claimant's VIN/registration/photo evidence—not the Whip rental VIN. A decode is an attribute check, not confirmation."
+                  ],
+                  [
+                    "Pickup location, status and readiness",
+                    "The current transport/lot/impound record and the responsible fleet owner's confirmation. A member mailing address or rental pickup date is not the car's present location or date ready."
+                  ],
+                  [
+                    "Mileage and documents",
+                    "The relevant odometer photo and title/registration in the claim; DrivePlus Lookup Docs/CR may support the Whip vehicle. Verify the appropriate date and vehicle before posting abbreviated VIN or mileage."
+                  ]
+                ]
+              }
+            }
+          ],
+          "afterBlock": {
+            "ul": [
+              "A total loss or mechanical issue is posted in #to_auction with the last eight of the VIN, type, status, pickup location, auction destination, date ready, notes and mileage. It tags the people who need to act, including titling. Search with the last six.",
+              "Transport is arranged in #accident-transport-whip and #remote-markets, where the fleet team posts the carrier, the pickup and the delivery.",
+              "Lot audits are posted in #lot-inventory.",
+              "When an impounded car is recovered, post the receipt in #impounds and send the payment to #payments-dev."
+            ]
+          },
+          "anchorSha256": "92a747d93c2d27394eb95b569be77f0fb4ff2fad2cefcd5d288ad701126b795b"
+        }
+      ]
+    },
+    {
+      "id": "o-slack",
+      "versionPolicy": "material",
+      "sourceSha256": "f0b4316583ed7ac9da1b9c11ebf8524c7f69fe0975574ff64cf59be7c0e2686b",
+      "baseReviewedSourceSha256": "af0583465bf6f1691c05b2354a7d6cffa8e71bf696642164eb2354246d5e7f78",
+      "renderedSha256": "53787f8958701d504dbfdd12c229bcc83e60d2c929d7ee7aa6e4bf28b84cb845",
+      "previousVersion": "af0583465bf6f1691c05b2354a7d6cffa8e71bf696642164eb2354246d5e7f78",
+      "sourceEvidence": [
+        "/home/ubuntu/academy-source-guidance-20261203/reviews/o-slack.md: supplied audit finding, reconciled to current insertion anchors.",
+        "/home/ubuntu/whip-ivr/server/trainingAcademy/modules/o-slack.html: actual const M record o-slack; original block indices 4, 9; original blocks, quizzes, numeric and authority facts preserved.",
+        "/home/ubuntu/academy-source-guidance-20261203/audit-brief.txt lines 1–3: owner-confirmed DrivePlus preference for member number/address and executed agreement; ChargeOver secondary identity/address cross-check; compare applicable proof of insurance and resolve missing/conflicting evidence.",
+        "/home/ubuntu/academy-source-guidance-20261203/reducer-brief.txt lines 1–5: proposals only; keep sources field-specific, exact labels unknown when unconfirmed; current records/decode do not prove historical or coverage facts.",
+        "/home/ubuntu/whip-ivr/server/trainingAcademy/modules/o-driveplus.html: current taught blocks 4, 8–10, 13–14, 18–19 validate generic Rentals Board/Active Rentals/Rental History, Vehicle, Rental Docs and Lookup Docs navigation, not any Mauricio Hernandez customer values or exact member-number/address/decoder controls."
+      ],
+      "additions": [
+        {
+          "afterBlockIndex": 4,
+          "blocks": [
+            {
+              "note": {
+                "tone": "info",
+                "title": "The FNOL is a starting point, not the source of every field",
+                "text": "Use the FNOL thread for reported loss facts and submitted photos. Verify the member number and mailing address in DrivePlus first, with ChargeOver as a secondary cross-check. Search the rental using the documented last-six/plate/name/rental-ID workflow, then match the full VIN in Vehicle and the applicable executed agreement/dates in Rental Docs. Compare insurance evidence separately for parties, vehicle, dates and relevant coverage. A last-six match or VIN decode does not establish the rental or loss-date coverage; record and resolve conflicts."
+              }
+            }
+          ],
+          "afterBlock": {
+            "shot": {
+              "f": "slack-fnol.jpg",
+              "cap": "A First Notice of Loss post in #claims. Member details are blurred.",
+              "want": "FNOL",
+              "calls": [
+                "Posted by the <b>Gas</b> or <b>Tesla - First Notice of Loss</b> workflow and tagged to claims intake.",
+                "Fields: Market, Vehicle Type, last 6 of VIN, Mileage, member name and customer ID, phone, language.",
+                "Then Date and Time of Loss, Location, Rideshare Status at the Time of Loss, and Notes.",
+                "The two workflow buttons at the bottom are how intake submits a new FNOL. You will not use them.",
+                "Open the thread. Replies carry photos, footage and what is still missing."
+              ]
+            }
+          },
+          "anchorSha256": "390c0ea8bf827cb718665ebde7c853a9709c2e22126c1767a705075953e12db7"
+        },
+        {
+          "afterBlockIndex": 9,
+          "blocks": [
+            {
+              "p": "For the member-agreement row above, DrivePlus is the preferred starting point for the applicable executed agreement. Use #helpdesk and other historical locations only as retrieval fallbacks described in the Drive+ lesson. Confirm vehicle, relevant dates and signed version before using the terms; do not treat the channel's date label as proof of applicability."
+            }
+          ],
+          "afterBlock": {
+            "table": {
+              "head": [
+                "You need",
+                "Post in",
+                "What goes in it"
+              ],
+              "rows": [
+                [
+                  "A payment sent",
+                  "#payments-dev",
+                  "Claimant name in the Payee box. The pay-to-the-order-of name, address and memo go in the notes. Full claim number."
+                ],
+                [
+                  "Liability authority",
+                  "#liability-auth-requests",
+                  "Full claim number, facts of loss, coverage and limits, your recommendation. New hires: Thursday review."
+                ],
+                [
+                  "Help from a handler",
+                  "#claims-hub",
+                  "Full claim number, one clear question, what you already checked."
+                ],
+                [
+                  "A member agreement",
+                  "#helpdesk",
+                  "Member name and date. Agreements from June 2025 on are in #helpdesk."
+                ]
+              ]
+            }
+          },
+          "anchorSha256": "9490eb6e6e7d54971a8c73ad14914e938a798fc10d900175a71d8b658b80e901"
+        }
+      ]
+    },
+    {
+      "id": "o-snapsheet",
+      "versionPolicy": "material",
+      "sourceSha256": "becb217ebc5d16bbbfdab9556b0b69c2fbeb393fc37584055a66626b41606845",
+      "baseReviewedSourceSha256": "becb217ebc5d16bbbfdab9556b0b69c2fbeb393fc37584055a66626b41606845",
+      "renderedSha256": "87c26e798ff6e740844edce498ff6d03e59e23592858285364519b0d8da60522",
+      "previousVersion": "becb217ebc5d16bbbfdab9556b0b69c2fbeb393fc37584055a66626b41606845",
+      "sourceEvidence": [
+        "/home/ubuntu/academy-source-guidance-20261203/reviews/o-snapsheet.md: supplied audit finding, reconciled to current insertion anchors.",
+        "/home/ubuntu/whip-ivr/server/trainingAcademy/modules/o-snapsheet.html: actual const M record o-snapsheet; original block indices 4; original blocks, quizzes, numeric and authority facts preserved.",
+        "/home/ubuntu/academy-source-guidance-20261203/audit-brief.txt lines 1–3: owner-confirmed DrivePlus preference for member number/address and executed agreement; ChargeOver secondary identity/address cross-check; compare applicable proof of insurance and resolve missing/conflicting evidence.",
+        "/home/ubuntu/academy-source-guidance-20261203/reducer-brief.txt lines 1–5: proposals only; keep sources field-specific, exact labels unknown when unconfirmed; current records/decode do not prove historical or coverage facts.",
+        "/home/ubuntu/whip-ivr/server/trainingAcademy/modules/o-driveplus.html: current taught blocks 4, 8–10, 13–14, 18–19 validate generic Rentals Board/Active Rentals/Rental History, Vehicle, Rental Docs and Lookup Docs navigation, not any Mauricio Hernandez customer values or exact member-number/address/decoder controls."
+      ],
+      "additions": [
+        {
+          "afterBlockIndex": 4,
+          "blocks": [
+            {
+              "table": {
+                "head": [
+                  "Claim field/context",
+                  "Upstream source to verify"
+                ],
+                "rows": [
+                  [
+                    "Member identity/address in Contacts",
+                    "Authorized DrivePlus member record first; ChargeOver is a secondary cross-check. Claimant and other-party contact details come from their documented claim/contact evidence, not the member profile."
+                  ],
+                  [
+                    "Vehicle/VIN and rental context",
+                    "DrivePlus Vehicle and matching rental for the Whip car; applicable executed agreement in Rental Docs for relevant terms/dates/version. Enter the full VIN exactly; an approved decode checks attributes only, not rental assignment or the loss vehicle."
+                  ],
+                  [
+                    "Loss Information/Facts of Loss",
+                    "The FNOL, statements, photos and other claim evidence. Keep reported facts separate from a confirmed finding."
+                  ],
+                  [
+                    "Policy/Coverage Check",
+                    "Applicable policy/declarations, source elections, proof of insurance and carrier evidence for the relevant vehicle/parties/dates. Compare before entry; a current profile/card does not prove historical coverage. Record and route missing or conflicting evidence."
+                  ]
+                ]
+              }
+            }
+          ],
+          "afterBlock": {
+            "shot": {
+              "f": "snap-claim.jpg",
+              "cap": "Claim Details.",
+              "want": "Claim Details",
+              "calls": [
+                "Claim number and status. Always use the full claim number.",
+                "<b>Tags</b> sit under the number: market, injuries, limits and PIP, attorney representation. Read them first.",
+                "Claim Overview, Loss Information and Facts of Loss.",
+                "Coverage Check shows who confirmed coverage and when.",
+                "Left menu: Claim Summary lists every exposure, then Policy, Financials, Contacts, Photos and Documents, History."
+              ]
+            }
+          },
+          "anchorSha256": "b84bd6a9a60ad8a9ee865ab6639aecd4a32e7f909e2346bb88743392d1485737"
+        }
+      ]
+    },
+    {
+      "id": "o-ivr",
+      "versionPolicy": "material",
+      "sourceSha256": "ca32c003d7fcb0c2aef305c71d92b16d9dd12584ca0ef5e1ca812a6bf639d6b8",
+      "baseReviewedSourceSha256": "18b571082e4cd2a20cffc12565544b273f82097ce6712df20b327d68d0c000a9",
+      "renderedSha256": "50f588d0f546e65f89f67b967c9c021ff94ab2f6292a7ef8f2988ace85071622",
+      "previousVersion": "18b571082e4cd2a20cffc12565544b273f82097ce6712df20b327d68d0c000a9",
+      "sourceEvidence": [
+        "/home/ubuntu/academy-source-guidance-20261203/reviews/o-ivr.md: supplied audit finding, reconciled to current insertion anchors.",
+        "/home/ubuntu/whip-ivr/server/trainingAcademy/modules/o-ivr.html: actual const M record o-ivr; original block indices 9; original blocks, quizzes, numeric and authority facts preserved.",
+        "/home/ubuntu/academy-source-guidance-20261203/audit-brief.txt lines 1–3: owner-confirmed DrivePlus preference for member number/address and executed agreement; ChargeOver secondary identity/address cross-check; compare applicable proof of insurance and resolve missing/conflicting evidence.",
+        "/home/ubuntu/academy-source-guidance-20261203/reducer-brief.txt lines 1–5: proposals only; keep sources field-specific, exact labels unknown when unconfirmed; current records/decode do not prove historical or coverage facts.",
+        "/home/ubuntu/whip-ivr/server/trainingAcademy/modules/o-driveplus.html: current taught blocks 4, 8–10, 13–14, 18–19 validate generic Rentals Board/Active Rentals/Rental History, Vehicle, Rental Docs and Lookup Docs navigation, not any Mauricio Hernandez customer values or exact member-number/address/decoder controls."
+      ],
+      "additions": [
+        {
+          "afterBlockIndex": 9,
+          "blocks": [
+            {
+              "table": {
+                "head": [
+                  "Document Generator input",
+                  "Find it before typing"
+                ],
+                "rows": [
+                  [
+                    "Claim number, loss date and assigned sender",
+                    "The matching Snapsheet claim and handler record; confirm the full claim number and loss date, not a shortened search match."
+                  ],
+                  [
+                    "Member number or mailing address",
+                    "DrivePlus member record first; ChargeOver is a secondary cross-check. For a claimant/attorney recipient, use verified claim contacts and correspondence, not the member's address."
+                  ],
+                  [
+                    "Vehicle and agreement facts",
+                    "For the Whip vehicle, the matching DrivePlus Vehicle/rental and applicable executed agreement in Rental Docs. Full VIN entry and approved decoding follow the Drive+ lesson; decoding is not proof of the rental or coverage."
+                  ],
+                  [
+                    "Insurance/coverage wording",
+                    "The applicable source documents and authorized claim position. Compare parties, vehicle, dates and relevant coverage/elections; do not derive a loss-date decision from a current card/profile. Flag unresolved source differences in the draft."
+                  ]
+                ]
+              }
+            }
+          ],
+          "afterBlock": {
+            "p": "Pick a template, fill the form, check the preview on the right, then copy or download. The preview is what the recipient gets, so read it before you send."
+          },
+          "anchorSha256": "9989ceee69c5f342a40e78b212a44b79d46a6300b40d10ce1217664925c177b6"
+        }
+      ]
+    },
+    {
+      "id": "o-notes",
+      "versionPolicy": "material",
+      "sourceSha256": "9b94a92b672c49e39fd7adef75f84846cbccaa966925ec61fb3f0b8b064514d4",
+      "baseReviewedSourceSha256": "39350f6225adb2d528acb53a6559a75bae9a46cf59b43aa71d539467c1b9af7a",
+      "renderedSha256": "7a299585e6963974b9f983fbea358ce856e1bb17e82df75cdba088c19e7addbf",
+      "previousVersion": "39350f6225adb2d528acb53a6559a75bae9a46cf59b43aa71d539467c1b9af7a",
+      "sourceEvidence": [
+        "/home/ubuntu/academy-source-guidance-20261203/reviews/o-notes.md: supplied audit finding, reconciled to current insertion anchors.",
+        "/home/ubuntu/whip-ivr/server/trainingAcademy/modules/o-notes.html: actual const M record o-notes; original block indices 8; original blocks, quizzes, numeric and authority facts preserved.",
+        "/home/ubuntu/academy-source-guidance-20261203/audit-brief.txt lines 1–3: owner-confirmed DrivePlus preference for member number/address and executed agreement; ChargeOver secondary identity/address cross-check; compare applicable proof of insurance and resolve missing/conflicting evidence.",
+        "/home/ubuntu/academy-source-guidance-20261203/reducer-brief.txt lines 1–5: proposals only; keep sources field-specific, exact labels unknown when unconfirmed; current records/decode do not prove historical or coverage facts.",
+        "/home/ubuntu/whip-ivr/server/trainingAcademy/modules/o-driveplus.html: current taught blocks 4, 8–10, 13–14, 18–19 validate generic Rentals Board/Active Rentals/Rental History, Vehicle, Rental Docs and Lookup Docs navigation, not any Mauricio Hernandez customer values or exact member-number/address/decoder controls."
+      ],
+      "additions": [
+        {
+          "afterBlockIndex": 8,
+          "blocks": [
+            {
+              "table": {
+                "head": [
+                  "Fact in your note",
+                  "Source to identify"
+                ],
+                "rows": [
+                  [
+                    "Member number/address",
+                    "DrivePlus preferred; ChargeOver secondary cross-check. Name the record and whether the value is current or supported for the relevant date."
+                  ],
+                  [
+                    "Vehicle and agreement dates/terms",
+                    "DrivePlus Vehicle/rental and the applicable executed agreement in Rental Docs; record the VIN match and signed version. A VIN decode is not the rental/vehicle confirmation."
+                  ],
+                  [
+                    "DOL, location and liability facts",
+                    "FNOL, statement, police report, photos and other actual loss evidence; distinguish a reported assertion from a supported finding."
+                  ],
+                  [
+                    "Coverage/TNC status and limits",
+                    "Applicable policy/declarations, elections, period evidence and carrier response. Compare proof of insurance for parties, vehicle and dates; identify the source, not just a reference-table number."
+                  ]
+                ]
+              }
+            },
+            {
+              "p": "For a source conflict, write the two values/records, relevant version/date, what remains unresolved and who owns the next check. Do not silently choose the newest profile, decoder output or ChargeOver value as a historical fact."
+            }
+          ],
+          "afterBlock": {
+            "table": {
+              "head": [
+                "You need",
+                "Where it is"
+              ],
+              "rows": [
+                [
+                  "Letters, forms and calculators",
+                  "Use current Claims Desk navigation: home (/), Document Generator (/doc-generator), and Reference Hub (/reference-hub). Open the required Knowledge Base page from that navigation."
+                ],
+                [
+                  "Klutch policy documents: dec page, TNC coverage denial, carrier coverage position, cancellation, endorsement",
+                  "The Klutch policy documents form in Claims Desk: /kb/klutch-policy-documents."
+                ],
+                [
+                  "The review note template",
+                  "On this page. Copy it."
+                ],
+                [
+                  "The Claims workspace sheets and the Claims Knowledge Base sheet",
+                  "The Claims drive."
+                ]
+              ]
+            }
+          },
+          "anchorSha256": "e85e38359fb77b308ea324470bb28d3d4ecbf60223587de3aa7792f9faae4012"
+        }
+      ]
+    },
+    {
+      "id": "o-desk",
+      "versionPolicy": "material",
+      "sourceSha256": "6bb5784c1a97dbb4da8e976b9cd2a4500dd2eac4832f35a7981543550491e42e",
+      "baseReviewedSourceSha256": "ff4af984c17d25d2ef03b7dece52b41f8b04b3bf91e24f1ab40d07b6b8705678",
+      "renderedSha256": "86ff4046b01ce6ed97d59c0cde5c343e8c81a73576a2995039c2ba20758bb8ea",
+      "previousVersion": "6bb5784c1a97dbb4da8e976b9cd2a4500dd2eac4832f35a7981543550491e42e",
+      "sourceEvidence": [
+        "/home/ubuntu/academy-source-guidance-20261203/reviews/o-desk.md: supplied audit finding, reconciled to current insertion anchors.",
+        "/home/ubuntu/whip-ivr/server/trainingAcademy/modules/o-desk.html: actual const M record o-desk; original block indices 6; original blocks, quizzes, numeric and authority facts preserved.",
+        "/home/ubuntu/academy-source-guidance-20261203/audit-brief.txt lines 1–3: owner-confirmed DrivePlus preference for member number/address and executed agreement; ChargeOver secondary identity/address cross-check; compare applicable proof of insurance and resolve missing/conflicting evidence.",
+        "/home/ubuntu/academy-source-guidance-20261203/reducer-brief.txt lines 1–5: proposals only; keep sources field-specific, exact labels unknown when unconfirmed; current records/decode do not prove historical or coverage facts."
+      ],
+      "additions": [
+        {
+          "afterBlockIndex": 6,
+          "blocks": [
+            {
+              "p": "For the coverage gate, find the supporting policy/coverage documents and period/carrier evidence in the claim. Use the applicable executed DrivePlus agreement for rental terms/dates and compare proof of insurance against parties, vehicle and the loss period. For member number/address, DrivePlus is preferred and ChargeOver is a secondary cross-check. Identify any unresolved source gap in your review note before moving the exposure; a current profile is not historical coverage proof."
+            }
+          ],
+          "afterBlock": {
+            "p": "Do not set a reserve until you know Whip is covering the exposure: coverage confirmed, liability confirmed, and a way to contact the claimant. Opening a draft before that is a quality issue."
+          },
+          "anchorSha256": "cc85eb0bbb8a8cfca27f90eb10aa574ad8d32c0343c599c9ca9cafa0a299f1a1"
+        }
+      ]
+    },
+    {
+      "id": "i-role",
+      "versionPolicy": "material",
+      "sourceSha256": "5ed232d04ba1ef3f9a52e0b39286f0f2b6297382e4a5cca02eabfe40d7dbe871",
+      "baseReviewedSourceSha256": "5cf4d93f05e41d6bdbb4e12622fb241863b98e928bf5fc41cf3bab77a5c2b3aa",
+      "renderedSha256": "1a18285128164414210ba039991387f8b8531bdbeb4ef5878cfa49aa92c597d5",
+      "previousVersion": "5cf4d93f05e41d6bdbb4e12622fb241863b98e928bf5fc41cf3bab77a5c2b3aa",
+      "sourceEvidence": [
+        "/home/ubuntu/academy-source-guidance-20261203/reviews/i-role.md: supplied audit finding, reconciled to current insertion anchors.",
+        "/home/ubuntu/whip-ivr/server/trainingAcademy/modules/i-role.html: actual const M record i-role; original block indices 0; original blocks, quizzes, numeric and authority facts preserved.",
+        "/home/ubuntu/academy-source-guidance-20261203/audit-brief.txt lines 1–3: owner-confirmed DrivePlus preference for member number/address and executed agreement; ChargeOver secondary identity/address cross-check; compare applicable proof of insurance and resolve missing/conflicting evidence.",
+        "/home/ubuntu/academy-source-guidance-20261203/reducer-brief.txt lines 1–5: proposals only; keep sources field-specific, exact labels unknown when unconfirmed; current records/decode do not prove historical or coverage facts."
+      ],
+      "additions": [
+        {
+          "afterBlockIndex": 0,
+          "blocks": [
+            {
+              "p": "When checking the file, source the member number/address from DrivePlus first (ChargeOver is the secondary cross-check) and the applicable executed agreement/rental dates from DrivePlus. Claimant identity, injuries and bills come from that claimant's documented claim and medical evidence—not the member profile. Use the Injury Coverage and Investigating lessons for the vehicle, agreement and insurance verification steps."
+            }
+          ],
+          "afterBlock": {
+            "p": "You handle bodily injury, personal injury protection and uninsured motorist bodily injury. Your job is to confirm coverage, investigate, evaluate what is owed and what is provable, and close files with a documented decision."
+          },
+          "anchorSha256": "595aee35c2a2495e756f7a24b52e47c3d00c726b04d52a82fd3114abc9c068ea"
+        }
+      ]
+    },
+    {
+      "id": "i-coverage",
+      "versionPolicy": "material",
+      "sourceSha256": "2b9c7d3bf9fe5e919ae09d0da93a492d792e8e449c913ce52a7993e85aa2e4c5",
+      "baseReviewedSourceSha256": "2b9c7d3bf9fe5e919ae09d0da93a492d792e8e449c913ce52a7993e85aa2e4c5",
+      "renderedSha256": "63a5f235e8951bfb8c4fc4635ff4819a5921c5c4c220fda9131ffa2c66e156ab",
+      "previousVersion": "2b9c7d3bf9fe5e919ae09d0da93a492d792e8e449c913ce52a7993e85aa2e4c5",
+      "sourceEvidence": [
+        "/home/ubuntu/academy-source-guidance-20261203/reviews/i-coverage.md: supplied audit finding, reconciled to current insertion anchors.",
+        "/home/ubuntu/whip-ivr/server/trainingAcademy/modules/i-coverage.html: actual const M record i-coverage; original block indices 2; original blocks, quizzes, numeric and authority facts preserved.",
+        "/home/ubuntu/academy-source-guidance-20261203/audit-brief.txt lines 1–3: owner-confirmed DrivePlus preference for member number/address and executed agreement; ChargeOver secondary identity/address cross-check; compare applicable proof of insurance and resolve missing/conflicting evidence.",
+        "/home/ubuntu/academy-source-guidance-20261203/reducer-brief.txt lines 1–5: proposals only; keep sources field-specific, exact labels unknown when unconfirmed; current records/decode do not prove historical or coverage facts.",
+        "/home/ubuntu/whip-ivr/server/trainingAcademy/modules/o-driveplus.html: current taught blocks 4, 8–10, 13–14, 18–19 validate generic Rentals Board/Active Rentals/Rental History, Vehicle, Rental Docs and Lookup Docs navigation, not any Mauricio Hernandez customer values or exact member-number/address/decoder controls."
+      ],
+      "additions": [
+        {
+          "afterBlockIndex": 2,
+          "blocks": [
+            {
+              "table": {
+                "head": [
+                  "Coverage-gate input",
+                  "Where to verify it"
+                ],
+                "rows": [
+                  [
+                    "Member and Whip rental",
+                    "DrivePlus member record for number/address, with ChargeOver as a secondary cross-check; the applicable executed agreement in Rental Docs for relevant terms, version and dates."
+                  ],
+                  [
+                    "VIN/vehicle identity",
+                    "Match the full VIN in DrivePlus Vehicle to the rental/agreement and loss evidence. If using an approved decoder, enter all characters exactly and compare attributes; decode does not confirm the loss vehicle or covered rental."
+                  ],
+                  [
+                    "Applicable coverage and period",
+                    "Policy/declarations, source elections, proof of insurance and relevant TNC/other-carrier evidence in the claim. Check parties, vehicle, loss-date-relevant dates and coverage separately; current profile/COI alone is insufficient."
+                  ],
+                  [
+                    "Claimant contact/other PIP",
+                    "The claimant's documented contact and coverage evidence. Follow the separate dec-page/ISO/affidavit investigation below; the member record does not establish a claimant's other insurance."
+                  ]
+                ]
+              }
+            },
+            {
+              "p": "Record the source/version and route a missing or conflicting agreement, VIN or coverage record for resolution. Do not replace a historical fact with today's ChargeOver or profile value."
+            }
+          ],
+          "afterBlock": {
+            "check": {
+              "key": "gates",
+              "items": [
+                "TNC period confirmed and coverage applies",
+                "Liability confirmed",
+                "There is a way to contact the claimant"
+              ]
+            }
+          },
+          "anchorSha256": "4aabc89e47e231035222ac6073d854e696b82dd10bceecaa4ea0be99ac362e11"
+        }
+      ]
+    },
+    {
+      "id": "i-states",
+      "versionPolicy": "material",
+      "sourceSha256": "fcb59bcbea301efccc62a4370bbdfcf46a7a396a8c269528933c935755f396ed",
+      "baseReviewedSourceSha256": "5486492bda7ffc154176b52193e7add16bfe154b2a635ec84aa73ff365424b88",
+      "renderedSha256": "a435e4ffddfae4c60d93bfd14da3ff7894e1b47f633cf2ed38d42bd3234440ee",
+      "previousVersion": "5486492bda7ffc154176b52193e7add16bfe154b2a635ec84aa73ff365424b88",
+      "sourceEvidence": [
+        "/home/ubuntu/academy-source-guidance-20261203/reviews/i-states.md: supplied audit finding, reconciled to current insertion anchors.",
+        "/home/ubuntu/whip-ivr/server/trainingAcademy/modules/i-states.html: actual const M record i-states; original block indices 0; original blocks, quizzes, numeric and authority facts preserved.",
+        "/home/ubuntu/academy-source-guidance-20261203/audit-brief.txt lines 1–3: owner-confirmed DrivePlus preference for member number/address and executed agreement; ChargeOver secondary identity/address cross-check; compare applicable proof of insurance and resolve missing/conflicting evidence.",
+        "/home/ubuntu/academy-source-guidance-20261203/reducer-brief.txt lines 1–5: proposals only; keep sources field-specific, exact labels unknown when unconfirmed; current records/decode do not prove historical or coverage facts.",
+        "/home/ubuntu/whip-ivr/server/trainingAcademy/modules/o-driveplus.html: current taught blocks 4, 8–10, 13–14, 18–19 validate generic Rentals Board/Active Rentals/Rental History, Vehicle, Rental Docs and Lookup Docs navigation, not any Mauricio Hernandez customer values or exact member-number/address/decoder controls."
+      ],
+      "additions": [
+        {
+          "afterBlockIndex": 0,
+          "blocks": [
+            {
+              "table": {
+                "head": [
+                  "Before applying the table",
+                  "Open the supporting record"
+                ],
+                "rows": [
+                  [
+                    "Member and applicable agreement",
+                    "DrivePlus first for member number/address (ChargeOver secondary); applicable executed agreement in DrivePlus for the parties, vehicle, relevant dates/terms and signed version."
+                  ],
+                  [
+                    "State, loss date and use period",
+                    "The actual loss evidence and documented platform/use period; compare with the policy jurisdiction/terms. Mailing address alone does not establish the applicable loss state or policy."
+                  ],
+                  [
+                    "Vehicle and coverage/elections",
+                    "Match the full VIN to the rental/Vehicle record and claim evidence; a decode is attributes only. Verify policy/declarations and signed/source elections, comparing insurance proof for parties, vehicle and effective dates. A current COI/profile is not automatic loss-date coverage."
+                  ]
+                ]
+              }
+            }
+          ],
+          "afterBlock": {
+            "p": "The table is a training reference, not confirmation of the applicable Whip/Klutch/Metrocars policy limits. Verify the declarations/policy, elections, loss date, state and TNC period before quoting or applying a limit; record the source and escalate unresolved applicability. Coverage applies in Period 0, personal use. In Periods 1 to 3 the TNC carrier is the source of coverage."
+          },
+          "anchorSha256": "321f6a14c3caf3663446b01de719b0a3844e5e01438f2d78cbf1e7190a18fddf"
+        }
+      ]
+    },
+    {
+      "id": "i-investigate",
+      "versionPolicy": "material",
+      "sourceSha256": "7254e7147df3d1fcfea60cc3b914482cdf7b07c7b874cbb1f3c92534402fbc8e",
+      "baseReviewedSourceSha256": "fa5f11e96b71c53f775449ca02c1ba2fec16e833dd0a3c6c52abe976be94af62",
+      "renderedSha256": "a6909b9c72bc15a1c43313e6bf846bc24cb553411dc6c6d1fe4c08c908b1efca",
+      "previousVersion": "fa5f11e96b71c53f775449ca02c1ba2fec16e833dd0a3c6c52abe976be94af62",
+      "sourceEvidence": [
+        "/home/ubuntu/academy-source-guidance-20261203/reviews/i-investigate.md: supplied audit finding, reconciled to current insertion anchors.",
+        "/home/ubuntu/whip-ivr/server/trainingAcademy/modules/i-investigate.html: actual const M record i-investigate; original block indices 9; original blocks, quizzes, numeric and authority facts preserved.",
+        "/home/ubuntu/academy-source-guidance-20261203/audit-brief.txt lines 1–3: owner-confirmed DrivePlus preference for member number/address and executed agreement; ChargeOver secondary identity/address cross-check; compare applicable proof of insurance and resolve missing/conflicting evidence.",
+        "/home/ubuntu/academy-source-guidance-20261203/reducer-brief.txt lines 1–5: proposals only; keep sources field-specific, exact labels unknown when unconfirmed; current records/decode do not prove historical or coverage facts.",
+        "/home/ubuntu/whip-ivr/server/trainingAcademy/modules/o-driveplus.html: current taught blocks 4, 8–10, 13–14, 18–19 validate generic Rentals Board/Active Rentals/Rental History, Vehicle, Rental Docs and Lookup Docs navigation, not any Mauricio Hernandez customer values or exact member-number/address/decoder controls."
+      ],
+      "additions": [
+        {
+          "afterBlockIndex": 9,
+          "blocks": [
+            {
+              "table": {
+                "head": [
+                  "Evidence context",
+                  "Where to find and reconcile it"
+                ],
+                "rows": [
+                  [
+                    "Member identity/address",
+                    "DrivePlus member record preferred; ChargeOver secondary cross-check. Use documented claimant evidence for claimant identity—not the member profile."
+                  ],
+                  [
+                    "Whip vehicle/rental",
+                    "DrivePlus Vehicle and matching rental; applicable executed agreement in Rental Docs for relevant dates/terms/version. Compare full VIN with registration/photos and loss evidence."
+                  ],
+                  [
+                    "VIN decode",
+                    "Enter the complete VIN exactly into the trainer-identified approved decoder if needed. Compare year/make/model with the source record; decode is not proof of vehicle involvement, rental assignment or coverage."
+                  ],
+                  [
+                    "Insurance/elections",
+                    "Applicable policy/declarations, signed election/waiver, proof of insurance and carrier evidence in the claim. Compare parties, vehicle, dates and relevant coverage with the agreement; a current card/profile is not historical coverage proof."
+                  ],
+                  [
+                    "Injury, payments and liens",
+                    "The claimant's actual medical records, itemized bills, EOB/payment evidence and lien-source confirmation. An asserted demand total is not proof of the amount paid or owed."
+                  ]
+                ]
+              }
+            },
+            {
+              "p": "Log each material source/version and unresolved discrepancy before evaluation. Use an authorized or sanitized trainer demonstration; exact unconfirmed field/decoder labels must be supplied by the trainer, not invented."
+            }
+          ],
+          "afterBlock": {
+            "ul": [
+              "The police report, uploaded, with a Review Police Report task.",
+              "A recorded statement from the claimant or member, and a follow-up.",
+              "Review photos and video for the reported mechanism and timing; compare them with statements and records and document consistencies and gaps. Vehicle damage alone does not establish or disprove injury; unresolved causation requires appropriate human review.",
+              "Request records and bills in writing. Capture billed, paid/EOB, patient responsibility, liens and source references separately; a billed/paid difference alone does not establish a reduction or causation finding.",
+              "Verified liens. A lien is not owed until it is verified.",
+              "Medicare status before any settlement discussion."
+            ]
+          },
+          "anchorSha256": "15e54e0d988db5c60e1703ff0744b33f979bbbee1e89779020a29aa9167bf1a3"
+        }
+      ]
+    },
+    {
+      "id": "i-snapsheet",
+      "versionPolicy": "material",
+      "sourceSha256": "722545972325ee2f8b8991b458dadb12b6141a5408c96ed310ae562ba029a0e5",
+      "baseReviewedSourceSha256": "0a935a64739cf66e3ede5f4878e64d1c65c7c7bd622feb086b25d4a1aa03504a",
+      "renderedSha256": "be0e9fd9a43661eb149f5f7c5d057ef06b5a0f1aa4832af95f9d124a8246a1a6",
+      "previousVersion": "0a935a64739cf66e3ede5f4878e64d1c65c7c7bd622feb086b25d4a1aa03504a",
+      "sourceEvidence": [
+        "/home/ubuntu/academy-source-guidance-20261203/reviews/i-snapsheet.md: supplied audit finding, reconciled to current insertion anchors.",
+        "/home/ubuntu/whip-ivr/server/trainingAcademy/modules/i-snapsheet.html: actual const M record i-snapsheet; original block indices 4; original blocks, quizzes, numeric and authority facts preserved.",
+        "/home/ubuntu/academy-source-guidance-20261203/audit-brief.txt lines 1–3: owner-confirmed DrivePlus preference for member number/address and executed agreement; ChargeOver secondary identity/address cross-check; compare applicable proof of insurance and resolve missing/conflicting evidence.",
+        "/home/ubuntu/academy-source-guidance-20261203/reducer-brief.txt lines 1–5: proposals only; keep sources field-specific, exact labels unknown when unconfirmed; current records/decode do not prove historical or coverage facts.",
+        "/home/ubuntu/whip-ivr/server/trainingAcademy/modules/o-driveplus.html: current taught blocks 4, 8–10, 13–14, 18–19 validate generic Rentals Board/Active Rentals/Rental History, Vehicle, Rental Docs and Lookup Docs navigation, not any Mauricio Hernandez customer values or exact member-number/address/decoder controls."
+      ],
+      "additions": [
+        {
+          "afterBlockIndex": 4,
+          "blocks": [
+            {
+              "flow": [
+                {
+                  "t": "Find the source behind the claim value",
+                  "d": "Open the authorized DrivePlus member/rental record for member number/address (preferred; ChargeOver secondary) and the applicable executed agreement/version for relevant vehicle, dates and terms. Claimant contacts come from the claimant's evidence in Snapsheet."
+                },
+                {
+                  "t": "Verify the full VIN",
+                  "d": "Match the DrivePlus Vehicle VIN to the rental/agreement and loss evidence. Enter the full VIN exactly in the approved destination/decoder if used; decoded attributes do not establish rental identity or coverage."
+                },
+                {
+                  "t": "Reconcile coverage evidence",
+                  "d": "Open the applicable policy/declarations, elections, proof of insurance and carrier/period evidence attached to the claim. Compare parties, vehicle and dates, then document any conflict with tags/latest note. A current profile/COI is not automatic proof of loss-date coverage."
+                }
+              ]
+            },
+            {
+              "p": "Use the trainer-provided sanitized claim or approved trainer-led demonstration already specified below. The owner-authorized Mauricio Hernandez demonstration belongs in the approved DrivePlus environment; this lesson contains directions, not customer values."
+            }
+          ],
+          "afterBlock": {
+            "ul": [
+              "Read the tags first. They encode subrogation, injuries, liability and TNC status.",
+              "Then rely on the latest note for current status and action items.",
+              "Read tags as routing/status signals, then reconcile them with the latest note, coverage-period section and source evidence. A tag alone is not proof of a coverage outcome; document or escalate a mismatch.",
+              "Carrier correspondence is often attached as a PDF named “DriveWhip Mail - subject.” Reasoning for a decision may live there.",
+              "Rank your worklist by reserve at risk, largest first."
+            ]
+          },
+          "anchorSha256": "5cdbd33836dc3e437011eda812d00707f86addcf04fb9a5d216fb3eec0bacfab"
+        }
+      ]
+    },
+    {
+      "id": "i-slack",
+      "versionPolicy": "material",
+      "sourceSha256": "5e485c0cc5e96aabcabccc07a8dd660c61d204a69f0be8a357b27216147df785",
+      "baseReviewedSourceSha256": "e46d8213385f44d699c60e43e871f44ad1625a08b8dca33d549948230ef5764b",
+      "renderedSha256": "fa7bdc7773939ce4621318e71a45ed6fae3804be6817379f3ad312730facd6b5",
+      "previousVersion": "e46d8213385f44d699c60e43e871f44ad1625a08b8dca33d549948230ef5764b",
+      "sourceEvidence": [
+        "/home/ubuntu/academy-source-guidance-20261203/reviews/i-slack.md: supplied audit finding, reconciled to current insertion anchors.",
+        "/home/ubuntu/whip-ivr/server/trainingAcademy/modules/i-slack.html: actual const M record i-slack; original block indices 0; original blocks, quizzes, numeric and authority facts preserved.",
+        "/home/ubuntu/academy-source-guidance-20261203/audit-brief.txt lines 1–3: owner-confirmed DrivePlus preference for member number/address and executed agreement; ChargeOver secondary identity/address cross-check; compare applicable proof of insurance and resolve missing/conflicting evidence.",
+        "/home/ubuntu/academy-source-guidance-20261203/reducer-brief.txt lines 1–5: proposals only; keep sources field-specific, exact labels unknown when unconfirmed; current records/decode do not prove historical or coverage facts.",
+        "/home/ubuntu/whip-ivr/server/trainingAcademy/modules/o-driveplus.html: current taught blocks 4, 8–10, 13–14, 18–19 validate generic Rentals Board/Active Rentals/Rental History, Vehicle, Rental Docs and Lookup Docs navigation, not any Mauricio Hernandez customer values or exact member-number/address/decoder controls."
+      ],
+      "additions": [
+        {
+          "afterBlockIndex": 0,
+          "blocks": [
+            {
+              "note": {
+                "tone": "info",
+                "title": "Legacy VIN digits locate a candidate claim",
+                "text": "Confirm a legacy-number match in Snapsheet using date of loss and the full vehicle identity. For the Whip car, open the matching DrivePlus rental/Vehicle and applicable executed agreement/dates; member number/address use DrivePlus first, ChargeOver secondary. If an approved decoder is used, enter the full VIN exactly: it returns attributes, not a claim match, rental or coverage finding. Compare insurance evidence separately for parties, vehicle, dates and relevant coverage, and record unresolved conflicts rather than accepting a last-six match."
+              }
+            }
+          ],
+          "afterBlock": {
+            "ul": [
+              "#claims holds the FNOL thread with inspection photos, video and the accident package. Pull what you need into the Snapsheet claim.",
+              "A completed intake template documents date of loss, facts of loss, rideshare status and preliminary liability. It does not by itself prove a recorded statement was taken or intake completed. Check the documented contact/statement evidence and the current intake completion status separately.",
+              "Tesla claims: footage goes into the claim, tasked to the First Party team, and renamed by what it shows, for example “Whip vehicle front cam.”",
+              "Handlers download Gmail and upload it to the claim. Correspondence can be attached as a PDF rather than written in notes.",
+              "Claim numbers: older numbers were built from the last 6 to 8 digits of the VIN. Check the date of loss before you trust a match."
+            ]
+          },
+          "anchorSha256": "5d5ac7ffdb173f98c605e81b233c45ea3ee2fdb6b54e87727c2e9b776bc0d6d0"
+        }
+      ]
+    },
+    {
+      "id": "i-docs",
+      "versionPolicy": "material",
+      "sourceSha256": "7c0dc819255badd63b2ec61f477281ed562c629f254ae57da093d759a42d3b10",
+      "baseReviewedSourceSha256": "f09fcc9c7e6ce9b34932d5237afbc1b98fd8ce2d82cb1b79f2197a0b1bda091c",
+      "renderedSha256": "87a434c32dc845803e2841470ec935cdd3eea5c15d775419817484f05f83e086",
+      "previousVersion": "f09fcc9c7e6ce9b34932d5237afbc1b98fd8ce2d82cb1b79f2197a0b1bda091c",
+      "sourceEvidence": [
+        "/home/ubuntu/academy-source-guidance-20261203/reviews/i-docs.md: supplied audit finding, reconciled to current insertion anchors.",
+        "/home/ubuntu/whip-ivr/server/trainingAcademy/modules/i-docs.html: actual const M record i-docs; original block indices 1, 7; original blocks, quizzes, numeric and authority facts preserved.",
+        "/home/ubuntu/academy-source-guidance-20261203/audit-brief.txt lines 1–3: owner-confirmed DrivePlus preference for member number/address and executed agreement; ChargeOver secondary identity/address cross-check; compare applicable proof of insurance and resolve missing/conflicting evidence.",
+        "/home/ubuntu/academy-source-guidance-20261203/reducer-brief.txt lines 1–5: proposals only; keep sources field-specific, exact labels unknown when unconfirmed; current records/decode do not prove historical or coverage facts.",
+        "/home/ubuntu/whip-ivr/server/trainingAcademy/modules/o-driveplus.html: current taught blocks 4, 8–10, 13–14, 18–19 validate generic Rentals Board/Active Rentals/Rental History, Vehicle, Rental Docs and Lookup Docs navigation, not any Mauricio Hernandez customer values or exact member-number/address/decoder controls."
+      ],
+      "additions": [
+        {
+          "afterBlockIndex": 1,
+          "blocks": [
+            {
+              "table": {
+                "head": [
+                  "Analysis input",
+                  "Source and cross-check"
+                ],
+                "rows": [
+                  [
+                    "Claimant identity, demand and deadline",
+                    "The demand/representation correspondence and verified claim contacts; preserve receipt evidence and the documented response deadline. Do not use the member profile for claimant DOB or occupation."
+                  ],
+                  [
+                    "Member/Whip rental context",
+                    "DrivePlus for member number/address first, ChargeOver secondary; applicable executed agreement in DrivePlus for relevant parties, dates/terms and version. Match full VIN/vehicle to loss evidence; decode alone is not a rental or coverage confirmation."
+                  ],
+                  [
+                    "Coverage, limits, TNC and elections",
+                    "Actual applicable policy/declarations, signed/source elections, proof of insurance and carrier/period evidence in the claim. Compare parties, vehicle and dates; a current profile or COI does not prove loss-date coverage."
+                  ],
+                  [
+                    "Treatment, paid amounts and liens",
+                    "Medical records, itemized bills, EOB/payment records and independent lien-source confirmation. Identify missing/conflicting evidence before totaling or recommending."
+                  ]
+                ]
+              }
+            }
+          ],
+          "afterBlock": {
+            "ol": [
+              "Claim information: claimant, DOB, occupation, state, coverage type, limit, demand amount, received date and response deadline.",
+              "Liability and coverage position: accepted, disputed or pending; date of loss; a brief factual summary; coverage confirmation, including limits and any TNC or agreement issues.",
+              "Injury summary: claimed injuries, treatment timeline, gaps, prior injuries and causation concerns.",
+              "Special damages: each provider with dates, billed, insurance paid, patient responsibility, lien type and amount. Then totals.",
+              "General damages: treatment type, duration, objective findings, subjective complaints, impact. A short justification and a recommended range.",
+              "Settlement recommendation: document the value range and proposed opening offer after verifying applicable coverage, jurisdiction and actual limits. Any maximum exposure is a provisional file estimate for authority review, not a coverage determination or permission to offer or pay."
+            ]
+          },
+          "anchorSha256": "791a0dd89ad0f0889052b2a521ce70f1ba3437c69c22c85168bb7e1a49a89ca0"
+        },
+        {
+          "afterBlockIndex": 7,
+          "blocks": [
+            {
+              "p": "For PIP analysis, locate the actual application, election/waiver and eligibility evidence, then the bill/EOB and source reason behind each log entry. If any required source is absent, record the gap and request resolution; a generic note or a current insurance card is not a replacement."
+            }
+          ],
+          "afterBlock": {
+            "p": "A PIP analysis has four parts: coverage confirmation (PIP applicable, application received, waiver, eligibility), treatment summary, bill review with documented payable/reduction recommendations and source reasons, and a proposed payment disposition for authorized human review. The analysis is not itself a clinical causation finding, coverage decision, payment authorization or final denial. The PIP log is what you give attorneys and providers. The notes column holds the reason, for example “denied: treatment not related to loss” or “paid: EOB on file.” Update the date prepared each time you resend it."
+          },
+          "anchorSha256": "83341efa96bdc10ebb91b2e484770abf563a481059e90cc8e3e946a3c535331d"
+        }
+      ]
+    },
+    {
+      "id": "i-thursday",
+      "versionPolicy": "material",
+      "sourceSha256": "483c853379d021e2a3e7172c5733c59dbeb55307bb7352bcd22e987fd0929957",
+      "baseReviewedSourceSha256": "be0c2c488b57192da7699054c083c3dae1febfd63b44829b394617333dbc808f",
+      "renderedSha256": "9b73e5f09e45bf180c15851505acb7b21ff2efb0b339efbcac16fb242a5e120a",
+      "previousVersion": "be0c2c488b57192da7699054c083c3dae1febfd63b44829b394617333dbc808f",
+      "sourceEvidence": [
+        "/home/ubuntu/academy-source-guidance-20261203/reviews/i-thursday.md: supplied audit finding, reconciled to current insertion anchors.",
+        "/home/ubuntu/whip-ivr/server/trainingAcademy/modules/i-thursday.html: actual const M record i-thursday; original block indices 5; original blocks, quizzes, numeric and authority facts preserved.",
+        "/home/ubuntu/academy-source-guidance-20261203/audit-brief.txt lines 1–3: owner-confirmed DrivePlus preference for member number/address and executed agreement; ChargeOver secondary identity/address cross-check; compare applicable proof of insurance and resolve missing/conflicting evidence.",
+        "/home/ubuntu/academy-source-guidance-20261203/reducer-brief.txt lines 1–5: proposals only; keep sources field-specific, exact labels unknown when unconfirmed; current records/decode do not prove historical or coverage facts.",
+        "/home/ubuntu/whip-ivr/server/trainingAcademy/modules/o-driveplus.html: current taught blocks 4, 8–10, 13–14, 18–19 validate generic Rentals Board/Active Rentals/Rental History, Vehicle, Rental Docs and Lookup Docs navigation, not any Mauricio Hernandez customer values or exact member-number/address/decoder controls."
+      ],
+      "additions": [
+        {
+          "afterBlockIndex": 5,
+          "blocks": [
+            {
+              "table": {
+                "head": [
+                  "Review-book support",
+                  "Bring the source, not just a conclusion"
+                ],
+                "rows": [
+                  [
+                    "Member/rental context",
+                    "DrivePlus member number/address preferred, ChargeOver secondary; applicable executed agreement with vehicle, relevant dates/terms and signed version. The full VIN match comes from the vehicle/rental and claim evidence, not a decoder."
+                  ],
+                  [
+                    "Coverage/jurisdiction/limits",
+                    "Applicable policy/declarations, signed/source elections, proof of insurance and documented period/carrier evidence. Compare parties, vehicle and dates; current documents alone do not prove historical coverage."
+                  ],
+                  [
+                    "Billing and liens",
+                    "Itemized bills, EOB/paid-amount support and verified lien-source amounts in the claim."
+                  ],
+                  [
+                    "Outstanding gaps",
+                    "List the missing/conflicting record, source/version already checked and responsible next action. Do not present an inferred value as verified."
+                  ]
+                ]
+              }
+            }
+          ],
+          "afterBlock": {
+            "ul": [
+              "The analysis from Building injury documents, complete.",
+              "Verified itemized billing, with paid amounts and verified liens.",
+              "The liability position and coverage confirmation, with limits.",
+              "Causation notes: gaps, prior injuries and over-treatment.",
+              "Reserves updated.",
+              "Your recommendation: proposed opening offer and exposure estimate, using verified applicable policy/contract coverage and actual limits. Do not infer policy limits from state minimums. This is a draft for review, not authority to offer, settle or pay.",
+              "The authority request posted in #liability-auth-requests with the full claim number, facts of loss, coverage and limits, and your recommendation."
+            ]
+          },
+          "anchorSha256": "acfc07745b956b4a446a99543a5aa47db790269bb56c792dfa5037e90cb854b1"
+        }
+      ]
+    },
+    {
+      "id": "i-settle",
+      "versionPolicy": "material",
+      "sourceSha256": "f13683ebead58e50097338b0c853b3f613d7a9f079fbae7bcf6f3321565732c5",
+      "baseReviewedSourceSha256": "c39677e09a0f377e8d1f39a60c1f1e611a7b4dad51e3ecba2347100c2675d706",
+      "renderedSha256": "b771374810ddb59b16ee31fb259c5e1b20f82f2471b6753a586489bbf45661ba",
+      "previousVersion": "c39677e09a0f377e8d1f39a60c1f1e611a7b4dad51e3ecba2347100c2675d706",
+      "sourceEvidence": [
+        "/home/ubuntu/academy-source-guidance-20261203/reviews/i-settle.md: supplied audit finding, reconciled to current insertion anchors.",
+        "/home/ubuntu/whip-ivr/server/trainingAcademy/modules/i-settle.html: actual const M record i-settle; original block indices 3; original blocks, quizzes, numeric and authority facts preserved.",
+        "/home/ubuntu/academy-source-guidance-20261203/audit-brief.txt lines 1–3: owner-confirmed DrivePlus preference for member number/address and executed agreement; ChargeOver secondary identity/address cross-check; compare applicable proof of insurance and resolve missing/conflicting evidence.",
+        "/home/ubuntu/academy-source-guidance-20261203/reducer-brief.txt lines 1–5: proposals only; keep sources field-specific, exact labels unknown when unconfirmed; current records/decode do not prove historical or coverage facts."
+      ],
+      "additions": [
+        {
+          "afterBlockIndex": 3,
+          "blocks": [
+            {
+              "table": {
+                "head": [
+                  "Payment-request input",
+                  "Correct source"
+                ],
+                "rows": [
+                  [
+                    "Claimant / Payee box and full claim number",
+                    "The verified claimant contact and matching Snapsheet claim, reconciled to the executed release and approved settlement record."
+                  ],
+                  [
+                    "Pay-to-the-order-of name, address and memo",
+                    "The independently confirmed payment instructions and approved file documents. Confirm using the known independently sourced phone number as specified below; do not substitute the member's DrivePlus mailing address."
+                  ],
+                  [
+                    "Member number/address, only when those fields are actually requested",
+                    "DrivePlus preferred; ChargeOver secondary cross-check. These are member facts, not claimant/attorney payment instructions."
+                  ],
+                  [
+                    "Unresolved vehicle/agreement/coverage context",
+                    "Applicable executed DrivePlus agreement and vehicle record, actual policy/elections and relevant insurance evidence. Escalate conflicts before the request; VIN decode or a current profile/COI is not proof of historical coverage."
+                  ]
+                ]
+              }
+            }
+          ],
+          "afterBlock": {
+            "table": {
+              "head": [
+                "Check",
+                "What you do"
+              ],
+              "rows": [
+                [
+                  "Release and file documents",
+                  "Confirm the correct form for the state, party and claim; confirm execution and receipt, and document sent/received dates in the file before requesting payment."
+                ],
+                [
+                  "Liens",
+                  "Confirm every lien and its amount from the source, not from the demand. Resolve or account for each one before payment."
+                ],
+                [
+                  "Medicare",
+                  "Confirm whether the claimant is a Medicare beneficiary and deal with it before payment."
+                ],
+                [
+                  "Payment instructions",
+                  "Confirm them by phone, using a number you already have or found yourself. Never use a number from the message that sent the instructions."
+                ]
+              ]
+            }
+          },
+          "anchorSha256": "cecbfdc2eacd5eabf13bbb360e53edd958ba3b42876c2c7603a11f01c733d87d"
+        }
+      ]
+    },
+    {
+      "id": "p-role",
+      "versionPolicy": "material",
+      "sourceSha256": "4d705bb396b2cf2c09736e187fd70ce7d8e0599567c6e6ba6f41129c91fe5e47",
+      "baseReviewedSourceSha256": "4d705bb396b2cf2c09736e187fd70ce7d8e0599567c6e6ba6f41129c91fe5e47",
+      "renderedSha256": "bb1695a3bc924b169d41c6135b2c90be92184a6eddbfdc7df184b53f12802436",
+      "previousVersion": "4d705bb396b2cf2c09736e187fd70ce7d8e0599567c6e6ba6f41129c91fe5e47",
+      "sourceEvidence": [
+        "/home/ubuntu/academy-source-guidance-20261203/reviews/p-role.md: supplied audit finding, reconciled to current insertion anchors.",
+        "/home/ubuntu/whip-ivr/server/trainingAcademy/modules/p-role.html: actual const M record p-role; original block indices 2; original blocks, quizzes, numeric and authority facts preserved.",
+        "/home/ubuntu/academy-source-guidance-20261203/audit-brief.txt lines 1–3: owner-confirmed DrivePlus preference for member number/address and executed agreement; ChargeOver secondary identity/address cross-check; compare applicable proof of insurance and resolve missing/conflicting evidence.",
+        "/home/ubuntu/academy-source-guidance-20261203/reducer-brief.txt lines 1–5: proposals only; keep sources field-specific, exact labels unknown when unconfirmed; current records/decode do not prove historical or coverage facts."
+      ],
+      "additions": [
+        {
+          "afterBlockIndex": 2,
+          "blocks": [
+            {
+              "p": "Keep the two vehicles' sources separate. The Whip/member context comes from DrivePlus Vehicle/rental and the applicable executed agreement; member number/address use DrivePlus first, ChargeOver secondary. The claimant estimate uses that claimant's registration, VIN/photo evidence and claim documents—not the Whip rental VIN. Use the CCC and Estimates/total-loss lessons for entry/decode and source checks; confirm the applicable policy/insurance and loss period separately from vehicle identity."
+            }
+          ],
+          "afterBlock": {
+            "table": {
+              "head": [
+                "Exposure",
+                "How Whip uses it"
+              ],
+              "rows": [
+                [
+                  "Claimant vehicle",
+                  "The core of your day. Estimate, repair or total loss, and payment after approval."
+                ],
+                [
+                  "Other property",
+                  "Anything else damaged in the loss, such as a fence or a building. It shares the same property damage limit."
+                ],
+                [
+                  "Loss of use and DV",
+                  "Paid on Insurance Direct files through the Loss of Use and DV calculators in the Knowledge Base."
+                ],
+                [
+                  "Whip vehicle",
+                  "Context only. Repair of our own car runs through Total Recon and the First Party team."
+                ]
+              ]
+            }
+          },
+          "anchorSha256": "5aba55ac021fad8af33ff54026f8320e69f887bc656c8df8167e04449c06452c"
+        }
+      ]
+    },
+    {
+      "id": "p-limits",
+      "versionPolicy": "material",
+      "sourceSha256": "fc2ac166072b1d80d56f1662a1eb826108ddb4fc1a7971753a909da5de66acde",
+      "baseReviewedSourceSha256": "dd4664e979f8094258cdd2d5f120c336aba20140df4ece5ebcfa9d97459ee5a1",
+      "renderedSha256": "e10d7f695b165d6829b969c4fcff1af2373ccb3e6653e3415fcce00198cbdc33",
+      "previousVersion": "dd4664e979f8094258cdd2d5f120c336aba20140df4ece5ebcfa9d97459ee5a1",
+      "sourceEvidence": [
+        "/home/ubuntu/academy-source-guidance-20261203/reviews/p-limits.md: supplied audit finding, reconciled to current insertion anchors.",
+        "/home/ubuntu/whip-ivr/server/trainingAcademy/modules/p-limits.html: actual const M record p-limits; original block indices 0; original blocks, quizzes, numeric and authority facts preserved.",
+        "/home/ubuntu/academy-source-guidance-20261203/audit-brief.txt lines 1–3: owner-confirmed DrivePlus preference for member number/address and executed agreement; ChargeOver secondary identity/address cross-check; compare applicable proof of insurance and resolve missing/conflicting evidence.",
+        "/home/ubuntu/academy-source-guidance-20261203/reducer-brief.txt lines 1–5: proposals only; keep sources field-specific, exact labels unknown when unconfirmed; current records/decode do not prove historical or coverage facts.",
+        "/home/ubuntu/whip-ivr/server/trainingAcademy/modules/o-driveplus.html: current taught blocks 4, 8–10, 13–14, 18–19 validate generic Rentals Board/Active Rentals/Rental History, Vehicle, Rental Docs and Lookup Docs navigation, not any Mauricio Hernandez customer values or exact member-number/address/decoder controls."
+      ],
+      "additions": [
+        {
+          "afterBlockIndex": 0,
+          "blocks": [
+            {
+              "table": {
+                "head": [
+                  "Limit applicability input",
+                  "Where to verify it"
+                ],
+                "rows": [
+                  [
+                    "Whip/member and agreement",
+                    "DrivePlus member record first for number/address, ChargeOver secondary; matching vehicle/rental and applicable executed agreement for relevant parties, terms, dates/version."
+                  ],
+                  [
+                    "Claimant vehicle and loss facts",
+                    "Claimant registration/VIN/photo evidence and actual FNOL/statements. Do not use the member rental VIN as the claimant VIN; a decoder identifies attributes only."
+                  ],
+                  [
+                    "Actual limit, state/date and period",
+                    "Applicable policy/declarations, signed/source elections, proof of insurance and carrier/period evidence in the claim. Compare parties, vehicle and effective dates; neither a state minimum nor a current COI/profile establishes loss-date coverage. Record and escalate any unresolved applicability."
+                  ]
+                ]
+              }
+            }
+          ],
+          "afterBlock": {
+            "p": "Property-damage limits are claim-specific. The figures below are training reference figures, not confirmed Whip policy limits. Verify the applicable policy/declarations, loss state/date and period before quoting or applying a limit."
+          },
+          "anchorSha256": "82c89692762f9e3261b2401125fdaa5fdae43ab967e0bc51cf15c12b26ad01fe"
+        }
+      ]
+    },
+    {
+      "id": "p-estimates",
+      "versionPolicy": "material",
+      "sourceSha256": "b9f64d420af613f4ab245f5c32cb7a14b0babf0c857dd838465d9f256c01d439",
+      "baseReviewedSourceSha256": "2b4ee131a139828805c15f47b57f8297c35f233a71215a7b4c62205ca496b0fa",
+      "renderedSha256": "16c0d99087a09363f43d8c598f007745ab9b73a6bd11e0d66c1c053403abca55",
+      "previousVersion": "2b4ee131a139828805c15f47b57f8297c35f233a71215a7b4c62205ca496b0fa",
+      "sourceEvidence": [
+        "/home/ubuntu/academy-source-guidance-20261203/reviews/p-estimates.md: supplied audit finding, reconciled to current insertion anchors.",
+        "/home/ubuntu/whip-ivr/server/trainingAcademy/modules/p-estimates.html: actual const M record p-estimates; original block indices 0; original blocks, quizzes, numeric and authority facts preserved.",
+        "/home/ubuntu/academy-source-guidance-20261203/audit-brief.txt lines 1–3: owner-confirmed DrivePlus preference for member number/address and executed agreement; ChargeOver secondary identity/address cross-check; compare applicable proof of insurance and resolve missing/conflicting evidence.",
+        "/home/ubuntu/academy-source-guidance-20261203/reducer-brief.txt lines 1–5: proposals only; keep sources field-specific, exact labels unknown when unconfirmed; current records/decode do not prove historical or coverage facts."
+      ],
+      "additions": [
+        {
+          "afterBlockIndex": 0,
+          "blocks": [
+            {
+              "flow": [
+                {
+                  "t": "Use the claimant vehicle's source VIN",
+                  "d": "For the vehicle/VIN step above, open that claimant's registration, VIN photo and claim/source estimate. Enter the complete 17-character VIN exactly in the approved CCC workflow. DrivePlus describes the Whip rental context; do not substitute its VIN for the claimant vehicle."
+                },
+                {
+                  "t": "Decode, then compare",
+                  "d": "Run the approved CCC VIN lookup/decode if available and compare decoded year/make/model/body details with registration and photos. The exact current control must be shown by the trainer. Stop and document a mismatch; never guess a correction."
+                },
+                {
+                  "t": "Keep claim context and coverage separate",
+                  "d": "Use DrivePlus for the Whip Vehicle/rental and applicable executed agreement/dates; member number/address use DrivePlus first, ChargeOver secondary. Verify applicable policy/insurance parties, vehicle, dates and coverage separately. Decode does not prove ownership, rental assignment or loss-date coverage."
+                }
+              ]
+            }
+          ],
+          "afterBlock": {
+            "ol": [
+              "The steps below describe the external CCC/team workflow, not an estimating feature inside Academy. In Claims Desk → Document Generator (/doc-generator), a completed CCC ONE valuation PDF or repair estimate can be uploaded with Read & pre-fill; verify populated fields against the source. For work in CCC itself, use the approved CCC procedure and claim record.",
+              "Enter the vehicle and VIN, and verify against registration.",
+              "Apply the state labor and parts rates from the state rate sheet.",
+              "Write the estimate line by line from the photos.",
+              "Check against the Total Recon estimate and the claimant photos.",
+              "Create the Claimant Estimate Review task and attach the estimate.",
+              "Wait for approval. Do not release to the claimant."
+            ]
+          },
+          "anchorSha256": "33e18865343b0133a3cc8150126e07b722c373dd6d99d641abb9494a9eed0e74"
+        }
+      ]
+    },
+    {
+      "id": "p-flow",
+      "versionPolicy": "material",
+      "sourceSha256": "50ae99e466b947c84d2b7141596f427137303e6009b221c860a91d3339ad3cb8",
+      "baseReviewedSourceSha256": "99b27778e72caecf9da0ce5661f7b8c46590027b731ebeb251c43eb8e45d9627",
+      "renderedSha256": "eda2f5ec18b296c42e112200fc549496c2582a180a28d60228a1cc3f8a4534df",
+      "previousVersion": "50ae99e466b947c84d2b7141596f427137303e6009b221c860a91d3339ad3cb8",
+      "sourceEvidence": [
+        "/home/ubuntu/academy-source-guidance-20261203/reviews/p-flow.md: supplied audit finding, reconciled to current insertion anchors.",
+        "/home/ubuntu/whip-ivr/server/trainingAcademy/modules/p-flow.html: actual const M record p-flow; original block indices 0; original blocks, quizzes, numeric and authority facts preserved.",
+        "/home/ubuntu/academy-source-guidance-20261203/audit-brief.txt lines 1–3: owner-confirmed DrivePlus preference for member number/address and executed agreement; ChargeOver secondary identity/address cross-check; compare applicable proof of insurance and resolve missing/conflicting evidence.",
+        "/home/ubuntu/academy-source-guidance-20261203/reducer-brief.txt lines 1–5: proposals only; keep sources field-specific, exact labels unknown when unconfirmed; current records/decode do not prove historical or coverage facts."
+      ],
+      "additions": [
+        {
+          "afterBlockIndex": 0,
+          "blocks": [
+            {
+              "table": {
+                "head": [
+                  "Before valuation or repair",
+                  "Source to collect and compare"
+                ],
+                "rows": [
+                  [
+                    "Claimant VIN and mileage",
+                    "Claimant VIN and odometer photos, compared with registration and claim evidence. Enter the complete VIN in the approved CCC/lookup workflow; decoded attributes are only a consistency check."
+                  ],
+                  [
+                    "Title, registration and photo ID",
+                    "The relevant claimant/owner documents in the claim. Confirm vehicle and owner/party matches; do not use the Whip member's documents for the claimant car."
+                  ],
+                  [
+                    "Whip rental context",
+                    "DrivePlus Vehicle/rental and applicable executed agreement for relevant dates/terms/version; member number/address use DrivePlus preferred, ChargeOver secondary."
+                  ],
+                  [
+                    "Coverage and payable route",
+                    "Applicable policy/insurance documents and documented carrier/claim position, reconciled for parties, vehicle and loss period. Neither a VIN decode nor current profile/COI confirms coverage. Record missing/conflicting sources before proposing the route."
+                  ]
+                ]
+              }
+            }
+          ],
+          "afterBlock": {
+            "ul": [
+              "Request the standard photo set every time: all four corners, close-ups of the damage, odometer, VIN.",
+              "Split files two ways. Subro: the claimant is working with their own carrier, so no estimate or repair is owed. Estimates pending: Total Recon is writing it, the driver was referred, or Whip owes an estimate because no carrier is involved.",
+              "Total loss: valuation first, then deductions, documents, a signed release, and payment in sequence: lien, storage, owner net. Every offer is approved.",
+              "Whenever liability changes, write why."
+            ]
+          },
+          "anchorSha256": "74911ea5e1af73f12995f2aca6963db6c5681996f9963b7f2b2f11728aff5c04"
+        }
+      ]
+    },
+    {
+      "id": "f-role",
+      "versionPolicy": "material",
+      "sourceSha256": "2904c72ff8fd2ee25ef728c615f1e3e01ccae3e06142d6b96287da16f195ffa4",
+      "baseReviewedSourceSha256": "2904c72ff8fd2ee25ef728c615f1e3e01ccae3e06142d6b96287da16f195ffa4",
+      "renderedSha256": "6a60173019d180ab4775ef54f5a1fa390bb8860699ee3d3e598f31a5383620b9",
+      "previousVersion": "2904c72ff8fd2ee25ef728c615f1e3e01ccae3e06142d6b96287da16f195ffa4",
+      "sourceEvidence": [
+        "/home/ubuntu/academy-source-guidance-20261203/reviews/f-role.md: supplied audit finding, reconciled to current insertion anchors.",
+        "/home/ubuntu/whip-ivr/server/trainingAcademy/modules/f-role.html: actual const M record f-role; original block indices 3; original blocks, quizzes, numeric and authority facts preserved.",
+        "/home/ubuntu/academy-source-guidance-20261203/audit-brief.txt lines 1–3: owner-confirmed DrivePlus preference for member number/address and executed agreement; ChargeOver secondary identity/address cross-check; compare applicable proof of insurance and resolve missing/conflicting evidence.",
+        "/home/ubuntu/academy-source-guidance-20261203/reducer-brief.txt lines 1–5: proposals only; keep sources field-specific, exact labels unknown when unconfirmed; current records/decode do not prove historical or coverage facts."
+      ],
+      "additions": [
+        {
+          "afterBlockIndex": 3,
+          "blocks": [
+            {
+              "table": {
+                "head": [
+                  "Whip vehicle responsibility",
+                  "Source to open"
+                ],
+                "rows": [
+                  [
+                    "Member / lease context",
+                    "DrivePlus member number/address preferred, ChargeOver secondary; applicable executed DrivePlus agreement for relevant terms/dates and signed version."
+                  ],
+                  [
+                    "Vehicle / ownership context",
+                    "DrivePlus Vehicle/rental and relevant title/registration evidence, matched to the claim's full VIN. A decoder identifies attributes, not ownership or the member's lease."
+                  ],
+                  [
+                    "Coverage / TNC context",
+                    "Applicable policy/declarations/elections, proof of insurance and actual period/carrier evidence in the claim. Compare parties, vehicle and dates; record and resolve conflicts rather than inferring loss-date coverage from a current profile."
+                  ]
+                ]
+              }
+            }
+          ],
+          "afterBlock": {
+            "table": {
+              "head": [
+                "Work",
+                "What it means"
+              ],
+              "rows": [
+                [
+                  "TNC period and inquiries",
+                  "Find the period, file the Uber and Lyft inquiries, and record TNC Coverage Status and TNC Carrier."
+                ],
+                [
+                  "Liability determination",
+                  "Update the percentage of liability on the claim details page. Once the liability team touches the file they finish it."
+                ],
+                [
+                  "Repair and total loss",
+                  "Route repairable cars to Total Recon. Possible total losses go through the total loss path."
+                ],
+                [
+                  "The boards",
+                  "Keep Intakes, the TR board and MD Accidents current. See Boards to update."
+                ],
+                [
+                  "The Klutch packet",
+                  "Create the policy documents and TNC coverage packets. See Creating the Klutch packet."
+                ],
+                [
+                  "Subro and Insurance Direct",
+                  "Spot the recovery path early."
+                ]
+              ]
+            }
+          },
+          "anchorSha256": "1b1845a71c13ee17314b4112f6aac5ff9f21b5c00f4170b2ed55ecd8f7fdcfdd"
+        }
+      ]
+    },
+    {
+      "id": "f-klutch",
+      "versionPolicy": "material",
+      "sourceSha256": "20adfe895fa6d98ae99f4feecb02ef5aae52485955031983dce256c9d3fee004",
+      "baseReviewedSourceSha256": "364fe2979613bc42345ecd56516954c6e8e7084c07de7ba6da067f088bfe7685",
+      "renderedSha256": "c2b0ec3c82689ab0e01707f2964b859e50e703100dc01e6e1a9d316d68cbc8b7",
+      "previousVersion": "364fe2979613bc42345ecd56516954c6e8e7084c07de7ba6da067f088bfe7685",
+      "sourceEvidence": [
+        "/home/ubuntu/academy-source-guidance-20261203/reviews/f-klutch.md: supplied audit finding, reconciled to current insertion anchors.",
+        "/home/ubuntu/whip-ivr/server/trainingAcademy/modules/f-klutch.html: actual const M record f-klutch; original block indices 6; original blocks, quizzes, numeric and authority facts preserved.",
+        "/home/ubuntu/academy-source-guidance-20261203/audit-brief.txt lines 1–3: owner-confirmed DrivePlus preference for member number/address and executed agreement; ChargeOver secondary identity/address cross-check; compare applicable proof of insurance and resolve missing/conflicting evidence.",
+        "/home/ubuntu/academy-source-guidance-20261203/reducer-brief.txt lines 1–5: proposals only; keep sources field-specific, exact labels unknown when unconfirmed; current records/decode do not prove historical or coverage facts.",
+        "/home/ubuntu/whip-ivr/server/trainingAcademy/modules/o-driveplus.html: current taught blocks 4, 8–10, 13–14, 18–19 validate generic Rentals Board/Active Rentals/Rental History, Vehicle, Rental Docs and Lookup Docs navigation, not any Mauricio Hernandez customer values or exact member-number/address/decoder controls.",
+        "client/public/klutch-policy-documents.html: native VIN field (maxlength 17), Decode button, decodeVin full-VIN validation/NHTSA request/YMM population and manual verified-YMM fallback; locally inspected, no form changes.",
+        "Owner integration clarification: verified original start from applicable approved source plus lease consistency check; retain all native date logic and prerequisites."
+      ],
+      "additions": [
+        {
+          "afterBlockIndex": 6,
+          "blocks": [
+            {
+              "h": "Source each Klutch field before entry"
+            },
+            {
+              "table": {
+                "head": [
+                  "Field or fact",
+                  "Preferred source and verification"
+                ],
+                "rows": [
+                  [
+                    "Klutch member number, member name and mailing address",
+                    "The authorized DrivePlus member record first; ChargeOver is a secondary cross-check for number/address. Confirm the matching member and record the source. The exact number/address control labels must be shown in the current authorized view."
+                  ],
+                  [
+                    "Agreement parties, lease dates/terms and state context",
+                    "Open the matching DrivePlus rental → Rental Docs and the applicable executed agreement. Start with the signed version marked Current, then confirm which version/vehicle/terms applied for the relevant period using Rental History if needed. Match parties and dates; do not use mailing address alone as the policy/garaging-state determination."
+                  ],
+                  [
+                    "Full VIN and year/make/model",
+                    "DrivePlus Vehicle, matched to the rental, agreement and registration/VIN-photo evidence. Copy the full VIN exactly; compare year/make/model. Last six is a record-search key only."
+                  ],
+                  [
+                    "Vehicle owner/lessor, insured and other party roles",
+                    "Use the relevant title/registration or ownership evidence (DrivePlus Lookup Docs where available), executed agreement and actual policy for their respective roles. A member name, VIN decode or payment-direction document does not independently establish title ownership or the named insured."
+                  ],
+                  [
+                    "Policy dates/term, limits, proof and elections",
+                    "Use the verified original start from the applicable approved source, with the executed lease as a consistency check; use the applicable issued policy/declarations or issuance record where relevant, and signed/source elections for elections. Compare proof of insurance for parties, vehicle, effective dates and relevant coverage/elections. Verify expiration against the selected policy term. Do not copy the accident date as policy inception, infer policy term solely from lease length or use a current card/COI as automatic loss-date coverage proof. This source check does not change the form's original-start/date logic or add a new policy-issuance prerequisite."
+                  ]
+                ]
+              }
+            },
+            {
+              "flow": [
+                {
+                  "t": "Enter the full VIN in Klutch and select Decode",
+                  "d": "Copy all 17 characters from the verified vehicle source into the VIN field in the native Klutch policy documents form, then select the adjacent Decode button. It uses the public NHTSA VIN service to populate year/make/model; compare the result with the source. If decoding fails or the service cannot be reached, follow the form's instruction to type verified year, make and model. Do not assume DrivePlus has a decoder."
+                },
+                {
+                  "t": "Compare decoded attributes with the source",
+                  "d": "Check decoded year/make/model against DrivePlus Vehicle and registration/photo evidence. Decode describes the VIN entered; it does not confirm copied VIN accuracy, ownership, member/lease assignment or coverage."
+                },
+                {
+                  "t": "Resolve before using the values",
+                  "d": "Confirm member, full VIN/vehicle, applicable executed agreement/version/dates and insurance evidence separately. Record the source/version and resolve a missing/conflicting value with the owner; never guess or silently replace a historical fact with today's profile or ChargeOver value."
+                }
+              ]
+            },
+            {
+              "p": "For the owner-authorized Mauricio Hernandez walkthrough, open the approved DrivePlus session → Rentals Board → Active Rentals (Rental History for a returned rental), search the documented last-six/plate/driver-name/rental-ID key, and open the verified matching rental. Show member details, Vehicle, Rental Docs and relevant Lookup Docs, then the separate policy/election evidence. If demonstrating with sanitized data, explain these same real-source locations. Do not embed customer values in Academy. Existing role/audience/garaging confirmations and Morgan's owner-only sign-off remain unchanged."
+            }
+          ],
+          "afterBlock": {
+            "ul": [
+              "The policy number is generated for you and never duplicated. The check is on the vehicle, not the member. A vehicle with an existing policy offers Renew that policy.",
+              "Select a 6- or 12-month policy term through the current Klutch workflow and verify matching expiration dates. The form does not infer the policy term solely from lease length.",
+              "The member number is required on every document.",
+              "The current Klutch issuance form supports MD, VA, PA, FL, IL, GA, MA and TX only. A market listing is not policy-issuance eligibility; an unsupported state requires owner review.",
+              "Say lease, never rental, in Klutch letters.",
+              "Use the state-specific Klutch form rules and recorded elections; do not infer actual policy limits from a general minimum. PIP availability/election and UM/UIM rejection controls vary by state. Verify the generated declarations and signed/source election. Maryland PIP history and any related endorsement use a separate workflow; the operational trigger remains needs-owner-verification.",
+              "The liability team can send COIs to attorneys. Do not send Klutch dec pages yet."
+            ]
+          },
+          "anchorSha256": "58fe84103bebe7e3722e4fcf84f63bf943b44331a9ef20ea94a35fa6594f3d38"
+        }
+      ]
+    },
+    {
+      "id": "f-boards",
+      "versionPolicy": "material",
+      "sourceSha256": "fb20296895dca7b40fbee895b889f9643d408d53c903b459cf82e47082f34ea6",
+      "baseReviewedSourceSha256": "f6511b2034c6a7af3d694fc45e7c627c71420ac30d95d56ee5a01b4cfc2f50fd",
+      "renderedSha256": "29ec6ff11616da8ef5884e00320537778c8f8c8b3b35539c5db78871e72323b1",
+      "previousVersion": "fb20296895dca7b40fbee895b889f9643d408d53c903b459cf82e47082f34ea6",
+      "sourceEvidence": [
+        "/home/ubuntu/academy-source-guidance-20261203/reviews/f-boards.md: supplied audit finding, reconciled to current insertion anchors.",
+        "/home/ubuntu/whip-ivr/server/trainingAcademy/modules/f-boards.html: actual const M record f-boards; original block indices 2; original blocks, quizzes, numeric and authority facts preserved.",
+        "/home/ubuntu/academy-source-guidance-20261203/audit-brief.txt lines 1–3: owner-confirmed DrivePlus preference for member number/address and executed agreement; ChargeOver secondary identity/address cross-check; compare applicable proof of insurance and resolve missing/conflicting evidence.",
+        "/home/ubuntu/academy-source-guidance-20261203/reducer-brief.txt lines 1–5: proposals only; keep sources field-specific, exact labels unknown when unconfirmed; current records/decode do not prove historical or coverage facts.",
+        "/home/ubuntu/whip-ivr/server/trainingAcademy/modules/o-driveplus.html: current taught blocks 4, 8–10, 13–14, 18–19 validate generic Rentals Board/Active Rentals/Rental History, Vehicle, Rental Docs and Lookup Docs navigation, not any Mauricio Hernandez customer values or exact member-number/address/decoder controls."
+      ],
+      "additions": [
+        {
+          "afterBlockIndex": 2,
+          "blocks": [
+            {
+              "table": {
+                "head": [
+                  "Before carrying a board value forward",
+                  "Verify against"
+                ],
+                "rows": [
+                  [
+                    "Last-six VIN match",
+                    "The full VIN in the authorized DrivePlus Vehicle/rental and the matching claim/date of loss. Last six locates a candidate; VIN decoding is a separate attribute check, not board/claim confirmation."
+                  ],
+                  [
+                    "Member and agreement facts",
+                    "DrivePlus member number/address first, ChargeOver secondary; applicable executed agreement and relevant rental dates/terms/version in DrivePlus."
+                  ],
+                  [
+                    "Location, cost and processing status",
+                    "The responsible current board/workspace and its dated source entry as described above. A member profile is not the source of current repair cost or vehicle location."
+                  ],
+                  [
+                    "Coverage status",
+                    "The applicable policy/insurance, period and carrier/claim evidence, reconciled for parties, vehicle and dates. Current profile/COI alone is not historical coverage proof. Document and route any mismatch instead of copying it across boards."
+                  ]
+                ]
+              }
+            }
+          ],
+          "afterBlock": {
+            "table": {
+              "head": [
+                "Board or workspace",
+                "What it holds",
+                "Notes"
+              ],
+              "rows": [
+                [
+                  "<a href=\"https://docs.google.com/spreadsheets/d/1JC6fxAWmoeVdemftjscKZGLwnwSjK0smfyMpdMqPMbw/edit\" target=\"_blank\" rel=\"noopener\">00 INTAKES</a>",
+                  "Every reported vehicle loss, before it reaches Total Recon.",
+                  "The step before the TR board. A vehicle not on the TR board is here first."
+                ],
+                [
+                  "<a href=\"https://docs.google.com/spreadsheets/d/10bYaU3tVXhfRuwIkwq3ZeRTn24G33Q_fQE0WyhcxkCI/edit\" target=\"_blank\" rel=\"noopener\">02 TOTAL RECON</a>",
+                  "Where each vehicle is at Total Recon.",
+                  "The repair board. Whip vehicle damage costs live here, not in Snapsheet."
+                ],
+                [
+                  "<a href=\"https://docs.google.com/spreadsheets/d/18AO1MlDjcFRwmr2PqiFFj2ltMEjdqYc1Svoji5hUGZ0/edit\" target=\"_blank\" rel=\"noopener\">03 PROCESSING</a>",
+                  "Claims in processing, with the processing log.",
+                  "Add a Processing Log note means add the log, nothing more."
+                ],
+                [
+                  "<a href=\"https://docs.google.com/spreadsheets/d/1WnGiXeUNO1RqMaydGpqbWtQ6Nt9BD1Ca9y53vb7-hhw/edit\" target=\"_blank\" rel=\"noopener\">04 SETTLED / DENIED / ARCHIVED</a>",
+                  "Finished files.",
+                  "Look here when a claim you remember is gone from the board."
+                ],
+                [
+                  "<a href=\"https://docs.google.com/spreadsheets/d/1E6JmqVJHj8AokhPcTvvsTE_WlV6vAfkslvZoMkuEGyQ/edit\" target=\"_blank\" rel=\"noopener\">MD Accidents</a>",
+                  "Whip Pay and coverage status on PD vehicle files, keyed by the last six of the VIN.",
+                  "First tab only."
+                ],
+                [
+                  "<a href=\"https://docs.google.com/spreadsheets/d/14TDBHDDGhqq_1iylBginhFicpHU_Bnt1oG5nDa_cVls/edit\" target=\"_blank\" rel=\"noopener\">Claims Tracker</a>",
+                  "Whether a loss was filed in Snapsheet.",
+                  "View only. Editing breaks it."
+                ],
+                [
+                  "The Total Recon workspace",
+                  "Estimate requests through the Whip Estimate Request form in #whiptrestimates, and the shared Total Recon channels.",
+                  "Check where the car is on the TR board first."
+                ]
+              ]
+            }
+          },
+          "anchorSha256": "21cca62b35e8815cbe5d2ba2e6b5929dacaf13c370839fb1fe0bee8ebf5e516d"
+        }
+      ]
+    }
+  ]
+}

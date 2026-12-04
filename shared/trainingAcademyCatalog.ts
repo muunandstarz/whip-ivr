@@ -21,7 +21,7 @@ export const ACADEMY_MODULES = [
     "file": "o-members.html",
     "slides": 12,
     "quizTotal": 2,
-    "version": "eec168d6c64c99a0d01c8a7b316ed43bc9595f8a42fa5dfcfca14e8cda13f5ec",
+    "version": "92bcd52cc5ab9299588a71f40072b2e01e4f4030217bb4f17c61a31e53e07faf",
     "moduleHref": "/api/training-academy/modules/o-members"
   },
   {
@@ -45,7 +45,7 @@ export const ACADEMY_MODULES = [
     "file": "o-roles.html",
     "slides": 8,
     "quizTotal": 2,
-    "version": "49458361d0fdde0a3337f74d53eb79de53fbbc9d4335e54212a7979090bdd79d",
+    "version": "f42a6ea85945d474c504d13773d927f95451bf117218b74039cb24db23c0321a",
     "moduleHref": "/api/training-academy/modules/o-roles"
   },
   {
@@ -67,9 +67,9 @@ export const ACADEMY_MODULES = [
     "order": 6,
     "minutes": 18,
     "file": "o-coverage.html",
-    "slides": 10,
-    "quizTotal": 2,
-    "version": "4348838ad3f5420b58739628fc57c396a19ca42e9b10678c655fc34335f996f0",
+    "slides": 35,
+    "quizTotal": 10,
+    "version": "1ce1d90139b9550e3bde6c0a5a608167f4e37ee2993ce131f4c90dcf02e5d670",
     "moduleHref": "/api/training-academy/modules/o-coverage"
   },
   {
@@ -81,7 +81,7 @@ export const ACADEMY_MODULES = [
     "file": "o-tnc.html",
     "slides": 12,
     "quizTotal": 2,
-    "version": "e873320b927b777d43f11c5b3559e3126bcc70c5dc6e65dd3e089ef227c7db38",
+    "version": "d9f88a8725531a6e18d4b68c4be0ff5a0acc327d2b0f1658b3bdbbcde00a6a47",
     "moduleHref": "/api/training-academy/modules/o-tnc"
   },
   {
@@ -93,7 +93,7 @@ export const ACADEMY_MODULES = [
     "file": "o-intake.html",
     "slides": 9,
     "quizTotal": 1,
-    "version": "30965b69671c16046f78beff68bfbd4119552ced3a9f2d90eb2621986829342b",
+    "version": "ff8a2ab8a6afb43cd1f591b7cc493198078262d95ed5d9de25a34a3c80a5f07e",
     "moduleHref": "/api/training-academy/modules/o-intake"
   },
   {
@@ -105,7 +105,7 @@ export const ACADEMY_MODULES = [
     "file": "o-systems.html",
     "slides": 8,
     "quizTotal": 1,
-    "version": "0b197bd52b9f1fde68a15532b91613f7adc179bbc2a3d2083868c1e530fe77a1",
+    "version": "7626385fafb03f44ce64466b8830fb111b689daba27f14c51c8a082e91341389",
     "moduleHref": "/api/training-academy/modules/o-systems"
   },
   {
@@ -117,7 +117,7 @@ export const ACADEMY_MODULES = [
     "file": "o-driveplus.html",
     "slides": 11,
     "quizTotal": 1,
-    "version": "e89429c94b3789d64017a4f5c1928348f993bae574fa8eff3ff40752727eb805",
+    "version": "5767a2e042633da707fb039d968ecbfe1174c4411d85a1ad3c1d43db244166ee",
     "moduleHref": "/api/training-academy/modules/o-driveplus"
   },
   {
@@ -129,7 +129,7 @@ export const ACADEMY_MODULES = [
     "file": "o-places.html",
     "slides": 7,
     "quizTotal": 2,
-    "version": "5cec827562c7f86a2f2a25cb4b0aea7afab575167ee2cdc425ad08cbeafdebf1",
+    "version": "8c0215d6d586a910774233c78ca85f3d19b9d9ee74c4981bc945cdabc485eef1",
     "moduleHref": "/api/training-academy/modules/o-places"
   },
   {
@@ -141,7 +141,7 @@ export const ACADEMY_MODULES = [
     "file": "o-slack.html",
     "slides": 9,
     "quizTotal": 1,
-    "version": "af0583465bf6f1691c05b2354a7d6cffa8e71bf696642164eb2354246d5e7f78",
+    "version": "e1f00f6cbe12029809dad8092c431f68ad3ee20cc1684fc48578e8dece1a21bf",
     "moduleHref": "/api/training-academy/modules/o-slack"
   },
   {
@@ -153,7 +153,7 @@ export const ACADEMY_MODULES = [
     "file": "o-snapsheet.html",
     "slides": 13,
     "quizTotal": 2,
-    "version": "becb217ebc5d16bbbfdab9556b0b69c2fbeb393fc37584055a66626b41606845",
+    "version": "124bff1e553e5550749b6f4913ec806f1ef90c570fa52cd3dcb0b5cece3480bc",
     "moduleHref": "/api/training-academy/modules/o-snapsheet"
   },
   {
@@ -165,7 +165,7 @@ export const ACADEMY_MODULES = [
     "file": "o-ivr.html",
     "slides": 8,
     "quizTotal": 1,
-    "version": "18b571082e4cd2a20cffc12565544b273f82097ce6712df20b327d68d0c000a9",
+    "version": "0309d911103552845300d63dcf1600f9e58f045617c8fc22003e72d8e1c32356",
     "moduleHref": "/api/training-academy/modules/o-ivr"
   },
   {
@@ -177,7 +177,7 @@ export const ACADEMY_MODULES = [
     "file": "o-notes.html",
     "slides": 9,
     "quizTotal": 2,
-    "version": "39350f6225adb2d528acb53a6559a75bae9a46cf59b43aa71d539467c1b9af7a",
+    "version": "8bb6e7ee8b95e2a69cbb6999928170e8bbbe35c9bfeeacbc06059bc86845b634",
     "moduleHref": "/api/training-academy/modules/o-notes"
   },
   {
@@ -201,7 +201,7 @@ export const ACADEMY_MODULES = [
     "file": "o-desk.html",
     "slides": 10,
     "quizTotal": 2,
-    "version": "6bb5784c1a97dbb4da8e976b9cd2a4500dd2eac4832f35a7981543550491e42e",
+    "version": "f15f7e7226a7e971e87696e9648619fed64ef9d7c7863df285188325bf2ca841",
     "moduleHref": "/api/training-academy/modules/o-desk"
   },
   {
@@ -237,7 +237,7 @@ export const ACADEMY_MODULES = [
     "file": "i-role.html",
     "slides": 8,
     "quizTotal": 2,
-    "version": "5cf4d93f05e41d6bdbb4e12622fb241863b98e928bf5fc41cf3bab77a5c2b3aa",
+    "version": "20a6cabe59710f3880a61a19e2f33566b1a368c58606ed325216d14e7122eac4",
     "moduleHref": "/api/training-academy/modules/i-role"
   },
   {
@@ -249,7 +249,7 @@ export const ACADEMY_MODULES = [
     "file": "i-coverage.html",
     "slides": 9,
     "quizTotal": 1,
-    "version": "2b9c7d3bf9fe5e919ae09d0da93a492d792e8e449c913ce52a7993e85aa2e4c5",
+    "version": "f1848600431c3023404bafe5e2ba985afafe0369befe43686762a35b4cfa3166",
     "moduleHref": "/api/training-academy/modules/i-coverage"
   },
   {
@@ -261,7 +261,7 @@ export const ACADEMY_MODULES = [
     "file": "i-states.html",
     "slides": 8,
     "quizTotal": 1,
-    "version": "5486492bda7ffc154176b52193e7add16bfe154b2a635ec84aa73ff365424b88",
+    "version": "d9af257f169efd2c1b510727999b8472f57579ef1642c2d7b57569acf9dc4212",
     "moduleHref": "/api/training-academy/modules/i-states"
   },
   {
@@ -273,7 +273,7 @@ export const ACADEMY_MODULES = [
     "file": "i-investigate.html",
     "slides": 11,
     "quizTotal": 1,
-    "version": "fa5f11e96b71c53f775449ca02c1ba2fec16e833dd0a3c6c52abe976be94af62",
+    "version": "51c9f87e5a4665d76cd3a4a16fe598047c8dae0c67d55d69b2f46f54317330b0",
     "moduleHref": "/api/training-academy/modules/i-investigate"
   },
   {
@@ -285,7 +285,7 @@ export const ACADEMY_MODULES = [
     "file": "i-snapsheet.html",
     "slides": 10,
     "quizTotal": 1,
-    "version": "0a935a64739cf66e3ede5f4878e64d1c65c7c7bd622feb086b25d4a1aa03504a",
+    "version": "bc4012cf613d21978264e62d00687f4bf0dfd48ded3508ffcb616fa9f037b7f1",
     "moduleHref": "/api/training-academy/modules/i-snapsheet"
   },
   {
@@ -297,7 +297,7 @@ export const ACADEMY_MODULES = [
     "file": "i-slack.html",
     "slides": 5,
     "quizTotal": 1,
-    "version": "e46d8213385f44d699c60e43e871f44ad1625a08b8dca33d549948230ef5764b",
+    "version": "5891d221f6d843ded7301a9db64e48340e1391fb6da43bb7e47910f765dc8f7c",
     "moduleHref": "/api/training-academy/modules/i-slack"
   },
   {
@@ -309,7 +309,7 @@ export const ACADEMY_MODULES = [
     "file": "i-docs.html",
     "slides": 11,
     "quizTotal": 1,
-    "version": "f09fcc9c7e6ce9b34932d5237afbc1b98fd8ce2d82cb1b79f2197a0b1bda091c",
+    "version": "5572e6b639ddac2c324fd79ba1bc0fd753b9d22777f7fd344505e4de131ff720",
     "moduleHref": "/api/training-academy/modules/i-docs"
   },
   {
@@ -321,7 +321,7 @@ export const ACADEMY_MODULES = [
     "file": "i-thursday.html",
     "slides": 8,
     "quizTotal": 2,
-    "version": "be0c2c488b57192da7699054c083c3dae1febfd63b44829b394617333dbc808f",
+    "version": "6d40f9d4f434037e36dec82568425890fb9ade8b0ccfd1ae901b087add0bc8ff",
     "moduleHref": "/api/training-academy/modules/i-thursday"
   },
   {
@@ -333,7 +333,7 @@ export const ACADEMY_MODULES = [
     "file": "i-settle.html",
     "slides": 6,
     "quizTotal": 2,
-    "version": "c39677e09a0f377e8d1f39a60c1f1e611a7b4dad51e3ecba2347100c2675d706",
+    "version": "2391df9cc387e7367f02df25a921983b2e879ac6f8066794e6a382daab7c75fa",
     "moduleHref": "/api/training-academy/modules/i-settle"
   },
   {
@@ -357,7 +357,7 @@ export const ACADEMY_MODULES = [
     "file": "p-role.html",
     "slides": 9,
     "quizTotal": 2,
-    "version": "4d705bb396b2cf2c09736e187fd70ce7d8e0599567c6e6ba6f41129c91fe5e47",
+    "version": "e4504219aa0066d62be13b6b609cbdea7e7f74480a813374141a902b29f78dc3",
     "moduleHref": "/api/training-academy/modules/p-role"
   },
   {
@@ -369,7 +369,7 @@ export const ACADEMY_MODULES = [
     "file": "p-limits.html",
     "slides": 5,
     "quizTotal": 1,
-    "version": "dd4664e979f8094258cdd2d5f120c336aba20140df4ece5ebcfa9d97459ee5a1",
+    "version": "742d9f38db42a8a9fef49ed1a3f96878421b98e04760f5958a67d4561dd2bdae",
     "moduleHref": "/api/training-academy/modules/p-limits"
   },
   {
@@ -381,7 +381,7 @@ export const ACADEMY_MODULES = [
     "file": "p-estimates.html",
     "slides": 6,
     "quizTotal": 1,
-    "version": "2b4ee131a139828805c15f47b57f8297c35f233a71215a7b4c62205ca496b0fa",
+    "version": "405c05ee365c786f9c86d684bf4d1dd766476329addd116e38f3fc53eba34e97",
     "moduleHref": "/api/training-academy/modules/p-estimates"
   },
   {
@@ -393,7 +393,7 @@ export const ACADEMY_MODULES = [
     "file": "p-flow.html",
     "slides": 4,
     "quizTotal": 1,
-    "version": "50ae99e466b947c84d2b7141596f427137303e6009b221c860a91d3339ad3cb8",
+    "version": "f4faefbc74998e710679e1da70624d1b2952ca21035bb17dd6e4582c70b289b5",
     "moduleHref": "/api/training-academy/modules/p-flow"
   },
   {
@@ -405,7 +405,7 @@ export const ACADEMY_MODULES = [
     "file": "f-role.html",
     "slides": 9,
     "quizTotal": 2,
-    "version": "2904c72ff8fd2ee25ef728c615f1e3e01ccae3e06142d6b96287da16f195ffa4",
+    "version": "f4572d9a9a9c4fa91748e9daafe04e9f7e096f85660e94bbc33eb03d0d4d93d8",
     "moduleHref": "/api/training-academy/modules/f-role"
   },
   {
@@ -415,9 +415,9 @@ export const ACADEMY_MODULES = [
     "order": 2,
     "minutes": 20,
     "file": "f-klutch.html",
-    "slides": 8,
+    "slides": 9,
     "quizTotal": 2,
-    "version": "364fe2979613bc42345ecd56516954c6e8e7084c07de7ba6da067f088bfe7685",
+    "version": "6840d3e1a4ac5fa6e674bd50fd017498c4e639618cc6cf51979e6fee7afcf6a8",
     "moduleHref": "/api/training-academy/modules/f-klutch"
   },
   {
@@ -429,7 +429,7 @@ export const ACADEMY_MODULES = [
     "file": "f-boards.html",
     "slides": 6,
     "quizTotal": 2,
-    "version": "fb20296895dca7b40fbee895b889f9643d408d53c903b459cf82e47082f34ea6",
+    "version": "a2a52bbf7d3c629803b33ea5c3dab1663e695c461019362e3b6e53bcdd625006",
     "moduleHref": "/api/training-academy/modules/f-boards"
   }
 ] as const;
