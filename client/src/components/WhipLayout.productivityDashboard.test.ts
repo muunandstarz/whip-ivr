@@ -308,7 +308,6 @@ describe("resource permissions and interim count contract", () => {
       "/kb/liability-guide?reference=negligence#liability-state-rules",
       "/kb/denied-escalation",
       "/kb/total-recon",
-      "/loss-intake",
       "/medical-bill-review",
       "/rental-handoff",
       "/claims-workspace",

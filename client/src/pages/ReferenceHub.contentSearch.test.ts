@@ -96,7 +96,8 @@ describe("Reference Hub sourced content result cards", () => {
     expect(host.querySelector('section[aria-label="Featured calculators"]')?.className).toContain("resource-tone-teal");
     expect(host.querySelector('section[aria-label="Liability & recovery"]')?.className).toContain("resource-tone-lavender");
     expect(host.querySelector('section[aria-label="Knowledge & policies"]')?.className).toContain("resource-tone-blue");
-    expect(host.querySelectorAll(".resource-card")).toHaveLength(20);
+    expect(host.querySelectorAll(".resource-card")).toHaveLength(19);
+    expect(host.querySelector('a[href="/loss-intake"]')).toBeNull();
     expect(host.querySelector(".resource-filter-panel")).not.toBeNull();
   });
 });

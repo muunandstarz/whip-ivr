@@ -83,6 +83,7 @@ vi.mock("@/lib/trpc", () => ({
     },
   },
 }));
+vi.mock("@/hooks/useAcademyPresenter", () => ({ useAcademyPresenter: () => ({ access: null }) }));
 import Training from "@/pages/Training";
 const ownSummary = () => ({
   modules: ACADEMY_MODULES.map(module => ({

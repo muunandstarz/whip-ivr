@@ -1,3 +1,4 @@
+import { LOSS_INTAKE_DISPATCH_RETIRED } from "@shared/lossIntakeLifecycle";
 import WhipLayout from "@/components/WhipLayout";
 import ResourcePageFrame from "@/components/ResourcePageFrame";
 import { trpc } from "@/lib/trpc";
@@ -260,7 +261,30 @@ function SourceHealth() {
   );
 }
 
+/** Old links are intentionally inert: do not mount either retired queue or its pollers. */
 export default function LossIntakeDispatch() {
+  if (LOSS_INTAKE_DISPATCH_RETIRED) return <RetiredLossIntakeDispatch />;
+  return <RetainedLossIntakeDispatch />;
+}
+
+function RetiredLossIntakeDispatch() {
+  const { user } = useAuth();
+  const { isImpersonating, impersonating } = useImpersonation();
+  const homeHref = user?.role === "admin" && !isImpersonating && !impersonating ? "/" : "/my-dashboard";
+  return (
+    <WhipLayout>
+      <ResourcePageFrame title="Loss Intake Dispatch is retired" description="This workspace is no longer active." backHref={homeHref} backLabel="Home">
+        <section aria-label="Loss Intake Dispatch retirement" className="rounded-2xl border border-border bg-card p-5 text-card-foreground">
+          <p className="text-sm leading-6">Loss Intake Dispatch has been retired. Its queues, source refreshes and Slack digest are no longer running. Existing history has been retained; no customer records were deleted.</p>
+          <p className="mt-3 text-sm leading-6 text-muted-foreground">Ordinary IVR Intake, call routing and callbacks are unchanged, including the four Eastern business-hour callback SLA.</p>
+        </section>
+      </ResourcePageFrame>
+    </WhipLayout>
+  );
+}
+
+/** Retained implementation and synthetic regression fixtures; unreachable in production. */
+function RetainedLossIntakeDispatch() {
   const { user } = useAuth();
   const { impersonating, isImpersonating } = useImpersonation();
   // Remount observers, details, drafts and filters on every viewer-scope change.

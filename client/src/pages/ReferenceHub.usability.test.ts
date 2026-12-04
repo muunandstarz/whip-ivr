@@ -24,7 +24,8 @@ describe("Reference Hub practical discovery", () => {
     expect(filterReferenceResources(resources, "not a match")).toEqual([]);
   });
   it("filters resources, announces counts and recovers from an empty result", async () => {
-    await render(); await click("Workspaces"); expect(node.textContent).toContain(`4 of ${catalogueCount()} resources`);
+    await render(); await click("Workspaces"); expect(node.textContent).toContain(`3 of ${catalogueCount()} resources`);
+    expect(node.querySelector('a[href="/loss-intake"]')).toBeNull();
     expect(node.querySelector('a[href="/kb/glossary"]')).toBeNull(); await search("zzzzz");
     expect(node.textContent).toContain("No reference resources match"); await click("Reset search and category");
     expect(node.querySelector('a[href="/kb/glossary"]')).not.toBeNull(); expect(node.querySelector("input")?.value).toBe("");

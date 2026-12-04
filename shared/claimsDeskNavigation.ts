@@ -234,13 +234,6 @@ const REFERENCE_RESOURCES: readonly ReferenceResource[] = [
     group: "Knowledge & policies",
   },
   {
-    href: "/loss-intake",
-    label: "Loss Intake",
-    description: "Open the Intake and Processors queues, contact priorities and SLA tracking.",
-    icon: "workspace",
-    group: "Workspaces",
-  },
-  {
     href: "/medical-bill-review",
     label: "Medical / PIP Bill Review",
     description: "Review medical bills and prepare supported PIP payment or exhaustion letters.",

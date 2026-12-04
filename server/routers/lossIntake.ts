@@ -3,7 +3,8 @@ import { parse as parseCookie } from "cookie";
 import { z } from "zod";
 import { COOKIE_NAME } from "@shared/const";
 import { createHeartbeatJob, updateHeartbeatJob } from "../_core/heartbeat";
-import { protectedProcedure, router } from "../_core/trpc";
+import { router } from "../_core/trpc";
+import { retiredLossIntakeProcedure } from "../lossIntakeRetirement";
 import {
   createLossIntakeQa,
   getLatestLossIntakeSyncRun,
@@ -91,7 +92,7 @@ const dateScopeInput = z.object({
 });
 
 export const lossIntakeRouter = router({
-  overview: protectedProcedure
+  overview: retiredLossIntakeProcedure
     .input(dateScopeInput)
     .query(async ({ ctx, input }) => {
       requireLossIntakeAccess(ctx.user);
@@ -104,7 +105,7 @@ export const lossIntakeRouter = router({
     }),
 
   claims: router({
-    list: protectedProcedure
+    list: retiredLossIntakeProcedure
       .input(
         dateScopeInput.extend({
           search: z.string().max(120).optional(),
@@ -133,7 +134,7 @@ export const lossIntakeRouter = router({
         });
       }),
 
-    get: protectedProcedure
+    get: retiredLossIntakeProcedure
       .input(z.object({ id: z.number().int().positive() }))
       .query(async ({ ctx, input }) => {
         requireLossIntakeAccess(ctx.user);
@@ -145,12 +146,12 @@ export const lossIntakeRouter = router({
   }),
 
   qa: router({
-    list: protectedProcedure.query(async ({ ctx }) => {
+    list: retiredLossIntakeProcedure.query(async ({ ctx }) => {
       const handlerId = scopeHandlerId(ctx.user);
       return listLossIntakeQas(handlerId);
     }),
 
-    createDraft: protectedProcedure
+    createDraft: retiredLossIntakeProcedure
       .input(
         z.object({
           claimId: z.number().int().positive(),
@@ -181,7 +182,7 @@ export const lossIntakeRouter = router({
         return { id };
       }),
 
-    managerUpdate: protectedProcedure
+    managerUpdate: retiredLossIntakeProcedure
       .input(
         z.object({
           id: z.number().int().positive(),
@@ -204,7 +205,7 @@ export const lossIntakeRouter = router({
         return { success: true };
       }),
 
-    respond: protectedProcedure
+    respond: retiredLossIntakeProcedure
       .input(
         z.object({
           id: z.number().int().positive(),
@@ -233,12 +234,12 @@ export const lossIntakeRouter = router({
   }),
 
   settings: router({
-    get: protectedProcedure.query(async ({ ctx }) => {
+    get: retiredLossIntakeProcedure.query(async ({ ctx }) => {
       requireAdmin(ctx.user);
       return getLossIntakeSettings();
     }),
 
-    update: protectedProcedure
+    update: retiredLossIntakeProcedure
       .input(
         z.object({
           firstContactSlaMinutes: z.number().int().min(1).max(120).optional(),
@@ -277,19 +278,19 @@ export const lossIntakeRouter = router({
       }),
   }),
 
-  handlers: protectedProcedure.query(async ({ ctx }) => {
+  handlers: retiredLossIntakeProcedure.query(async ({ ctx }) => {
     requireAdmin(ctx.user);
     return listLossIntakeHandlers();
   }),
 
-  todayActivity: protectedProcedure
+  todayActivity: retiredLossIntakeProcedure
     .input(z.object({ dateMs: z.number().int().optional() }).optional())
     .query(async ({ ctx, input }) => {
       requireLossIntakeAccess(ctx.user);
       return getTodayRepActivity(input?.dateMs);
     }),
 
-  syncHealth: protectedProcedure.query(async ({ ctx }) => {
+  syncHealth: retiredLossIntakeProcedure.query(async ({ ctx }) => {
     requireAdmin(ctx.user);
     const [settings, latestRun] = await Promise.all([
       getLossIntakeSettings(),
@@ -298,7 +299,7 @@ export const lossIntakeRouter = router({
     return { settings, latestRun };
   }),
 
-  claimsTrackerStatus: protectedProcedure.query(async ({ ctx }) => {
+  claimsTrackerStatus: retiredLossIntakeProcedure.query(async ({ ctx }) => {
     requireAdmin(ctx.user);
     const index = await getClaimsTrackerIndex();
     return {
@@ -311,13 +312,13 @@ export const lossIntakeRouter = router({
   }),
 
   workQueue: router({
-    list: protectedProcedure.query(async ({ ctx }) => {
+    list: retiredLossIntakeProcedure.query(async ({ ctx }) => {
       requireLossIntakeAccess(ctx.user);
       const rows = await listLossIntakeSharedQueue();
       return { items: rows, depth: sharedQueueDepth(rows) };
     }),
 
-    claim: protectedProcedure
+    claim: retiredLossIntakeProcedure
       .input(z.object({ claimId: z.number().int().positive(), effectiveHandlerId: z.number().int().positive().optional(), effectiveHandlerName: z.string().trim().min(1).max(128).optional() }))
       .mutation(async ({ ctx, input }) => {
         requireLossIntakeAccess(ctx.user);
@@ -331,7 +332,7 @@ export const lossIntakeRouter = router({
         });
       }),
 
-    release: protectedProcedure
+    release: retiredLossIntakeProcedure
       .input(z.object({ claimId: z.number().int().positive(), effectiveHandlerId: z.number().int().positive().optional() }))
       .mutation(async ({ ctx, input }) => {
         requireLossIntakeAccess(ctx.user);
@@ -340,19 +341,19 @@ export const lossIntakeRouter = router({
         return releaseLossIntakeItem({ claimId: input.claimId, handlerId });
       }),
 
-    dailyMetrics: protectedProcedure.query(async ({ ctx }) => {
+    dailyMetrics: retiredLossIntakeProcedure.query(async ({ ctx }) => {
       requireLossIntakeAccess(ctx.user);
       return getLossIntakeDailyMetrics();
     }),
   }),
 
   sync: router({
-    runNow: protectedProcedure.mutation(async ({ ctx }) => {
+    runNow: retiredLossIntakeProcedure.mutation(async ({ ctx }) => {
       requireAdmin(ctx.user);
       return refreshLossIntakeSources();
     }),
 
-    enableBusinessDaySchedule: protectedProcedure.mutation(async ({ ctx }) => {
+    enableBusinessDaySchedule: retiredLossIntakeProcedure.mutation(async ({ ctx }) => {
       requireAdmin(ctx.user);
       const sessionToken = parseCookie(ctx.req.headers.cookie ?? "")[COOKIE_NAME] ?? "";
       if (!sessionToken) {
@@ -387,7 +388,7 @@ export const lossIntakeRouter = router({
       return result;
     }),
 
-    pauseSchedule: protectedProcedure.mutation(async ({ ctx }) => {
+    pauseSchedule: retiredLossIntakeProcedure.mutation(async ({ ctx }) => {
       requireAdmin(ctx.user);
       const sessionToken = parseCookie(ctx.req.headers.cookie ?? "")[COOKIE_NAME] ?? "";
       const settings = await getLossIntakeSettings();
@@ -402,14 +403,14 @@ export const lossIntakeRouter = router({
   }),
 
   dispatch: router({
-    publishNow: protectedProcedure.mutation(async ({ ctx }) => {
+    publishNow: retiredLossIntakeProcedure.mutation(async ({ ctx }) => {
         requireAdmin(ctx.user);
         return publishLossIntakeDispatch();
       }),
   }),
 
   /** Side-by-side comparison metrics for all 3 loss intake reps */
-  repComparison: protectedProcedure
+  repComparison: retiredLossIntakeProcedure
     .input(z.object({ period: z.enum(["today", "week", "month", "ytd"]).default("month") }))
     .query(async ({ ctx, input }) => {
       requireLossIntakeAccess(ctx.user);
@@ -417,21 +418,21 @@ export const lossIntakeRouter = router({
     }),
 
   /** Per-handler stats across week / month / YTD — used by individual handler dashboards */
-  handlerStats: protectedProcedure
+  handlerStats: retiredLossIntakeProcedure
     .input(z.object({ agentName: z.string() }))
     .query(async ({ ctx, input }) => {
       requireLossIntakeAccess(ctx.user);
       return getHandlerLossIntakeStats(input.agentName);
     }),
   /** All claims in awaiting_outreach stage, optionally filtered by agent */
-  awaitingOutreach: protectedProcedure
+  awaitingOutreach: retiredLossIntakeProcedure
     .input(z.object({ agentName: z.string().optional() }))
     .query(async ({ ctx, input }) => {
       requireLossIntakeAccess(ctx.user);
       return getAwaitingOutreachClaims(input.agentName);
     }),
   /** Bulk reassign a list of claims to a new agent */
-  reassignClaims: protectedProcedure
+  reassignClaims: retiredLossIntakeProcedure
     .input(z.object({
       claimIds: z.array(z.number()).min(1),
       newAgentName: z.string(),
@@ -444,7 +445,7 @@ export const lossIntakeRouter = router({
     }),
 
   /** Get all Aircall calls matched to a loss intake claim */
-  claimCalls: protectedProcedure
+  claimCalls: retiredLossIntakeProcedure
     .input(z.object({ claimId: z.number() }))
     .query(async ({ ctx, input }) => {
       requireLossIntakeAccess(ctx.user);
@@ -453,7 +454,7 @@ export const lossIntakeRouter = router({
     }),
 
   /** Get all AI QA scores for calls linked to a loss intake claim */
-  claimCallQas: protectedProcedure
+  claimCallQas: retiredLossIntakeProcedure
     .input(z.object({ claimId: z.number() }))
     .query(async ({ ctx, input }) => {
       requireLossIntakeAccess(ctx.user);
@@ -462,7 +463,7 @@ export const lossIntakeRouter = router({
     }),
 
   /** Run call-to-claim matching for all unmatched calls */
-  runCallMatching: protectedProcedure
+  runCallMatching: retiredLossIntakeProcedure
     .mutation(async ({ ctx }) => {
       requireLossIntakeAccess(ctx.user);
       const { matchAllUnmatchedCalls } = await import("../lossIntakeCallMatch");
@@ -470,7 +471,7 @@ export const lossIntakeRouter = router({
     }),
 
   /** Transcribe and AI-score a specific call for a claim */
-  scoreCall: protectedProcedure
+  scoreCall: retiredLossIntakeProcedure
     .input(z.object({
       callHistoryId: z.number(),
       lossIntakeClaimId: z.number(),
@@ -484,7 +485,7 @@ export const lossIntakeRouter = router({
   // ─── Remote Ops @claims-intake handoff procedures ───────────────────────────
 
   /** List Remote Ops intake handoffs */
-  remoteOpsList: protectedProcedure
+  remoteOpsList: retiredLossIntakeProcedure
     .input(z.object({
       status: z.enum(["pending", "claimed", "complete", "all"]).default("all"),
       limit: z.number().min(1).max(200).default(100),
@@ -496,7 +497,7 @@ export const lossIntakeRouter = router({
     }),
 
   /** Claim a Remote Ops intake handoff */
-  remoteOpsClaim: protectedProcedure
+  remoteOpsClaim: retiredLossIntakeProcedure
     .input(z.object({ id: z.number() }))
     .mutation(async ({ ctx, input }) => {
       requireLossIntakeAccess(ctx.user);
@@ -508,7 +509,7 @@ export const lossIntakeRouter = router({
     }),
 
   /** Mark a Remote Ops intake as complete */
-  remoteOpsComplete: protectedProcedure
+  remoteOpsComplete: retiredLossIntakeProcedure
     .input(z.object({ id: z.number() }))
     .mutation(async ({ ctx, input }) => {
       requireLossIntakeAccess(ctx.user);

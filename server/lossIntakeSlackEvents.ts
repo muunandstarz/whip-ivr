@@ -1,3 +1,4 @@
+import { LOSS_INTAKE_DISPATCH_RETIRED, lossIntakeRetiredResult } from "./lossIntakeRetirement";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { Request, Response } from "express";
 import { ENV } from "./_core/env";
@@ -315,6 +316,7 @@ function mergeReplies(
 }
 
 export async function processSlackLossIntakeEvent(payload: SlackEventEnvelope) {
+  if (LOSS_INTAKE_DISPATCH_RETIRED) return { status: "retired" as const };
   const eventId = payload.event_id;
   const event = payload.event;
   if (!eventId || !event?.channel || !event.ts) return { status: "ignored" as const };
@@ -529,6 +531,10 @@ function isSupportedMessageEvent(payload: SlackEventEnvelope) {
 }
 
 export function slackLossIntakeEventsHandler(req: Request, res: Response) {
+  if (LOSS_INTAKE_DISPATCH_RETIRED) {
+    res.status(200).json(lossIntakeRetiredResult());
+    return;
+  }
   const rawBody = Buffer.isBuffer(req.body)
     ? req.body
     : Buffer.from(typeof req.body === "string" ? req.body : "", "utf8");

@@ -19,8 +19,9 @@ export default function PipCorrespondenceEditor({ value, onChange }: { value: Pi
       {field("reviewBasis", "Claim-specific review basis", true, "Source-supported rationale, benchmark/date/locality and any verified statutory or coverage basis. Do not treat the example as a universal fee schedule.")}
       {field("reconsideration", "Reconsideration instructions", true, "If blank, the letter asks for disputed lines and supporting records to the assigned handler.")}
       {field("additionalText", "Additional correspondence", true)}{field("cc", "cc")}
-      {field("handlerName", "Handler / signatory")}{field("handlerTitle", "Handler title")}{field("handlerPhone", "Handler phone / extension")}{field("handlerEmail", "Handler correspondence email")}
+      {field("handlerPhone", "Handler phone / extension")}{field("handlerEmail", "Handler correspondence email")}
     </div>
+    <p className="mt-3 text-sm text-muted-foreground">The Prepared by name and Prepared by title fields above apply to this letter, the payment log and every EOR.</p>
     <div className="mt-4 rounded border bg-muted/30 p-3"><label className="flex items-start gap-2 text-sm"><input id="pip-letter-issued" type="checkbox" checked={value.issued} onChange={event => onChange({ issued: event.target.checked })} className="mt-1" /><span>I confirm that the current reviewed payment has actually been issued. This changes payment wording only; it does not issue or send anything.</span></label>{value.issued && <div className="mt-3 max-w-xs">{field("issuedDate", "Actual payment issue date")}</div>}</div>
   </details>;
 }

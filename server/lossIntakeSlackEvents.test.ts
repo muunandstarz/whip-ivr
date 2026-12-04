@@ -1,5 +1,7 @@
+// Retained pre-retirement domain regression only. Production lifecycle is tested unmocked in lossIntakeRetirement.test.ts.
+vi.mock("../shared/lossIntakeLifecycle", () => ({ LOSS_INTAKE_DISPATCH_RETIRED: false, LOSS_INTAKE_DISPATCH_RETIRED_MESSAGE: "retired" }));
 import { createHmac } from "node:crypto";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Request, Response } from "express";
 import { ENV } from "./_core/env";
 import {

@@ -9,18 +9,20 @@ const mocks = vi.hoisted(() => ({
   saves: [] as string[],
   failEor: false,
   impersonating: null as null | { id: number; name: string; email: string },
+  user: { id: 100, name: "Synthetic Handler", email: "handler@example.invalid", role: "user", handlerProfileId: 1 } as null | { id: number; name: string; email: string; role: string; handlerProfileId: number | null },
+  handlers: [] as Array<{ id: number; name: string; email: string; role: string }>,
   toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
 vi.mock("@/_core/hooks/useAuth", () => ({
   useAuth: () => ({
-    user: { name: "Synthetic Handler", email: "handler@example.invalid" },
+    user: mocks.user,
   }),
 }));
 vi.mock("@/contexts/ImpersonationContext", () => ({
   useImpersonation: () => ({ impersonating: mocks.impersonating }),
 }));
 vi.mock("@/lib/trpc", () => ({
-  trpc: { handlers: { list: { useQuery: () => ({ data: [] }) } } },
+  trpc: { handlers: { list: { useQuery: () => ({ data: mocks.handlers }) } } },
 }));
 vi.mock("./PipMedicalAdvicePanel", () => ({ default: () => null }));
 vi.mock("sonner", () => ({ toast: mocks.toast }));
@@ -141,6 +143,8 @@ beforeEach(async () => {
   mocks.saves.length = 0;
   mocks.failEor = false;
   mocks.impersonating = null;
+  mocks.user = { id: 100, name: "Synthetic Handler", email: "handler@example.invalid", role: "user", handlerProfileId: 1 };
+  mocks.handlers = [];
   await act(async () =>
     root.render(
       React.createElement(PipBillReviewWorkflow, {
@@ -157,7 +161,86 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+async function rerender() {
+  await act(async () => root.render(React.createElement(PipBillReviewWorkflow, { addLetterhead: () => 80, addFooter: () => {} })));
+}
+
 describe("PIP actual workflow with synthetic source responses", () => {
+  it("exposes ordinary-handler editable Prepared by fields and carries edits into all three drafts without altering amounts", async () => {
+    for (const [id, label] of [["handlerName", "Prepared by name"], ["handlerTitle", "Prepared by title"]]) {
+      const control = container.querySelector<HTMLInputElement>(`#pip-letter-${id}`)!;
+      expect(control.disabled).toBe(false); expect(control.maxLength).toBe(160);
+      expect(container.querySelector(`label[for="${control.id}"]`)?.textContent).toBe(label);
+    }
+    await input("pip-letter-handlerName", "Fictional Avery Sample");
+    await input("pip-letter-handlerTitle", "Senior Medical Resolution Coordinator");
+    expect(container.querySelector('[aria-label="PIP document attribution"]')?.textContent).toContain("Fictional Avery Sample · Senior Medical Resolution Coordinator");
+    await addSource(); fetchMock.mockResolvedValueOnce(payload(syntheticLines)); await click(button("Extract uploaded bills"));
+    expect(container.querySelectorAll("iframe")).toHaveLength(3);
+    expect(mocks.pdfText.filter(text => text.includes("Fictional Avery Sample"))).toHaveLength(3);
+    expect(mocks.pdfText.filter(text => text.includes("Senior Medical Resolution Coordinator"))).toHaveLength(3);
+    const amounts = container.querySelector('[aria-label="PIP calculation details; scroll horizontally on small screens"]')?.textContent;
+    await input("pip-letter-handlerTitle", "Actual Handler's Chosen Title");
+    expect(container.querySelectorAll("iframe")).toHaveLength(0);
+    expect(container.querySelector('[aria-label="PIP calculation details; scroll horizontally on small screens"]')?.textContent).toBe(amounts);
+    mocks.pdfText.length = 0; await click(button("Preview all 3"));
+    expect(mocks.pdfText.filter(text => text.includes("Actual Handler's Chosen Title"))).toHaveLength(3);
+    await click(button("Run PIP bill review"));
+    expect(container.querySelector<HTMLInputElement>("#pip-letter-handlerName")?.value).toBe("Fictional Avery Sample");
+    await click(button("Clear packet and results"));
+    expect(container.querySelector<HTMLInputElement>("#pip-letter-handlerTitle")?.value).toBe("Actual Handler's Chosen Title");
+  });
+  it("fills untouched defaults from late linked profiles but never overwrites manual edits or clears evidence on refetch", async () => {
+    await input("pip-letter-handlerName", "Manual Attribution");
+    await input("pip-letter-handlerTitle", "Custom PIP Reviewer");
+    await addSource(); fetchMock.mockResolvedValueOnce(payload(syntheticLines)); await click(button("Extract uploaded bills"));
+    mocks.handlers = [{ id: 1, name: "Refetched Linked Handler", email: "changed@example.invalid", role: "Claim Processor" }];
+    mocks.user = { ...mocks.user! }; await rerender();
+    expect(container.querySelector<HTMLInputElement>("#pip-letter-handlerName")?.value).toBe("Manual Attribution");
+    expect(container.querySelector<HTMLInputElement>("#pip-letter-handlerTitle")?.value).toBe("Custom PIP Reviewer");
+    expect(container.textContent).toContain("Bill review results"); expect(container.textContent).toContain("Synthetic Care A");
+    await click(button("Use current handler name and title"));
+    expect(container.querySelector<HTMLInputElement>("#pip-letter-handlerName")?.value).toBe("Refetched Linked Handler");
+    expect(container.querySelector<HTMLInputElement>("#pip-letter-handlerTitle")?.value).toBe("Claim Processor");
+    await input("pip-letter-handlerName", ""); await input("pip-letter-handlerTitle", "");
+    mocks.handlers = [{ ...mocks.handlers[0], name: "Another Background Display Name", role: "Updated Profile Role" }]; await rerender();
+    expect(container.querySelector<HTMLInputElement>("#pip-letter-handlerName")?.value).toBe("");
+    expect(container.querySelector<HTMLInputElement>("#pip-letter-handlerTitle")?.value).toBe("");
+    mocks.pdfText.length = 0; await click(button("Preview all 3"));
+    expect(mocks.pdfText.join(" ")).toContain("[Name not provided]"); expect(mocks.pdfText.join(" ")).toContain("[Title not provided]");
+    expect(mocks.pdfText.join(" ")).not.toContain("undefined");
+  });
+  it("populates confirmed linked name and role for untouched controls and clears another account's manual attribution", async () => {
+    mocks.handlers = [{ id: 1, name: "Confirmed Fictional Handler", email: "linked@example.invalid", role: "Medical Review Specialist" }]; await rerender();
+    expect(container.querySelector<HTMLInputElement>("#pip-letter-handlerName")?.value).toBe("Confirmed Fictional Handler");
+    expect(container.querySelector<HTMLInputElement>("#pip-letter-handlerTitle")?.value).toBe("Medical Review Specialist");
+    await input("pip-letter-handlerName", "Private previous attribution");
+    mocks.user = { id: 101, name: "Different Account", email: "different@example.invalid", role: "admin", handlerProfileId: null }; await rerender();
+    expect(container.querySelector<HTMLInputElement>("#pip-letter-handlerName")?.value).toBe("Different Account");
+    expect(container.querySelector<HTMLInputElement>("#pip-letter-handlerTitle")?.value).toBe("");
+    expect(container.textContent).not.toContain("Private previous attribution");
+    mocks.user = null; await rerender();
+    expect(container.querySelector<HTMLInputElement>("#pip-letter-handlerName")?.value).toBe("");
+  });
+  it("bounds attribution and removes controls without restricting handler titles", async () => {
+    await input("pip-letter-handlerName", "Fictional\u0000\u202e Name");
+    await input("pip-letter-handlerTitle", "Free-form ".repeat(40));
+    expect(container.querySelector<HTMLInputElement>("#pip-letter-handlerName")?.value).toBe("Fictional Name");
+    expect(container.querySelector<HTMLInputElement>("#pip-letter-handlerTitle")?.value.length).toBe(160);
+  });
+  it.each(["handlerName", "handlerTitle"])("suppresses an in-flight ZIP when Prepared by %s changes and rebuilds fresh attribution", async field => {
+    await addSource(); fetchMock.mockResolvedValueOnce(payload(syntheticLines)); await click(button("Extract uploaded bills"));
+    const pending = deferred<Blob>(); vi.spyOn(JSZip.prototype, "generateAsync").mockReturnValueOnce(pending.promise);
+    const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    await click(button("Download all 3 (ZIP)"));
+    await input(`pip-letter-${field}`, "Fictional New Attribution");
+    await act(async () => pending.resolve(new Blob(["Synthetic stale ZIP"])));
+    expect(anchorClick).not.toHaveBeenCalled(); expect(container.querySelectorAll("iframe")).toHaveLength(0);
+    vi.mocked(JSZip.prototype.generateAsync).mockResolvedValueOnce(new Blob(["Synthetic fresh ZIP"]));
+    mocks.pdfText.length = 0; await click(button("Download all 3 (ZIP)"));
+    expect(anchorClick).toHaveBeenCalledOnce(); expect(container.querySelectorAll("iframe")).toHaveLength(3);
+    expect(mocks.pdfText.filter(text => text.includes("Fictional New Attribution"))).toHaveLength(3);
+  });
   it("blocks duplicate extraction and Clear prevents a late response restoring lines/results", async () => {
     await addSource();
     const pending = deferred<any>();

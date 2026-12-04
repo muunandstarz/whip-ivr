@@ -1,3 +1,4 @@
+import { assertLossIntakeDispatchActive } from "./lossIntakeRetirement";
 import { randomUUID } from "node:crypto";
 import { TRPCError } from "@trpc/server";
 import { asc, eq } from "drizzle-orm";
@@ -145,6 +146,7 @@ export function validateProcessorAction(action: ProcessorAction): ProcessorActio
 export function createProcessorService(deps: ProcessorDependencies) {
   return {
     async list(actor: ProcessorActor): Promise<ProcessorQueue> {
+      if (deps === processorDependencies) assertLossIntakeDispatchActive();
       if (!actor.canRead) throw forbidden();
       const [rows, exclusions, tracker, settings] = await Promise.all([
         deps.repo.rows(), deps.repo.exclusions(), deps.tracker(false), deps.settings(),
@@ -152,6 +154,7 @@ export function createProcessorService(deps: ProcessorDependencies) {
       return deriveProcessorQueue({ rows, exclusions, tracker, settings, access: publicProcessorAccess(actor), now: deps.now() });
     },
     async history(actor: ProcessorActor, claimId: number) {
+      if (deps === processorDependencies) assertLossIntakeDispatchActive();
       if (!actor.canRead) throw forbidden();
       const rows = await deps.repo.rows();
       const settings = await deps.settings();
@@ -160,6 +163,7 @@ export function createProcessorService(deps: ProcessorDependencies) {
       return deps.repo.history(claimId);
     },
     async update(actor: ProcessorActor, raw: ProcessorAction) {
+      if (deps === processorDependencies) assertLossIntakeDispatchActive();
       if (!actor.canWrite || actor.preview) throw forbidden("Handler preview is read-only. Return to your native account to update processor work.");
       const action = validateProcessorAction(raw);
       // Re-read source membership immediately before each write, bypassing the source cache.

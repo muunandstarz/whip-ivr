@@ -1,5 +1,11 @@
 // @vitest-environment happy-dom
 import React, { act } from "react";
+import { readFileSync } from "node:fs";
+
+const scopedStyles = readFileSync(
+  `${process.cwd()}/client/src/pages/kb/VehicleAnatomy.css`,
+  "utf8"
+);
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ORIGINAL_PARTS, ORIGINAL_GUIDE } from "./VehicleAnatomy.fixtures";
@@ -234,7 +240,7 @@ describe("Vehicle Anatomy repaired reference interaction", () => {
     expect(document.activeElement).toBe(component("Roof"));
   });
 
-  it("uses the same selection for the optional diagram, corrects known roof/wheel locations and does not overlap 44px pin targets at minimum width", async () => {
+  it("keeps original reference locations and uses nonoverlapping compact callouts with synchronized selection", async () => {
     openDiagram();
     expect(
       container.querySelector<HTMLImageElement>("img")?.getAttribute("src")
@@ -242,10 +248,16 @@ describe("Vehicle Anatomy repaired reference interaction", () => {
     expect(container.querySelector<HTMLImageElement>("img")?.alt).toContain(
       "front left and rear right"
     );
-    expect(diagramButton(3).style.left).toBe("56%");
-    expect(diagramButton(3).style.top).toBe("24%");
-    expect(diagramButton(14).style.left).toBe("78%");
-    expect(diagramButton(14).style.top).toBe("62%");
+    expect(diagramButton(3).dataset.referenceX).toBe("56");
+    expect(diagramButton(3).dataset.referenceY).toBe("24");
+    expect(diagramButton(14).dataset.referenceX).toBe("78");
+    expect(diagramButton(14).dataset.referenceY).toBe("62");
+    expect(container.querySelectorAll(".anatomy-leaders line")).toHaveLength(
+      15
+    );
+    expect(
+      container.querySelector(".anatomy-leaders")?.getAttribute("aria-hidden")
+    ).toBe("true");
     const pins = Array.from(
       container.querySelectorAll<HTMLButtonElement>(
         'button[aria-label^="Diagram component"]'
@@ -255,15 +267,15 @@ describe("Vehicle Anatomy repaired reference interaction", () => {
       expect(pin.getAttribute("aria-label")).toMatch(
         /^Diagram component \d+: .+/
       );
-      expect(pin.className).toContain("h-11 w-11");
+      expect(pin.className).toContain("anatomy-pin");
       for (const other of pins.slice(i + 1)) {
         const dx =
           Math.abs(parseFloat(pin.style.left) - parseFloat(other.style.left)) *
-          9;
+          2.2;
         const dy =
           Math.abs(parseFloat(pin.style.top) - parseFloat(other.style.top)) *
-          5.0625;
-        expect(Math.max(dx, dy)).toBeGreaterThanOrEqual(44);
+          1.2375;
+        expect(Math.max(dx, dy)).toBeGreaterThanOrEqual(28);
       }
     }
     await click(diagramButton(3));
@@ -298,22 +310,51 @@ describe("Vehicle Anatomy repaired reference interaction", () => {
     expect(detail().textContent).toContain("Check defroster grid");
   });
 
+  it("groups the expanded bounded car, guidance and component selection in one responsive workspace", () => {
+    const workspace = container.querySelector(".anatomy-workspace")!;
+    expect(workspace.getAttribute("aria-label")).toBe(
+      "Vehicle component workspace"
+    );
+    expect(workspace.querySelector(".anatomy-visual")).not.toBeNull();
+    expect(workspace.querySelector(".anatomy-guidance")).toBe(detail());
+    expect(workspace.querySelector(".anatomy-components")).toBe(list());
+    expect(container.querySelector<HTMLDetailsElement>("details")?.open).toBe(
+      true
+    );
+    expect(workspace.nextElementSibling?.getAttribute("aria-labelledby")).toBe(
+      "anatomy-guide-heading"
+    );
+    expect(scopedStyles).toContain(
+      'grid-template-areas: "visual guidance" "components guidance"'
+    );
+    expect(scopedStyles).toContain(
+      "@container anatomy-page (min-width: 42rem)"
+    );
+    expect(scopedStyles).toContain("max-width: 31.25rem");
+    expect(scopedStyles).toContain("aspect-ratio: 16 / 9");
+    expect(scopedStyles).not.toMatch(/900px|overflow-x|position:\s*fixed/);
+  });
+
   it.each([320, 390])(
-    "keeps narrow-screen controls stacked and confines the larger diagram to an explicitly scrollable region at %ipx",
+    "stacks the compact car then immediate guidance and full-size accessible labels at %ipx",
     width => {
       vi.stubGlobal("innerWidth", width);
-      expect(container.querySelector<HTMLDetailsElement>("details")?.open).toBe(
-        false
+      expect(scopedStyles).toContain(
+        'grid-template-areas: "visual" "guidance" "components"'
       );
       expect(list().querySelector("ul")?.className).toContain("grid-cols-1");
       const diagram = container.querySelector(
-        '[aria-label="Scrollable sedan component diagram"]'
+        '[aria-label="Sedan component diagram"]'
       )!;
-      expect(diagram.className).toContain("max-w-full overflow-x-auto");
-      expect(diagram.getAttribute("tabindex")).toBe("0");
-      expect(diagram.firstElementChild?.className).toContain("min-w-[900px]");
+      expect(diagram.getAttribute("role")).toBe("group");
+      expect(diagram.className).not.toMatch(/overflow-x|min-w-\[/);
+      expect(diagram.firstElementChild?.className).toBe(
+        "anatomy-diagram-canvas"
+      );
+      expect(scopedStyles).toContain("clamp(1.75rem, 8cqi, 2.5rem)");
       expect(search().className).toContain("text-base");
       expect(detail().className).toContain("min-w-0");
+      expect(container.textContent).not.toContain("scroll sideways");
     }
   );
 

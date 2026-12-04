@@ -20,6 +20,30 @@ async function inspect(doc: jsPDF) {
   return { pdf, streams, text };
 }
 describe("PIP claim-wide payment correspondence real PDF", () => {
+  it.each([false, true])("uses the actual edited attribution with wrapping and no invented title (exhaustion %s)", async exhaustion => {
+    const input = fixture();
+    input.correspondence.handlerName = "Fictional Avery Alexandra Sample " + "Extended Attribution ".repeat(5) + "NameEnd";
+    input.correspondence.handlerTitle = "Senior Medical Resolution Coordinator " + "Custom Handler Role ".repeat(5) + "TitleEnd";
+    const before = structuredClone(input.result);
+    const doc = renderPipPaymentLetter(input, exhaustion); const out = await inspect(doc);
+    expect(out.text).toContain(input.correspondence.handlerName); expect(out.text).toContain(input.correspondence.handlerTitle);
+    expect(out.text).not.toContain("Synthetic Signer"); expect(input.result).toEqual(before);
+    expect(out.text).toContain("no payment has been issued or transmitted");
+    for (const [index, stream] of out.streams.entries()) for (const [, block] of stream.matchAll(/BT\n([\s\S]*?)\nET/g)) {
+      const position = /(-?[\d.]+) (-?[\d.]+) Td/.exec(block)!;
+      const text = /\(((?:\\[\s\S]|[^\\)])*)\)\s*Tj/.exec(block)?.[1].replace(/\\([()\\])/g, "$1") || "";
+      if (!/Fictional|Attribution|Custom Handler|TitleEnd|NameEnd|Coordinator/.test(text)) continue;
+      const size = Number(/\/F\d+ ([\d.]+) Tf/.exec(block)![1]);
+      doc.setFont("helvetica", /\/F2 /.test(block) ? "bold" : "normal"); doc.setFontSize(size);
+      expect(Number(position[1]) + doc.getTextWidth(text)).toBeLessThanOrEqual(570.5);
+      expect(out.pdf.getPage(index).getHeight() - Number(position[2])).toBeLessThanOrEqual(735);
+    }
+    input.correspondence.handlerName = " undefined "; input.correspondence.handlerTitle = "\u0000\r\n";
+    const missing = await inspect(renderPipPaymentLetter(input, exhaustion));
+    expect(missing.text).toContain("[Name not provided]"); expect(missing.text).toContain("[Title not provided]");
+    expect(missing.text).not.toMatch(/undefined|Assigned Claims Handler/);
+  });
+
   it("preserves recipient, full identity, all providers, payees, enclosures, reconsideration and complete sign-off", async () => {
     const input = fixture(); const doc = renderPipPaymentLetter(input); const out = await inspect(doc);
     for (const value of ["Synthetic Legal Group", "Synthetic Member", input.claimNumber, "06/01/2026", "12/02/2026", "Synthetic Attorney", "Synthetic Provider 0", "Synthetic Provider 1", "Synthetic Provider 2", "TOTAL", "$600.00", "$400.00", "Synthetic Member and Synthetic Legal Group", "Enclosures: Explanation of Review (EOR); PIP Payment Log.", "Provide corrected bills and supporting records", "Synthetic Signer", "Claims Specialist", "555-0100 ext. 999", "handler@example.invalid", "cc: Synthetic Representative"]) expect(out.text).toContain(value);

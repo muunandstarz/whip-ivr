@@ -1,3 +1,4 @@
+import { LOSS_INTAKE_DISPATCH_RETIRED } from "./lossIntakeRetirement";
 import { createHash } from "node:crypto";
 import { ENV } from "./_core/env";
 import { getLossIntakeSettings, updateLossIntakeSettings } from "./lossIntakeDb";
@@ -70,6 +71,7 @@ async function slackPostOrUpdate(input: { channel: string; text: string; message
 
 /** Posts or updates one configured daily Intake message. No destination is hardcoded. */
 export async function publishLossIntakeDispatch(input: { now?: Date } = {}) {
+  if (LOSS_INTAKE_DISPATCH_RETIRED) return { published: {}, retired: true as const, skipped: "retired" as const, intake: [] as IntakeQueueClaim[], intakeMessage: null };
   const now = input.now ?? new Date();
   const settings = await getLossIntakeSettings();
   if (!settings.intakeSlackPublishingEnabled || !settings.intakeSlackDestinationChannelId) {

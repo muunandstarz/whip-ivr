@@ -1,3 +1,4 @@
+import { assertLossIntakeDispatchActive } from "./lossIntakeRetirement";
 import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
 import { lossIntakeClaims, lossIntakeDailyMetrics } from "../drizzle/schema";
 import { getDb } from "./db";
@@ -48,6 +49,7 @@ function isTodayEastern(value: Date | null, now: Date) {
 }
 
 export async function listLossIntakeSharedQueue() {
+  assertLossIntakeDispatchActive();
   const db = await getDb();
   if (!db) return [] as IntakeQueueClaim[];
   const rows = await db.select({
@@ -90,6 +92,7 @@ export async function listLossIntakeSharedQueue() {
 }
 
 export async function claimLossIntakeItem(input: { claimId: number; handlerId: number; handlerName: string; now?: Date }) {
+  assertLossIntakeDispatchActive();
   if (!INTAKE_REP_HANDLER_IDS.has(input.handlerId)) throw new Error("Only Ana Padilla, Bennet Carlos, and Carlito Legarde Jr may claim Intake Dispatch work.");
   const db = await getDb();
   if (!db) throw new Error("Database not available");
@@ -112,6 +115,7 @@ export async function claimLossIntakeItem(input: { claimId: number; handlerId: n
 }
 
 export async function releaseLossIntakeItem(input: { claimId: number; handlerId: number }) {
+  assertLossIntakeDispatchActive();
   const db = await getDb();
   if (!db) throw new Error("Database not available");
   await db.update(lossIntakeClaims).set({ intakeClaimedByHandlerId: null, intakeClaimedByName: null, intakeClaimedAt: null }).where(and(
@@ -122,6 +126,7 @@ export async function releaseLossIntakeItem(input: { claimId: number; handlerId:
 }
 
 export async function refreshLossIntakeDailyMetrics(now = new Date()) {
+  assertLossIntakeDispatchActive();
   const db = await getDb();
   if (!db) return [];
   const dateKey = etDateKey(now);
@@ -174,6 +179,7 @@ export async function refreshLossIntakeDailyMetrics(now = new Date()) {
 }
 
 export async function getLossIntakeDailyMetrics(now = new Date()) {
+  assertLossIntakeDispatchActive();
   const db = await getDb();
   if (!db) return [];
   return db.select().from(lossIntakeDailyMetrics).where(eq(lossIntakeDailyMetrics.dateKey, etDateKey(now))).orderBy(lossIntakeDailyMetrics.handlerName);

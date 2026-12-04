@@ -2,11 +2,11 @@
 
 These 36 HTML files are from the provided `claims-academy-modules.zip`, not newly authored training. `manifest.source.json` preserves the original ordered manifest; `README.source.md` preserves the original protocol notes. Unsupported extra entries in the shared embedded source dataset are not catalog modules and have no allowlisted endpoint.
 
-## Content-preserving integration
+## Supplied-source integration and reviewed learner patches
 
 Image paths were replaced with uploaded same-origin `/manus-storage/public/...` paths using `asset-map.json`. All 57 included image originals stay outside the repository under `/home/ubuntu/webdev-static-assets/claims-academy`. The source references two images that were NOT supplied (`pulse-home.png`, `pulse-quality.png` in `o-pulse`). The renderer shows `Image not included in supplied bundle` and retains their captions and callouts. No invented screenshots, embedded image bytes, or local project media.
 
-`source-audit.json` records each original HTML SHA-256 and source-parsed slide/quiz totals. Shared generated catalog metadata adds a source version and allowlisted route. Counts are derived by parsing the source JSON declarations using the TypeScript parser, structurally mirroring its slide segmentation, and verified against actual happy-dom execution of all 36 native player scripts.
+`source-audit.json` records original, reviewed-source and rendered HTML SHA-256 values, source-parsed slide/quiz totals, and the explicit learning version policy. `review-patches.json` contains exact before/after JSON paths, reasons and repository evidence for the 2026-12-03 learner corrections. The generator rejects changed baselines or stale targets. Counts are derived by parsing the source JSON declarations using the TypeScript parser, structurally mirroring its slide segmentation, and verified against actual happy-dom execution of all 36 native player scripts.
 
 To regenerate after an explicitly approved source/asset update (no asset uploading is done by this script):
 
@@ -16,6 +16,12 @@ ACADEMY_SOURCE_DIR=/absolute/path/to/original/extracted-bundle \
 ```
 
 An optional `ACADEMY_ASSET_MAP` chooses a reviewed mapping. Do not point the generator at already rewritten files. Keep source changes under review because HTML is executable content.
+
+Run the same command with `--check` for a non-writing exact comparison of all generated learner HTML and metadata. Shared shell adaptations repair hosted standalone routes, first-answer retry wording, live quiz feedback, table header scope and duplicate final-slide completion messages. These do not change slide gating, answer scoring or saved learning-version keys. The Snapsheet orientation lightbox also supports keyboard activation, closing and focus restoration. No image originals were reopened for this review.
+
+Material lesson/assessment changes use the SHA-256 of the reviewed source as the new module version (20 modules). Compatible presentation, naming, navigation and accessibility changes retain the original learning version (16 modules); rendered hashes still change and are independently checked. The current summary only counts runs matching the current module version. Consequently old-version runs for materially changed modules remain stored but do not count as a current-version pass, and an in-flight old-version attempt must be restarted. There is no database migration, deletion, completion reset or backfill in this update. Untouched/compatible module completion history remains current. Do not casually hash every rendered shell change into the learning version.
+
+The separate owner-only presenter hub is a supplied snapshot, not generated from these learner patches. Learner fixes are not automatically present in the presenter snapshot. Its files, routes and access controls are managed separately.
 
 ## Hosting and security
 
@@ -29,7 +35,7 @@ Full-bundle text audit found no fetch/XHR/WebSocket/EventSource/beacon/eval/new-
 
 ## Persistence and guarantees
 
-`trainingAcademyRuns` is separate from legacy `trainingCompletions`. Each start creates a fresh server UUID with authenticated user, original-source version, exact slide/quiz totals, slide 0 and 24-hour expiry. Reports are 1-based sequential forward progress; duplicates/backwards are idempotent and never lower highest progress. Completion requires final reported slide, exact quiz total and integer 0 <= correct <= total; server computes >=70% (0/0 passes) and stores UTC epoch milliseconds. Transaction row locks serialize updates. Same-score completion replay returns the original time; score changes conflict. All attempts remain; summary selects best passing completion, else latest finished score. A failed retry does not erase a previous pass. Restarting native player does not resume answers/slides.
+`trainingAcademyRuns` is separate from legacy `trainingCompletions`. Each start creates a fresh server UUID with authenticated user, catalog learning version, exact slide/quiz totals, slide 0 and 24-hour expiry. Reports are 1-based sequential forward progress; duplicates/backwards are idempotent and never lower highest progress. Completion requires final reported slide, exact quiz total and integer 0 <= correct <= total; server computes >=70% (0/0 passes) and stores UTC epoch milliseconds. Transaction row locks serialize updates. Same-score completion replay returns the original time; score changes conflict. All attempts remain; within the current version, summary selects best passing completion, else latest finished score. A failed retry does not erase a previous pass for that version. Restarting native player does not resume answers/slides.
 
 This is a client-reported knowledge check, **not independent proof of learning or certification**. A knowledgeable authenticated caller can submit sequential reports and a score; server validation prevents malformed, cross-account, skipped-slide, stale-version, expired and replay-overwrite writes, but cannot prove activities were read or quiz answers earned.
 

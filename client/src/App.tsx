@@ -50,6 +50,7 @@ import RentalHandoff from "./pages/RentalHandoff";
 import RentalHandoffPwa from "./components/RentalHandoffPwa";
 import IntakeWorkspace, { HandlerQueueWorkspaceRoute, CallbackHistoryWorkspaceRoute } from "./pages/IntakeWorkspace";
 import Training from "./pages/Training";
+import TrainingPresenter from "./pages/TrainingPresenter";
 import ResourceIndex from "./pages/ReferenceHub";
 import ClaimsDeskHome from "./pages/ClaimsDeskHome";
 
@@ -130,6 +131,7 @@ function Router() {
       <Route path="/users" component={UserManagement} />
       <Route path="/settings" component={SettingsRoute} />
       <Route path="/callback-log" component={CallbackHistoryWorkspaceRoute} />
+      <Route path="/training/presenter" component={TrainingPresenter} />
       <Route path="/training" component={Training} />
       <Route path="/reference-hub" component={ResourceIndex} />
       <Route path="/reports" component={Reports} />

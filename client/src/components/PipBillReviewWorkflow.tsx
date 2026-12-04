@@ -17,6 +17,7 @@ import { renderPipPaymentLetter } from "@/lib/pipPaymentLetter";
 import { renderPipEor, renderPipLog } from "@/lib/pipReviewDocuments";
 import { type PipCorrespondence, type PipDocumentInput } from "@/lib/pipDocumentModel";
 import { type MedicalEvidencePacket, type MedicalSourceCitation } from "@shared/medicalEvidence";
+import { PIP_PREPARED_BY_MAX_LENGTH, pipPreparedByText } from "@/lib/pipPreparedBy";
 import PipMedicalAdvicePanel, { type MedicalAdviceResult, type PipEditableEvidence } from "@/components/PipMedicalAdvicePanel";
 import { createMedicalRequestGate, mergePipUploadQueue, MEDICAL_UPLOAD_MAX_BYTES, PIP_UPLOAD_MAX_FILES } from "@/lib/medicalReviewWorkflow";
 import {
@@ -73,8 +74,9 @@ export default function PipBillReviewWorkflow({ addLetterhead, addFooter, adviso
   const [accepting, setAccepting] = useState(false);
   const [extractionError, setExtractionError] = useState(false);
   const [correspondence, setCorrespondence] = useState<PipCorrespondence>(() => ({
-    preparedDate: today(), delivery: "VIA EMAIL", recipient: "", recipientAddress: "", attention: "", greeting: "", payees: "", paymentAddress: "", reviewBasis: "", reconsideration: "", additionalText: "", cc: "", issued: false, issuedDate: "", handlerName: "", handlerTitle: "Claims Handler", handlerPhone: "", handlerEmail: "",
+    preparedDate: today(), delivery: "VIA EMAIL", recipient: "", recipientAddress: "", attention: "", greeting: "", payees: "", paymentAddress: "", reviewBasis: "", reconsideration: "", additionalText: "", cc: "", issued: false, issuedDate: "", handlerName: "", handlerTitle: "", handlerPhone: "", handlerEmail: "",
   }));
+  const manualAttribution = useRef(new Set<keyof PipCorrespondence>());
   const outputRevision = useRef(0);
   const [buildingPackage, setBuildingPackage] = useState(false);
   const [outputError, setOutputError] = useState("");
@@ -84,10 +86,15 @@ export default function PipBillReviewWorkflow({ addLetterhead, addFooter, adviso
   useEffect(() => { invalidateSources(); }, [claimNumber, memberName]);
 
   const config = PIP_STATE_CONFIG[state];
+  // Stable account/preview identity, not mutable display names or a refetched object.
+  const handlerIdentityKey = `${user?.id ?? user?.openId ?? user?.email ?? "signed-out"}:${impersonating?.id ?? "self"}`;
   const effectiveHandler = useMemo(() => {
-    if (impersonating) return { name: impersonating.name, email: impersonating.email || "", title: "Claims Handler" };
+    if (impersonating) {
+      const previewProfile = handlers?.find(handler => handler.id === impersonating.id);
+      return { name: pipPreparedByText(impersonating.name), email: impersonating.email || "", title: pipPreparedByText(previewProfile?.role) };
+    }
     const linked = user?.handlerProfileId ? handlers?.find((handler) => handler.id === user.handlerProfileId) : null;
-    return { name: linked?.name || user?.name || user?.email || "Assigned Claims Handler", email: linked?.email || user?.email || "", title: "Claims Handler" };
+    return { name: pipPreparedByText(linked?.name || user?.name), email: linked?.email || user?.email || "", title: pipPreparedByText(linked?.role) };
   }, [handlers, impersonating, user]);
 
   useEffect(() => {
@@ -105,7 +112,7 @@ export default function PipBillReviewWorkflow({ addLetterhead, addFooter, adviso
     setOutputError("");
   };
   const invalidateReview = () => { setResult(null); setCorrespondence(current => ({ ...current, issued: false, issuedDate: "" })); clearPreviews(); };
-  useEffect(() => { invalidateReview(); onEvidenceInvalidated?.(); }, [state, locality, pipLimit, pipUsed, dateOfLoss, emcStatus, cobStatus, claimNumber, memberName, effectiveHandler.name, effectiveHandler.email]);
+  useEffect(() => { invalidateReview(); onEvidenceInvalidated?.(); }, [state, locality, pipLimit, pipUsed, dateOfLoss, emcStatus, cobStatus, claimNumber, memberName, handlerIdentityKey]);
   useEffect(() => () => {
     extractionGate.current.invalidate();
     intakeGate.current.invalidate();
@@ -114,13 +121,33 @@ export default function PipBillReviewWorkflow({ addLetterhead, addFooter, adviso
   }, []);
 
   useEffect(() => {
+    // A true account / preview switch must not carry another handler's local attribution or packet.
+    manualAttribution.current.clear();
     extractionGate.current.invalidate(); intakeGate.current.invalidate();
     setExtracting(false); setAccepting(false); invalidateSources();
     setFiles([]); filesRef.current = []; setLines([blankLine()]);
     const extension = getHandlerExtension(effectiveHandler.name);
     setCorrespondence(current => ({ ...current, handlerName: effectiveHandler.name, handlerTitle: effectiveHandler.title, handlerEmail: effectiveHandler.email, handlerPhone: `(855) 906-5949${extension ? ` ext. ${extension}` : ""}`, issued: false, issuedDate: "" }));
-  }, [effectiveHandler.name, effectiveHandler.email]);
-  const updateCorrespondence = (patch: Partial<PipCorrespondence>) => { clearPreviews(); setCorrespondence(current => ({ ...current, ...patch, ...("payees" in patch || "paymentAddress" in patch ? { issued: false, issuedDate: "" } : {}) })); };
+  }, [handlerIdentityKey]);
+  useEffect(() => {
+    // Late profile data may fill untouched defaults, never replace the handler's edits (even blank edits).
+    const extension = getHandlerExtension(effectiveHandler.name);
+    const defaults = { handlerName: effectiveHandler.name, handlerTitle: effectiveHandler.title, handlerEmail: effectiveHandler.email, handlerPhone: `(855) 906-5949${extension ? ` ext. ${extension}` : ""}` };
+    const patch = Object.fromEntries(Object.entries(defaults).filter(([key, value]) => !manualAttribution.current.has(key as keyof PipCorrespondence) && correspondence[key as keyof PipCorrespondence] !== value));
+    if (Object.keys(patch).length) { clearPreviews(); setCorrespondence(current => ({ ...current, ...patch })); }
+  }, [effectiveHandler.name, effectiveHandler.title, effectiveHandler.email]);
+  const updateCorrespondence = (patch: Partial<PipCorrespondence>) => {
+    for (const key of ["handlerName", "handlerTitle", "handlerPhone", "handlerEmail"] as const) {
+      if (key in patch) manualAttribution.current.add(key);
+    }
+    if ("handlerName" in patch) patch.handlerName = pipPreparedByText(patch.handlerName, false);
+    if ("handlerTitle" in patch) patch.handlerTitle = pipPreparedByText(patch.handlerTitle, false);
+    clearPreviews(); setCorrespondence(current => ({ ...current, ...patch, ...("payees" in patch || "paymentAddress" in patch ? { issued: false, issuedDate: "" } : {}) }));
+  };
+  const resetPreparedBy = () => {
+    manualAttribution.current.delete("handlerName"); manualAttribution.current.delete("handlerTitle");
+    clearPreviews(); setCorrespondence(current => ({ ...current, handlerName: effectiveHandler.name, handlerTitle: effectiveHandler.title }));
+  };
 
   const updateLine = (id: string, patch: Partial<PipBillLine>) => { onEvidenceInvalidated?.(); setLines((current) => current.map((line) => line.id === id ? { ...line, ...patch } : line)); invalidateReview(); };
   const removeLine = (id: string) => { onEvidenceInvalidated?.(); setLines((current) => current.length === 1 ? [blankLine()] : current.filter((line) => line.id !== id)); invalidateReview(); };
@@ -299,7 +326,18 @@ export default function PipBillReviewWorkflow({ addLetterhead, addFooter, adviso
   const canGenerateExhaustion = Boolean(result?.lines.length && result.pipRemaining <= 0.01);
 
   return <div className="min-w-0 space-y-5 text-foreground" aria-label={advisoryOnly ? "Medical demand BI evidence workflow" : "PIP bill review workflow"}>
-    <div className="rounded-lg border border-border bg-card p-4 text-card-foreground"><div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-lg font-semibold text-foreground">{advisoryOnly ? "Medical Demand · BI Evidence Review" : "PIP Bill Review"}</h2><p className="mt-1 text-sm text-muted-foreground">{advisoryOnly ? "Full demand, bills, injuries, prior history, mechanism and treatment. Claude-only advisory review; no PIP caps or unsupported settlement valuation." : "Five-step bill review, editable before calculation and document output."}</p></div><div className="rounded border bg-muted/30 px-3 py-2 text-xs text-muted-foreground"><span className="font-semibold text-foreground">Prepared by:</span> {effectiveHandler.name}{effectiveHandler.email ? ` · ${effectiveHandler.email}` : ""}</div></div></div>
+    <div className="rounded-lg border border-border bg-card p-4 text-card-foreground"><h2 className="text-lg font-semibold text-foreground">{advisoryOnly ? "Medical Demand · BI Evidence Review" : "PIP Bill Review"}</h2><p className="mt-1 text-sm text-muted-foreground">{advisoryOnly ? "Full demand, bills, injuries, prior history, mechanism and treatment. Claude-only advisory review; no PIP caps or unsupported settlement valuation." : "Five-step bill review, editable before calculation and document output."}</p>
+      {advisoryOnly && <p className="mt-3 break-words text-xs text-muted-foreground"><span className="font-semibold text-foreground">Prepared by:</span> {effectiveHandler.name || "Name not provided"}{effectiveHandler.email ? ` · ${effectiveHandler.email}` : ""}</p>}
+      {!advisoryOnly && <section className="mt-4 min-w-0 rounded border border-border bg-muted/30 p-3" aria-label="PIP document attribution">
+        <p className="break-words text-sm"><span className="font-semibold">Prepared by:</span> {pipPreparedByText(correspondence.handlerName) || "Name not provided"}{pipPreparedByText(correspondence.handlerTitle) ? ` · ${pipPreparedByText(correspondence.handlerTitle)}` : ""}</p>
+        <div className="mt-3 grid min-w-0 gap-3 sm:grid-cols-2">
+          <div className="min-w-0"><Label htmlFor="pip-letter-handlerName">Prepared by name</Label><Input id="pip-letter-handlerName" maxLength={PIP_PREPARED_BY_MAX_LENGTH} value={correspondence.handlerName} onChange={event => updateCorrespondence({ handlerName: event.target.value })} aria-describedby="pip-prepared-by-help" autoComplete="off" /></div>
+          <div className="min-w-0"><Label htmlFor="pip-letter-handlerTitle">Prepared by title</Label><Input id="pip-letter-handlerTitle" maxLength={PIP_PREPARED_BY_MAX_LENGTH} value={correspondence.handlerTitle} onChange={event => updateCorrespondence({ handlerTitle: event.target.value })} aria-describedby="pip-prepared-by-help" autoComplete="off" /></div>
+        </div>
+        <p id="pip-prepared-by-help" className="mt-2 text-sm leading-6 text-muted-foreground">Enter the actual handler's name and title for every PIP output. This is document attribution, not a verified signature or proof of payment; it does not change your account or shared sign-offs. Edits stay for this visit through regeneration and Clear packet; switching account or handler preview resets them.</p>
+        <Button type="button" variant="outline" size="sm" className="mt-2 h-auto whitespace-normal text-left" onClick={resetPreparedBy}>Use current handler name and title</Button>
+      </section>}
+    </div>
     <section className="rounded-lg border border-border bg-card p-4 text-card-foreground"><fieldset disabled={extracting} className="min-w-0"><div className="mb-3 flex items-center gap-2"><span className="flex h-6 w-6 items-center justify-center rounded-full bg-foreground text-xs font-bold text-background">1</span><h3 className="font-semibold">Claim setup</h3></div><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{advisoryOnly ? <div><Label htmlFor="bi-jurisdiction">BI jurisdiction (state / territory)</Label><Input id="bi-jurisdiction" maxLength={60} value={biJurisdiction} onChange={event => { setBiJurisdiction(event.target.value); invalidateSources(); }} /></div> : <div><Label htmlFor="pip-state">State</Label><Select value={state} onValueChange={(value) => setState(value as PipState)}><SelectTrigger id="pip-state"><SelectValue /></SelectTrigger><SelectContent>{(["PA", "MD", "FL", "MA"] as PipState[]).map((value) => <SelectItem key={value} value={value}>{PIP_STATE_CONFIG[value].name}</SelectItem>)}</SelectContent></Select></div>}<div><Label htmlFor="pip-claim">Claim number</Label><Input id="pip-claim" value={claimNumber} onChange={(event) => setClaimNumber(event.target.value)} placeholder="XXX-1234-123456-123456" /></div><div><Label htmlFor="pip-member">Member name</Label><Input id="pip-member" value={memberName} onChange={(event) => setMemberName(event.target.value)} placeholder="Last, First" /></div><div><Label htmlFor="pip-dol">Date of loss</Label><Input id="pip-dol" type="date" value={dateOfLoss} onChange={(event) => setDateOfLoss(event.target.value)} /></div>{!advisoryOnly && <><div><Label htmlFor="pip-limit">PIP limit</Label><Input id="pip-limit" inputMode="decimal" value={pipLimit} onChange={(event) => setPipLimit(event.target.value)} /></div><div><Label htmlFor="pip-used">PIP used to date</Label><Input id="pip-used" inputMode="decimal" value={pipUsed} onChange={(event) => setPipUsed(event.target.value)} /></div></>}{!advisoryOnly && <div><Label htmlFor="pip-locality">Locality</Label><Select value={locality} onValueChange={setLocality}><SelectTrigger id="pip-locality"><SelectValue /></SelectTrigger><SelectContent>{config.localities.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent></Select></div>}{!advisoryOnly && state === "FL" && <div><Label htmlFor="pip-emc">EMC determination</Label><Select value={emcStatus} onValueChange={(value) => setEmcStatus(value as typeof emcStatus)}><SelectTrigger id="pip-emc"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="yes">Yes — full $10,000 PIP</SelectItem><SelectItem value="no">No — $2,500 limit</SelectItem><SelectItem value="unknown">Unknown / pending</SelectItem></SelectContent></Select></div>}{!advisoryOnly && state === "MA" && <div><Label htmlFor="pip-cob">Health-insurance coordination</Label><Select value={cobStatus} onValueChange={(value) => setCobStatus(value as typeof cobStatus)}><SelectTrigger id="pip-cob"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">No health insurance — full PIP</SelectItem><SelectItem value="primary">Health insurance primary above $2,000</SelectItem></SelectContent></Select></div>}</div>{!advisoryOnly && <p className="mt-3 border-l-2 border-muted-foreground/40 pl-3 text-xs leading-relaxed text-muted-foreground"><span className="font-semibold text-foreground">{config.name} · {config.statute}.</span> {config.notice}</p>}</fieldset></section>
     <section className="rounded-lg border border-border bg-card p-4 text-card-foreground" aria-busy={extracting || accepting}>
       <h3 className="mb-3 font-semibold">2. Upload the full demand, bills and medical records</h3>
@@ -319,7 +357,7 @@ export default function PipBillReviewWorkflow({ addLetterhead, addFooter, adviso
       {!advisoryOnly && !result && <p role="status" className="mt-3 text-sm leading-6 text-muted-foreground">{lines.some(line => line.cpt.trim() || line.billed > 0) ? "Run the review after any changes to refresh calculations and document availability." : "No bill lines reviewed yet. Extract a packet or enter a service code / billed amount."}</p>}
     </section>
     {!advisoryOnly && <PipCorrespondenceEditor value={correspondence} onChange={updateCorrespondence} />}
-    <PipMedicalAdvicePanel input={{ state, locality, pipLimit: asNumber(pipLimit), pipUsed: asNumber(pipUsed), dateOfLoss, emcStatus, cobStatus, lines }} mode={advisoryOnly ? "BI" : "PIP"} jurisdiction={advisoryOnly ? biJurisdiction : state} disabled={extracting || accepting} demandEvidence={demandEvidence} extractedEvidence={extractedEvidence} sourceContextKey={`${sourceRevision}:${effectiveHandler.name}:${effectiveHandler.email}:${claimNumber}:${memberName}`} onAdviceChange={onAdviceChange} />
+    <PipMedicalAdvicePanel input={{ state, locality, pipLimit: asNumber(pipLimit), pipUsed: asNumber(pipUsed), dateOfLoss, emcStatus, cobStatus, lines }} mode={advisoryOnly ? "BI" : "PIP"} jurisdiction={advisoryOnly ? biJurisdiction : state} disabled={extracting || accepting} demandEvidence={demandEvidence} extractedEvidence={extractedEvidence} sourceContextKey={`${sourceRevision}:${handlerIdentityKey}:${claimNumber}:${memberName}`} onAdviceChange={onAdviceChange} />
     {!advisoryOnly && result && <><section className="rounded-lg border border-border bg-card p-4 text-card-foreground"><div className="mb-3 flex items-center gap-2"><span className="flex h-6 w-6 items-center justify-center rounded-full bg-foreground text-xs font-bold text-background">4</span><h3 className="font-semibold">Bill review results</h3></div><div className="grid grid-cols-2 gap-2 sm:grid-cols-4"><div className="rounded border p-3"><p className="text-[11px] text-muted-foreground">Total billed</p><p className="font-semibold">{money(result.totalBilled)}</p></div><div className="rounded border p-3"><p className="text-[11px] text-muted-foreground">Total allowed</p><p className="font-semibold">{money(result.totalAllowed)}</p></div><div className="rounded border p-3"><p className="text-[11px] text-muted-foreground">Reduced / denied</p><p className="font-semibold">{money(result.totalReduced)}</p></div><div className="rounded border p-3"><p className="text-[11px] text-muted-foreground">PIP remaining</p><p className="font-semibold">{money(result.pipRemaining)}</p></div></div><div className="mt-4 overflow-x-auto rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" tabIndex={0} role="region" aria-label="PIP calculation details; scroll horizontally on small screens"><table className="min-w-[850px] w-full text-sm"><caption className="pb-2 text-left text-sm text-muted-foreground">Provisional line-by-line calculation. Edit the source lines above and rerun to update. Clinical/range advice is provided separately by Claude; this is not a payment ledger.</caption><thead className="border-b text-left text-muted-foreground"><tr><th className="pb-2">Provider</th><th className="pb-2">DOS</th><th className="pb-2">CPT</th><th className="pb-2 text-right">Billed</th><th className="pb-2 text-right">Schedule</th><th className="pb-2 text-right">Allowed</th><th className="pb-2">Status</th><th className="pb-2">Reason</th></tr></thead><tbody>{result.lines.map((line) => <tr key={line.id} className="border-b border-border/60 align-top"><td className="py-2 pr-2">{line.provider || "—"}</td><td className="py-2 pr-2">{line.dos || "—"}</td><td className="py-2 pr-2 font-mono">{line.cpt || "—"}</td><td className="py-2 pr-2 text-right">{money(line.billed)}</td><td className="py-2 pr-2 text-right">{line.scheduleCap === null ? "—" : money(line.scheduleCap)}</td><td className="py-2 pr-2 text-right font-medium">{money(line.allowed)}</td><td className="py-2 pr-2"><span className="rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase">{line.status}</span></td><td className="py-2 text-muted-foreground">{line.reason}</td></tr>)}</tbody></table></div>{result.flags.length > 0 && <div className="mt-4 space-y-2"><h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Flags and notices</h4>{result.flags.map((flag, index) => <div key={`${flag.title}-${index}`} className="flex gap-2 rounded border p-3"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" /><div><p className="text-xs font-semibold">{flag.title}</p><p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{flag.detail}</p></div></div>)}</div>}</section>
     <section className="rounded-lg border border-border bg-card p-4 text-card-foreground">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">

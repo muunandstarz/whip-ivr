@@ -1,3 +1,4 @@
+import { assertLossIntakeDispatchActive } from "./lossIntakeRetirement";
 /**
  * Loss Intake Call Matching Service
  *
@@ -81,6 +82,7 @@ export interface CallClaimMatch {
 export async function matchCallToClaim(
   callId: number
 ): Promise<CallClaimMatch | null> {
+  assertLossIntakeDispatchActive();
   const db = requireDb(await getDb());
 
   // Get the call record
@@ -181,6 +183,7 @@ export async function matchAllUnmatchedCalls(): Promise<{
   skipped: number;
   errors: number;
 }> {
+  assertLossIntakeDispatchActive();
   const db = requireDb(await getDb());
 
   // Get calls that don't have a lossIntakeClaimId yet and have a caller name
@@ -272,6 +275,7 @@ Return a JSON object with these exact fields:
  * Score a call transcript using AI QA rubric.
  */
 export async function scoreCallTranscript(transcript: string): Promise<CallQaResult | null> {
+  assertLossIntakeDispatchActive();
   if (!transcript || transcript.trim().length < 50) return null;
 
   try {
@@ -335,6 +339,7 @@ export async function transcribeAndScoreCall(
   callHistoryId: number,
   lossIntakeClaimId: number
 ): Promise<{ success: boolean; qaId?: number; error?: string }> {
+  assertLossIntakeDispatchActive();
   const db = requireDb(await getDb());
 
   // Get the call record
@@ -429,6 +434,7 @@ export async function transcribeAndScoreCall(
  * Get all call QA records for a loss intake claim.
  */
 export async function getCallQasForClaim(lossIntakeClaimId: number) {
+  assertLossIntakeDispatchActive();
   const db = requireDb(await getDb());
   return db
     .select()
@@ -441,6 +447,7 @@ export async function getCallQasForClaim(lossIntakeClaimId: number) {
  * Get all call_history records matched to a loss intake claim.
  */
 export async function getCallsForClaim(lossIntakeClaimId: number) {
+  assertLossIntakeDispatchActive();
   const db = requireDb(await getDb());
   return db
     .select()

@@ -16,6 +16,9 @@ import ClaimsAcademyPlayer from "./ClaimsAcademyPlayer";
 import ClaimsAcademyTeam from "./ClaimsAcademyTeam";
 import { academyStatus, type AcademyModule } from "./ClaimsAcademyProtocol";
 import "./claimsAcademy.css";
+import { useAcademyPresenter } from "@/hooks/useAcademyPresenter";
+import { isPresenterModule } from "@shared/academyPresenter";
+import { Link } from "wouter";
 
 const trackNotes: Record<string, string> = {
   Orientation: "Get to know Whip, our members and the way we work.",
@@ -38,6 +41,8 @@ export default function ClaimsAcademy({
   signedIn: boolean;
   nativeAdmin: boolean;
 }) {
+  const presenter = useAcademyPresenter();
+  const canPresent = signedIn && nativeAdmin && !preview && !!presenter.access;
   const input = useMemo(() => ({ previewHandlerId }), [previewHandlerId]);
   const summary = trpc.training.academySummary.useQuery(input, {
     enabled: signedIn,
@@ -140,6 +145,7 @@ export default function ClaimsAcademy({
           </span>
         </div>
       </header>
+      {canPresent && <div className="ca-library-heading"><p className="ca-muted ca-small">Private presenter · separate trainer snapshot · no saved progress</p><Link href="/training/presenter#home" className="ca-button">Open presenter hub</Link></div>}
       {preview && (
         <div className="ca-banner" role="status">
           <ShieldCheck size={19} aria-hidden="true" />
@@ -444,6 +450,7 @@ export default function ClaimsAcademy({
                                         : "Start module"}
                                 <ArrowRight size={16} aria-hidden="true" />
                               </button>
+                              {canPresent && isPresenterModule(module.id) && <Link className="ca-card-action" href={`/training/presenter#${module.id}!present`} aria-label={`Present: ${module.title}`}>Present <Play size={16} aria-hidden="true" /></Link>}
                             </article>
                           );
                         })}

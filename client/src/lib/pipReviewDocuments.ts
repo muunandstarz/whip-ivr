@@ -1,5 +1,6 @@
 import { jsPDF } from "jspdf";
 import { money, PIP_STATE_CONFIG, type PipReviewLine } from "./pipBillReviewRules";
+import { pipPreparedByText } from "./pipPreparedBy";
 import {
   pipBreakdown,
   pipDate,
@@ -253,8 +254,8 @@ function reviewNotes(pdf: ReviewPdf, internal: boolean) {
   pipReviewNotes(pdf.input).forEach(note => pdf.paragraph(note, 9));
   benefitIdentity(pdf);
   const c = pdf.input.correspondence;
-  pdf.heading("Prepared by / assigned claims handler", 10);
-  pdf.paragraph(`Handler: ${provided(c.handlerName)}. Title: ${provided(c.handlerTitle)}.`, 9);
+  pdf.heading("Prepared by", 10);
+  pdf.paragraph(`Handler: ${pipPreparedByText(c.handlerName) || "[Name not provided]"}. Title: ${pipPreparedByText(c.handlerTitle) || "[Title not provided]"}.`, 9);
   pdf.paragraph(`Phone: ${provided(c.handlerPhone)}. Email: ${provided(c.handlerEmail)}.`, 9);
   if (internal) {
     pdf.heading("Internal review details - not for external distribution");
@@ -414,7 +415,7 @@ export function renderPipLog(input: PipDocumentInput): jsPDF {
   pdf.paragraph(notes[2]!, 8.5);
   pdf.paragraph(notes[3]!, 8.5);
   const c = input.correspondence;
-  pdf.paragraph(`Handler: ${provided(c.handlerName)}. Title: ${provided(c.handlerTitle)}.`, 9);
+  pdf.paragraph(`Handler: ${pipPreparedByText(c.handlerName) || "[Name not provided]"}. Title: ${pipPreparedByText(c.handlerTitle) || "[Title not provided]"}.`, 9);
   pdf.paragraph(`Phone: ${provided(c.handlerPhone)}. Email: ${provided(c.handlerEmail)}.`, 9);
   return pdf.finish();
 }

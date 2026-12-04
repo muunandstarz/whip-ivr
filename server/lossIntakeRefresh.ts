@@ -1,3 +1,4 @@
+import { LOSS_INTAKE_DISPATCH_RETIRED, lossIntakeRetiredResult } from "./lossIntakeRetirement";
 import { clearClaimsTrackerCache, getClaimsTrackerIndex, reconcileStoredClaimsTrackerFiling } from "./claimsTrackerCorroboration";
 import { publishLossIntakeDispatch } from "./lossIntakeDispatch";
 import { refreshLossIntakeDailyMetrics } from "./lossIntakeSharedQueue";
@@ -20,6 +21,7 @@ export function easternScheduledRefreshSlot(now = new Date()) {
  * is updated only after a complete source refresh and only if configured.
  */
 export async function refreshLossIntakeSources(now = new Date()) {
+  if (LOSS_INTAKE_DISPATCH_RETIRED) return { ...lossIntakeRetiredResult(), slack: null, slackError: null, tracker: null, metrics: [], digest: null };
   clearClaimsTrackerCache();
   const tracker = await getClaimsTrackerIndex();
   let slack: Awaited<ReturnType<typeof runLossIntakeSlackSync>> | null = null;

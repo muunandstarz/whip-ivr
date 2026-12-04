@@ -60,7 +60,6 @@ describe("new Reference Hub resource index", () => {
   it("retains the selected non-calculator resources", () => {
     const node = hub();
     for (const path of [
-      "/loss-intake",
       "/medical-bill-review",
       "/kb/liability-guide",
       "/kb/denied-escalation",
@@ -81,6 +80,7 @@ describe("new Reference Hub resource index", () => {
     const node = hub();
     expect(node.textContent).not.toContain("Handler Productivity Dashboard");
     for (const path of [
+      "/loss-intake",
       "/tickets",
       "/claims-qa",
       "/mailroom",
@@ -96,7 +96,7 @@ describe("new Reference Hub resource index", () => {
       node.querySelector('section[aria-label="Administration"]')
     ).toBeNull();
     expect(node.querySelector('a[href="/claims-workspace"]')).not.toBeNull();
-    for (const path of ["/loss-intake", "/medical-bill-review", "/kb/liability-guide", "/kb/denied-escalation", "/kb/total-recon"])
+    for (const path of ["/medical-bill-review", "/kb/liability-guide", "/kb/denied-escalation", "/kb/total-recon"])
       expect(node.querySelector(`a[href="${path}"]`)).not.toBeNull();
     expect(node.querySelector("[data-server-backed-certificates]")).toBeNull();
     expect(node.querySelector('a[href="/doc-generator"]')).not.toBeNull();

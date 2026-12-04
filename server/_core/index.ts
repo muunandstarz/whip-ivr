@@ -13,6 +13,7 @@ import { aircallRouter } from "../aircall";
 import { startAircallSyncJob } from "../aircallSync";
 import { scheduledLossIntakeSyncHandler } from "../lossIntakeScheduled";
 import { scheduledLossIntakeDispatchHandler } from "../lossIntakeDispatchScheduled";
+import { retiredLossIntakeHttpHandler } from "../lossIntakeRetirement";
 import {
   SLACK_LOSS_INTAKE_PATH,
   slackLossIntakeEventsHandler,
@@ -35,6 +36,7 @@ import { registerKlutchPolicyApi } from "../klutchPolicyApi";
 import { registerRentalRemindersApi } from "../rentalRemindersApi";
 import { registerRentalHandoffApi } from "../rentalHandoffApi";
 import { registerTrainingAcademyApi } from "../trainingAcademyApi";
+import { registerAcademyPresenterApi } from "../academyPresenterApi";
 import { sdk } from "./sdk";
 import {
   MAIL_SLACK_EVENTS_PATH,
@@ -110,6 +112,7 @@ async function startServer() {
   registerRentalHandoffApi(app);
   registerRentalRemindersApi(app);
   registerTrainingAcademyApi(app);
+  registerAcademyPresenterApi(app);
 
   // ─── Document File Upload Endpoint ─────────────────────────────────────────
   // Used by Medical Bills Review, Carrier Rebuttal, PIP Exhaustion, TL Settlement
@@ -289,6 +292,9 @@ async function startServer() {
   app.post("/api/scheduled/mailProcess", mailProcessHandler);
   app.post("/api/scheduled/mailQaWeekly", mailQaWeeklyHandler);
 
+  // Permanently retired Dispatch endpoints: do not exchange tokens or read source state.
+  app.use("/api/loss-intake", retiredLossIntakeHttpHandler);
+
   // ─── Gmail OAuth connect ──────────────────────────────────────────────────
   const APP_BASE_URL = process.env.VITE_APP_URL ?? "https://whipivr-tyswfku7.manus.space";
   const GMAIL_REDIRECT_URI = `${APP_BASE_URL}/api/mail/gmail-oauth-callback`;
@@ -444,6 +450,11 @@ async function startServer() {
 
   /** Step 2: Google redirects here with ?code=... — exchange for tokens and store */
   app.get("/api/mail/gmail-oauth-callback", async (req, res) => {
+    // This legacy state belongs only to retired Dispatch, not Gmail/Mailroom.
+    if (req.query.state === "claims-tracker-readonly") {
+      retiredLossIntakeHttpHandler(req, res);
+      return;
+    }
     const code = req.query.code as string;
     if (!code) {
       res.status(400).send("Missing code parameter");

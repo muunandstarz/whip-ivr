@@ -1,3 +1,4 @@
+import { assertLossIntakeDispatchActive } from "./lossIntakeRetirement";
 import mysql from "mysql2/promise";
 import { eq } from "drizzle-orm";
 import { lossIntakeClaims } from "../drizzle/schema";
@@ -265,6 +266,7 @@ async function readRange(token: string, range: string): Promise<SheetRows> {
 }
 
 export async function getClaimsTrackerIndex(): Promise<TrackerIndex> {
+  assertLossIntakeDispatchActive();
   if (cache && cache.expiresAt > Date.now()) return cache.value;
   try {
     const token = await getClaimsTrackerToken();
@@ -288,6 +290,7 @@ export function clearClaimsTrackerCache() { cache = null; }
 
 /** Reconciles persisted rows to same-loss All Reported IncidentsStatus matches without reading Slack or publishing. */
 export async function reconcileStoredClaimsTrackerFiling(providedIndex?: TrackerIndex) {
+  assertLossIntakeDispatchActive();
   const index = providedIndex ?? await getClaimsTrackerIndex();
   const db = await getDb();
   if (!db) throw new Error("Database not available");
@@ -336,6 +339,7 @@ export function buildClaimsTrackerOAuthUrl(redirectUri: string) {
 }
 
 export async function exchangeClaimsTrackerCode(code: string, redirectUri: string): Promise<{ refresh_token?: string }> {
+  assertLossIntakeDispatchActive();
   const response = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ code, client_id: process.env.GMAIL_CLIENT_ID ?? "", client_secret: process.env.GMAIL_CLIENT_SECRET ?? "", redirect_uri: redirectUri, grant_type: "authorization_code" }),

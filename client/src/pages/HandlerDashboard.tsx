@@ -27,9 +27,6 @@ import { toast } from "sonner";
 import { format } from "date-fns";
 import DashboardAnnouncementCard from "@/components/DashboardAnnouncementCard";
 
-// Handler IDs authorized for Loss Intake (Carlito=4, Ana=6, Bennet=30003)
-const LOSS_INTAKE_HANDLER_IDS_DASH = new Set([4, 6, 30003]);
-
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
 function fmtDur(min: number | null | undefined) {
@@ -210,7 +207,6 @@ export default function HandlerDashboard() {
   const { user: authUser } = useAuth();
   const { impersonating, isImpersonating } = useImpersonation();
   const [refreshKey, setRefreshKey] = useState(0);
-  const [liPeriod, setLiPeriod] = useState<"week" | "month" | "ytd">("month");
 
   // Resolve handler
   const { data: handlersList } = trpc.handlers.list.useQuery();
@@ -252,13 +248,6 @@ export default function HandlerDashboard() {
     { enabled: !!handlerId }
   );
 
-  const canSeeLossIntake =
-    authUser?.role === "admin" ||
-    (authUser?.handlerProfileId != null && LOSS_INTAKE_HANDLER_IDS_DASH.has(authUser.handlerProfileId));
-  const { data: handlerLiStats } = trpc.lossIntake.handlerStats.useQuery(
-    { agentName: effectiveName },
-    { enabled: canSeeLossIntake && !!effectiveName }
-  );
   const { data: mailFeatures } = trpc.settings.getMailFeatureControls.useQuery();
   const mailroomEnabled = mailFeatures?.mailroomEnabled === true;
   const { data: mailPendingData } = trpc.mail.myPendingCount.useQuery(undefined, {
@@ -291,8 +280,6 @@ export default function HandlerDashboard() {
 
   const weekAnswerRate = d && d.thisWeek.calls > 0 ? Math.round((d.thisWeek.answered / d.thisWeek.calls) * 100) : 0;
   const monthAnswerRate = d && d.thisMonth.calls > 0 ? Math.round((d.thisMonth.answered / d.thisMonth.calls) * 100) : 0;
-
-  const liStats = handlerLiStats?.[liPeriod];
 
   return (
     <WhipLayout>
@@ -457,46 +444,8 @@ export default function HandlerDashboard() {
               )}
             </div>
 
-            {/* ── Lower 4-stat row ── */}
+            {/* ── Callback SLA and current personal metrics ── */}
             <div className="px-5 py-3 space-y-3">
-              {/* Loss Intake */}
-              {canSeeLossIntake && (
-                <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-xs font-semibold text-foreground">Loss Intake</span>
-                    <div className="flex items-center gap-1">
-                      <div className="flex gap-0.5 rounded border bg-background p-0.5">
-                        {(["week", "month", "ytd"] as const).map((p) => (
-                          <button
-                            key={p}
-                            onClick={() => setLiPeriod(p)}
-                            className={`rounded px-2 py-0.5 text-[10px] font-medium transition-colors ${
-                              liPeriod === p ? "bg-[#171b31] text-white" : "text-muted-foreground hover:text-foreground"
-                            }`}
-                          >
-                            {p === "week" ? "Week" : p === "month" ? "Month" : "YTD"}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-4 gap-2">
-                    {[
-                      { label: "FNOLs", value: liStats?.total ?? 0, sub: liStats ? `${liStats.instoreTotal ?? 0} in-store` : undefined, color: "text-[#ff6221]" },
-                      { label: "Completed", value: liStats?.completed ?? 0, sub: liStats ? `${liStats.completionPct}% rate` : undefined, color: liStats && liStats.completionPct >= 70 ? "text-green-600" : "text-amber-600" },
-                      { label: "SLA Breaches", value: liStats?.slaBreaches ?? 0, sub: "10-min target", color: (liStats?.slaBreaches ?? 0) > 0 ? "text-red-600" : "text-green-600" },
-                      { label: "Avg 1st Contact", value: liStats ? fmtDur(liStats.avgFirstContactMin) : "—", sub: liStats ? `${liStats.totalAttempts} attempts` : undefined, color: "text-purple-600" },
-                    ].map(({ label, value, sub, color }) => (
-                      <div key={label} className="bg-muted/20 rounded-lg p-2.5">
-                        <div className="text-[10px] text-muted-foreground font-medium mb-1">{label}</div>
-                        <div className={`text-lg font-bold ${color}`}>{value}</div>
-                        {sub && <div className="text-[10px] text-muted-foreground">{sub}</div>}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
               {/* Callback SLA */}
               <div>
                 <div className="flex items-center justify-between mb-2">

@@ -17,6 +17,7 @@ import { ticketsRouter } from "./routers/tickets";
 import { klutchPoliciesRouter } from "./routers/klutchPolicies";
 import { claimsDeskRouter } from "./routers/claimsDesk";
 import { trainingRouter } from "./routers/training";
+import { academyPresenterRouter } from "./academyPresenter";
 import { createClaimsDeskAskRouter } from "./routers/claimsDeskAsk";
 import { auditedClaimsDeskAskDependencies } from "./claimsDeskAskReferences";
 import { lossIntakeProcessorsRouter } from "./routers/lossIntakeProcessors";
@@ -142,6 +143,7 @@ export const appRouter = router({
   claimsDeskAsk: createClaimsDeskAskRouter(auditedClaimsDeskAskDependencies),
   lossIntakeProcessors: lossIntakeProcessorsRouter,
   training: trainingRouter,
+  academyPresenter: academyPresenterRouter,
   auth: router({
     me: publicProcedure.query((opts) => opts.ctx.user),
     logout: publicProcedure.mutation(({ ctx }) => {

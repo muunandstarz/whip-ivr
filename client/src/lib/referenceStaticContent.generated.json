@@ -124,18 +124,9 @@
       ]
     },
     {
-      "href": "/loss-intake",
-      "mode": "static-help-only",
-      "passageCount": 204,
-      "sources": [
-        "client/src/pages/LossIntakeDispatch.tsx",
-        "client/src/pages/LossIntakeProcessorsView.tsx"
-      ]
-    },
-    {
       "href": "/medical-bill-review",
       "mode": "static-help-only",
-      "passageCount": 166,
+      "passageCount": 170,
       "sources": [
         "client/src/pages/DocGenerator.tsx",
         "client/src/components/MedicalDemandReviewWorkflow.tsx",
@@ -178,19 +169,17 @@
     "client/src/pages/kb/MarketsAndPolicy.tsx": "4c3afb54e91b183f5a483620c8cab7bd485a4f70c02afb5ed3f2c2ae976ac8d9",
     "client/src/pages/kb/ReferenceHub.tsx": "528e62e233eca2d003e8bbcd825744aa31be5c223be8b37abd24d3bc257efad7",
     "client/src/pages/kb/Glossary.tsx": "45a46c250f78352ceac4b51f51971d6685d4f14d4d6f994d39682a886f5b487c",
-    "client/src/pages/kb/VehicleAnatomy.tsx": "e4183594c69344a185521f7fdc68f645855c2846fed56151422b60df01f449b7",
+    "client/src/pages/kb/VehicleAnatomy.tsx": "f44edca43a73b3b9d8e6facc1b7764dd9677ca68152585a2430cda866adcdc46",
     "client/src/pages/kb/ResourcesLinks.tsx": "75959a3ba1885890f122a147d24568095b1ee062cb7bb408f8ced8e03b79941e",
     "client/src/pages/kb/LiabilityLawReference.tsx": "51c6da685a4e41b97614caec1750d838f8f7da547c9d29c2881d68727839aeae",
     "client/src/pages/kb/DeniedClaimEscalation.tsx": "1ca3623e8b30d4183fff08de00c0412a22200354bc2c8665bf258827e8c26c05",
     "client/src/pages/kb/DeniedEscalationAdvicePanel.tsx": "b8c0c34b3aff7d5fe6d2d43f6a7b4f2a56ad6f4d825e37fb52c3d415a3257e13",
     "client/src/pages/kb/deniedEscalationWorkflow.ts": "b03b6f1efdd4ac4d1cb8973d529821484b6d50f980df50ff58837a974176b639",
-    "client/src/pages/LossIntakeDispatch.tsx": "b7869429e2fde34ca0fcd3d54e0b6eae98199b5ab5ffdc22f288e87db1ac98f6",
-    "client/src/pages/LossIntakeProcessorsView.tsx": "4bd1919d7c09c4a6abcbfe41863a13c2472d71b2bb1966bc683ec44054d37788",
     "client/src/components/MedicalDemandReviewWorkflow.tsx": "b590df8ac1968edd95f9d56d7ed76f1a1baa8dbbf1896ba5f2b1fef1a7bdcf90",
-    "client/src/components/PipBillReviewWorkflow.tsx": "23abee9fd6eef0abd341372f571222f6cd4f51b43a0d9754f0738615857a0ba0",
+    "client/src/components/PipBillReviewWorkflow.tsx": "9f8a2a1968363210b9bc473a599eab53c21c40fa2adc22d944d41e3394761a84",
     "client/src/components/PipBillLineEditor.tsx": "93e0156bbf01f0abd1c0852b052e7e2cb88573bb1581513ef9ceb8730e613ea3",
     "client/src/components/PipMedicalAdvicePanel.tsx": "fecbaf44bf7c69d1caf9e0c35884ae7160753146b354b7d11bfa8f7f04a3e51a",
-    "client/src/components/PipCorrespondenceEditor.tsx": "d5b59b07469074b0af56a89a78dd92ba1abb2f5ee6a255ec31a20f691ed88b8b",
+    "client/src/components/PipCorrespondenceEditor.tsx": "007283c0a995753487fe69695c77d51ce94f3f42c27006f15e6b02ebdda9c35b",
     "client/src/pages/RentalHandoff.tsx": "8ceaedb586afbef3fbe03e1fa42cebf114b25fa4467902ae4d9d84b08537555d",
     "client/src/pages/ClaimsWorkspace.tsx": "d47f333aaaf4b58ebb5824d07ca7adf430f0557dff60a3352fc37659d0432e0a",
     "client/src/pages/Analytics.tsx": "74111684570fbc4a92a6cefc585ad4127f00b72ae4e1ea082b90b1a4a5438e30"
@@ -3389,27 +3378,27 @@
       },
       {
         "label": "Static page help",
-        "text": "Components",
+        "text": "Side-profile diagram · General sedan",
         "source": "Static local page copy — review full page and applicability"
       },
       {
         "label": "Static page help",
-        "text": "Select a label to open guidance. Use Tab, then Enter or Space.",
+        "text": "· General sedan",
         "source": "Static local page copy — review full page and applicability"
       },
       {
         "label": "Static page help",
-        "text": "No components match “",
+        "text": "Front is left; rear is right. Numbered callouts point to approximate locations. Select a number or use the larger component labels. Search filters both.",
         "source": "Static local page copy — review full page and applicability"
       },
       {
         "label": "Static page help",
-        "text": "Try a shorter part name, damage term, or claim type. This reference contains 15 general sedan components.",
+        "text": "The reference image could not load. All component guidance remains available in the searchable list; unverified pins are not shown.",
         "source": "Static local page copy — review full page and applicability"
       },
       {
         "label": "Static page help",
-        "text": "Show all components",
+        "text": "General sedan side profile, front left and rear right",
         "source": "Static local page copy — review full page and applicability"
       },
       {
@@ -3454,32 +3443,32 @@
       },
       {
         "label": "Static page help",
-        "text": "Choose a labeled component to read its description, documentation tips, and common claim types. The optional diagram below uses the same numbered components.",
+        "text": "Choose a labeled component to read its description, documentation tips, and common claim types. The compact diagram uses the same numbered components as the labels.",
         "source": "Static local page copy — review full page and applicability"
       },
       {
         "label": "Static page help",
-        "text": "Side-profile diagram · Optional visual reference",
+        "text": "Components",
         "source": "Static local page copy — review full page and applicability"
       },
       {
         "label": "Static page help",
-        "text": "· Optional visual reference",
+        "text": "Select a label to open guidance. Use Tab, then Enter or Space.",
         "source": "Static local page copy — review full page and applicability"
       },
       {
         "label": "Static page help",
-        "text": "Front is on the left; rear is on the right. Pins indicate approximate locations on a general sedan. On small screens, scroll sideways or use the component labels above. Search filters the pins too.",
+        "text": "No components match “",
         "source": "Static local page copy — review full page and applicability"
       },
       {
         "label": "Static page help",
-        "text": "The reference image could not load. All component guidance remains available in the searchable list above; unverified pins are not shown.",
+        "text": "Try a shorter part name, damage term, or claim type. This reference contains 15 general sedan components.",
         "source": "Static local page copy — review full page and applicability"
       },
       {
         "label": "Static page help",
-        "text": "General sedan side profile, front left and rear right",
+        "text": "Show all components",
         "source": "Static local page copy — review full page and applicability"
       },
       {
@@ -5020,1028 +5009,6 @@
         "source": "Static local page copy — review full page and applicability"
       }
     ],
-    "/loss-intake": [
-      {
-        "label": "Static page help",
-        "text": "Claiming…",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Claim item",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Releasing…",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Release",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Details",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "preview",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "view",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Loss Intake Dispatch Two separate work queues: shared Intake follow-up for Ana, Bennet, and Carlito; eligible filing work for Processors. Each keeps its own access and ownership.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Checking Loss Intake access…",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Loss Intake access is restricted",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Account access could not be verified. Use the existing sign-in controls and retry.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Native admins may review both queues. Intake is limited to handlers 4, 6 and 30003; Processors to handlers 3 and 30002. Admin previews must match an authorized handler and are read-only.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Intake",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Processors",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Intake unavailable in this scope",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Intake is a separate queue for handlers 4, 6 and 30003 and native admins. No Intake records or APIs are loaded for this processor scope.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Open Processors queue",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Intake records could not be loaded",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Loading dispatch records…",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Open intake work",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "My claimed open work",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "In-office awaiting action",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Response attention",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Average recorded first action",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Intake follow-up · shared pull queue",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Priority:",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": ". Today’s inspections sort by scheduled time; remaining reports sort oldest first.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Dispatch rules and source boundaries",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "with a 10-minute attempt target.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "; schedules never imply arrival.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "All other reports use four business hours, Monday–Friday 9 AM–6 PM Eastern. The displayed SLA is stored response evidence, not a newly calculated completion guarantee.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Claim an item before working it to avoid duplicate outreach. Completed items leave this API; “All loaded work” is not historical claims data. The returned shared queue is capped at 500 records.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Search shared Intake queue",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Member, customer, market, VIN, owner…",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Source channel",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "All channels",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "#claims",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "#claims-remotemarkets",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "#escalations",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Work state",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Open work",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "All loaded work",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Awaiting outreach",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Outreach started",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Attempts underway",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Ownership",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Shared queue · all owners",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Unclaimed items",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "My claimed items",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Reset Intake filters",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Loading Intake count… · Refreshing stored queue…",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Loading Intake count…",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Intake count unavailable · Refreshing stored queue…",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Intake count unavailable",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Refreshing queue…",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Refresh queue",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Your briefing above is personal. This operational queue is shared under the existing Intake access gate; other owners remain visible here to prevent duplicate outreach. View As is read-only; no claim or release actions are available.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Your briefing above is personal. This operational queue is shared under the existing Intake access gate; other owners remain visible here to prevent duplicate outreach.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Native admin review does not impersonate an owner. Only an authorized representative using their real linked account can claim or release work; View As previews are read-only.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Claim / release is paused while refreshing or after a load error to avoid acting on stale ownership.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Refresh ownership",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "No records match the current Intake filters",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "No open Intake records returned",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Reset search, source, state, and ownership to return to the shared pull queue.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "This is the stored open queue only, not a source-refresh success or a historical claims conclusion.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Unidentified member",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "No customer ID · VIN Not recorded",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Source / market",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "· Unknown",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Reported (Eastern)",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Claimed by",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Unclaimed · shared pull queue",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "First action / attempts",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "attempts",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Scheduled inspection:",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "ET · not arrival",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Shared Intake open records ordered by Dispatch priority; dates and inspection times are Eastern.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "ET",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Schedule, not arrival",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Reported",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Market unknown",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Stored response window breached",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Response at risk",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Recorded response within SLA",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Awaiting first action",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Today’s recorded Intake activity",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Loading recorded activity…",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Activity unavailable:",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Retry recorded activity",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "No daily activity snapshot returned. This is not proof of zero completed work.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Intake detail",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "No customer ID recorded · Market unknown",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "VIN / reported VIN",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Not recorded / Not recorded",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Date of loss",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Not recorded",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Preferred language",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Verified arrival evidence",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Stored arrival flag; source explanation not recorded",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "No verified Store Operations arrival evidence",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Scheduled inspection · not arrival",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Evidence readiness · not a completion action",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "of 4 source evidence signals present.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": ": Recorded",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": ": Not recorded",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "A recorded response is not an obtained statement. Completion and source-history updates remain in the existing workflow.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "VIN correction evidence:",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Not documented in the source record.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Another representative owns this item. Coordinate in the existing source thread; do not duplicate outreach.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "View As is read-only; no ownership changes are available.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Only an authorized Intake representative can claim or release this item.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Refresh ownership before acting; current actions are paused.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Claim before outreach. Release only your own claimed work.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Saving ownership change…",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Open original Slack report",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "(opens in a new tab)",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Original Slack report link is not available.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Native-admin source health",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Loading stored source health…",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Source health could not be loaded",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Last successful sync (Eastern)",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Latest recorded run",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "No recorded run",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Source attention:",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": ". The queue is stored source data, not a successful refresh.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Existing Intake delivery: enabled ; destination configured . No delivery or schedule is changed by this page.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Existing Intake delivery: enabled ; destination not configured . No delivery or schedule is changed by this page.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Existing Intake delivery: disabled ; destination configured . No delivery or schedule is changed by this page.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Existing Intake delivery: disabled ; destination not configured . No delivery or schedule is changed by this page.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "No source-health result returned.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Checking existing Tracker status…",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Tracker status unavailable:",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Retry Tracker status",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Tracker connection status unavailable.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Checking processor access…",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Processor access unavailable",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "This scope is not authorized for processor records. The Intake queue remains separate.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Processors · file with available information",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Do not call the member. Claim Filing before working a notice. Filed requires a claim number; Not a claim requires a one-line reason.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Only retained Slack notices from #claims, #claims-remotemarkets and #escalations with no matching six-digit VIN row on All Reported IncidentsStatus qualify. Any matching row excludes work, even with a blank Snapsheet link. Same-loss/member/date matching and Intake completion do not control this queue.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "This view refreshes every 8 seconds while visible and on window focus; it is not real-time push. Source sync is separate; the read-only Tracker may use its existing 60-second cache. The 8 AM Slack digest / in-place update integration is pending; this view does not activate schedules or send Slack messages.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Read-only processor preview · no workflow changes permitted.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Loading eligible processor queue…",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Refreshing processors…",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Refresh processors",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Processor eligibility unavailable — not an empty queue",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Previously loaded facts remain visible and may be stale. All workflow writes are disabled until a successful refresh.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Retry processor queue",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Search processors",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Member, VIN, claim, owner…",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Processor status",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "All statuses",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "All sources",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Filing owner",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "All owners",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Unclaimed",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Reset processor filters",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Complete eligible queue, sorted oldest usable date of loss first. Missing, invalid or ambiguous dates follow dated notices. Filters do not change the full queue counts.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Loading processor notices…",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "No eligible notices match these filters",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "No eligible processor notices",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Reset the filters to show the complete queue.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "No retained notice with a valid VIN is currently awaiting processor work.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Source notices requiring review ·",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "These notices are separate from eligible queue counts; missing VIN or source availability prevents eligibility confirmation.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Eligibility unavailable",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Loss date: Not recorded · VIN: Not recorded · Market unknown",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Owner: Unclaimed",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Claim number: Not recorded · Remains grey through",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Eastern, then leaves this queue.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Saving ownership…",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Claim Filing",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Hide filing details",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Open filing details",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Review the source; no filing changes are available.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Your facts and form entries remain visible. Refresh before retrying.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "File with available information. Do not call the member.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Facts of loss",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Missing information / evidence",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Preliminary liability",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Rideshare status / photos",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Rideshare status not recorded · Photos not recorded",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Source / retained facts",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "· Posted",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "· Last source sync",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Source warnings",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Open Slack source",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Source link not recorded",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Review stored record",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Read-only processor preview. Return to your native account to update work.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Owned by another processor . Only the saved owner can complete this notice.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Claim number (required for Filed)",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Saving Filed…",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Mark Filed",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Board coordination only. Marking Filed does not create or update a Snapsheet file.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Not a claim reason (required, one line, 500 characters maximum)",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Saving exclusion…",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Mark Not a claim",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "The reason is audited and excludes this VIN from future processor notices.",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Processor history",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "History unavailable:",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Loading processor history…",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "· Recorded actor",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "No processor workflow history recorded for this notice.",
-        "source": "Static local help only — not workspace or caller records"
-      }
-    ],
     "/medical-bill-review": [
       {
         "label": "Static page help",
@@ -6145,7 +5112,32 @@
       },
       {
         "label": "Static page help",
+        "text": "Prepared by: Name not provided",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
         "text": "Prepared by:",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Prepared by name",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Prepared by title",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Enter the actual handler's name and title for every PIP output. This is document attribution, not a verified signature or proof of payment; it does not change your account or shared sign-offs. Edits stay for this visit through regeneration and Clear packet; switching account or handler preview resets them.",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Use current handler name and title",
         "source": "Static local help only — not workspace or caller records"
       },
       {
@@ -6845,22 +5837,17 @@
       },
       {
         "label": "Static page help",
-        "text": "Handler / signatory",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "Handler title",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
         "text": "Handler phone / extension",
         "source": "Static local help only — not workspace or caller records"
       },
       {
         "label": "Static page help",
         "text": "Handler correspondence email",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "The Prepared by name and Prepared by title fields above apply to this letter, the payment log and every EOR.",
         "source": "Static local help only — not workspace or caller records"
       },
       {

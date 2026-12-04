@@ -70,10 +70,6 @@ export const REFERENCE_CONTENT_MANIFEST = [
     ]),
   ] },
   { href: "/kb/total-recon", mode: "static-local-and-structured", sources: [jsx(kb("MarketsAndPolicy"), ["TotalReconRepairGuide"])] },
-  { href: "/loss-intake", mode: "static-help-only", sources: [
-    jsx(page("LossIntakeDispatch"), ["LossIntakeDispatch", "LossIntakeDispatchScope", "SourceHealth"]),
-    jsx(page("LossIntakeProcessorsView"), ["LossIntakeProcessorsView", "ProcessorScope", "ProcessorItem"]),
-  ] },
   { href: "/medical-bill-review", mode: "static-help-only", sources: [
     jsx(page("DocGenerator"), ["MedicalReviewWorkspace"]),
     jsx(component("MedicalDemandReviewWorkflow"), ["MedicalDemandReviewWorkflow"]),

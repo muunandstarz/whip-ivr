@@ -1,0 +1,87 @@
+/* Scoped workspace only: keep Claims Desk's independent main scroll intact. */
+.anatomy-page {
+  container: anatomy-page / inline-size;
+}
+
+.anatomy-page .anatomy-workspace {
+  display: grid;
+  grid-template-areas: "visual" "guidance" "components";
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.anatomy-page .anatomy-visual {
+  grid-area: visual;
+}
+.anatomy-page .anatomy-guidance {
+  grid-area: guidance;
+}
+.anatomy-page .anatomy-components {
+  grid-area: components;
+}
+
+.anatomy-page .anatomy-diagram-region {
+  width: 100%;
+  max-width: 31.25rem;
+  margin-inline: auto;
+  container-type: inline-size;
+  /* The existing reference asset is white in every theme. */
+  background: white;
+}
+
+.anatomy-page .anatomy-diagram-canvas {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+}
+
+.anatomy-page .anatomy-pin {
+  /* Secondary diagram targets meet 24px minimum; full labels remain >=44px. */
+  width: clamp(1.75rem, 8cqi, 2.5rem);
+  height: clamp(1.75rem, 8cqi, 2.5rem);
+  z-index: 1;
+}
+
+.anatomy-page .anatomy-pin:focus-visible {
+  z-index: 2;
+}
+
+.anatomy-page .anatomy-leaders {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  color: #24364b;
+}
+
+.anatomy-page .anatomy-leaders line {
+  stroke: currentColor;
+  stroke-width: 0.3;
+}
+
+.anatomy-page .anatomy-leaders circle {
+  fill: currentColor;
+}
+.anatomy-page .anatomy-leaders [data-selected="true"] line {
+  stroke-width: 0.7;
+}
+
+/* Respond to the actual main-panel width, not the sidebar's viewport breakpoint. */
+@container anatomy-page (min-width: 42rem) {
+  .anatomy-page .anatomy-workspace {
+    grid-template-areas: "visual guidance" "components guidance";
+    grid-template-columns: minmax(0, 0.95fr) minmax(0, 1fr);
+  }
+}
+
+@media (forced-colors: active) {
+  .anatomy-page .anatomy-leaders {
+    color: CanvasText;
+  }
+  .anatomy-page .anatomy-pin[aria-pressed="true"] {
+    outline: 2px solid Highlight;
+  }
+}

@@ -7,6 +7,36 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-pip-editable-prepared-by-20261203', publishedAt: Date.parse('2026-12-03T23:55:00Z'), source: 'release',
+    title: 'PIP documents use the working handler’s name and title',
+    message: 'Edit Prepared by name and title before generating the PIP package. The payment letter, log, EOR and optional exhaustion output use the same attribution; changing it clears outdated previews.',
+    actionLabel: 'Open PIP Bill Review', actionHref: '/pip-bill-review',
+  },
+  {
+    id: 'release-vehicle-anatomy-compact-20261203', publishedAt: Date.parse('2026-12-03T23:54:59Z'), source: 'release',
+    title: 'A smaller car, beside useful component guidance',
+    message: 'Vehicle Anatomy places a compact car and component selection beside documentation guidance on desktop, with a stacked mobile view. All 15 components, search and keyboard selection remain available.',
+    actionLabel: 'Open Vehicle Anatomy', actionHref: '/kb/vehicle-anatomy',
+  },
+  {
+    id: 'release-academy-reviewed-lessons-20261203', publishedAt: Date.parse('2026-12-03T23:54:58Z'), source: 'release',
+    title: 'Academy lessons and quiz feedback are clearer',
+    message: 'All 36 learner modules were reviewed, with lesson corrections in 28 and clearer navigation and quiz feedback. Twenty materially revised modules require a new current-version attempt; prior history is retained.',
+    actionLabel: 'Open Claims Academy', actionHref: '/training',
+  },
+  {
+    id: 'release-loss-dispatch-retired-20261203', publishedAt: Date.parse('2026-12-03T23:54:57Z'), source: 'release',
+    title: 'Unused Loss Intake Dispatch retired',
+    message: 'The unused Dispatch workspace and its refresh/digest entrypoints are retired, with historical data retained. Ordinary IVR Intake records, call routing, callbacks and the four-business-hour callback SLA are unchanged.',
+    actionLabel: 'Open Intake Records', actionHref: '/intake',
+  },
+  {
+    id: 'release-home-viewport-containment-20261203', publishedAt: Date.parse('2026-12-03T23:25:00Z'), source: 'release',
+    title: 'Home stays within the window',
+    message: 'Home keeps its background and navigation within the visible window while long content continues to scroll normally. The sidebar and phone controls remain available.',
+    actionLabel: 'Open Home', actionHref: '/',
+  },
+  {
     id: 'release-intake-table-personal-queues-20261203', publishedAt: Date.parse('2026-12-03T22:52:00Z'), source: 'release',
     title: 'A clearer Intake queue, with older records retained',
     message: 'Intake Records has actionable rows, a full detail drawer and personal handler queues with callback priorities. The historical backlog is closed, not deleted; closed records and callback history remain available.',
@@ -112,7 +142,7 @@ export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
     id: 'release-featured-calculators-20261202', publishedAt: Date.parse('2026-12-02T13:02:00Z'), source: 'release',
     title: 'Calculators are featured in Reference Hub',
-    message: 'Find Pro Rata, Insurance Direct LOU/DV, the separate DV calculator, Subro Demand and TL Settlement calculations first. Pro Rata keeps its sidebar shortcut. Loss Intake, Medical/PIP, Liability Guide, Denied Escalation and Total Recon remain resources in the hub, with clearer filters, inputs and reset controls.',
+    message: 'Find Pro Rata, Insurance Direct LOU/DV, the separate DV calculator, Subro Demand and TL Settlement calculations first. Pro Rata keeps its sidebar shortcut. Medical/PIP, Liability Guide, Denied Escalation and Total Recon remain resources in the hub, with clearer filters, inputs and reset controls.',
     actionLabel: 'Explore featured resources', actionHref: '/reference-hub',
   },
   {

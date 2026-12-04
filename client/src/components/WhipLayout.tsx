@@ -190,7 +190,8 @@ export default function WhipLayout({
 
   return (
     <div
-      className="h-screen flex bg-background text-foreground"
+      // Keep all route overflow in main/sidebar, never below the viewport shell.
+      className="h-screen supports-[height:100dvh]:h-dvh overflow-hidden flex bg-background text-foreground"
       style={theme === "light" ? { backgroundColor: "#eef1f8" } : undefined}
     >
       <a
@@ -428,8 +429,8 @@ export default function WhipLayout({
           }}
         />
       )}
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex flex-wrap items-center gap-2 border-b bg-background px-3 py-2 lg:hidden">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-30 flex shrink-0 flex-wrap items-center gap-2 border-b bg-background px-3 py-2 lg:hidden">
           <button
             ref={menuRef}
             type="button"
@@ -461,7 +462,7 @@ export default function WhipLayout({
         <main
           id="claims-desk-content"
           tabIndex={-1}
-          className="flex-1 overflow-y-auto"
+          className="relative min-h-0 flex-1 overflow-y-auto"
         >
           {children}
         </main>

@@ -1,3 +1,5 @@
+// Retained pre-retirement domain regression only. Production lifecycle is tested unmocked in lossIntakeRetirement.test.ts.
+vi.mock("../shared/lossIntakeLifecycle", () => ({ LOSS_INTAKE_DISPATCH_RETIRED: false, LOSS_INTAKE_DISPATCH_RETIRED_MESSAGE: "retired" }));
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const dbMocks = vi.hoisted(() => ({
@@ -9,6 +11,12 @@ const dbMocks = vi.hoisted(() => ({
 }));
 
 vi.mock("./lossIntakeDb", () => dbMocks);
+// Explicit synthetic Tracker boundary: retained source parsing tests never read live Sheets/tokens.
+vi.mock("./claimsTrackerCorroboration", async original => {
+  const actual = await original<typeof import("./claimsTrackerCorroboration")>();
+  return { ...actual, getClaimsTrackerIndex: vi.fn(async () => actual.buildClaimsTrackerIndex({ allReportedIncidentsStatus: [] })) };
+});
+
 
 import {
   processSlackLossIntakeEvent,

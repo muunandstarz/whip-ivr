@@ -1,6 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
-import { protectedProcedure, router } from "../_core/trpc";
+import { router } from "../_core/trpc";
+import { retiredLossIntakeProcedure } from "../lossIntakeRetirement";
 import {
   createProcessorService, processorDependencies, publicProcessorAccess, resolveProcessorActor,
   type ProcessorDependencies,
@@ -15,12 +16,12 @@ const reason = z.string().trim().min(1, "A Not a claim reason is required.").max
 /** Factory keeps every test synthetic; no live DB/source mutations are required. */
 export function createLossIntakeProcessorsRouter(deps: ProcessorDependencies = processorDependencies) {
   const service = createProcessorService(deps);
-  const authorized = protectedProcedure.use(async ({ ctx, next }) => {
+  const authorized = retiredLossIntakeProcedure.use(async ({ ctx, next }) => {
     const processorActor = await resolveProcessorActor(ctx.user, ctx.req.headers["x-impersonate-handler-id"], deps);
     return next({ ctx: { ...ctx, processorActor } });
   });
   return router({
-    access: protectedProcedure.query(async ({ ctx }) => {
+    access: retiredLossIntakeProcedure.query(async ({ ctx }) => {
       try {
         return publicProcessorAccess(await resolveProcessorActor(ctx.user, ctx.req.headers["x-impersonate-handler-id"], deps));
       } catch (error) {

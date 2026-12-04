@@ -162,6 +162,23 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 describe("Claims Desk layout preserved controls", () => {
+  it("bounds the shell to the current viewport without adding a document scroller", () => {
+    const node = layout();
+    const shell = node.querySelector("aside")!.parentElement!;
+    expect(shell.classList.contains("h-screen")).toBe(true);
+    expect(shell.classList.contains("supports-[height:100dvh]:h-dvh")).toBe(true);
+    expect(shell.classList.contains("overflow-hidden")).toBe(true);
+    const main = node.querySelector("main#claims-desk-content")!;
+    expect(main.classList.contains("relative")).toBe(true);
+    expect(main.classList.contains("min-h-0")).toBe(true);
+    expect(main.classList.contains("flex-1")).toBe(true);
+    expect(main.classList.contains("overflow-y-auto")).toBe(true);
+    expect(main.parentElement?.classList.contains("min-h-0")).toBe(true);
+    expect(main.previousElementSibling?.classList.contains("shrink-0")).toBe(true);
+    expect(node.querySelector("aside .flex-1.overflow-y-auto")).not.toBeNull();
+    expect(node.querySelector('a[href="#claims-desk-content"]')).not.toBeNull();
+    expect(main.getAttribute("tabindex")).toBe("-1");
+  });
   it("shows the existing orange logo, genuine full name, initials and role, plus accessible admin settings", () => {
     const node = layout();
     expect(node.querySelector('img[alt="Whip"]')?.getAttribute("src")).toBe(

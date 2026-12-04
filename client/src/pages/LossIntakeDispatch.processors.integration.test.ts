@@ -1,4 +1,7 @@
 // @vitest-environment happy-dom
+// Retained synthetic presentation regression, not the production route lifecycle.
+// LossIntakeDispatch.retirement.test.ts verifies the real retired default with zero queries.
+vi.mock("@shared/lossIntakeLifecycle", () => ({ LOSS_INTAKE_DISPATCH_RETIRED: false }));
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

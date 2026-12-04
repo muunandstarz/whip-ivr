@@ -1,3 +1,5 @@
+// Retained pre-retirement domain regression only. Production lifecycle is tested unmocked in lossIntakeRetirement.test.ts.
+vi.mock("../shared/lossIntakeLifecycle", () => ({ LOSS_INTAKE_DISPATCH_RETIRED: false, LOSS_INTAKE_DISPATCH_RETIRED_MESSAGE: "retired" }));
 import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import type { LossIntakeClaim, User } from "../drizzle/schema";

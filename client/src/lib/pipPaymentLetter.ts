@@ -1,6 +1,7 @@
 import { jsPDF } from "jspdf";
 import { money, PIP_STATE_CONFIG } from "./pipBillReviewRules";
 import { pipBreakdown, pipDate, pipReviewNotes, type PipDocumentInput } from "./pipDocumentModel";
+import { pipPreparedByText } from "./pipPreparedBy";
 
 /** Correspondence is claim-wide; the EOR carries individual service determinations. */
 export function renderPipPaymentLetter(input: PipDocumentInput, exhaustionOnly = false) {
@@ -84,8 +85,8 @@ export function renderPipPaymentLetter(input: PipDocumentInput, exhaustionOnly =
   paragraph("This determination concerns first-party PIP benefits only. It does not decide bodily injury damages, liability, other coverage or any separate claim. Nothing in this correspondence is intended to waive applicable rights or policy provisions. Any revised determination remains subject to the relevant coverage, claim facts and supporting evidence.");
   paragraph(c.additionalText);
   ensure(78); paragraph("Sincerely,", false, 12);
-  paragraph(c.handlerName || "Assigned Claims Handler", true, 2);
-  paragraph(c.handlerTitle || "Claims Handler", false, 2);
+  paragraph(pipPreparedByText(c.handlerName) || "[Name not provided]", true, 2);
+  paragraph(pipPreparedByText(c.handlerTitle) || "[Title not provided]", false, 2);
   paragraph([c.handlerPhone, c.handlerEmail].filter(Boolean).join(" · "), false, 6);
   if (c.cc.trim()) paragraph(`cc: ${c.cc.trim()}`, false, 3);
   const count = doc.getNumberOfPages();

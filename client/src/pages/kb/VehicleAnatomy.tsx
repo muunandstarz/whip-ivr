@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Car, Check, Search, X } from "lucide-react";
 import WhipLayout from "@/components/WhipLayout";
 import ResourcePageFrame from "@/components/ResourcePageFrame";
+import "./VehicleAnatomy.css";
 
 // ─── Part definitions ─────────────────────────────────────────────────────────
 const PARTS = [
@@ -219,6 +220,26 @@ const PARTS = [
 
 type Part = (typeof PARTS)[number];
 
+// Separate readable callouts from the unchanged reference locations. The leader
+// lines keep densely grouped parts selectable even in a compact mobile diagram.
+const CALLOUTS: Record<number, { x: number; y: number }> = {
+  1: { x: 10, y: 12 },
+  2: { x: 30, y: 12 },
+  3: { x: 50, y: 12 },
+  4: { x: 70, y: 12 },
+  5: { x: 90, y: 12 },
+  12: { x: 10, y: 50 },
+  11: { x: 30, y: 50 },
+  10: { x: 50, y: 50 },
+  7: { x: 70, y: 50 },
+  6: { x: 90, y: 50 },
+  13: { x: 10, y: 88 },
+  9: { x: 30, y: 88 },
+  15: { x: 50, y: 88 },
+  8: { x: 70, y: 88 },
+  14: { x: 90, y: 88 },
+};
+
 const GENERAL_GUIDE = [
   {
     title: "Photo Requirements",
@@ -319,7 +340,7 @@ export default function VehicleAnatomy() {
         title="Vehicle Anatomy"
         description="Find a vehicle component and review its damage documentation guidance. Search by part name, damage, documentation tip, or claim type."
         icon={Car}
-        className="max-w-6xl"
+        className="anatomy-page max-w-6xl"
       >
         <section
           aria-labelledby="anatomy-search-heading"
@@ -386,66 +407,102 @@ export default function VehicleAnatomy() {
           </p>
         </section>
 
-        <div className="grid min-w-0 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-          <section
-            aria-labelledby="anatomy-list-heading"
-            className="min-w-0 rounded-xl border border-border bg-card p-4 text-card-foreground sm:p-5"
+        <div
+          className="anatomy-workspace"
+          aria-label="Vehicle component workspace"
+        >
+          <details
+            open
+            className="anatomy-visual min-w-0 rounded-xl border border-border bg-card text-card-foreground"
           >
-            <h2 id="anatomy-list-heading" className="font-semibold">
-              Components
-            </h2>
-            <p className="mt-1 text-sm leading-6 text-muted-foreground">
-              Select a label to open guidance. Use Tab, then Enter or Space.
-            </p>
-            {parts.length ? (
-              <ul className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {parts.map(part => (
-                  <li key={part.id} className="min-w-0">
-                    <button
-                      type="button"
-                      onClick={event => selectPart(part, event.currentTarget)}
-                      aria-pressed={activePart?.id === part.id}
-                      aria-controls="anatomy-detail"
-                      className={`flex min-h-11 w-full items-center gap-2 rounded-lg border px-3 py-2 text-left text-sm ${controlFocus} ${activePart?.id === part.id ? "border-foreground bg-accent text-accent-foreground font-semibold" : "border-border bg-card text-card-foreground hover:bg-accent hover:text-accent-foreground"}`}
+            <summary
+              className={`min-h-11 cursor-pointer rounded-xl p-4 font-semibold sm:px-5 ${controlFocus}`}
+            >
+              Side-profile diagram{" "}
+              <span className="text-sm font-normal text-muted-foreground">
+                · General sedan
+              </span>
+            </summary>
+            <div className="min-w-0 px-4 pb-4 sm:px-5 sm:pb-5">
+              <p
+                id="anatomy-diagram-help"
+                className="mb-3 text-sm leading-6 text-muted-foreground"
+              >
+                Front is left; rear is right. Numbered callouts point to
+                approximate locations. Select a number or use the larger
+                component labels. Search filters both.
+              </p>
+              {imageFailed ? (
+                <div
+                  role="status"
+                  className="rounded-lg border border-dashed border-border bg-muted p-4 text-sm leading-6 text-foreground"
+                >
+                  The reference image could not load. All component guidance
+                  remains available in the searchable list; unverified pins are
+                  not shown.
+                </div>
+              ) : (
+                <div
+                  role="group"
+                  aria-label="Sedan component diagram"
+                  aria-describedby="anatomy-diagram-help"
+                  className="anatomy-diagram-region rounded-lg border border-border"
+                >
+                  <div className="anatomy-diagram-canvas">
+                    <img
+                      src="/manus-storage/sedan-anatomy_c3bdb4de.png"
+                      alt="General sedan side profile, front left and rear right"
+                      onError={() => setImageFailed(true)}
+                      className="absolute inset-0 h-full w-full object-contain"
+                      draggable={false}
+                    />
+                    <svg
+                      viewBox="0 0 100 56.25"
+                      preserveAspectRatio="none"
+                      aria-hidden="true"
+                      className="anatomy-leaders"
                     >
-                      <span
-                        aria-hidden="true"
-                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-border bg-muted text-xs font-semibold text-foreground"
+                      {parts.map(part => (
+                        <g
+                          key={part.id}
+                          data-selected={activePart?.id === part.id}
+                        >
+                          <line
+                            x1={part.x}
+                            y1={part.y * 0.5625}
+                            x2={CALLOUTS[part.id].x}
+                            y2={CALLOUTS[part.id].y * 0.5625}
+                          />
+                          <circle cx={part.x} cy={part.y * 0.5625} r="0.65" />
+                        </g>
+                      ))}
+                    </svg>
+                    {parts.map(part => (
+                      <button
+                        type="button"
+                        key={part.id}
+                        onClick={event => selectPart(part, event.currentTarget)}
+                        aria-label={`Diagram component ${part.id}: ${part.label}`}
+                        aria-pressed={activePart?.id === part.id}
+                        aria-controls="anatomy-detail"
+                        title={part.label}
+                        data-reference-x={part.x}
+                        data-reference-y={part.y}
+                        className={`anatomy-pin absolute flex items-center justify-center rounded-full border-2 text-xs font-bold ${controlFocus} ${activePart?.id === part.id ? "border-foreground bg-accent text-accent-foreground ring-2 ring-ring" : "border-border bg-card text-card-foreground hover:bg-accent hover:text-accent-foreground"}`}
+                        style={{
+                          left: `${CALLOUTS[part.id].x}%`,
+                          top: `${CALLOUTS[part.id].y}%`,
+                          transform: "translate(-50%, -50%)",
+                        }}
                       >
                         {part.id}
-                      </span>
-                      <span className="min-w-0 flex-1 break-words">
-                        {part.label}
-                      </span>
-                      {activePart?.id === part.id && (
-                        <Check
-                          aria-hidden="true"
-                          className="h-4 w-4 shrink-0"
-                        />
-                      )}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <div className="mt-3 rounded-lg border border-dashed border-border bg-muted p-4 text-foreground">
-                <h3 className="break-words text-sm font-semibold">
-                  No components match “{query.trim()}”.
-                </h3>
-                <p className="mt-1 break-words text-sm leading-6">
-                  Try a shorter part name, damage term, or claim type. This
-                  reference contains 15 general sedan components.
-                </p>
-                <button
-                  type="button"
-                  onClick={clearSearch}
-                  className={`mt-3 min-h-11 rounded-lg border border-border bg-card px-3 text-sm font-medium text-card-foreground hover:bg-accent hover:text-accent-foreground ${controlFocus}`}
-                >
-                  Show all components
-                </button>
-              </div>
-            )}
-          </section>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </details>
 
           <section
             ref={detailRef}
@@ -458,7 +515,7 @@ export default function VehicleAnatomy() {
                 closeDetail();
               }
             }}
-            className={`min-w-0 scroll-mt-4 rounded-xl border border-border bg-card p-4 text-card-foreground sm:p-5 ${controlFocus}`}
+            className={`anatomy-guidance min-w-0 scroll-mt-4 rounded-xl border border-border bg-card p-4 text-card-foreground sm:p-5 ${controlFocus}`}
           >
             {activePart ? (
               <>
@@ -527,82 +584,73 @@ export default function VehicleAnatomy() {
                 </h2>
                 <p className="mt-2 text-sm leading-6 text-muted-foreground">
                   Choose a labeled component to read its description,
-                  documentation tips, and common claim types. The optional
-                  diagram below uses the same numbered components.
+                  documentation tips, and common claim types. The compact
+                  diagram uses the same numbered components as the labels.
                 </p>
               </>
             )}
           </section>
-        </div>
 
-        <details className="min-w-0 rounded-xl border border-border bg-card text-card-foreground">
-          <summary
-            className={`min-h-11 cursor-pointer rounded-xl p-4 font-semibold sm:px-5 ${controlFocus}`}
+          <section
+            aria-labelledby="anatomy-list-heading"
+            className="anatomy-components min-w-0 rounded-xl border border-border bg-card p-4 text-card-foreground sm:p-5"
           >
-            Side-profile diagram{" "}
-            <span className="text-sm font-normal text-muted-foreground">
-              · Optional visual reference
-            </span>
-          </summary>
-          <div className="min-w-0 px-4 pb-4 sm:px-5 sm:pb-5">
-            <p
-              id="anatomy-diagram-help"
-              className="mb-3 text-sm leading-6 text-muted-foreground"
-            >
-              Front is on the left; rear is on the right. Pins indicate
-              approximate locations on a general sedan. On small screens, scroll
-              sideways or use the component labels above. Search filters the
-              pins too.
+            <h2 id="anatomy-list-heading" className="font-semibold">
+              Components
+            </h2>
+            <p className="mt-1 text-sm leading-6 text-muted-foreground">
+              Select a label to open guidance. Use Tab, then Enter or Space.
             </p>
-            {imageFailed ? (
-              <div
-                role="status"
-                className="rounded-lg border border-dashed border-border bg-muted p-4 text-sm leading-6 text-foreground"
-              >
-                The reference image could not load. All component guidance
-                remains available in the searchable list above; unverified pins
-                are not shown.
-              </div>
-            ) : (
-              <div
-                role="region"
-                aria-label="Scrollable sedan component diagram"
-                aria-describedby="anatomy-diagram-help"
-                tabIndex={0}
-                className={`max-w-full overflow-x-auto rounded-lg border border-border ${controlFocus}`}
-              >
-                <div className="relative aspect-video min-w-[900px] bg-white">
-                  <img
-                    src="/manus-storage/sedan-anatomy_c3bdb4de.png"
-                    alt="General sedan side profile, front left and rear right"
-                    onError={() => setImageFailed(true)}
-                    className="absolute inset-0 h-full w-full object-contain"
-                    draggable={false}
-                  />
-                  {parts.map(part => (
+            {parts.length ? (
+              <ul className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {parts.map(part => (
+                  <li key={part.id} className="min-w-0">
                     <button
                       type="button"
-                      key={part.id}
                       onClick={event => selectPart(part, event.currentTarget)}
-                      aria-label={`Diagram component ${part.id}: ${part.label}`}
                       aria-pressed={activePart?.id === part.id}
                       aria-controls="anatomy-detail"
-                      title={part.label}
-                      className={`absolute flex h-11 w-11 items-center justify-center rounded-full border-2 text-sm font-bold ${controlFocus} ${activePart?.id === part.id ? "border-foreground bg-accent text-accent-foreground ring-2 ring-ring" : "border-border bg-card text-card-foreground hover:bg-accent hover:text-accent-foreground"}`}
-                      style={{
-                        left: `${part.x}%`,
-                        top: `${part.y}%`,
-                        transform: "translate(-50%, -50%)",
-                      }}
+                      className={`flex min-h-11 w-full items-center gap-2 rounded-lg border px-3 py-2 text-left text-sm ${controlFocus} ${activePart?.id === part.id ? "border-foreground bg-accent text-accent-foreground font-semibold" : "border-border bg-card text-card-foreground hover:bg-accent hover:text-accent-foreground"}`}
                     >
-                      {part.id}
+                      <span
+                        aria-hidden="true"
+                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-border bg-muted text-xs font-semibold text-foreground"
+                      >
+                        {part.id}
+                      </span>
+                      <span className="min-w-0 flex-1 break-words">
+                        {part.label}
+                      </span>
+                      {activePart?.id === part.id && (
+                        <Check
+                          aria-hidden="true"
+                          className="h-4 w-4 shrink-0"
+                        />
+                      )}
                     </button>
-                  ))}
-                </div>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="mt-3 rounded-lg border border-dashed border-border bg-muted p-4 text-foreground">
+                <h3 className="break-words text-sm font-semibold">
+                  No components match “{query.trim()}”.
+                </h3>
+                <p className="mt-1 break-words text-sm leading-6">
+                  Try a shorter part name, damage term, or claim type. This
+                  reference contains 15 general sedan components.
+                </p>
+                <button
+                  type="button"
+                  onClick={clearSearch}
+                  className={`mt-3 min-h-11 rounded-lg border border-border bg-card px-3 text-sm font-medium text-card-foreground hover:bg-accent hover:text-accent-foreground ${controlFocus}`}
+                >
+                  Show all components
+                </button>
               </div>
             )}
-          </div>
-        </details>
+          </section>
+        </div>
 
         <section
           aria-labelledby="anatomy-guide-heading"

@@ -1,3 +1,4 @@
+import { LOSS_INTAKE_DISPATCH_RETIRED } from "./lossIntakeRetirement";
 import { ENV } from "./_core/env";
 import {
   finishLossIntakeSyncRun,
@@ -432,6 +433,8 @@ async function collectThreadTargets(input: {
 }
 
 export interface LossIntakeSyncResult {
+  retired?: true;
+  skipped?: "retired";
   claimsDiscovered: number;
   claimsUpdated: number;
   eventsProcessed: number;
@@ -466,6 +469,7 @@ export async function resyncLossIntakeThread(input: {
   slaMinutes: number;
   atRiskMinutes: number;
 }): Promise<boolean> {
+  if (LOSS_INTAKE_DISPATCH_RETIRED) return false;
   try {
     requireSlackToken();
     const thread = await enrichStoreOpsMessages(await fetchThread(input.channelId, input.threadTs));
@@ -502,6 +506,7 @@ export async function resyncLossIntakeThread(input: {
 }
 
 export async function runLossIntakeSlackSync(options: LossIntakeSlackSyncOptions = {}): Promise<LossIntakeSyncResult> {
+  if (LOSS_INTAKE_DISPATCH_RETIRED) return { retired: true, skipped: "retired", claimsDiscovered: 0, claimsUpdated: 0, eventsProcessed: 0, targetsProcessed: 0, channelErrors: [] };
   const runId = await startLossIntakeSyncRun();
   try {
     requireSlackToken();

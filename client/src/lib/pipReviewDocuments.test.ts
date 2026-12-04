@@ -132,6 +132,23 @@ function assertSummary(input: PipDocumentInput, text: string) {
 }
 
 describe("PIP EOR and log real jsPDF documents", () => {
+  it.each(["eor", "internal", "log"])("retains long custom Prepared by name/title with measured wrapping and unchanged line data (%s)", async kind => {
+    const input = fixture(3);
+    input.correspondence.handlerName = "Fictional Avery Alexandra Sample " + "Extended Attribution ".repeat(5) + "NameEnd";
+    input.correspondence.handlerTitle = "Senior Medical Resolution Coordinator " + "Custom Handler Role ".repeat(5) + "TitleEnd";
+    const before = structuredClone(input.result);
+    const doc = kind === "log" ? renderPipLog(input) : renderPipEor(input, kind === "internal");
+    const output = await inspect(doc);
+    expect(output.text).toContain(input.correspondence.handlerName);
+    expect(output.text).toContain(input.correspondence.handlerTitle);
+    expect(output.text).not.toContain("Synthetic Handler");
+    expect(input.result).toEqual(before); assertSafe(doc, output);
+    input.correspondence.handlerName = "\u0000 undefined\u202e "; input.correspondence.handlerTitle = "\t\r\n";
+    const missing = await inspect(kind === "log" ? renderPipLog(input) : renderPipEor(input, kind === "internal"));
+    expect(missing.text).toContain("Handler: [Name not provided]. Title: [Title not provided].");
+    expect(missing.text).not.toContain("undefined");
+  });
+
   it("renders 53 complete service lines in three provider groups with landscape pages and repeated table headers", async () => {
     const input = fixture();
     const before = structuredClone({ result: input.result, correspondence: input.correspondence });

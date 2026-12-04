@@ -1,0 +1,1839 @@
+{
+  "schemaVersion": 1,
+  "reviewedOn": "2026-12-03",
+  "source": "Original supplied HTML bundle; no image files opened or changed.",
+  "modules": [
+    {
+      "id": "o-welcome",
+      "originalSha256": "456cfa94a458b72a6b6f002ecf3f1311501280fa7335f3c7bb7fe4acb5f8282a",
+      "versionPolicy": "compatible",
+      "changes": [
+        {
+          "path": [
+            "blocks",
+            2,
+            "h"
+          ],
+          "before": "Where we operate",
+          "after": "Where we operate: current directory and historical snapshot",
+          "reason": "Distinguish the current ten-market/eight-state directory from the nine-market 2025 chart.",
+          "evidence": [
+            "client/src/pages/kb/MarketsAndPolicy.tsx:52-63"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "o-teams",
+      "originalSha256": "2a9394ebb1046e4b1926447061a1cfcaf5bbab6644c3c0db0974e846d8a60ac6",
+      "versionPolicy": "compatible",
+      "changes": [
+        {
+          "path": [
+            "blocks",
+            0,
+            "flip",
+            7,
+            "w"
+          ],
+          "before": "Jasmine Lane Acosta, Head of Claims. Jayla, injury. Giovanni, property damage. D’emily and Daniel, First Party. Tim, subrogation.",
+          "after": "Jasmine Lane Acosta, Head of Claims. Jayla Bernard, injury. Giovanni Cabrera, property damage. D’emily and Daniel Giono, First Party. Tim Chan, subrogation.",
+          "reason": "Expand verified handler names; do not merge D’emily/Demily identities.",
+          "evidence": [
+            "shared/handlerExtensions.ts:11-24",
+            "server/routers/training.test.ts:547-595"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            2,
+            "table",
+            "rows",
+            3,
+            1
+          ],
+          "before": "D’emily, with Daniel",
+          "after": "D’emily, with Daniel Giono",
+          "reason": "Disambiguate Daniel only.",
+          "evidence": [
+            "shared/handlerExtensions.ts:22"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            2,
+            "table",
+            "rows",
+            4,
+            1
+          ],
+          "before": "Tim or Daniel, whoever holds the exposure",
+          "after": "Tim Chan or Daniel Giono, whoever holds the exposure",
+          "reason": "Disambiguate the existing roster without changing assignment.",
+          "evidence": [
+            "shared/handlerExtensions.ts:22-23"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "o-roles",
+      "originalSha256": "49458361d0fdde0a3337f74d53eb79de53fbbc9d4335e54212a7979090bdd79d",
+      "versionPolicy": "compatible",
+      "changes": [
+        {
+          "path": [
+            "blocks",
+            3,
+            "table",
+            "rows",
+            5,
+            1
+          ],
+          "before": "Tim Chan, Dianel Giono (Daniel)",
+          "after": "Tim Chan, Daniel Giono",
+          "reason": "Correct verified spelling.",
+          "evidence": [
+            "server/callPerformance.ts:31-36"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            2,
+            "stats",
+            0
+          ],
+          "before": {
+            "n": 9,
+            "l": "teams you will sit with"
+          },
+          "after": {
+            "n": 11,
+            "l": "team touchpoints listed"
+          },
+          "reason": "Accurately label the eleven-row reference; preserve eight-item sit-with plan.",
+          "evidence": [
+            "Academy review: reviews/o-roles.md"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "o-flow",
+      "originalSha256": "b7e65e08f9ad2f5c391e0a26c0b9889c9aad309164b9e325ed2302b0e67c43f3",
+      "versionPolicy": "material",
+      "changes": [
+        {
+          "path": [
+            "blocks",
+            3,
+            "flow",
+            1,
+            "d"
+          ],
+          "before": "Intake calls the member at least three times, takes the statement, and posts the template: date of loss, facts of loss, TNC status and a preliminary liability call. Stores use that call to decide whether the driver gets back in a car.",
+          "after": "Intake calls the member at least three times, takes the statement, and posts the template: date of loss, facts of loss, TNC status and a preliminary liability call. The intake call records preliminary facts; it is not itself authorization for a vehicle-use or safety decision. Record the authorized owner’s decision separately.",
+          "reason": "Separate preliminary intake from substantive decision authority.",
+          "evidence": [
+            "client/src/components/ClaimsDeskRecordsTable.tsx",
+            "server/lossIntakeDomain.ts:714-735"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            7,
+            "p"
+          ],
+          "before": "Whip handles claims for Metrocars Leasing Corp., which self-insures its fleet. The driver’s coverage during the lease comes from Klutch and their personal auto policy, and during a TNC period the TNC carrier is often the source of coverage. On every claim you decide which of those pays first.",
+          "after": "Whip handles claims for Metrocars Leasing Corp., which self-insures its fleet. The driver’s coverage during the lease comes from Klutch and their personal auto policy, and during a TNC period the TNC carrier is often the source of coverage. For each claim, verify the applicable policy/coverage documents, documented TNC period and carrier response before proposing a payment path. Record unresolved priority or authority questions for review rather than deciding from a period label alone.",
+          "reason": "Require claim-specific evidence rather than inferring payment priority.",
+          "evidence": [
+            "client/src/pages/kb/LiabilityGuide.tsx",
+            "shared/klutchPolicy.ts"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "o-tnc",
+      "originalSha256": "b7187108e77ae946b66b079d8299994cf525b95a80b9b8101d1f1aeffc2515a0",
+      "versionPolicy": "material",
+      "changes": [
+        {
+          "path": [
+            "blocks",
+            12,
+            "p"
+          ],
+          "before": "The Klutch policy carries a TNC and commercial use exclusion endorsement, KIC-END-002, effective July 1, 2026. It excludes TNC, for-hire, delivery, cargo and other business use. It is sent only when policy language is specifically requested, and only with manager approval. It is never attached automatically.",
+          "after": "The Klutch policy carries a TNC and commercial use exclusion endorsement, KIC-END-002, effective July 1, 2026. It excludes TNC, for-hire, delivery, cargo and other business use. KIC-END-002 is available in Claims Desk for preview and created-not-sent recording without a manager-approval or carrier-evidence requirement for those actions. Creating a record is not delivery. External sending or attaching follows the separately approved delivery workflow; it is not automatic.",
+          "reason": "Correct preview/creation versus external delivery distinction.",
+          "evidence": [
+            "client/src/components/KlutchPolicyDocumentsWorkspace.tsx:643-644"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "o-intake",
+      "originalSha256": "2d2a38584dee86a4a96b972f607f2c3a50b517986693888f2bcc95eec7fe4e6d",
+      "versionPolicy": "material",
+      "changes": [
+        {
+          "path": [
+            "blocks",
+            3,
+            "h"
+          ],
+          "before": "Step 2. Intake reviews and files",
+          "after": "Step 2. Intake reviews; a processor files",
+          "reason": "Resolve intake versus processor role contradiction.",
+          "evidence": [
+            "LOSS_INTAKE_ARCHITECTURE.md:21-33",
+            "client/src/pages/LossIntakeProcessorsView.tsx"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            4,
+            "flow",
+            1,
+            "t"
+          ],
+          "before": "Intake posts the claim.",
+          "after": "Intake posts the package; a processor files the claim.",
+          "reason": "Keep capture and filing distinct.",
+          "evidence": [
+            "client/src/pages/LossIntakeProcessorsView.tsx"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            4,
+            "flow",
+            1,
+            "d"
+          ],
+          "before": "Upload to Snapsheet. Update the accident board. Request the police report. Submit TNC coverage if available. Confirm the claim is assigned to the proper handler.",
+          "after": "Intake posts the FNOL/intake template with available facts, photos and contact attempts and confirms the destination handler. A processor files in Snapsheet from the available information, tracks missing reports, and posts the claim number back to the thread. Updating an intake board alone does not create a Snapsheet claim.",
+          "reason": "Align with current processor filing boundary.",
+          "evidence": [
+            "client/src/pages/LossIntakeProcessorsView.tsx:104-105",
+            "LOSS_INTAKE_ARCHITECTURE.md:21-33"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            8,
+            "flow",
+            1,
+            "d"
+          ],
+          "before": "Potential: log the exposure as a draft and close the claim. Confirmed: assign property damage and injury to the right handlers. Denied: send the denial letter.",
+          "after": "Record potential or confirmed exposures with supporting facts and route them to the liability/coverage handler for validation. Keep a potential position clearly marked as a draft. Intake alone does not authorize closing a claim or issuing a denial; record the required human review and authority before any final position.",
+          "reason": "Remove automatic action inferred from preliminary intake.",
+          "evidence": [
+            "server/routers/kb.ts",
+            "server/lossIntakeDomain.ts:714-735"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "o-systems",
+      "originalSha256": "1e81eadfd3f9fd7782eb5ed21711bf823839734137273f042b77dd9a76137a17",
+      "versionPolicy": "material",
+      "changes": [
+        {
+          "path": [
+            "blocks",
+            6,
+            "tools",
+            2,
+            "n"
+          ],
+          "before": "SmartSheet",
+          "after": "Smartsheet",
+          "reason": "Use canonical product spelling.",
+          "evidence": [
+            "client/src/lib/referenceStaticContent.generated.json:3259-3260"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            6,
+            "tools",
+            3,
+            "n"
+          ],
+          "before": "TextLine",
+          "after": "Textline",
+          "reason": "Use canonical product spelling.",
+          "evidence": [
+            "client/src/components/rental/ReminderSettings.tsx:13-33"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            2,
+            "table",
+            "rows",
+            0,
+            1
+          ],
+          "before": "Central channel for all accident reporting. FNOL threads live here, with inspection photos and footage.",
+          "after": "A retained accident-reporting channel, with FNOL threads, inspection photos and footage. Notices may also be in #claims-remotemarkets or #escalations; check the applicable source and duplicates before filing.",
+          "reason": "Include current retained source channels.",
+          "evidence": [
+            "client/src/pages/LossIntakeProcessorsView.tsx:569"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "o-places",
+      "originalSha256": "0a6ff0448ce7cd81305950b232a3ecc14291c18dc79120c3872a4899b92b4bab",
+      "versionPolicy": "material",
+      "changes": [
+        {
+          "path": [
+            "blocks",
+            2,
+            "table",
+            "rows",
+            0,
+            1
+          ],
+          "before": "Whip’s only repair shop, with two locations. It can be used for Maryland claims only: MD, Rockville and Glen Burnie. Attribute the right location from the start.",
+          "after": "For the Maryland repair workflow described here, current application references list Total Recon — Laurel and Total Recon — Rockville. Confirm the applicable location in the current Claims Desk/Knowledge Base reference before referral; do not infer the repair location from the loss market.",
+          "reason": "Correct concrete facility locations; do not invent a new exclusivity policy.",
+          "evidence": [
+            "client/src/lib/totalRecon.ts:1-47"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            7,
+            "quiz",
+            "items",
+            0,
+            "q"
+          ],
+          "before": "Which shops can Whip use for repairs?",
+          "after": "Which Total Recon repair locations are listed in the current Claims Desk reference?",
+          "reason": "Assess the verified location fact rather than unverified shop exclusivity.",
+          "evidence": [
+            "client/src/lib/totalRecon.ts:1-47"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            7,
+            "quiz",
+            "items",
+            0,
+            "o",
+            1
+          ],
+          "before": "Total Recon only, and only for MD claims",
+          "after": "Total Recon — Laurel and Total Recon — Rockville; confirm the applicable location in the current reference",
+          "reason": "Preserve answer index 1.",
+          "evidence": [
+            "client/src/lib/totalRecon.ts:1-47"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            7,
+            "quiz",
+            "items",
+            0,
+            "w"
+          ],
+          "before": "Total Recon is the only shop, for MD, Rockville and Glen Burnie claims. There are no partner shops.",
+          "after": "Current application references list Laurel and Rockville. Confirm the applicable repair location in Claims Desk/Knowledge Base; do not route from memory.",
+          "reason": "Correct location feedback.",
+          "evidence": [
+            "client/src/lib/totalRecon.ts:1-47"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "o-slack",
+      "originalSha256": "f0b4316583ed7ac9da1b9c11ebf8524c7f69fe0975574ff64cf59be7c0e2686b",
+      "versionPolicy": "material",
+      "changes": [
+        {
+          "path": [
+            "blocks",
+            2,
+            "shot",
+            "calls",
+            2
+          ],
+          "before": "<b>#claims</b>: every accident report lands here with photos and footage.",
+          "after": "FNOLs commonly arrive in #claims. Remote-market notices may arrive in #claims-remotemarkets and retained escalations in #escalations. Open the applicable parent thread and check for duplicates.",
+          "reason": "Correct retained FNOL channel scope.",
+          "evidence": [
+            "shared/lossIntakeProcessors.ts:101-108",
+            "client/src/pages/LossIntakeProcessorsView.tsx:569"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            9,
+            "table",
+            "rows",
+            3,
+            1
+          ],
+          "before": "#helpdesk or Membership Agreements",
+          "after": "#helpdesk",
+          "reason": "Remove unsupported channel label without inventing a replacement.",
+          "evidence": [
+            "docs/build-context-jul21.md",
+            "server/trainingAcademy/modules/o-slack.html"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            5,
+            "ul",
+            0
+          ],
+          "before": "A completed intake template in the thread (date of loss, facts of loss, rideshare status, preliminary liability) means the recorded statement was taken.",
+          "after": "A completed intake template documents date of loss, facts of loss, rideshare status and preliminary liability. It does not by itself prove a recorded statement was taken or intake completed. Check the documented contact/statement evidence and the current intake completion status separately.",
+          "reason": "Separate structured facts, statement evidence and completion; do not impose the stale good-to-go-only rule.",
+          "evidence": [
+            "server/lossIntakeDomain.ts:790-824"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "o-ivr",
+      "originalSha256": "ca32c003d7fcb0c2aef305c71d92b16d9dd12584ca0ef5e1ca812a6bf639d6b8",
+      "versionPolicy": "material",
+      "changes": [
+        {
+          "path": [
+            "blocks",
+            1,
+            "p"
+          ],
+          "before": "<a class=\"btn pri\" style=\"text-decoration:none\" href=\"https://whipclaimsivr.com\" target=\"_blank\" rel=\"noopener\">Open the Claims Desk</a>",
+          "after": "<a class=\"btn pri\" style=\"text-decoration:none\" href=\"/\" target=\"_blank\" rel=\"noopener\">Open the Claims Desk</a>",
+          "reason": "Use current in-app home route.",
+          "evidence": [
+            "client/src/App.tsx:113"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            0,
+            "p"
+          ],
+          "before": "The Claims Desk, formerly the IVR dashboard, is the claims team’s phone and paperwork center. Calls and voicemails come in here, you call back from the built-in softphone, and the Knowledge Base holds every letter and form in the Whip format.",
+          "after": "The Claims Desk, the app home for calls, intake and claims tools, is the claims team’s phone and paperwork center. Calls and voicemails come in here, you call back from the built-in softphone, and the Knowledge Base holds every letter and form in the Whip format.",
+          "reason": "Use current product orientation.",
+          "evidence": [
+            "client/src/App.tsx:113-140"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            12,
+            "live",
+            "items",
+            1
+          ],
+          "before": "Place a test call to your trainer from the Softphone.",
+          "after": "Review the Softphone in the separate Claims Desk workspace. Place a call only if your trainer assigns a safe internal test number; no call is required or placed by this Academy module.",
+          "reason": "Make trainer-guided practice explicit without initiating live calls.",
+          "evidence": [
+            "server/trainingAcademy/README.md:24-28",
+            "client/src/App.tsx:125"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "o-notes",
+      "originalSha256": "9b94a92b672c49e39fd7adef75f84846cbccaa966925ec61fb3f0b8b064514d4",
+      "versionPolicy": "material",
+      "changes": [
+        {
+          "path": [
+            "blocks",
+            4,
+            "ul",
+            6
+          ],
+          "before": "Not every contact needs a note. A call to file a claim or give notice does not.",
+          "after": "Document every call in the claim notes, including a brief note when the call only files a claim or gives notice. Record the purpose, date/time, participants or channel, material facts, commitments and next action; follow the current Knowledge Base standard if the record type is unclear.",
+          "reason": "Correct conflict with the current all-calls documentation guidance.",
+          "evidence": [
+            "client/src/pages/kb/KnowledgeBase.tsx:63"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            8,
+            "table",
+            "rows",
+            0,
+            1
+          ],
+          "before": "The Claims Desk: Knowledge Base and Document Generator, at whipclaimsivr.com.",
+          "after": "Use current Claims Desk navigation: home (/), Document Generator (/doc-generator), and Reference Hub (/reference-hub). Open the required Knowledge Base page from that navigation.",
+          "reason": "Use verified app routes.",
+          "evidence": [
+            "client/src/App.tsx:113-155"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            8,
+            "table",
+            "rows",
+            1,
+            1
+          ],
+          "before": "The Klutch policy documents form in the Claims Desk (whipclaimsivr.com/kb/klutch-policy-documents).",
+          "after": "The Klutch policy documents form in Claims Desk: /kb/klutch-policy-documents.",
+          "reason": "Use canonical Klutch route.",
+          "evidence": [
+            "client/src/App.tsx:155"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "o-pulse",
+      "originalSha256": "0959eaca7118d791f432e39ebd279f1e38a298a3076ac803f5a6b270901e9825",
+      "versionPolicy": "compatible",
+      "changes": [
+        {
+          "path": [
+            "blocks",
+            13,
+            "quiz",
+            "items",
+            0,
+            "w"
+          ],
+          "before": "It may be logged on the wrong exposure or note type.",
+          "after": "Check the displayed refresh/status information. If data is current, verify that the touch was recorded on the correct exposure and note type, then correct or flag the record. Do not delete a valid note or assume a glitch.",
+          "reason": "Explain both parts of the existing answer without asserting a new cadence.",
+          "evidence": [
+            "Academy review: reviews/o-pulse.md"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "o-desk",
+      "originalSha256": "6bb5784c1a97dbb4da8e976b9cd2a4500dd2eac4832f35a7981543550491e42e",
+      "versionPolicy": "compatible",
+      "changes": [
+        {
+          "path": [
+            "blocks",
+            1,
+            "stats",
+            3,
+            "l"
+          ],
+          "before": "business hours to return a voicemail",
+          "after": "Eastern business hours to first telephone attempt",
+          "reason": "Clarify the existing four-hour callback metric.",
+          "evidence": [
+            "client/src/components/ClaimsDeskHomeCharts.tsx:55-57"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            5,
+            "table",
+            "rows",
+            4,
+            1
+          ],
+          "before": "Within 4 business hours",
+          "after": "First telephone attempt within four Eastern business hours of receipt. The clock runs Monday–Friday, 9:00 a.m.–6:00 p.m. Eastern; nights and weekends pause it. Company holidays are not automatically excluded.",
+          "reason": "Use the exact current callback clock, not a new SLA.",
+          "evidence": [
+            "client/src/components/OnboardingModal.tsx:48-50",
+            "client/src/components/ClaimsDeskHomeCharts.tsx:55-57"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            12,
+            "pause",
+            "a"
+          ],
+          "before": "The impounded car first, because storage grows every day. Return the voicemail, which is already past the 4 business hour standard. Then finish the Thursday book, with the Georgia file prepared for review. Anything left goes on a diary for Friday morning, not the weekend.",
+          "after": "The impounded car first, because storage grows every day. Return the voicemail, which is already past the four Eastern business-hour first-attempt standard. Then finish the Thursday book, with the Georgia file prepared for review. Anything left goes on a diary for Friday morning, not the weekend.",
+          "reason": "Clarify existing scenario clock.",
+          "evidence": [
+            "client/src/components/OnboardingModal.tsx:48-50"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "o-together",
+      "originalSha256": "8dc0d3c23a478a3e5f3e5d127e22fd4c7482b332dd09d8241fd57fec3771c160",
+      "versionPolicy": "compatible",
+      "changes": [
+        {
+          "path": [
+            "blocks",
+            8,
+            "quiz",
+            "items",
+            0,
+            "w"
+          ],
+          "before": "Or message the meeting owner.",
+          "after": "Plan a buffer before the meeting. If the call still conflicts, notify the owner early by declining with a note or sending a message; do not skip silently or join late without notice.",
+          "reason": "Expand fragmentary feedback without changing calendar norms.",
+          "evidence": [
+            "Academy review: reviews/o-together.md"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "i-role",
+      "originalSha256": "5ed232d04ba1ef3f9a52e0b39286f0f2b6297382e4a5cca02eabfe40d7dbe871",
+      "versionPolicy": "material",
+      "changes": [
+        {
+          "path": [
+            "blocks",
+            2,
+            "table",
+            "rows",
+            1,
+            1
+          ],
+          "before": "Injury in the other vehicle. Open a BI exposure whenever injury is reported on the police report.",
+          "after": "Third-party bodily injury. Open one injured-person/BI exposure for each reported or otherwise identified injured party; a police report is one source, not a prerequisite. Confirm the TNC period, applicable coverage and correct exposure type separately.",
+          "reason": "Align reported-injury exposure trigger with the current QA rubric.",
+          "evidence": [
+            "server/claimsQaRubricData.ts:197-203",
+            "server/claimsQaRubricData.ts:1858-1863"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "i-states",
+      "originalSha256": "fcb59bcbea301efccc62a4370bbdfcf46a7a396a8c269528933c935755f396ed",
+      "versionPolicy": "material",
+      "changes": [
+        {
+          "path": [
+            "blocks",
+            0,
+            "p"
+          ],
+          "before": "Whip applies each state's own minimum limits. Coverage applies in Period 0, personal use. In Periods 1 to 3 the TNC carrier is the source of coverage.",
+          "after": "The table is a training reference, not confirmation of the applicable Whip/Klutch/Metrocars policy limits. Verify the declarations/policy, elections, loss date, state and TNC period before quoting or applying a limit; record the source and escalate unresolved applicability. Coverage applies in Period 0, personal use. In Periods 1 to 3 the TNC carrier is the source of coverage.",
+          "reason": "Do not equate reference figures with claim-specific policy limits.",
+          "evidence": [
+            "shared/referenceKnowledge.sources.json",
+            "shared/klutchPolicy.ts:38-50"
+          ]
+        },
+        {
+          "path": [
+            "sum"
+          ],
+          "before": "What Whip owes in each state, and who covers what in each period.",
+          "after": "State reference figures and the checks required before using a limit, and who covers what in each period.",
+          "reason": "Remove unsupported actual-obligation framing.",
+          "evidence": [
+            "shared/referenceKnowledge.sources.json"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            2,
+            "table",
+            "head",
+            1
+          ],
+          "before": "BI per person / accident",
+          "after": "BI ($000s per person / accident)",
+          "reason": "Make existing units explicit.",
+          "evidence": [
+            "Academy review: reviews/i-states.md"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            2,
+            "table",
+            "head",
+            2
+          ],
+          "before": "PD per accident",
+          "after": "PD ($000s per accident)",
+          "reason": "Make existing units explicit.",
+          "evidence": [
+            "Academy review: reviews/i-states.md"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            8,
+            "pause",
+            "a"
+          ],
+          "before": "Virginia BI is 50/100. If the driver was in Periods 1 to 3, the TNC carrier is the source of coverage and Whip is not the carrier. Find the period before you talk about limits at all.",
+          "after": "Establish the documented period first, then verify the actual policy/declarations and relevant carrier evidence for this loss. The Virginia row is a reference figure, not proof of this file’s limits or payment responsibility. Record the verified source before discussing limits.",
+          "reason": "Keep the scenario consistent with the reference-versus-policy distinction.",
+          "evidence": [
+            "shared/referenceKnowledge.sources.json"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            10,
+            "quiz",
+            "items",
+            0,
+            "o",
+            1
+          ],
+          "before": "The period. In Periods 1 to 3 the TNC carrier is the source of coverage",
+          "after": "The documented period, followed by the applicable policy/declarations, elections and carrier evidence before quoting any limit",
+          "reason": "Retain key 1 while testing evidence rather than a universal carrier conclusion.",
+          "evidence": [
+            "shared/referenceKnowledge.sources.json"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            10,
+            "quiz",
+            "items",
+            0,
+            "w"
+          ],
+          "before": "Virginia BI is 50/100, but find the period before you talk about limits.",
+          "after": "Find and document the period, then verify the actual policy/declarations and carrier evidence. A reference figure does not establish actual policy limits.",
+          "reason": "Make quiz feedback match the verified source boundary.",
+          "evidence": [
+            "shared/referenceKnowledge.sources.json"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "i-investigate",
+      "originalSha256": "7254e7147df3d1fcfea60cc3b914482cdf7b07c7b874cbb1f3c92534402fbc8e",
+      "versionPolicy": "material",
+      "changes": [
+        {
+          "path": [
+            "blocks",
+            7,
+            "ul",
+            1
+          ],
+          "before": "Not at fault: the driver dies in the vehicle, or the vehicle is damaged without the member causing it accidentally or intentionally.",
+          "after": "A not-at-fault position requires documented facts and evidence showing why the member did not cause the loss. Record the preliminary position and what evidence could change it; do not infer the result from a single label or citation.",
+          "reason": "Remove malformed decision criterion without inventing a corrected event.",
+          "evidence": [
+            "server/lossIntakeDomain.ts:519-539",
+            "server/legalMatrixClaude.ts:52"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            7,
+            "ul",
+            2
+          ],
+          "before": "At fault: the vehicle is stolen, because the member allowed or contributed to the loss.",
+          "after": "Theft is a loss fact, not an automatic at-fault finding. Document access, permission, keys, reporting and available evidence; keep unsupported or disputed liability unresolved for human review.",
+          "reason": "Do not infer fault from an unsupported assumption.",
+          "evidence": [
+            "server/legalMatrixClaude.ts:52"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            1,
+            "ul",
+            3
+          ],
+          "before": "Confirm injuries.",
+          "after": "Document reported injuries and the relevant records and bills, including what remains unverified. Claims evidence review is not a diagnosis or clinical confirmation of injury.",
+          "reason": "Use a non-clinical claims action.",
+          "evidence": [
+            "server/docgenMedicalAndDemand.test.ts:33-61",
+            "server/claimsAdviceClaude.ts:65-72"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            9,
+            "ul",
+            2
+          ],
+          "before": "Photos and video of the vehicles. Damage tells you whether the injury story fits.",
+          "after": "Review photos and video for the reported mechanism and timing; compare them with statements and records and document consistencies and gaps. Vehicle damage alone does not establish or disprove injury; unresolved causation requires appropriate human review.",
+          "reason": "Do not treat vehicle damage as clinical proof.",
+          "evidence": [
+            "server/legalMatrixClaude.ts:52",
+            "client/src/pages/kb/LiabilityGuide.helpers.ts:116-150"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            9,
+            "ul",
+            3
+          ],
+          "before": "Medical records and bills, requested in writing. Ask for paid amounts, not just billed.",
+          "after": "Request records and bills in writing. Capture billed, paid/EOB, patient responsibility, liens and source references separately; a billed/paid difference alone does not establish a reduction or causation finding.",
+          "reason": "Preserve separate source-backed bill fields.",
+          "evidence": [
+            "server/docgenMedicalAndDemand.test.ts:33-61",
+            "client/src/lib/pipPaymentLetter.ts:84"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            11,
+            "table",
+            "rows",
+            3,
+            1
+          ],
+          "before": "Billed amounts far above paid amounts. Anchor to what was actually paid.",
+          "after": "Compare billed and verified paid/EOB amounts with patient responsibility, liens and source records; document the basis for any proposed adjustment rather than inferring inflated billing from the difference alone.",
+          "reason": "Align table with source-preserving medical review.",
+          "evidence": [
+            "server/docgenMedicalAndDemand.test.ts:33-61"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            15,
+            "pause",
+            "a"
+          ],
+          "before": "Do not code at fault from the citation alone. Code from the facts of loss, explain the dashcam evidence in the note, and flag it. In a contributory state such as Maryland, the other party’s role matters a great deal to what we owe.",
+          "after": "Do not code at fault from the citation alone, or automatically code not at fault. Record competing evidence and uncertainty and escalate when the position is not defensible. Code from the facts of loss, explain the dashcam evidence in the note, and flag it. In a contributory state such as Maryland, the other party’s role matters a great deal to what we owe.",
+          "reason": "Improve feedback while preserving the existing key.",
+          "evidence": [
+            "server/legalMatrixClaude.ts:52"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            17,
+            "quiz",
+            "items",
+            0,
+            "w"
+          ],
+          "before": "Do not code at fault from the citation alone.",
+          "after": "Do not code at fault from the citation alone, or automatically code not at fault. Record competing evidence and uncertainty and escalate when the position is not defensible.",
+          "reason": "Improve feedback while preserving the existing key.",
+          "evidence": [
+            "server/legalMatrixClaude.ts:52"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "i-snapsheet",
+      "originalSha256": "722545972325ee2f8b8991b458dadb12b6141a5408c96ed310ae562ba029a0e5",
+      "versionPolicy": "material",
+      "changes": [
+        {
+          "path": [
+            "blocks",
+            2,
+            "p"
+          ],
+          "before": "That is about 26 new-loss reviews a week. More than 4 to 6 in a day is not workable.",
+          "after": "The table totals 26 planned new-loss reviews. Use the assigned review list and raise capacity constraints with the trainer/lead rather than skipping review steps. The current weekly targets and payment cadence still require owner confirmation.",
+          "reason": "Remove unsupported capacity ceiling without altering the shown weekly schedule.",
+          "evidence": [
+            "Academy review: reviews/i-snapsheet.md"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            4,
+            "ul",
+            2
+          ],
+          "before": "If the tags say TNC, there is TNC. Do not reread the outcome out of notes.",
+          "after": "Read tags as routing/status signals, then reconcile them with the latest note, coverage-period section and source evidence. A tag alone is not proof of a coverage outcome; document or escalate a mismatch.",
+          "reason": "Separate status signals from verified coverage outcomes.",
+          "evidence": [
+            "server/snapsheet.ts:14-23",
+            "client/src/components/KlutchPolicyDocumentsWorkspace.tsx"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            13,
+            "pause",
+            "a"
+          ],
+          "before": "The tags. They are authoritative for TNC status and outcome. Then find out why the note and tags disagree, and fix or flag it.",
+          "after": "Read the tags and latest note together, then verify the TNC coverage-period section and source evidence. Document or escalate the discrepancy rather than deciding coverage from either label alone.",
+          "reason": "Teach reconciliation without assigning new precedence authority.",
+          "evidence": [
+            "server/snapsheet.ts:14-23"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            13,
+            "pause",
+            "q"
+          ],
+          "before": "You open a claim and the latest note says “TNC denied,” but the tags show “Subro Confirmed - TNC.” Which do you trust?",
+          "after": "You open a claim and the latest note says “TNC denied,” but the tags show “Subro Confirmed - TNC.” What do you do next?",
+          "reason": "Match question to evidence reconciliation.",
+          "evidence": [
+            "server/snapsheet.ts:14-23"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            15,
+            "quiz",
+            "items",
+            0,
+            "q"
+          ],
+          "before": "The note says “TNC denied” but the tags show “Subro Confirmed - TNC.” Which do you trust?",
+          "after": "The note says “TNC denied” but the tags show “Subro Confirmed - TNC.” What do you do next?",
+          "reason": "Match question to evidence reconciliation.",
+          "evidence": [
+            "server/snapsheet.ts:14-23"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            15,
+            "quiz",
+            "items",
+            0,
+            "o",
+            1
+          ],
+          "before": "The tags, then find out why they disagree",
+          "after": "Reconcile tags, the latest note and coverage-period evidence; document or escalate the discrepancy",
+          "reason": "Keep correct key 1 without teaching automatic tag authority.",
+          "evidence": [
+            "server/snapsheet.ts:14-23"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            15,
+            "quiz",
+            "items",
+            0,
+            "w"
+          ],
+          "before": "Tags are authoritative for TNC status and outcome.",
+          "after": "Tags are status signals, not proof of coverage outcome. Reconcile the latest note and coverage-period evidence and document or escalate a mismatch.",
+          "reason": "Correct feedback consistently.",
+          "evidence": [
+            "server/snapsheet.ts:14-23"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            12,
+            "live",
+            "title"
+          ],
+          "before": "Try it live",
+          "after": "Trainer-guided practice",
+          "reason": "Separate the sandbox lesson from authenticated claim work.",
+          "evidence": [
+            "server/trainingAcademy/README.md:24-28"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            12,
+            "live",
+            "items"
+          ],
+          "before": [
+            "Open a claim and read the tags. Say what the file is before you read a single note.",
+            "Find the latest note. What are the action items?",
+            "Find a Review Police Report task and say who it is assigned to.",
+            "Draft a review note from the template for that claim."
+          ],
+          "after": [
+            "Use a trainer-provided sanitized training claim or trainer-led screen share, not live customer data.",
+            "Identify the tags as routing/status signals, then find the latest note and TNC coverage-period evidence.",
+            "Locate the Review Police Report task and identify the assigned role using the training scenario.",
+            "Draft a review note from the template using the sanitized scenario. This module does not save or send an operational claim note."
+          ],
+          "reason": "Make practice feasible and non-production without new integrations.",
+          "evidence": [
+            "server/trainingAcademy/README.md:24-28"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "i-slack",
+      "originalSha256": "5e485c0cc5e96aabcabccc07a8dd660c61d204a69f0be8a357b27216147df785",
+      "versionPolicy": "material",
+      "changes": [
+        {
+          "path": [
+            "blocks",
+            0,
+            "ul",
+            1
+          ],
+          "before": "A completed intake template in the thread (date of loss, facts of loss, rideshare status, preliminary liability) means the recorded statement was taken.",
+          "after": "A completed intake template documents date of loss, facts of loss, rideshare status and preliminary liability. It does not by itself prove a recorded statement was taken or intake completed. Check the documented contact/statement evidence and the current intake completion status separately.",
+          "reason": "Separate structured facts, statement evidence and completion; do not impose the stale good-to-go-only rule.",
+          "evidence": [
+            "server/lossIntakeDomain.ts:790-824"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "i-docs",
+      "originalSha256": "7c0dc819255badd63b2ec61f477281ed562c629f254ae57da093d759a42d3b10",
+      "versionPolicy": "material",
+      "changes": [
+        {
+          "path": [
+            "blocks",
+            1,
+            "ol",
+            5
+          ],
+          "before": "Settlement recommendation: estimated total value, opening offer, maximum exposure limited to coverage.",
+          "after": "Settlement recommendation: document the value range and proposed opening offer after verifying applicable coverage, jurisdiction and actual limits. Any maximum exposure is a provisional file estimate for authority review, not a coverage determination or permission to offer or pay.",
+          "reason": "Qualify draft estimates with source and human authority.",
+          "evidence": [
+            "client/src/components/MedicalDemandReviewWorkflow.tsx:125-133",
+            "client/src/components/PipMedicalAdvicePanel.tsx:150-153"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            7,
+            "p"
+          ],
+          "before": "A PIP analysis has four parts: coverage confirmation (PIP applicable, application received, waiver, eligibility), treatment summary, bill review with payable amounts and reasons for reductions, and the payment determination. The PIP log is what you give attorneys and providers. The notes column holds the reason, for example “denied: treatment not related to loss” or “paid: EOB on file.” Update the date prepared each time you resend it.",
+          "after": "A PIP analysis has four parts: coverage confirmation (PIP applicable, application received, waiver, eligibility), treatment summary, bill review with documented payable/reduction recommendations and source reasons, and a proposed payment disposition for authorized human review. The analysis is not itself a clinical causation finding, coverage decision, payment authorization or final denial. The PIP log is what you give attorneys and providers. The notes column holds the reason, for example “denied: treatment not related to loss” or “paid: EOB on file.” Update the date prepared each time you resend it.",
+          "reason": "Match advisory output boundaries.",
+          "evidence": [
+            "client/src/components/PipMedicalAdvicePanel.tsx:150-153"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            11,
+            "ul",
+            0
+          ],
+          "before": "Letters are one page. Sender name and title match the handler on the claim.",
+          "after": "Use the approved correspondence template and keep letters concise. Include required facts and disclosures; let the generator paginate instead of omitting material information or shrinking text. Review the rendered preview. Sender name and title match the handler on the claim.",
+          "reason": "Match actual multi-page generator behavior.",
+          "evidence": [
+            "client/src/components/MedicalDemandReviewWorkflow.tsx:105-133"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "i-thursday",
+      "originalSha256": "483c853379d021e2a3e7172c5733c59dbeb55307bb7352bcd22e987fd0929957",
+      "versionPolicy": "material",
+      "changes": [
+        {
+          "path": [
+            "blocks",
+            5,
+            "ul",
+            5
+          ],
+          "before": "Your recommendation: opening offer and maximum exposure, limited to coverage.",
+          "after": "Your recommendation: proposed opening offer and exposure estimate, using verified applicable policy/contract coverage and actual limits. Do not infer policy limits from state minimums. This is a draft for review, not authority to offer, settle or pay.",
+          "reason": "Explicit source and draft-authority boundary; preserve weekly schedule.",
+          "evidence": [
+            "client/src/components/PipBillReviewWorkflow.tsx:302-329",
+            "server/medicalResponseDraft.ts:27-32"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "i-settle",
+      "originalSha256": "f13683ebead58e50097338b0c853b3f613d7a9f079fbae7bcf6f3321565732c5",
+      "versionPolicy": "material",
+      "changes": [
+        {
+          "path": [
+            "sum"
+          ],
+          "before": "Three checks that come after authority and before the money moves.",
+          "after": "Pre-payment checks after authority, including the executed release and claim documents.",
+          "reason": "Include current release control in the existing lesson.",
+          "evidence": [
+            "server/claimsQaRubricData.ts:1300-1303"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            0,
+            "p"
+          ],
+          "before": "Authority approves the amount. It does not make the payment safe. Three checks come before the money moves.",
+          "after": "Authority approves the amount. It does not make the payment safe. Verify the applicable executed release/document package, liens, Medicare review and independently confirmed payment instructions before the payment request.",
+          "reason": "Avoid an exhaustive three-item checklist missing a required release.",
+          "evidence": [
+            "server/claimsQaRubricData.ts:1300-1303"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            1,
+            "split",
+            "html"
+          ],
+          "before": "<h3>Authority is not the finish line</h3><p>Three checks stand between approval and money moving.</p>",
+          "after": "<h3>Authority is not the finish line</h3><p>Release/document, lien, Medicare and payment-instruction checks come after approval.</p>",
+          "reason": "Keep the illustration caption consistent.",
+          "evidence": [
+            "server/claimsQaRubricData.ts:1300-1303"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            2,
+            "stats",
+            0,
+            "n"
+          ],
+          "before": 3,
+          "after": 4,
+          "reason": "Reflect the added release check.",
+          "evidence": [
+            "server/claimsQaRubricData.ts:1300-1303"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            3,
+            "table",
+            "rows"
+          ],
+          "before": [
+            [
+              "Liens",
+              "Confirm every lien and its amount from the source, not from the demand. Resolve or account for each one before payment."
+            ],
+            [
+              "Medicare",
+              "Confirm whether the claimant is a Medicare beneficiary and deal with it before payment."
+            ],
+            [
+              "Payment instructions",
+              "Confirm them by phone, using a number you already have or found yourself. Never use a number from the message that sent the instructions."
+            ]
+          ],
+          "after": [
+            [
+              "Release and file documents",
+              "Confirm the correct form for the state, party and claim; confirm execution and receipt, and document sent/received dates in the file before requesting payment."
+            ],
+            [
+              "Liens",
+              "Confirm every lien and its amount from the source, not from the demand. Resolve or account for each one before payment."
+            ],
+            [
+              "Medicare",
+              "Confirm whether the claimant is a Medicare beneficiary and deal with it before payment."
+            ],
+            [
+              "Payment instructions",
+              "Confirm them by phone, using a number you already have or found yourself. Never use a number from the message that sent the instructions."
+            ]
+          ],
+          "reason": "Add source-backed release-before-payment control.",
+          "evidence": [
+            "server/claimsQaRubricData.ts:1300-1303"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            8,
+            "quiz",
+            "items",
+            1,
+            "q"
+          ],
+          "before": "Which three checks come before settlement money moves?",
+          "after": "Which checks come before settlement money moves?",
+          "reason": "Keep quiz consistent with four pre-payment controls.",
+          "evidence": [
+            "server/claimsQaRubricData.ts:1300-1303"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            8,
+            "quiz",
+            "items",
+            1,
+            "o",
+            0
+          ],
+          "before": "Liens, Medicare, payment instructions",
+          "after": "Executed release/documents, liens, Medicare review, payment instructions",
+          "reason": "Preserve key 0 and two-question count.",
+          "evidence": [
+            "server/claimsQaRubricData.ts:1300-1303"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            6,
+            "pause",
+            "a"
+          ],
+          "before": "Do not use the email. Call the firm on a number you already have, confirm the instructions with someone who can verify them, and note who you spoke to and when. Confirm liens and Medicare before the request goes to #payments-dev.",
+          "after": "Do not use the email. Call the firm on a number you already have, confirm the instructions with someone who can verify them, and note who you spoke to and when. Confirm the executed release/document package, liens and Medicare review before the request goes to #payments-dev.",
+          "reason": "Keep scenario consistent with source-backed control.",
+          "evidence": [
+            "server/claimsQaRubricData.ts:1300-1303"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "i-limits",
+      "originalSha256": "595755244b60b4896a6f86d37b7811668514106504cc9616fdf251c2340a1178",
+      "versionPolicy": "material",
+      "changes": [
+        {
+          "path": [
+            "blocks",
+            1,
+            "ul",
+            1
+          ],
+          "before": "You may take statements and gather facts.",
+          "after": "You may gather facts. For a recorded statement, capture permission to record on the recording at the start and follow the current statement workflow.",
+          "reason": "Add explicit critical recorded-permission step.",
+          "evidence": [
+            "server/claimsQaRubricData.ts:1648-1660"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            5,
+            "ul",
+            1
+          ],
+          "before": "Anything that could be bad faith exposure.",
+          "after": "Escalate a suit, subpoena, regulatory notice or policy-limit demand within the business day under the current routing workflow. Do not make your own legal or bad-faith determination.",
+          "reason": "Replace vague legal classification with current observable QA triggers.",
+          "evidence": [
+            "server/claimsQaRubricData.ts:904-907"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            3,
+            "ul",
+            2
+          ],
+          "before": "Pay or offer without authority. New hires have none.",
+          "after": "Make an offer or payment without the granted authority, amount and date documented in the claim. Never exceed documented authority; Academy completion does not grant authority.",
+          "reason": "Teach the documented authority control without granting new role authority.",
+          "evidence": [
+            "server/claimsQaRubricData.ts:859-889"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            5,
+            "ul",
+            3
+          ],
+          "before": "Anything that is more than your authority allows.",
+          "after": "Missing or insufficient documented authority: stop and escalate before any offer or payment.",
+          "reason": "Apply the same documentation control.",
+          "evidence": [
+            "server/claimsQaRubricData.ts:859-889"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "p-limits",
+      "originalSha256": "fc2ac166072b1d80d56f1662a1eb826108ddb4fc1a7971753a909da5de66acde",
+      "versionPolicy": "material",
+      "changes": [
+        {
+          "path": [
+            "blocks",
+            0,
+            "p"
+          ],
+          "before": "Property damage is capped per accident for everything combined: every vehicle and any other property in the loss. Know the limit and the fault rule before you approve an estimate.",
+          "after": "Property-damage limits are claim-specific. The figures below are training reference figures, not confirmed Whip policy limits. Verify the applicable policy/declarations, loss state/date and period before quoting or applying a limit.",
+          "reason": "Do not mislabel reference figures as actual policy limits.",
+          "evidence": [
+            "shared/referenceKnowledge.sources.json",
+            "Academy review: reviews/p-limits.md"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            1,
+            "table",
+            "head",
+            1
+          ],
+          "before": "PD limit per accident",
+          "after": "Reference PD figure per accident (not a confirmed policy limit)",
+          "reason": "Relabel without changing any numeric coverage figure.",
+          "evidence": [
+            "shared/referenceKnowledge.sources.json"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            4,
+            "pause",
+            "a"
+          ],
+          "before": "The PD limit is $5,000 per accident. Flag it before you approve or offer anything and take it to review. Do not offer above the limit.",
+          "after": "The Pennsylvania reference row shows $5,000, but the actual applicable policy limit is not established by this exercise. Verify the policy/declarations and loss period, record the source, and flag the potential limit issue for review before any offer.",
+          "reason": "Keep the worked scenario from overriding the corrected table scope.",
+          "evidence": [
+            "shared/referenceKnowledge.sources.json"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            6,
+            "quiz",
+            "items",
+            0,
+            "q"
+          ],
+          "before": "A Pennsylvania claimant’s $27,000 SUV is a total loss. What is the PD limit and what do you do?",
+          "after": "Before discussing a property-damage limit, what must you verify?",
+          "reason": "Test verified source use rather than unsupported policy-limit memorization.",
+          "evidence": [
+            "shared/referenceKnowledge.sources.json"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            6,
+            "quiz",
+            "items",
+            0,
+            "o"
+          ],
+          "before": [
+            "$25,000, offer it",
+            "$5,000 per accident. Flag it and take it to review before offering",
+            "No limit",
+            "Pay actual cash value"
+          ],
+          "after": [
+            "Use the training table as the actual policy limit",
+            "Verify the applicable policy/declarations, loss date/state and period; escalate unclear applicability",
+            "Use the claimant’s demand",
+            "Use the most common carrier limit"
+          ],
+          "reason": "Keep correct index 1 and one question.",
+          "evidence": [
+            "shared/referenceKnowledge.sources.json"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            6,
+            "quiz",
+            "items",
+            0,
+            "w"
+          ],
+          "before": "Do not offer above the limit.",
+          "after": "A training reference figure or state minimum does not establish actual policy limits or authority. Record the applicable source before discussing payment.",
+          "reason": "Align feedback with source caveat.",
+          "evidence": [
+            "shared/referenceKnowledge.sources.json"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "p-estimates",
+      "originalSha256": "b9f64d420af613f4ab245f5c32cb7a14b0babf0c857dd838465d9f256c01d439",
+      "versionPolicy": "material",
+      "changes": [
+        {
+          "path": [
+            "blocks",
+            2,
+            "table",
+            "rows",
+            3,
+            1
+          ],
+          "before": "Jasmine",
+          "after": "Select the handler/adjuster assigned to this claim; verify name, phone and email rather than choosing a person from memory.",
+          "reason": "Correct hard-coded sender/handler instruction, without assigning a new handler.",
+          "evidence": [
+            "client/src/pages/DocGenerator.tsx:1532-1541,1633-1640"
+          ]
+        },
+        {
+          "path": [
+            "sum"
+          ],
+          "before": "The full CCC estimating process.",
+          "after": "CCC estimate/valuation steps, with a separate Claims Desk source-document review workflow.",
+          "reason": "Distinguish external CCC work from the app reader; preserve course identity.",
+          "evidence": [
+            "client/src/pages/DocGenerator.tsx:3835-3863,4530-4550"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            0,
+            "ol",
+            0
+          ],
+          "before": "Sign in and start the estimate from the claim.",
+          "after": "The steps below describe the external CCC/team workflow, not an estimating feature inside Academy. In Claims Desk → Document Generator (/doc-generator), a completed CCC ONE valuation PDF or repair estimate can be uploaded with Read & pre-fill; verify populated fields against the source. For work in CCC itself, use the approved CCC procedure and claim record.",
+          "reason": "Clarify verified app scope without replacing the external procedure.",
+          "evidence": [
+            "client/src/pages/DocGenerator.tsx:3835-3863,4530-4550"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "p-flow",
+      "originalSha256": "50ae99e466b947c84d2b7141596f427137303e6009b221c860a91d3339ad3cb8",
+      "versionPolicy": "compatible",
+      "changes": [
+        {
+          "path": [
+            "blocks",
+            2,
+            "quiz",
+            "items",
+            0,
+            "w"
+          ],
+          "before": "Run a CCC valuation first on a possible total loss.",
+          "after": "Verify accurate mileage, title, registration and photo ID before running CCC; the valuation comes before deductions or settlement. Follow the required review/approval path before offering or paying.",
+          "reason": "Resolve quiz feedback contradiction; do not change payment order policy.",
+          "evidence": [
+            "Academy review: reviews/p-flow.md",
+            "client/src/pages/DocGenerator.tsx:3501-3550"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "f-klutch",
+      "originalSha256": "20adfe895fa6d98ae99f4feecb02ef5aae52485955031983dce256c9d3fee004",
+      "versionPolicy": "material",
+      "changes": [
+        {
+          "path": [
+            "blocks",
+            0,
+            "p"
+          ],
+          "before": "The Klutch packet is the set of policy documents we send to carriers and keep in the claim file. It is created in the Claims Desk.",
+          "after": "The Klutch packet is created in Claims Desk for the claim-file audit. Preview creates no audit record; the separate record/download action logs CREATED_NOT_SENT and does not deliver the document. Any external delivery is a separate approved step.",
+          "reason": "Separate preview, recording and delivery.",
+          "evidence": [
+            "client/src/components/KlutchPolicyDocumentsWorkspace.tsx:643-644",
+            "shared/klutchPolicy.ts:24"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            2,
+            "p"
+          ],
+          "before": "<a class=\"btn pri\" style=\"text-decoration:none\" href=\"https://whipclaimsivr.com/kb/klutch-policy-documents\" target=\"_blank\" rel=\"noopener\">Open the Klutch policy documents form</a>",
+          "after": "<a class=\"btn pri\" style=\"text-decoration:none\" href=\"/kb/klutch-policy-documents\" target=\"_blank\" rel=\"noopener\">Open the Klutch policy documents form</a>",
+          "reason": "Use current in-app route.",
+          "evidence": [
+            "client/src/App.tsx:155"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            4,
+            "table",
+            "rows",
+            1,
+            1
+          ],
+          "before": "A coverage determination from Klutch to its insured, Metrocars Leasing Corp. It goes to TNC carriers and the claim file, never to the driver.",
+          "after": "A coverage determination drafted by Klutch for its insured, Metrocars Leasing Corp. The created record is saved to the claim-file audit; delivery is not performed by this form.",
+          "reason": "Describe actual recorded status, not external transmission.",
+          "evidence": [
+            "server/klutchPolicies.ts:647-660"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            4,
+            "table",
+            "rows",
+            4,
+            1
+          ],
+          "before": "The TNC and commercial use exclusion. Only when policy language is specifically requested, and only with manager approval.",
+          "after": "KIC-END-002 can be previewed or recorded as created/not sent without a manager-approval or carrier-evidence requirement for those product actions. This does not authorize external delivery or a coverage decision.",
+          "reason": "Match current endorsement product controls.",
+          "evidence": [
+            "client/src/components/KlutchPolicyDocumentsWorkspace.tsx:643"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            4,
+            "table",
+            "rows"
+          ],
+          "before": [
+            [
+              "Declarations page",
+              "The coverage actually in effect for the period it describes."
+            ],
+            [
+              "TNC coverage denial",
+              "A coverage determination drafted by Klutch for its insured, Metrocars Leasing Corp. The created record is saved to the claim-file audit; delivery is not performed by this form."
+            ],
+            [
+              "Carrier coverage position",
+              "The standard reply when a carrier asks for a coverage determination."
+            ],
+            [
+              "Cancellation notice",
+              "Created when the lease is terminated. Select lease terminated and enter the date."
+            ],
+            [
+              "Endorsement KIC-END-002",
+              "KIC-END-002 can be previewed or recorded as created/not sent without a manager-approval or carrier-evidence requirement for those product actions. This does not authorize external delivery or a coverage decision."
+            ],
+            [
+              "PIP endorsement",
+              "Prints with the packet when a member re-signed and their PIP election changed, so the file shows when each election took effect."
+            ]
+          ],
+          "after": [
+            [
+              "Declarations page",
+              "The coverage actually in effect for the period it describes."
+            ],
+            [
+              "TNC coverage denial",
+              "A coverage determination drafted by Klutch for its insured, Metrocars Leasing Corp. The created record is saved to the claim-file audit; delivery is not performed by this form."
+            ],
+            [
+              "Carrier coverage position",
+              "The standard reply when a carrier asks for a coverage determination."
+            ],
+            [
+              "Cancellation notice",
+              "Created when the lease is terminated. Select lease terminated and enter the date."
+            ],
+            [
+              "Endorsement KIC-END-002",
+              "KIC-END-002 can be previewed or recorded as created/not sent without a manager-approval or carrier-evidence requirement for those product actions. This does not authorize external delivery or a coverage decision."
+            ],
+            [
+              "Direction of Pay & Vehicle Ownership Notice",
+              "Documents payment direction and vehicle ownership. Select the document when required by the approved claim workflow; creation does not initiate or verify payment."
+            ]
+          ],
+          "reason": "Current selectable catalog has SIX document types, not seven; PIP history has a separate endorsement workflow.",
+          "evidence": [
+            "shared/klutchPolicy.ts:5-22",
+            "client/src/components/KlutchPolicyDocumentsWorkspace.tsx"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            1,
+            "split",
+            "html"
+          ],
+          "before": "<h3>Six documents, one form</h3><p>The packet is built in the Claims Desk. Say lease, never rental.</p>",
+          "after": "<h3>Six selectable document types, one form</h3><p>The packet is built in the Claims Desk. Say lease, never rental.</p>",
+          "reason": "Use actual live catalog count (the review’s seven-type claim was not verified).",
+          "evidence": [
+            "shared/klutchPolicy.ts:5-22"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            6,
+            "ul",
+            1
+          ],
+          "before": "A lease of more than 6 months gets a 12 month term. Less than 6 months gets 6.",
+          "after": "Select a 6- or 12-month policy term through the current Klutch workflow and verify matching expiration dates. The form does not infer the policy term solely from lease length.",
+          "reason": "Describe current explicit term selection, not a new term policy.",
+          "evidence": [
+            "shared/klutchPolicy.ts:186-203",
+            "server/klutchPolicies.ts:188-196"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            6,
+            "ul",
+            3
+          ],
+          "before": "The garaging state is limited to states where Whip has a market. New Jersey is not one.",
+          "after": "The current Klutch issuance form supports MD, VA, PA, FL, IL, GA, MA and TX only. A market listing is not policy-issuance eligibility; an unsupported state requires owner review.",
+          "reason": "Use exact implemented allowlist.",
+          "evidence": [
+            "shared/klutchPolicy.ts:2-3",
+            "server/klutchPolicies.ts:176-180"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            6,
+            "ul",
+            5
+          ],
+          "before": "PIP is always the state minimum. UM and UIM are required unless rejected where rejection is allowed.",
+          "after": "Use the state-specific Klutch form rules and recorded elections; do not infer actual policy limits from a general minimum. PIP availability/election and UM/UIM rejection controls vary by state. Verify the generated declarations and signed/source election. Maryland PIP history and any related endorsement use a separate workflow; the operational trigger remains needs-owner-verification.",
+          "reason": "Explain implemented form controls without changing numeric limits, coverage terms or legal positions.",
+          "evidence": [
+            "shared/klutchPolicy.ts:38-50",
+            "server/klutchPolicies.ts:285-327,495-521"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            7,
+            "pause",
+            "q"
+          ],
+          "before": "A carrier asks for a coverage determination on a TNC loss. What goes out, from whom, and what do you call the vehicle arrangement?",
+          "after": "A carrier asks for a coverage determination on a TNC loss. What does the form create, what is its delivery status, and what do you call the arrangement?",
+          "reason": "Make the scenario test current product state.",
+          "evidence": [
+            "shared/klutchPolicy.ts:24"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            7,
+            "pause",
+            "a"
+          ],
+          "before": "The coverage determination and the dec page, sent to the TNC carrier on behalf of Metrocars Leasing Corp. as vehicle owner. Say lease, never rental. The endorsement stays out unless policy language is specifically requested and a manager approves it.",
+          "after": "Create the appropriate coverage determination and declarations through the current form and verify the claim evidence. Recorded documents are CREATED_NOT_SENT; follow a separately approved delivery workflow if delivery is authorized. Say lease, never rental. Endorsement preview/creation does not send or automatically attach it.",
+          "reason": "Do not infer delivery or authority from creation.",
+          "evidence": [
+            "client/src/components/KlutchPolicyDocumentsWorkspace.tsx:643-644"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            9,
+            "quiz",
+            "items",
+            1,
+            "q"
+          ],
+          "before": "When is endorsement KIC-END-002 sent?",
+          "after": "What happens when KIC-END-002 is previewed or recorded in Claims Desk?",
+          "reason": "Assess actual product behavior, not unverified external delivery policy.",
+          "evidence": [
+            "client/src/components/KlutchPolicyDocumentsWorkspace.tsx:643-644"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            9,
+            "quiz",
+            "items",
+            1,
+            "o"
+          ],
+          "before": [
+            "With every packet",
+            "Only when policy language is specifically requested and a manager approves",
+            "To the driver automatically",
+            "Never"
+          ],
+          "after": [
+            "It is sent with every packet",
+            "Preview does not record delivery; the record action logs CREATED_NOT_SENT and never sends it",
+            "It is automatically sent to the driver",
+            "It grants payment authority"
+          ],
+          "reason": "Keep index 1 and two questions.",
+          "evidence": [
+            "client/src/components/KlutchPolicyDocumentsWorkspace.tsx:643-644"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            9,
+            "quiz",
+            "items",
+            1,
+            "w"
+          ],
+          "before": "It is the TNC and commercial use exclusion and is never attached automatically.",
+          "after": "Creation is not delivery. Use the approved downstream delivery instructions; do not attach or send the endorsement automatically.",
+          "reason": "Align feedback to actual product state.",
+          "evidence": [
+            "shared/klutchPolicy.ts:24"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "f-boards",
+      "originalSha256": "fb20296895dca7b40fbee895b889f9643d408d53c903b459cf82e47082f34ea6",
+      "versionPolicy": "compatible",
+      "changes": [
+        {
+          "path": [
+            "blocks",
+            1,
+            "stats",
+            0,
+            "l"
+          ],
+          "before": "boards to keep current",
+          "after": "sheets to keep current",
+          "reason": "Six sheets plus one workspace, not seven boards.",
+          "evidence": [
+            "Academy review: reviews/f-boards.md"
+          ]
+        },
+        {
+          "path": [
+            "blocks",
+            2,
+            "table",
+            "head",
+            0
+          ],
+          "before": "Board",
+          "after": "Board or workspace",
+          "reason": "Make the table header match its seven destinations.",
+          "evidence": [
+            "Academy review: reviews/f-boards.md"
+          ]
+        }
+      ]
+    }
+  ]
+}

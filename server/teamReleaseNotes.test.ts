@@ -134,4 +134,40 @@ describe('team-facing published release catalogue', () => {
     expect(feed.items[2].message).toContain('slide one');
   });
 
+  it('links the accepted Home viewport behavior without claiming the original screenshot cause', () => {
+    const id = 'release-home-viewport-containment-20261203';
+    const before = buildTeamUpdates(TEAM_RELEASE_NOTES, [], new Date('2026-12-03T23:24:59.999Z'));
+    expect(before.items.some(note => note.id === id)).toBe(false);
+    expect(before.latest?.id).toBe('release-intake-table-personal-queues-20261203');
+    const after = buildTeamUpdates(TEAM_RELEASE_NOTES, [], new Date('2026-12-03T23:25:00Z'));
+    expect(after.latest).toMatchObject({
+      id, title: 'Home stays within the window', actionLabel: 'Open Home', actionHref: '/',
+    });
+    expect(after.latest?.message).toContain('long content continues to scroll normally');
+    expect(after.latest?.message).toContain('sidebar and phone controls remain available');
+    expect(after.latest?.message).not.toMatch(/screenshot|root cause|proven|published|deployed/i);
+  });
+
+  it('links the verified December 3 follow-ups without exposing the private presenter workspace', () => {
+    const ids = [
+      'release-pip-editable-prepared-by-20261203',
+      'release-vehicle-anatomy-compact-20261203',
+      'release-academy-reviewed-lessons-20261203',
+      'release-loss-dispatch-retired-20261203',
+    ];
+    const before = buildTeamUpdates(TEAM_RELEASE_NOTES, [], new Date('2026-12-03T23:54:56Z'));
+    expect(before.items.some(note => ids.includes(note.id))).toBe(false);
+    const after = buildTeamUpdates(TEAM_RELEASE_NOTES, [], new Date('2026-12-03T23:55:00Z'));
+    expect(after.items.slice(0, 4).map(note => note.id)).toEqual(ids);
+    expect(after.items.slice(0, 4).map(note => note.actionHref)).toEqual([
+      '/pip-bill-review', '/kb/vehicle-anatomy', '/training', '/intake',
+    ]);
+    expect(after.items[0].message).toContain('name and title');
+    expect(after.items[2].message).toContain('Twenty materially revised');
+    expect(after.items[3].message).toContain('historical data retained');
+    expect(after.items[3].message).toContain('unchanged');
+    expect(TEAM_RELEASE_NOTES.some(note => note.actionHref?.includes('/training/presenter'))).toBe(false);
+    expect(after.items.slice(0, 4).every(note => note.message.length <= 240)).toBe(true);
+  });
+
 });
