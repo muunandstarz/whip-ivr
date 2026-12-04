@@ -1,6 +1,6 @@
 # Academy nested-preview browser regression
 
-This finite local fixture imports the real Express Academy route, SDK singleton, lesson enhancement and production `academyEmbeddedDocument` helper. It never duplicates endpoint headers or lesson content. Authentication is replaced **only inside a separate clean-environment fixture process**, requiring a synthetic cookie and returning a synthetic user. No real credentials, database, provider calls, progress writes or production endpoints are used.
+This finite local fixture imports the real Express Academy route, SDK singleton and production `academyEmbeddedDocument` helper. It serves native lesson HTML without a read/listen enhancement. It never duplicates endpoint headers or lesson content. Authentication is replaced **only inside a separate clean-environment fixture process**, requiring a synthetic cookie and returning a synthetic user. No real credentials, database, provider calls, progress writes or production endpoints are used.
 
 ## Run
 
@@ -14,10 +14,10 @@ Optional arguments are `--repo PATH`, `--port APP_PORT` and `--output-dir PATH`;
 
 ## What it verifies
 
-Actual Express HTTP responses preserve authentication, 404s, private/no-store, CSP and X-Frame-Options. Chromium proves the original defect: a direct lesson iframe works under a same-origin app but fails when an additional cross-origin preview ancestor is present. The protected fetch → production helper → scripts-only srcDoc path loads Welcome and Klutch under that same nested chain.
+Actual Express HTTP responses preserve authentication, 404s, private/no-store, CSP and X-Frame-Options. Chromium proves the original defect: a direct lesson iframe works under a same-origin app but fails when an additional cross-origin preview ancestor is present. The protected fetch → production helper → scripts-only srcDoc path loads native Welcome and Klutch under that same nested chain.
 
-Further checks cover exact live WindowProxy/null-origin messages, native parent DOM/cookie/storage isolation, the pilot’s exact app-parent presence requirement and Read/Pause/gating, and actual browser CSP blocking of connections, external scripts, child frames and forms. No original image is opened: image requests are blanked before upstream access, and all non-fixture network requests are blocked.
+The 27 assertions cover exact live WindowProxy/null-origin messages, native parent DOM/cookie/storage isolation, native section/question counts, absence of `#academy-reader` and all `data-reader` controls in both lessons, native Start/Next without any host-presence message, Klutch quiz gating and immutable first-answer feedback, and actual browser CSP blocking of connections, external scripts, child frames and forms. No original image is opened: image requests are blanked before upstream access, and all non-fixture network requests are blocked. The fixture's unused host-signal utilities are not invoked or required.
 
-Security claims are deliberately limited. Direct lesson embedding remains protected; srcDoc intentionally renders content within an already-authorized application. This does not claim to prohibit a hostile ancestor from embedding that application. The fixture is not the React player harness, does not certify live authentication or database saving, and does not certify browser speech output. Listen/replay/transcript controls are checked for presence only.
+Security claims are deliberately limited. Direct lesson embedding remains protected; srcDoc intentionally renders content within an already-authorized application. This does not claim to prohibit a hostile ancestor from embedding that application. The fixture is not the React player harness and does not certify live authentication or database saving. Quiz choices exercise fictional UI only, not learning or certification.
 
-`report.json` records assertions, response headers, CSP console evidence, tested source SHA256 values and both origins. `run.log` and `fixture.log` retain concise test and startup output.
+`report.json` records assertions, response headers, CSP console evidence, tested API/helper/protocol/native lesson source SHA256 values and both origins. `run.log` and `fixture.log` retain concise test and startup output.

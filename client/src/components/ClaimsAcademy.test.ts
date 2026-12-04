@@ -27,8 +27,6 @@ const mocks = vi.hoisted(() => ({
   progress: vi.fn(),
   complete: vi.fn(),
   fetch: vi.fn(),
-  presence: vi.fn(),
-  shutdown: vi.fn(),
   invalidate: vi.fn(),
   invalidateTeam: vi.fn(),
 }));
@@ -88,9 +86,6 @@ vi.mock("@/lib/trpc", () => ({
 }));
 vi.mock("@/hooks/useAcademyPresenter", () => ({
   useAcademyPresenter: () => ({ access: null }),
-}));
-vi.mock("./ClaimsAcademyPresence", () => ({
-  academyPilotPresence: mocks.presence,
 }));
 import Training from "@/pages/Training";
 const ownSummary = () => ({
@@ -203,7 +198,6 @@ beforeEach(() => {
   mocks.fetch.mockImplementation(async (url: string) =>
     htmlResponse(url.split("/").at(-1))
   );
-  mocks.presence.mockReturnValue(mocks.shutdown);
   const frameWindows = new WeakMap<HTMLIFrameElement, Window>();
   vi.spyOn(
     HTMLIFrameElement.prototype,
@@ -660,7 +654,7 @@ describe("Claims Academy actual iframe lifecycle", () => {
     expect(frame()).toBeNull();
     expect(container.querySelectorAll(".ca-module")).toHaveLength(36);
   });
-  it("attaches the pilot lease only when fetched HTML mounts and shuts it down on navigation", async () => {
+  it("restores the standard Klutch player without the rejected read/listen banner or controls", async () => {
     let release!: (response: Response) => void;
     mocks.fetch.mockImplementationOnce(
       () =>
@@ -670,11 +664,15 @@ describe("Claims Academy actual iframe lifecycle", () => {
     );
     await render();
     await click(openButton("f-klutch"));
-    expect(mocks.presence).not.toHaveBeenCalled();
+    expect(frame()).toBeNull();
     await act(async () => release(htmlResponse("f-klutch")));
-    expect(mocks.presence).toHaveBeenCalledWith(frame());
+    expect(frame()).not.toBeNull();
+    expect(frame().getAttribute("sandbox")).toBe("allow-scripts");
+    expect(frame().getAttribute("src")).toBeNull();
+    expect(container.textContent).not.toContain("Read/listen pilot");
+    expect(frame().srcdoc).not.toMatch(/academy-reader|speechSynthesis|whip-claims-academy-host/);
     await click(findButton("Back to catalog"));
-    expect(mocks.shutdown).toHaveBeenCalledTimes(1);
+    expect(frame()).toBeNull();
   });
   it("does not restart on repeated load events but starts a fresh run on repeated native ready", async () => {
     await render();

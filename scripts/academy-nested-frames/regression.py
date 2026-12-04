@@ -71,24 +71,26 @@ async def main():
     return {wrongSource:AcademyFixture.readSandboxedAcademyMessageEvent({origin:'null',source:window,data:d},document.querySelector('#lesson').contentWindow,window.id),wrongOrigin:AcademyFixture.readSandboxedAcademyMessageEvent({origin:location.origin,source:document.querySelector('#lesson').contentWindow,data:d},document.querySelector('#lesson').contentWindow,window.id)};
    }""")
    record('strict lesson message source/origin '+id,spoof=={'wrongSource':None,'wrongOrigin':None},spoof)
+   expected={'o-welcome':(7,1,'Welcome to Whip'),'f-klutch':(9,2,'Klutch')}[id]
+   native=await lesson.evaluate("""() => ({sections:document.querySelectorAll('#col .beat').length,questions:document.querySelectorAll('.qz').length,title:document.querySelector('#col h1')?.textContent,reader:document.querySelectorAll('#academy-reader,[data-reader]').length})""")
+   record('native lesson content/count and no read/listen controls '+id,native['sections']==expected[0] and native['questions']==expected[1] and expected[2] in native['title'] and native['reader']==0,native)
+   await lesson.locator('#bNext').click()
+   record('native Start advances without host presence '+id,'2/'+str(expected[0]) in await lesson.locator('#posT').inner_text())
    if id=='f-klutch':
-    read=lesson.locator('[data-reader="read"]'); status=lesson.locator('[data-reader="status"]'); pace=lesson.locator('[data-reader="pace"]')
-    await read.click(); text=await status.inner_text()
-    record('real pilot controls refuse no presence','Keep the lesson visible' in text,text)
-    # A same-origin sibling has correct origin but is not window.parent.
-    await app.evaluate("""() => {const s=document.createElement('iframe');document.body.append(s);s.contentWindow.eval(`parent.document.querySelector('#lesson').contentWindow.postMessage({source:'whip-claims-academy-host',version:1,module:'f-klutch',type:'presence',active:true},'*')`);window.signal(true,{unexpected:true});window.signal(true,{module:'o-welcome'}); }""")
-    await page.wait_for_timeout(100)
-    await read.click(); text=await status.inner_text()
-    record('strict pilot presence rejects sibling/malformed/wrong module','Keep the lesson visible' in text,text)
-    await app.evaluate('window.startPresence()'); await page.wait_for_timeout(100)
-    before=await pace.inner_text();await read.click(); await page.wait_for_timeout(1200); after=await pace.inner_text(); text=await status.inner_text()
-    record('strict actual app-parent presence activates real Read',text.startswith('Read the section') and 'Paused.' not in after and before!=after,{'before':before,'after':after,'status':text})
-    record('pilot next/continue remain gated',await lesson.locator('#bNext').is_disabled() and await lesson.locator('[data-reader="continue"]').is_disabled())
-    await lesson.locator('[data-reader="pause"]').click(); text=await status.inner_text()
-    record('real pilot Pause works',text.startswith('Paused.'),text)
-    await read.click();await app.evaluate('window.stopPresence()');await page.wait_for_timeout(350);text=await status.inner_text()
-    record('real parent inactive presence pauses pilot','Paused while the lesson is away' in text,text)
-    record('real Listen/replay/transcript controls survive helper',await lesson.locator('[data-reader="listen"]').count()==1 and await lesson.locator('[data-reader="replay"]').count()==1 and len(await lesson.locator('[data-reader="transcript"]').inner_text())>30)
+    # Walk native Next and satisfy native gates; never send host presence.
+    for _ in range(20):
+     current=lesson.locator('.beat.cur')
+     if await current.locator('.qz').count(): break
+     for flip in await current.locator('.flip:not([data-seen])').all(): await flip.click()
+     await lesson.locator('#bNext').click()
+    q=lesson.locator('.beat.cur .qz').first
+    record('native quiz gates Next',await q.count()==1 and await lesson.locator('#bNext').is_disabled())
+    ans=int(await q.get_attribute('data-ans')); wrong=(ans+1)%(await q.locator('.qo').count())
+    await q.locator(f'.qo[data-k="{wrong}"]').click()
+    first=await q.inner_html()
+    await q.locator(f'.qo[data-k="{ans}"]').click()
+    record('native quiz records first answer only',await q.get_attribute('data-done')=='1' and await q.locator('.qo.no').count()==1 and first==await q.inner_html())
+    record('native quiz feedback reveals after answer',await q.locator('.qw').is_visible() and 'Incorrect.' in await q.locator('.qw').inner_text())
    # CSP native enforcement on app-origin targets: request interception would permit them.
    await lesson.evaluate("""() => {
     window.violations=[];document.addEventListener('securitypolicyviolation',e=>window.violations.push({directive:e.effectiveDirective,blockedURI:e.blockedURI}));
@@ -112,7 +114,7 @@ try:
 except Exception as e:
  record('regression execution completed',False,traceback.format_exc())
 finally:
- sources=['server/trainingAcademyApi.ts','server/trainingAcademyActiveReading.ts','shared/trainingAcademySecurity.ts','shared/trainingAcademy.ts']
+ sources=['server/trainingAcademyApi.ts','shared/trainingAcademySecurity.ts','shared/trainingAcademy.ts','server/trainingAcademy/modules/o-welcome.html','server/trainingAcademy/modules/f-klutch.html']
  hashes={s:hashlib.sha256((pathlib.Path(args.repo)/s).read_bytes()).hexdigest() for s in sources if (pathlib.Path(args.repo)/s).exists()}
  report={'timestamp':time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime()),'repo':args.repo,'appOrigin':APP,'outerOrigin':OUT,'testedSourceSHA256':hashes,'passed':sum(r['passed'] for r in results),'failed':sum(not r['passed'] for r in results),'results':results,'console':console,'externalRequestsAborted':external,'blankedImageCount':len(images),'scope':'Isolated real Express Academy API + imported production helper; not the React app harness; synthetic process-local auth only. Direct lesson embedding stays protected; srcdoc intentionally renders within the already-authorized app. No claim of blocking a hostile ancestor of that app.'}
  (ROOT/'report.json').write_text(json.dumps(report,indent=2))

@@ -204,21 +204,16 @@ describe('team-facing published release catalogue', () => {
     expect(buildTeamUpdates([note], [], new Date(cutoff + 1)).latest).toBeNull();
   });
 
-  it('keeps the read/listen format a dated Klutch-only pilot pending review', () => {
-    const note = TEAM_RELEASE_NOTES.find(item => item.id === 'release-academy-klutch-read-listen-pilot-20261203')!;
-    expect(note.actionHref).toBe('/training');
-    expect(note.message.length).toBeLessThanOrEqual(240);
-    for (const phrase of ['Klutch', 'paced Read', 'optional browser read-aloud', 'other 35', 'reviewed', 'not proof of attention']) expect(note.message).toContain(phrase);
-    expect(buildTeamUpdates([note], [], new Date(note.publishedAt - 1)).latest).toBeNull();
-    expect(buildTeamUpdates([note], [], new Date(note.publishedAt)).latest).toEqual(note);
-    expect(note.message).not.toMatch(/certif|proctor|all lessons now|deployed|published/i);
+  it('does not advertise the rejected read/listen pilot after its rollback', () => {
+    expect(TEAM_RELEASE_NOTES.some(item => item.id === 'release-academy-klutch-read-listen-pilot-20261203')).toBe(false);
+    expect(TEAM_RELEASE_NOTES.map(item => item.message).join('\n')).not.toMatch(/paced Read|browser read-aloud|Klutch-only pilot/);
   });
 
-  it('announces protected Academy loading without extending the Klutch-only format', () => {
+  it('announces protected Academy loading with standard lesson navigation', () => {
     const note = TEAM_RELEASE_NOTES.find(item => item.id === 'release-academy-embedded-loading-20261203')!;
     expect(note.actionHref).toBe('/training');
     expect(note.message.length).toBeLessThanOrEqual(240);
-    for (const phrase of ['signed-in', 'isolated player', 'retry', 'Klutch-only pilot', 'history are unchanged']) expect(note.message).toContain(phrase);
+    for (const phrase of ['signed-in', 'isolated player', 'retry', 'Standard lesson navigation', 'history are unchanged']) expect(note.message).toContain(phrase);
     expect(buildTeamUpdates([note], [], new Date(note.publishedAt - 1)).latest).toBeNull();
     expect(buildTeamUpdates([note], [], new Date(note.publishedAt)).latest).toEqual(note);
     expect(note.message).not.toMatch(/published|deployed|public lesson|all lessons now read/i);

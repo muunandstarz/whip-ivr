@@ -8,8 +8,8 @@ vi.mock("./_core/sdk", () => ({ sdk: { authenticateRequest: vi.fn(async () => ({
 import { registerTrainingAcademyApi, ACADEMY_CONTENT_SECURITY_POLICY } from "./trainingAcademyApi";
 let server: ReturnType<typeof createServer> | undefined;
 afterEach(async () => { if (server) await new Promise<void>(resolve => server!.close(() => resolve())); });
-describe("authenticated Klutch-only pilot delivery", () => {
-  it("adds only the pilot runtime and preserves all other 35 response bytes, sandbox, CSP and no-store headers", async () => {
+describe("authenticated native Academy lesson delivery after pilot rollback", () => {
+  it("returns all 36 native response bodies byte-exact with no reader, timing or speech runtime", async () => {
     const app = express(); registerTrainingAcademyApi(app);
     server = createServer(app);
     await new Promise<void>(resolve => server!.listen(0, "127.0.0.1", resolve));
@@ -19,13 +19,11 @@ describe("authenticated Klutch-only pilot delivery", () => {
       expect(response.status).toBe(200);
       expect(response.headers.get("content-security-policy")).toBe(ACADEMY_CONTENT_SECURITY_POLICY);
       expect(response.headers.get("cache-control")).toBe("private, no-store");
+      expect(response.headers.get("x-frame-options")).toBe("SAMEORIGIN");
       const source = fs.readFileSync(path.join(process.cwd(), "server/trainingAcademy/modules", module.file), "utf8");
       const delivered = await response.text();
-      if (module.id === "f-klutch") {
-        expect(delivered).toContain("Klutch training pilot");
-        expect(delivered.startsWith(source.slice(0, source.lastIndexOf("</script>")))).toBe(true);
-        expect(delivered.endsWith(source.slice(source.lastIndexOf("</script>")))).toBe(true);
-      } else expect(delivered, module.id).toBe(source);
+      expect(delivered, module.id).toBe(source);
+      expect(delivered, module.id).not.toMatch(/academy-reader|Klutch training pilot|speechSynthesis|whip-claims-academy-host/);
     }
   });
 });
