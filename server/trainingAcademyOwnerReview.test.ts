@@ -56,6 +56,14 @@ describe('December 4 owner-reviewed Welcome and Members lessons', () => {
     ]);
   });
 
+  it('describes the broader fleet without the obsolete Tesla/Toyota-only claim', () => {
+    expect(welcome.blocks[0].p).toContain('Our fleet includes Teslas, Toyotas and other recently added vehicle types.');
+    expect(welcome.blocks[0].p).not.toMatch(/nothing else|only Teslas|Tesla.*Toyota.*only|late-model Teslas and Toyotas/i);
+    expect(html('o-welcome')).toContain('body.single .team{grid-template-columns:repeat(2,minmax(0,1fr));gap:32px;max-width:520px');
+    expect(html('o-welcome')).toContain('body.single .tm img{display:block;width:160px;height:160px;max-width:100%;aspect-ratio:1;object-fit:cover;margin:14px auto 0;border-radius:16px}');
+    expect(html('o-welcome')).toContain('grid-template-columns:minmax(0,1fr);gap:24px;max-width:244px');
+  });
+
   it('introduces member payments and separates insurance from the vehicle Protection Plan', () => {
     const payment = members.blocks[3].split.html;
     for (const phrase of ['member’s rental payments', 'weekly, up front', 'automatically at the start', 'refundable deposit of $200 to $400', 'Insurance is included', 'Protection Plan', 'separate benefits']) expect(payment, phrase).toContain(phrase);

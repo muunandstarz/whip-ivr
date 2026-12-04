@@ -7,6 +7,12 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-academy-welcome-fleet-portraits-20261204', publishedAt: Date.parse('2026-12-04T22:42:00Z'), source: 'release',
+    title: 'Welcome reflects the broader fleet',
+    message: 'Welcome to Whip now includes recently added vehicle types rather than describing the fleet as Tesla/Toyota only. Leadership portraits are smaller while keeping the balanced two-by-two desktop layout.',
+    actionLabel: 'Open Claims Academy', actionHref: '/training',
+  },
+  {
     id: 'release-academy-owner-orientation-20261204', publishedAt: Date.parse('2026-12-04T22:20:00Z'), source: 'release',
     title: 'Welcome and rental basics are clearer',
     message: 'Welcome and Members lessons have balanced cards and clearer payment, insurance and Protection Plan guidance. Maryland self-insurance, permissive use and fault-independent damage fees/forgiveness are explained with matching quiz feedback.',

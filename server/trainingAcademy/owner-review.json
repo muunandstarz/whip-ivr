@@ -10,7 +10,8 @@
       "baseSourceSha256": "3768282f18cda268c7ce2b3a5cfd3e08a27dbd89b8777b60f6cbb02deaf33c9c",
       "baseRenderedSha256": "55f249586c83b867b16b942e974db2d7f99bc5d1572ac4a6600d06b6774f05fa",
       "sourceEvidence": [
-        "Owner spoken review, /home/ubuntu/upload/pasted_content_2.txt, received 2026-12-04; internal program instructions, not an independently verified policy instrument."
+        "Owner spoken review, /home/ubuntu/upload/pasted_content_2.txt, received 2026-12-04; internal program instructions, not an independently verified policy instrument.",
+        "Owner follow-up 2026-12-04T22:41:33Z: fleet now includes other recently added vehicle types; remove Tesla/Toyota exclusivity. Leadership two-by-two arrangement approved, portraits too large; reduce their size."
       ],
       "changes": [
         {
@@ -20,11 +21,11 @@
             "p"
           ],
           "before": "Whip is a rental car operator built for the gig economy. Bobby Taheri founded it in July 2017 with fewer than 50 cars and one location. Rentals grew from about 1,000 to more than 2,000 in 2025. The fleet is late-model Teslas and Toyotas, and nothing else.",
-          "after": "Whip is a rental car operator built for the gig economy. Bobby Taheri founded it in July 2017 with fewer than 50 cars and one location. Rentals grew from about 1,000 to more than 2,000 in 2025. As of December 2026, leadership estimates just over 3,000 rentals; the market bars below remain a historical 2025 snapshot. The fleet is late-model Teslas and Toyotas, and nothing else.",
-          "reason": "Keep historical chart figures intact and clearly date the approximate owner-provided current rental count."
+          "after": "Whip is a rental car operator built for the gig economy. Bobby Taheri founded it in July 2017 with fewer than 50 cars and one location. Rentals grew from about 1,000 to more than 2,000 in 2025. As of December 2026, leadership estimates just over 3,000 rentals; the market bars below remain a historical 2025 snapshot. Our fleet includes Teslas, Toyotas and other recently added vehicle types.",
+          "reason": "Keep historical chart figures intact, date the approximate owner-provided current rental count, and remove the incorrect Tesla/Toyota-only fleet claim without inventing an unprovided list of new models."
         }
       ],
-      "css": "body.single .team{grid-template-columns:repeat(2,minmax(0,1fr));gap:32px;max-width:760px;margin:24px auto}\nbody.single .tm{min-width:0}\nbody.single .tm b,body.single .tm span{overflow-wrap:anywhere}\n@media(max-width:560px){body.single .team{grid-template-columns:minmax(0,1fr);gap:24px;max-width:340px}}\nbody.single .secban>div{min-width:0;overflow-wrap:anywhere}\n@media(max-width:520px){body.single .secban{flex-direction:column;align-items:flex-start;gap:12px;padding:20px}body.single .secban .ico{width:48px;height:48px;border-radius:16px}body.single .secban .ico svg{width:30px;height:30px}}"
+      "css": "body.single .team{grid-template-columns:repeat(2,minmax(0,1fr));gap:32px;max-width:520px;margin:24px auto}\nbody.single .tm{min-width:0}\nbody.single .tm img{display:block;width:160px;height:160px;max-width:100%;aspect-ratio:1;object-fit:cover;margin:14px auto 0;border-radius:16px}\nbody.single .tm b,body.single .tm span{overflow-wrap:anywhere}\n@media(max-width:560px){body.single .team{grid-template-columns:minmax(0,1fr);gap:24px;max-width:244px}}\nbody.single .secban>div{min-width:0;overflow-wrap:anywhere}\n@media(max-width:520px){body.single .secban{flex-direction:column;align-items:flex-start;gap:12px;padding:20px}body.single .secban .ico{width:48px;height:48px;border-radius:16px}body.single .secban .ico svg{width:30px;height:30px}}"
     },
     {
       "id": "o-members",

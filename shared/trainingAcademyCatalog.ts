@@ -9,7 +9,7 @@ export const ACADEMY_MODULES = [
     "file": "o-welcome.html",
     "slides": 7,
     "quizTotal": 1,
-    "version": "3ef5f2d1bf2f2d588f6ae9edb1a7809978303b48160b59c24bcf4ae4318a3885",
+    "version": "abdb90f50643f68bffa16513506206004a2c1347a5eed48ccfa9bcded90510f6",
     "moduleHref": "/api/training-academy/modules/o-welcome"
   },
   {
