@@ -3,6 +3,7 @@ import path from "node:path";
 import type { Express, RequestHandler } from "express";
 import { ACADEMY_MODULES, getAcademyModule } from "../shared/trainingAcademy";
 import { sdk } from "./_core/sdk";
+import { enhanceAcademyLessonDelivery } from "./trainingAcademyActiveReading";
 
 /** Verified from this project's returned storage signed URL; no wildcard media hosts. */
 export const ACADEMY_IMAGE_CDN_ORIGIN = "https://d36hbw14aib5lz.cloudfront.net";
@@ -50,7 +51,7 @@ export const academyModuleHandler: RequestHandler = async (req, res) => {
   try {
     const html = await readFile(file, "utf8");
     res.set("Content-Security-Policy", ACADEMY_CONTENT_SECURITY_POLICY);
-    res.status(200).type("html").send(html);
+    res.status(200).type("html").send(enhanceAcademyLessonDelivery(id, html));
   } catch {
     res.status(503).type("text/plain").send("This training module is temporarily unavailable.");
   }

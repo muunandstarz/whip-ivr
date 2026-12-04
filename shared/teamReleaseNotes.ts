@@ -7,6 +7,18 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-academy-klutch-read-listen-pilot-20261203', publishedAt: Date.parse('2026-12-04T06:00:00Z'), source: 'release',
+    title: 'Try the Klutch lesson’s read/listen pilot',
+    message: 'Klutch has paced Read, optional browser read-aloud and section confirmations. Pause and resume as needed; questions remain. The other 35 lessons keep their format while this pilot is reviewed. Timing is not proof of attention.',
+    actionLabel: 'Open Claims Academy', actionHref: '/training',
+  },
+  {
+    id: 'release-academy-four-lesson-clarifications-20261203', publishedAt: Date.parse('2026-12-04T05:40:00Z'), source: 'release',
+    title: 'Find source records and handle ended leases in Academy',
+    message: 'Four Academy lessons clarify DrivePlus navigation, member-address checks and Klutch VIN Decode. Select Lease terminated only after the rental ends, using the verified lease-end/return date; leave it off while the member is still renting.',
+    actionLabel: 'Open Claims Academy', actionHref: '/training',
+  },
+  {
     id: 'release-academy-model-input-sources-20261203', publishedAt: Date.parse('2026-12-04T03:57:00Z'), source: 'release',
     title: 'Academy connects the model to the source records',
     message: 'Academy explains Whip’s insurance and rental model and where to find and verify inputs. Klutch guidance uses DrivePlus first, ChargeOver second, and covers VIN entry and Decode; prior learning history is retained.',

@@ -137,13 +137,13 @@ describe("controlled Academy source-guidance integration", () => {
 
   it("teaches source priority, exact native Klutch Decode and field/role/date boundaries without changing the form", () => {
     const klutch = instructionText("f-klutch");
-    for (const phrase of ["DrivePlus member record first", "ChargeOver is a secondary cross-check", "Rental Docs", "Lookup Docs", "select the adjacent Decode button", "public NHTSA VIN service", "verified year, make and model", "Do not assume DrivePlus has a decoder", "does not confirm copied VIN accuracy, ownership, member/lease assignment or coverage", "verified original start from the applicable approved source", "executed lease as a consistency check", "does not change the form's original-start/date logic", "Morgan's owner-only sign-off remain unchanged"]) expect(klutch, phrase).toContain(phrase);
+    for (const phrase of ["DrivePlus member record first", "ChargeOver is a secondary cross-check", "Rental Docs", "Lookup Docs", "select the adjacent Decode button", "public NHTSA VIN service", "verified year, make and model", "Customer tab or Drivers page", "does not confirm copied VIN accuracy, ownership, member/lease assignment or coverage", "verified original start from the applicable approved source", "executed lease as a consistency check", "does not change the form's original-start/date logic", "Morgan's owner-only sign-off remain unchanged"]) expect(klutch, phrase).toContain(phrase);
     expect(klutch).not.toContain("Its name/control is not established");
     const native = fs.readFileSync(path.join(process.cwd(), "client/public/klutch-policy-documents.html"), "utf8");
     expect(native).toContain('maxlength="17"');
     expect(native).toContain('data-act="decode">Decode</button>');
     expect(native).toContain("https://vpic.nhtsa.dot.gov/api/vehicles/DecodeVinValues/");
-    expect(instructionText("o-driveplus")).toContain("exact current field location");
+    expect(instructionText("o-driveplus")).toContain("VIN field in Klutch Policy Documents");
     expect(instructionText("o-driveplus")).toContain("a later re-signed agreement is not automatically retrospective");
     expect(instructionText("p-estimates")).toContain("do not substitute its VIN for the claimant vehicle");
     expect(instructionText("p-flow")).toContain("do not use the Whip member's documents for the claimant car");
@@ -152,6 +152,53 @@ describe("controlled Academy source-guidance integration", () => {
     expect(instructionText("i-docs")).toContain("Do not use the member profile for claimant DOB or occupation");
     expect(instructionText("o-notes")).toContain("two values/records, relevant version/date, what remains unresolved and who owns the next check");
     expect(taught("f-klutch")).toContain("CREATED_NOT_SENT");
+  });
+
+  it("keeps the irrelevant demonstration name out of every selected learner record without sanitizing embedded records", () => {
+    for (const module of ACADEMY_MODULES) expect(taught(module.id), module.id).not.toMatch(/Mauricio/i);
+    for (const id of ["o-systems", "o-driveplus", "i-snapsheet", "f-klutch"]) {
+      expect(instructionText(id), id).not.toMatch(/owner-authorized|sanitized|demonstration|walkthrough|exact.*control.*labels|must be shown|trainer must show|Do not assume DrivePlus has a decoder/i);
+    }
+    // The earlier per-module hash checks preserve all unselected embedded bytes,
+    // original blocks/quizzes and immutable source provenance, even if they contain legacy text.
+  });
+
+  it("teaches usable source paths and a positive native VIN destination in the four clarified lessons", () => {
+    for (const id of ["o-systems", "o-driveplus", "i-snapsheet", "f-klutch"]) {
+      const text = instructionText(id);
+      for (const phrase of ["Rentals Board", "Active Rentals", "Rental History", "plate", "driver name", "rental ID", "Customer", "Drivers", "Vehicle", "Rental Docs"]) expect(text, `${id}: ${phrase}`).toContain(phrase);
+    }
+    const systems = instructionText("o-systems");
+    for (const phrase of ["In Claims Desk, open Document Generator", "all Document Generator documents are used for claims", "Snapsheet handles claims", "Smartsheet boards are separate tracking tools, not Claims Desk"]) expect(systems, phrase).toContain(phrase);
+    const driveplus = instructionText("o-driveplus");
+    for (const phrase of ["17-character VIN", "VIN field in Klutch Policy Documents", "adjacent Decode button", "public NHTSA VIN service", "type the verified year, make and model", "Decode proves none of those relationships"]) expect(driveplus, phrase).toContain(phrase);
+    const klutch = additions.modules.find((m: any) => m.id === "f-klutch");
+    expect(klutch.additions).toHaveLength(1);
+    expect(klutch.additions[0].blocks).toHaveLength(4);
+    expect(klutch.additions[0].blocks.map((b: any) => Object.keys(b))).toEqual([["h"], ["table"], ["flow"], ["p"]]);
+  });
+
+  it("reconciles member addresses without an owner-approval gate while keeping coverage review independent", () => {
+    const blocks = additions.modules.find((m: any) => m.id === "f-klutch").additions[0].blocks;
+    const address = blocks[1].table.rows[0][1];
+    const resolution = blocks[2].flow.at(-1).d;
+    for (const text of [address, resolution]) {
+      for (const phrase of ["DrivePlus", "ChargeOver", "same member and record date", "confirm the current mailing address with the member", "record the verified source/date"]) expect(text, phrase).toContain(phrase);
+      expect(text).not.toMatch(/owner|approval|permission|authorization/i);
+    }
+    expect(resolution).toContain("Never guess an address or overwrite a historical address with today's value");
+    expect(resolution).toContain("route coverage questions through the existing coverage review, independently of address reconciliation");
+    expect(instructionText("o-driveplus")).toContain("keep historical addresses tied to their original records");
+  });
+
+  it("clarifies Lease terminated for ended rentals only, with the verified record date and original cancellation table intact", () => {
+    const { lesson } = selected("f-klutch");
+    const text = instructionText("f-klutch");
+    expect(text).toContain("Select Lease terminated when the member is no longer in the rental, using the verified lease-end/return record date");
+    expect(text).toContain("Leave Lease terminated off if the member is still renting");
+    expect(text).not.toMatch(/(?:today|accident date|date of loss).{0,60}lease-end\/return/i);
+    const cancellation = lesson.blocks.find((b: any) => b.table?.head[0] === "Document").table.rows.find((r: string[]) => r[0] === "Cancellation notice");
+    expect(cancellation).toEqual(["Cancellation notice", "Created when the lease is terminated. Select lease terminated and enter the date."]);
   });
 
   it("keeps historical passing attempts immutable on their prior versions, never relabeling them as new current completions", () => {

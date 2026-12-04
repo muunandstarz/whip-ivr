@@ -105,7 +105,7 @@ export const ACADEMY_MODULES = [
     "file": "o-systems.html",
     "slides": 8,
     "quizTotal": 1,
-    "version": "7626385fafb03f44ce64466b8830fb111b689daba27f14c51c8a082e91341389",
+    "version": "ee578557202e460452d5f5df0495ec81af2cc4faee6f664988912cfc8b397621",
     "moduleHref": "/api/training-academy/modules/o-systems"
   },
   {
@@ -117,7 +117,7 @@ export const ACADEMY_MODULES = [
     "file": "o-driveplus.html",
     "slides": 11,
     "quizTotal": 1,
-    "version": "5767a2e042633da707fb039d968ecbfe1174c4411d85a1ad3c1d43db244166ee",
+    "version": "e6242e112b3b52ebb3f69a8150fa48ad645c820459b501b6392fa63015a94818",
     "moduleHref": "/api/training-academy/modules/o-driveplus"
   },
   {
@@ -285,7 +285,7 @@ export const ACADEMY_MODULES = [
     "file": "i-snapsheet.html",
     "slides": 10,
     "quizTotal": 1,
-    "version": "bc4012cf613d21978264e62d00687f4bf0dfd48ded3508ffcb616fa9f037b7f1",
+    "version": "25f2efae23bde0c738643462724ab9cb7af54b66205061e0ae0c46004c601ece",
     "moduleHref": "/api/training-academy/modules/i-snapsheet"
   },
   {
@@ -417,7 +417,7 @@ export const ACADEMY_MODULES = [
     "file": "f-klutch.html",
     "slides": 9,
     "quizTotal": 2,
-    "version": "6840d3e1a4ac5fa6e674bd50fd017498c4e639618cc6cf51979e6fee7afcf6a8",
+    "version": "cf2faf5324d64b808abee228ea24f9f4684b1fe18755c64a6c7e0aa0fce1e0b0",
     "moduleHref": "/api/training-academy/modules/f-klutch"
   },
   {

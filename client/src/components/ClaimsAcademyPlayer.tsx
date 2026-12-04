@@ -7,6 +7,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { trpc } from "@/lib/trpc";
+import { academyPilotPresence } from "./ClaimsAcademyPresence";
 import {
   AcademySaveQueue,
   validateAcademyMessage,
@@ -159,6 +160,11 @@ export default function ClaimsAcademyPlayer({
     // A new module / identity is also a new keyed component in the catalog.
   }, [module.id, preview, canWrite, restart]);
 
+  useEffect(() => {
+    if (module.id !== "f-klutch" || !attempt || !iframe.current) return;
+    return academyPilotPresence(iframe.current);
+  }, [module.id, attempt, preview, canWrite]);
+
   const navigate = (target: Target, native = false) => {
     const activeQueue = queue.current;
     if (!preview && activeQueue) {
@@ -295,6 +301,14 @@ export default function ClaimsAcademyPlayer({
       {notice && (
         <p role="status" className="ca-source-note">
           {notice}
+        </p>
+      )}
+      {module.id === "f-klutch" && (
+        <p className="ca-source-note">
+          <strong>Read/listen pilot · Klutch only.</strong> Try paced reading or
+          optional browser read-aloud inside this lesson. Confirm each section
+          yourself; nothing advances automatically. The other 35 lessons keep
+          their current format while this pilot is reviewed.
         </p>
       )}
       {attempt && (

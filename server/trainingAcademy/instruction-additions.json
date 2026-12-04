@@ -349,7 +349,7 @@
                 "rows": [
                   [
                     "DrivePlus first",
-                    "Klutch member number and mailing address in the authorized member record; applicable executed agreement in the matching rental. Exact member-number/address control labels must be shown by the trainer."
+                    "Member number and mailing address from the matching DrivePlus member record; confirm identity in the Customer tab or Drivers page. Open the rental's Rental Docs for the applicable executed agreement."
                   ],
                   [
                     "ChargeOver second",
@@ -367,7 +367,7 @@
               }
             },
             {
-              "p": "In the approved environment, the trainer may demonstrate the authorized Mauricio Hernandez DrivePlus record. If using a sanitized demo instead, show where each real source above is opened and identify any unconfirmed control/decoder name. No customer values belong in the lesson."
+              "p": "In Claims Desk, open Document Generator for claim documents: all Document Generator documents are used for claims, including policy documents and certificates. Snapsheet handles claims; Smartsheet boards are separate tracking tools, not Claims Desk. For member and rental source records, open DrivePlus → Rentals Board → Active Rentals or Rental History. Search by the last six of the VIN, plate, driver name or rental ID and open the matching rental. Vehicle shows the full VIN and year/make/model; Rental Docs holds the applicable executed agreement, Insurance Card and Registration Card; Lookup Docs provides supporting records where available."
             }
           ],
           "afterBlock": {
@@ -421,7 +421,7 @@
           "afterBlockIndex": 4,
           "blocks": [
             {
-              "p": "For the owner-authorized Mauricio Hernandez demonstration, use the approved DrivePlus session and the navigation above; do not guess which name match is the right person. Open the applicable rental and confirm member identity in Customer/Drivers. DrivePlus is preferred for member number and mailing address; the trainer must show their exact current field location. ChargeOver is a secondary cross-check. If a sanitized record is used, explicitly show this same real-source path without embedding customer values."
+              "p": "Open DrivePlus → Rentals Board → Active Rentals, or Rental History for a returned rental. Search by the last six of the VIN, plate, driver name or rental ID and open the matching rental. Confirm member identity in the Customer tab or Drivers page before using the member number or mailing address. Use DrivePlus first and ChargeOver as a secondary cross-check for the same member and record date. If the mailing address is still unclear, confirm the current mailing address with the member and record the verified source/date; keep historical addresses tied to their original records."
             }
           ],
           "afterBlock": {
@@ -495,11 +495,11 @@
               "flow": [
                 {
                   "t": "Enter the complete VIN",
-                  "d": "Copy the full 17-character VIN from the Vehicle/source record exactly into the approved destination or decoder. The documented last-six search is only for locating a record; do not replace a full-VIN field with it."
+                  "d": "Copy the full 17-character VIN from the verified DrivePlus Vehicle/source record exactly into the VIN field in Klutch Policy Documents. The documented last-six search is only for locating a record; use all 17 characters in the destination VIN field."
                 },
                 {
                   "t": "Decode as an attribute check",
-                  "d": "If the approved workflow provides a decoder, compare decoded year, make, model and trim with Vehicle and registration. The decoder's exact control/tool name is not established here and must be shown by the trainer."
+                  "d": "Select the adjacent Decode button in the native Klutch form. It uses the public NHTSA VIN service to populate year/make/model; compare those attributes with DrivePlus Vehicle and registration. If decoding fails or the service cannot be reached, type the verified year, make and model from the source records."
                 },
                 {
                   "t": "Confirm the relationships separately",
@@ -1121,7 +1121,7 @@
               ]
             },
             {
-              "p": "Use the trainer-provided sanitized claim or approved trainer-led demonstration already specified below. The owner-authorized Mauricio Hernandez demonstration belongs in the approved DrivePlus environment; this lesson contains directions, not customer values."
+              "p": "For the Whip member and rental facts behind a Snapsheet exposure, open DrivePlus → Rentals Board → Active Rentals or Rental History, search by last-six VIN, plate, driver name or rental ID, and confirm identity in the Customer tab or Drivers page. Use Vehicle and the applicable executed agreement in Rental Docs to match the vehicle and relevant dates. Keep claimant contacts tied to the claimant's evidence. In the latest note, record conflicting values, their sources and record dates, the verified result and any remaining coverage question; a current member profile must not overwrite a historical loss fact."
             }
           ],
           "afterBlock": {
@@ -1695,7 +1695,7 @@
                 "rows": [
                   [
                     "Klutch member number, member name and mailing address",
-                    "The authorized DrivePlus member record first; ChargeOver is a secondary cross-check for number/address. Confirm the matching member and record the source. The exact number/address control labels must be shown in the current authorized view."
+                    "The matching DrivePlus member record first; confirm identity in the Customer tab or Drivers page. ChargeOver is a secondary cross-check for number/address. Compare the same member and record date, confirm the current mailing address with the member if still unclear, and record the verified source/date."
                   ],
                   [
                     "Agreement parties, lease dates/terms and state context",
@@ -1720,7 +1720,7 @@
               "flow": [
                 {
                   "t": "Enter the full VIN in Klutch and select Decode",
-                  "d": "Copy all 17 characters from the verified vehicle source into the VIN field in the native Klutch policy documents form, then select the adjacent Decode button. It uses the public NHTSA VIN service to populate year/make/model; compare the result with the source. If decoding fails or the service cannot be reached, follow the form's instruction to type verified year, make and model. Do not assume DrivePlus has a decoder."
+                  "d": "Copy all 17 characters from the verified vehicle source into the VIN field in the native Klutch policy documents form, then select the adjacent Decode button. It uses the public NHTSA VIN service to populate year/make/model; compare the result with the source. If decoding fails or the service cannot be reached, follow the form's instruction to type verified year, make and model."
                 },
                 {
                   "t": "Compare decoded attributes with the source",
@@ -1728,12 +1728,12 @@
                 },
                 {
                   "t": "Resolve before using the values",
-                  "d": "Confirm member, full VIN/vehicle, applicable executed agreement/version/dates and insurance evidence separately. Record the source/version and resolve a missing/conflicting value with the owner; never guess or silently replace a historical fact with today's profile or ChargeOver value."
+                  "d": "Compare DrivePlus (preferred) with ChargeOver (secondary) for the same member and record date. If the mailing address is still unclear, confirm the current mailing address with the member and record the verified source/date. Never guess an address or overwrite a historical address with today's value. Match the full VIN/vehicle, applicable executed agreement/version/dates and insurance evidence separately; route coverage questions through the existing coverage review, independently of address reconciliation."
                 }
               ]
             },
             {
-              "p": "For the owner-authorized Mauricio Hernandez walkthrough, open the approved DrivePlus session → Rentals Board → Active Rentals (Rental History for a returned rental), search the documented last-six/plate/driver-name/rental-ID key, and open the verified matching rental. Show member details, Vehicle, Rental Docs and relevant Lookup Docs, then the separate policy/election evidence. If demonstrating with sanitized data, explain these same real-source locations. Do not embed customer values in Academy. Existing role/audience/garaging confirmations and Morgan's owner-only sign-off remain unchanged."
+              "p": "In DrivePlus → Rentals Board → Active Rentals or Rental History, search by last-six VIN, plate, driver name or rental ID and open the matching rental. Confirm identity in Customer/Drivers, full VIN and year/make/model in Vehicle, and the Current executed agreement, Insurance Card and Registration Card in Rental Docs; use Lookup Docs where available. Select Lease terminated when the member is no longer in the rental, using the verified lease-end/return record date. Leave Lease terminated off if the member is still renting. Existing role/audience/garaging confirmations and Morgan's owner-only sign-off remain unchanged."
             }
           ],
           "afterBlock": {

@@ -184,4 +184,34 @@ describe('team-facing published release catalogue', () => {
     expect(after.latest?.message).not.toMatch(/Mauricio|presenter|checkpoint|published|deployed|live profile/i);
   });
 
+  it('links the four practical lesson clarifications only at their dated publication time', () => {
+    const id = 'release-academy-four-lesson-clarifications-20261203';
+    const note = TEAM_RELEASE_NOTES.find(note => note.id === id)!;
+    expect(note).toMatchObject({
+      source: 'release', publishedAt: Date.parse('2026-12-04T05:40:00Z'),
+      title: 'Find source records and handle ended leases in Academy',
+      actionLabel: 'Open Claims Academy', actionHref: '/training',
+    });
+    expect(note.message.length).toBeLessThanOrEqual(240);
+    for (const phrase of ['Four Academy lessons', 'DrivePlus navigation', 'member-address checks', 'Klutch VIN Decode', 'verified lease-end/return date', 'leave it off while the member is still renting']) expect(note.message).toContain(phrase);
+    expect(`${note.title} ${note.message}`).not.toMatch(/Mauricio|demo|private|owner|approval|presenter|checkpoint|published|deployed|policy change|live capture/i);
+    const before = buildTeamUpdates(TEAM_RELEASE_NOTES, [], new Date(note.publishedAt - 1));
+    expect(before.items.some(item => item.id === id)).toBe(false);
+    expect(before.latest?.id).toBe('release-academy-model-input-sources-20261203');
+    expect(buildTeamUpdates(TEAM_RELEASE_NOTES, [], new Date(note.publishedAt)).latest).toEqual(note);
+    const cutoff = companyBusinessDaysAfter(new Date(note.publishedAt), 2).getTime();
+    expect(buildTeamUpdates([note], [], new Date(cutoff)).latest).toEqual(note);
+    expect(buildTeamUpdates([note], [], new Date(cutoff + 1)).latest).toBeNull();
+  });
+
+  it('keeps the read/listen format a dated Klutch-only pilot pending review', () => {
+    const note = TEAM_RELEASE_NOTES.find(item => item.id === 'release-academy-klutch-read-listen-pilot-20261203')!;
+    expect(note.actionHref).toBe('/training');
+    expect(note.message.length).toBeLessThanOrEqual(240);
+    for (const phrase of ['Klutch', 'paced Read', 'optional browser read-aloud', 'other 35', 'reviewed', 'not proof of attention']) expect(note.message).toContain(phrase);
+    expect(buildTeamUpdates([note], [], new Date(note.publishedAt - 1)).latest).toBeNull();
+    expect(buildTeamUpdates([note], [], new Date(note.publishedAt)).latest).toEqual(note);
+    expect(note.message).not.toMatch(/certif|proctor|all lessons now|deployed|published/i);
+  });
+
 });
