@@ -22,6 +22,9 @@ export const HANDLER_EXTENSION_DIRECTORY: readonly HandlerExtensionDirectoryEntr
   { aircallUserId: 1924606, extension: "048", names: ["Daniel Giono"] },
   { aircallUserId: 1940186, extension: "028", names: ["Tim Chan"] },
   { aircallUserId: 1947062, extension: "996", names: ["Geovanni Cabrera", "Giovanni Cabrera"] },
+  // Owner supplied; exact email/ID/extension verified read-only in Aircall Dec 4.
+  { aircallUserId: 2149108, extension: "043", names: ["Monique Scott"] },
+  { aircallUserId: 2149109, extension: "053", names: ["Tanasia Hall"] },
 ] as const;
 
 export const AGENT_EXTENSIONS: Record<number, string> = Object.fromEntries(

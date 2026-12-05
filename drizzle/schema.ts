@@ -41,6 +41,7 @@ export const handlers = mysqlTable("handlers", {
   name: varchar("name", { length: 128 }).notNull(),
   email: varchar("email", { length: 320 }),
   role: varchar("role", { length: 64 }), // e.g. "Claim Handler", "Claim Processor"
+  extension: varchar("extension", { length: 3 }).unique(), // Nullable; preserves leading zeroes and serializes extension assignment.
   aircallUserId: int("aircallUserId"),
   active: boolean("active").default(true).notNull(),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
@@ -398,6 +399,7 @@ export type InsertCallbackLog = typeof callbackLogs.$inferInsert;
 export const preAuthorizations = mysqlTable("pre_authorizations", {
   id: int("id").autoincrement().primaryKey(),
   email: varchar("email", { length: 255 }).notNull().unique(),
+  name: varchar("name", { length: 128 }),
   role: mysqlEnum("role", ["admin", "user"]).notNull().default("user"),
   handlerProfileId: int("handlerProfileId"),
   addedBy: varchar("addedBy", { length: 255 }),

@@ -51,7 +51,7 @@ describe('announcement birthday identity and calendar API (mocked storage)', () 
     expect(response.birthdayNames).toEqual(['Shared Display Name']);
     expect(response.companyHolidays.upcoming).toEqual([]);
     expect(response.plannedTimeOff.status).toBe('unavailable');
-    expect(response.newHireWelcomes.map(item => item.name)).toEqual(['Tanasia Brown', 'Monique Scott']);
+    expect(response.newHireWelcomes.map(item => item.name)).toEqual(['Tanasia Hall', 'Monique Scott']);
     expect(writes).toEqual([]);
   });
   it('does not infer birthday identity from another person with the same name', async () => {

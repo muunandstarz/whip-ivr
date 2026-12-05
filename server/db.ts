@@ -184,6 +184,7 @@ export async function applyPreAuthorization(userId: number, email: string | null
   if (preAuth.length === 0) return;
   const pa = preAuth[0];
   const updates: Record<string, unknown> = { role: pa.role };
+  if (pa.name?.trim()) updates.name = pa.name.trim();
   if (pa.handlerProfileId) updates.handlerProfileId = pa.handlerProfileId;
   await db.update(users).set(updates).where(eq(users.id, userId));
   // Remove the pre-auth once applied so it doesn't re-apply on next login
@@ -727,6 +728,7 @@ export const CLAIMS_TEAM = [
   'Catherine Cestina', 'Daniel Giono', 'Daryl Ochate', 'Demily Flores',
   'Jayla Bernard', 'Jovel Villa', 'Lorraine Tria',
   'Madeline Green', 'Mary Joy Badua', 'Natashia Edulan',
+  'Monique Scott', 'Tanasia Hall',
 ];
 
 // ─── Full Call Analytics (claims team only) ──────────────────────────────────

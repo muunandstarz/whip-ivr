@@ -609,6 +609,8 @@ const CLAIMS_AGENT_USER_IDS = new Set([
   1924606, // Daniel Giono
   1940186, // Tim Chan
   1947062, // Giovanni Cabrera
+  2149108, // Monique Scott — exact Aircall email/extension verified Dec 4, 2026
+  2149109, // Tanasia Hall — exact Aircall email/extension verified Dec 4, 2026
 ]);
 
 export function isClaimsTeamCall(call: any): boolean {

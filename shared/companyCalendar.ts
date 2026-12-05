@@ -117,11 +117,11 @@ export type NewHireWelcome = {
   priority?: boolean;
 };
 const CONFIRMED_NEW_HIRES = [
-  { name: 'Tanasia Brown', role: 'Injury Specialist', startDate: '2026-12-07' },
+  { name: 'Tanasia Hall', role: 'Injury (PIP, UMBI, BI)', startDate: '2026-12-07' },
   { name: 'Monique Scott', role: 'Sr PD/Appraisal Specialist', startDate: '2026-12-07' },
 ] as const;
 
-/** Informational notices only; these people are not provisioned as app users. */
+/** Informational welcome notices; account provisioning is managed separately. */
 export function newHireWelcomes(now: Date): NewHireWelcome[] {
   const today = companyDateKey(now);
   return CONFIRMED_NEW_HIRES.flatMap(item => {

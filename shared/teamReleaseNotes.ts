@@ -7,6 +7,12 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-settings-add-users-20261204', publishedAt: Date.parse('2026-12-05T00:38:00Z'), source: 'release',
+    title: 'Add users and handler profiles from Settings',
+    message: 'Admins can add users with linked handler profiles, team specialties and three-digit extensions from Settings. Access remains pending until first work sign-in; the new-hire welcome now uses Tanasia Hall.',
+    actionLabel: 'Open User Management', actionHref: '/users',
+  },
+  {
     id: 'release-academy-teams-directory-20261204', publishedAt: Date.parse('2026-12-04T23:27:00Z'), source: 'release',
     title: 'Meet the teams and know who owns the next step',
     message: 'Teams and who does what now has compact leadership, Claims, Operations and market contact guides, with complete First Party, Intakes and Processors rosters. The knowledge check teaches team handoffs; contact rosters are dated December 4.',

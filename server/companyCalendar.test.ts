@@ -31,7 +31,7 @@ describe('confirmed new hires', () => {
   it('shows upcoming then exactly the first seven civil days of welcome, with no account identity or invented birthday', () => {
     const upcoming = newHireWelcomes(new Date('2026-12-02T17:00:00Z'));
     expect(upcoming).toEqual([
-      { name: 'Tanasia Brown', role: 'Injury Specialist', startDate: '2026-12-07', phase: 'upcoming', priority: false },
+      { name: 'Tanasia Hall', role: 'Injury (PIP, UMBI, BI)', startDate: '2026-12-07', phase: 'upcoming', priority: false },
       { name: 'Monique Scott', role: 'Sr PD/Appraisal Specialist', startDate: '2026-12-07', phase: 'upcoming', priority: false },
     ]);
     for (const date of ['2026-12-07', '2026-12-13']) expect(newHireWelcomes(new Date(`${date}T17:00:00Z`)).map(item => item.phase)).toEqual(['first_week', 'first_week']);

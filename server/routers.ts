@@ -25,6 +25,7 @@ import { callsRouter } from "./routers/calls";
 import { intakeRouter, callbacksRouter, handlerActionsRouter } from "./routers/intake";
 import { rentalHandoffRouter } from "./routers/rentalHandoff";
 import { AGENT_EXTENSIONS, getHandlerExtension } from "./aircallExtensions";
+import { userManagementRouter } from "./routers/userManagement";
 import { createHeartbeatJob, deleteHeartbeatJob, listHeartbeatJobs } from "./_core/heartbeat";
 import {
   MAILBOT_FEATURE_SETTING,
@@ -331,7 +332,7 @@ export const appRouter = router({
       // Aircall operation is triggered by this query.
       return activeHandlers.map((handler) => ({
         ...handler,
-        extension: (handler.aircallUserId ? AGENT_EXTENSIONS[handler.aircallUserId] : null) ?? getHandlerExtension(handler.name),
+        extension: handler.extension ?? (handler.aircallUserId ? AGENT_EXTENSIONS[handler.aircallUserId] : null) ?? getHandlerExtension(handler.name),
       }));
     }),
   }),
@@ -432,61 +433,8 @@ export const appRouter = router({
   }),
 
   // ─── User Management (admin only) ──────────────────────────────────
-  userManagement: router({
-    list: protectedProcedure.query(async ({ ctx }) => {
-      if (ctx.user.role !== "admin") throw new TRPCError({ code: "FORBIDDEN" });
-      return listAllUsers();
-    }),
-    updateRole: protectedProcedure
-      .input(z.object({ userId: z.number(), role: z.enum(["user", "admin"]) }))
-      .mutation(async ({ ctx, input }) => {
-        if (ctx.user.role !== "admin") throw new TRPCError({ code: "FORBIDDEN" });
-        await updateUserRole(input.userId, input.role);
-        return { success: true };
-      }),
-    remove: protectedProcedure
-      .input(z.object({ userId: z.number() }))
-      .mutation(async ({ ctx, input }) => {
-        if (ctx.user.role !== "admin") throw new TRPCError({ code: "FORBIDDEN" });
-        await deleteUser(input.userId);
-        return { success: true };
-      }),
-    linkToHandler: protectedProcedure
-      .input(z.object({ userId: z.number(), handlerProfileId: z.number().nullable() }))
-      .mutation(async ({ ctx, input }) => {
-        if (ctx.user.role !== "admin") throw new TRPCError({ code: "FORBIDDEN" });
-        await linkUserToHandler(input.userId, input.handlerProfileId);
-        return { success: true };
-      }),
-    // Pre-authorizations
-    listPreAuths: protectedProcedure.query(async ({ ctx }) => {
-      if (ctx.user.role !== "admin") throw new TRPCError({ code: "FORBIDDEN" });
-      return listPreAuthorizations();
-    }),
-    addPreAuth: protectedProcedure
-      .input(z.object({
-        email: z.string().email(),
-        role: z.enum(["admin", "user"]),
-        handlerProfileId: z.number().nullable().optional(),
-      }))
-      .mutation(async ({ ctx, input }) => {
-        if (ctx.user.role !== "admin") throw new TRPCError({ code: "FORBIDDEN" });
-        await addPreAuthorization(
-          input.email,
-          input.role,
-          input.handlerProfileId ?? null,
-          ctx.user.name ?? ctx.user.email ?? "admin"
-        );
-        return { success: true };
-      }),
-    removePreAuth: protectedProcedure
-      .input(z.object({ id: z.number() }))
-      .mutation(async ({ ctx, input }) => {
-        if (ctx.user.role !== "admin") throw new TRPCError({ code: "FORBIDDEN" });
-        await removePreAuthorization(input.id);
-        return { success: true };
-      }),
-  }),  // ─── Handler Actions ───────────────────────────────────────────────────────
+  userManagement: userManagementRouter,
+  // ─── Handler Actions ───────────────────────────────────────────────────────
   handlerActions: handlerActionsRouter,
 
   // ─── Callback Logs ───────────────────────────────────────────────────────

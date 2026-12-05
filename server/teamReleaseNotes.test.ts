@@ -230,4 +230,14 @@ describe('team-facing published release catalogue', () => {
     expect(buildTeamUpdates([note], [], new Date(note.publishedAt)).latest).toEqual(note);
   });
 
+  it('announces admin user creation with pending sign-in and the corrected welcome identity', () => {
+    const note = TEAM_RELEASE_NOTES.find(item => item.id === 'release-settings-add-users-20261204')!;
+    expect(note.actionHref).toBe('/users');
+    expect(note.message.length).toBeLessThanOrEqual(240);
+    for (const phrase of ['Admins', 'handler profiles', 'three-digit extensions', 'pending until first work sign-in', 'Tanasia Hall']) expect(note.message).toContain(phrase);
+    expect(note.message).not.toMatch(/invitation sent|already signed|published|deployed|password|routing restored/i);
+    expect(buildTeamUpdates([note], [], new Date(note.publishedAt - 1)).latest).toBeNull();
+    expect(buildTeamUpdates([note], [], new Date(note.publishedAt)).latest).toEqual(note);
+  });
+
 });

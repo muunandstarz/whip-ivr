@@ -1,0 +1,1 @@
+ALTER TABLE `handlers` ADD CONSTRAINT `handlers_extension_unique` UNIQUE(`extension`);

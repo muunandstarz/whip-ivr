@@ -242,19 +242,19 @@ describe('Claims Desk announcements actual rendered native integration', () => {
   it('renders supplied new-hire welcomes without fabricated IDs, birthdays or edit controls', async () => {
     await render();
     const welcomes = container.querySelector('[aria-label="New hire welcomes"]')!;
-    expect(welcomes.textContent).toContain('Welcome, Tanasia Brown!');
-    expect(welcomes.textContent).toContain('Injury Specialist · Started Dec 7, 2026');
+    expect(welcomes.textContent).toContain('Welcome, Tanasia Hall!');
+    expect(welcomes.textContent).toContain('Injury (PIP, UMBI, BI) · Started Dec 7, 2026');
     expect(welcomes.textContent).toContain('Welcome, Monique Scott!');
     expect(welcomes.textContent).toContain('Sr PD/Appraisal Specialist');
     expect(welcomes.querySelector('.cd-announcement-actions')).toBeNull();
     expect(welcomes.textContent).not.toContain('birthday');
     feed.newHireWelcomes = newHireWelcomes(new Date('2026-12-02T17:00:00Z')); await render();
-    expect(container.textContent).toContain('Joining soon: Tanasia Brown');
+    expect(container.textContent).toContain('Joining soon: Tanasia Hall');
     expect(container.textContent).toContain('Starts Dec 7, 2026');
     expect(welcomes.textContent).toContain('Joining soon: Monique Scott');
     expect(welcomes.textContent).not.toContain('Scheduled / upcoming welcome');
     expect(welcomes.textContent).not.toContain('Started');
-    expect(welcomes.textContent).not.toContain('Welcome, Tanasia Brown!');
+    expect(welcomes.textContent).not.toContain('Welcome, Tanasia Hall!');
     expect(Array.from(welcomes.querySelectorAll('time')).map(item => item.getAttribute('datetime'))).toEqual(['2026-12-07', '2026-12-07']);
     expect(mocks.save).not.toHaveBeenCalled();
   });
@@ -316,7 +316,7 @@ describe('Claims Desk announcements actual rendered native integration', () => {
     feed.activeAnnouncements = [announcement(18, { category: 'mvp', kind: 'message', message: 'First Party: Fictional Winner.', startsAt: new Date(Date.now() - 1000), endsAt: new Date(Date.now() + 86400000) })];
     feed.newHireWelcomes = newHireWelcomes(new Date('2026-12-04T05:00:00Z')); await render();
     expect(container.querySelector('.cd-announcement-section')?.getAttribute('aria-label')).toBe('New hire welcomes');
-    expect(visibleText(container)).toContain('Joining soon: Tanasia Brown');
+    expect(visibleText(container)).toContain('Joining soon: Tanasia Hall');
     expect(visibleText(container)).toContain('Starts Dec 7, 2026');
     expect(mocks.save).not.toHaveBeenCalled();
     feed.newHireWelcomes = newHireWelcomes(new Date('2026-12-03T18:00:00Z')); await render();
@@ -325,7 +325,7 @@ describe('Claims Desk announcements actual rendered native integration', () => {
   it('does not show stale calendar facts or birthday names when the protected feed fails', async () => {
     feed.birthdayNames = ['Stale Private Name']; mocks.feedError = new Error('No feed'); await render();
     expect(container.textContent).not.toContain('Stale Private Name');
-    expect(container.textContent).not.toContain('Tanasia Brown');
+    expect(container.textContent).not.toContain('Tanasia Hall');
     expect(container.textContent).not.toContain('Christmas Eve');
     expect(container.querySelector('[aria-label="Planned Team Time Off"]')?.textContent).toContain('Coverage is unknown');
   });

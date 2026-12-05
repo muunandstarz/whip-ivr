@@ -81,6 +81,9 @@ export async function refreshClaimsTeamNumbers(): Promise<void> {
       "madeline.green@drivewhip.com":      { id: 90001, name: "Tim Chan" },
       "tim.chan@drivewhip.com":            { id: 90001, name: "Tim Chan" },
       "geovanni.cabrera@drivewhip.com":    { id: 90002, name: "Geovanni Cabrera" },
+      // Exact new profiles created from the owner's Dec 4 request; Aircall IDs/extensions verified read-only.
+      "monique.scott@drivewhip.com":      { id: 5490001, name: "Monique Scott" },
+      "tanasia.hall@drivewhip.com":       { id: 5490002, name: "Tanasia Hall" },
     };
 
     const newAllowedIds = new Set<number>([WHIP_CLAIMS_NUMBER_ID]);
