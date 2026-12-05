@@ -3,6 +3,7 @@ import {
   boolean,
   index,
   int,
+  json,
   mysqlTable,
   primaryKey,
   varchar,
@@ -40,6 +41,8 @@ export const trainingAcademyRuns = mysqlTable(
     correct: int("correct"),
     total: int("total"),
     passed: boolean("passed"),
+    // Tools-only coverage/resume metadata. NULL for all existing slide attempts.
+    videoProgress: json("video_progress").$type<import("../shared/academyToolsCatalog").ToolVideoProgress>(),
     startedAt: bigint("started_at", { mode: "number" }).notNull(),
     expiresAt: bigint("expires_at", { mode: "number" }).notNull(),
     completedAt: bigint("completed_at", { mode: "number" }),

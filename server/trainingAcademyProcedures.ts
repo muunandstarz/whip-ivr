@@ -10,6 +10,7 @@ import { protectedProcedure } from "./_core/trpc";
 import { getDb } from "./db";
 import { academyCompletionResult, academySummary, nextAcademySlide, requireAcademyRun, validateAcademyCompletion } from "./trainingAcademy";
 import type { trainingTeamMatrix } from "./routers/training";
+import { toolsSummary } from "./academyTools";
 
 const previewField = z.number().int().positive().safe().nullable().optional();
 const viewerInput = z.object({ previewHandlerId: previewField }).strict().optional();
@@ -51,6 +52,7 @@ export function academyProcedures({ previewId, database, trainingTeamMatrix }: D
       const rows = userId === null ? [] : await db.select().from(trainingAcademyRuns).where(eq(trainingAcademyRuns.userId, userId));
       return {
         ...academySummary(rows),
+        tools: toolsSummary(rows),
         viewer: { name, isPreview: preview !== null, accountLinked: userId !== null, canWrite: preview === null },
         canViewTeam: ctx.user.role === "admin" && preview === null,
       };
@@ -66,7 +68,11 @@ export function academyProcedures({ previewId, database, trainingTeamMatrix }: D
       const identity = trainingTeamMatrix(team, accounts, []);
       return {
         total: ACADEMY_MODULES.length, modules: ACADEMY_MODULES, limitations: identity.limitations,
-        members: identity.members.map(member => ({ ...member, ...academySummary(runs.filter(run => member.sourceUserIds.includes(run.userId))) })),
+        tools: toolsSummary([]),
+        members: identity.members.map(member => {
+          const ownRuns = runs.filter(run => member.sourceUserIds.includes(run.userId));
+          return { ...member, ...academySummary(ownRuns), tools: toolsSummary(ownRuns) };
+        }),
       };
     }),
     startAcademyModule: protectedProcedure.input(startInput).mutation(async ({ ctx, input }) => {

@@ -7,6 +7,12 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-academy-tools-driveplus-20261204', publishedAt: Date.parse('2026-12-05T03:56:00Z'), source: 'release',
+    title: 'Tools: DrivePlus walkthrough with saved progress',
+    message: 'Tools now includes the corrected DrivePlus walkthrough with captions, chapters, a transcript and saved viewing progress. Whip-produced DrivePlus documents are authoritative; the remaining walkthroughs will be added in sequence.',
+    actionLabel: 'Open Claims Academy', actionHref: '/training',
+  },
+  {
     id: 'release-settings-add-users-20261204', publishedAt: Date.parse('2026-12-05T00:38:00Z'), source: 'release',
     title: 'Add users and handler profiles from Settings',
     message: 'Admins can add users with linked handler profiles, team specialties and three-digit extensions from Settings. Access remains pending until first work sign-in; the new-hire welcome now uses Tanasia Hall.',
@@ -39,7 +45,7 @@ export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
     id: 'release-academy-four-lesson-clarifications-20261203', publishedAt: Date.parse('2026-12-04T05:40:00Z'), source: 'release',
     title: 'Find source records and handle ended leases in Academy',
-    message: 'Four Academy lessons clarify DrivePlus navigation, member-address checks and Klutch VIN Decode. Select Lease terminated only after the rental ends, using the verified lease-end/return date; leave it off while the member is still renting.',
+    message: 'Four Academy lessons clarify DrivePlus navigation, member address fields and Klutch VIN Decode. Select Lease terminated only after the rental ends, using the verified lease-end/return date; leave it off while the member is still renting.',
     actionLabel: 'Open Claims Academy', actionHref: '/training',
   },
   {

@@ -1,6 +1,7 @@
 import { Users } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { academyStatus } from "./ClaimsAcademyProtocol";
+import { toolStatus } from "@shared/academyToolsCatalog";
 
 /** Mounted only in native Admin View. Preview never mounts this query. */
 export default function ClaimsAcademyTeam() {
@@ -114,6 +115,20 @@ export default function ClaimsAcademyTeam() {
                     </tbody>
                   </table>
                 </div>
+                {member.tools && <div className="ca-tool-team-report">
+                  <h3>Tools · saved playback</h3>
+                  <p className="ca-muted ca-small">{member.accountCount === 0 ? "Progress unknown · no linked account" : `${member.tools.watched} / ${member.tools.total} available video modules watched`}. Playback coverage and end acknowledgment are not attention certification. Unavailable modules are excluded from the watched denominator.</p>
+                  <div className="ca-team-table-wrap" tabIndex={0} role="region" aria-label={`${member.name} Tools video progress`}>
+                    <table><caption className="sr-only">Tools saved video progress for {member.name}</caption>
+                      <thead><tr><th scope="col">Tools module</th><th scope="col">Status</th><th scope="col">Playback coverage</th><th scope="col">Acknowledged</th></tr></thead>
+                      <tbody>{member.tools.modules.map(module => <tr key={module.id}>
+                        <th scope="row">{module.title}</th><td>{member.accountCount === 0 && module.available ? "Unknown · no linked account" : toolStatus(module)}</td>
+                        <td>{member.accountCount > 0 && module.available && module.media ? `${Math.min(100, Math.floor(module.coveredSeconds / module.media.duration * 100))}%` : "—"}</td>
+                        <td>{member.accountCount > 0 && module.watched && module.completedAt ? new Date(module.completedAt).toLocaleString() : "—"}</td>
+                      </tr>)}</tbody>
+                    </table>
+                  </div>
+                </div>}
               </details>
             ))}
           </div>

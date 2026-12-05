@@ -1,0 +1,29 @@
+/* Tools is separate; existing lesson card and sandbox styles stay unchanged. */
+.ca-collections { display: flex; flex-wrap: wrap; gap: 10px; }
+.ca-tools { display: flex; flex-direction: column; gap: 18px; }
+.ca-tool-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.ca-tool-card { display: flex; flex-direction: column; gap: 14px; padding: 18px; min-width: 0; }
+.ca-tool-card h3 { font-size: 15px; }
+.ca-tool-card .ca-card-top { margin: 0; }
+.ca-tool-card > .ca-button { margin-top: auto; }
+.ca-tool-video { display: block; width: 100%; max-height: 75dvh; background: #000; border: 1px solid var(--ca-border); border-radius: 10px; margin: 16px 0; }
+.claims-academy :is(video, a):focus-visible { outline: 3px solid var(--ca-violet); outline-offset: 4px; }
+.ca-tool-chapters { margin: 18px 0; }
+.ca-tool-chapters ol { padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 8px; }
+.ca-tool-chapters .ca-button { text-align: left; justify-content: flex-start; white-space: normal; }
+.ca-tool-transcript { border: 1px solid var(--ca-border); border-radius: 10px; padding: 16px; margin: 16px 0; }
+.ca-tool-transcript summary { cursor: pointer; font-weight: 650; }
+.ca-tool-transcript section { margin: 16px 0; max-width: 85ch; }
+.ca-tool-transcript h3 { font-size: 14px; margin-bottom: 8px; }
+.ca-tool-transcript p { white-space: pre-line; }
+.ca-tool-team-report { padding: 16px; border-top: 1px solid var(--ca-border); }
+.ca-tool-team-report h3 { font-size: 14px; margin-bottom: 8px; }
+@media (max-width: 1050px) { .ca-tool-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 600px) {
+  .ca-tool-grid { grid-template-columns: 1fr; }
+  .ca-tool-chapters ol { flex-direction: column; }
+  .ca-tool-chapters .ca-button { width: 100%; }
+  .ca-tool-card { padding: 16px; }
+  .ca-tool-transcript { padding: 12px; }
+}
+@media (forced-colors: active) { .ca-tool-video, .ca-tool-transcript { border: 1px solid CanvasText; } }

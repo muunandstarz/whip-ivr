@@ -193,7 +193,8 @@ describe('team-facing published release catalogue', () => {
       actionLabel: 'Open Claims Academy', actionHref: '/training',
     });
     expect(note.message.length).toBeLessThanOrEqual(240);
-    for (const phrase of ['Four Academy lessons', 'DrivePlus navigation', 'member-address checks', 'Klutch VIN Decode', 'verified lease-end/return date', 'leave it off while the member is still renting']) expect(note.message).toContain(phrase);
+    for (const phrase of ['Four Academy lessons', 'DrivePlus navigation', 'member address fields', 'Klutch VIN Decode', 'verified lease-end/return date', 'leave it off while the member is still renting']) expect(note.message).toContain(phrase);
+    expect(note.message).not.toContain('member-address checks');
     expect(`${note.title} ${note.message}`).not.toMatch(/Mauricio|demo|private|owner|approval|presenter|checkpoint|published|deployed|policy change|live capture/i);
     const before = buildTeamUpdates(TEAM_RELEASE_NOTES, [], new Date(note.publishedAt - 1));
     expect(before.items.some(item => item.id === id)).toBe(false);
@@ -238,6 +239,19 @@ describe('team-facing published release catalogue', () => {
     expect(note.message).not.toMatch(/invitation sent|already signed|published|deployed|password|routing restored/i);
     expect(buildTeamUpdates([note], [], new Date(note.publishedAt - 1)).latest).toBeNull();
     expect(buildTeamUpdates([note], [], new Date(note.publishedAt)).latest).toEqual(note);
+  });
+
+  it('announces only the corrected DrivePlus Tools module with document authority and a dated Academy link', () => {
+    const note = TEAM_RELEASE_NOTES.find(item => item.id === 'release-academy-tools-driveplus-20261204')!;
+    expect(note).toMatchObject({ actionHref: '/training', source: 'release', publishedAt: Date.parse('2026-12-05T03:56:00Z') });
+    expect(note.message.length).toBeLessThanOrEqual(240);
+    for (const phrase of ['corrected DrivePlus', 'captions', 'chapters', 'transcript', 'saved viewing progress', 'documents are authoritative', 'remaining walkthroughs will be added in sequence']) expect(note.message).toContain(phrase);
+    expect(note.message).not.toMatch(/ask the member|reconfirm|Snapsheet.*ready|all walkthroughs.*complete|private\/|presenter|checkpoint|published|deployed|read-aloud|presence/i);
+    expect(buildTeamUpdates([note], [], new Date(note.publishedAt - 1)).latest).toBeNull();
+    expect(buildTeamUpdates([note], [], new Date(note.publishedAt)).latest).toEqual(note);
+    const cutoff = companyBusinessDaysAfter(new Date(note.publishedAt), 2).getTime();
+    expect(buildTeamUpdates([note], [], new Date(cutoff)).latest).toEqual(note);
+    expect(buildTeamUpdates([note], [], new Date(cutoff + 1)).latest).toBeNull();
   });
 
 });

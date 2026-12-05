@@ -14,6 +14,7 @@ import { trpc } from "@/lib/trpc";
 import ClaimsAcademyLegacy from "./ClaimsAcademyLegacy";
 import ClaimsAcademyPlayer from "./ClaimsAcademyPlayer";
 import ClaimsAcademyTeam from "./ClaimsAcademyTeam";
+import ClaimsAcademyTools from "./ClaimsAcademyTools";
 import { academyStatus, type AcademyModule } from "./ClaimsAcademyProtocol";
 import "./claimsAcademy.css";
 import { useAcademyPresenter } from "@/hooks/useAcademyPresenter";
@@ -55,6 +56,7 @@ export default function ClaimsAcademy({
   const [selected, setSelected] = useState<string | null>(null);
   const [run, setRun] = useState(0);
   const [legacyOpen, setLegacyOpen] = useState(false);
+  const [collection, setCollection] = useState<"lessons" | "tools">("lessons");
   // Never display stale native-account progress as the previewed teammate.
   const matchesViewer =
     summary.data?.viewer.isPreview === preview &&
@@ -182,6 +184,11 @@ export default function ClaimsAcademy({
       )}
       {data && (
         <>
+          {!selectedModule && <nav className="ca-collections" aria-label="Academy collections">
+            <button type="button" className={`ca-button ${collection === "lessons" ? "ca-primary" : ""}`} aria-pressed={collection === "lessons"} onClick={() => setCollection("lessons")}>Lessons · 36 modules</button>
+            <button type="button" className={`ca-button ${collection === "tools" ? "ca-primary" : ""}`} aria-pressed={collection === "tools"} onClick={() => setCollection("tools")}>Tools · walkthroughs</button>
+          </nav>}
+          {collection === "tools" ? <ClaimsAcademyTools tools={data.tools} preview={preview} canWrite={canWrite} unknown={unknown} onSaved={saved} /> : <>
           <section
             className="ca-progress ca-surface"
             aria-label={
@@ -468,6 +475,7 @@ export default function ClaimsAcademy({
               </div>
             </>
           )}
+          </>}
           {nativeAdmin && data.canViewTeam && !selectedModule && (
             <ClaimsAcademyTeam />
           )}

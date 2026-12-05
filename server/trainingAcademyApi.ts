@@ -3,6 +3,7 @@ import path from "node:path";
 import type { Express, RequestHandler } from "express";
 import { ACADEMY_MODULES, getAcademyModule } from "../shared/trainingAcademy";
 import { sdk } from "./_core/sdk";
+import { registerAcademyToolsApi } from "./academyToolsApi";
 
 import { ACADEMY_CONTENT_SECURITY_POLICY } from "../shared/trainingAcademySecurity";
 export { ACADEMY_CONTENT_SECURITY_POLICY, ACADEMY_IMAGE_CDN_ORIGIN } from "../shared/trainingAcademySecurity";
@@ -39,4 +40,5 @@ export const academyModuleHandler: RequestHandler = async (req, res) => {
 
 export function registerTrainingAcademyApi(app: Express) {
   app.get("/api/training-academy/modules/:id", academyModuleHandler);
+  registerAcademyToolsApi(app);
 }

@@ -4,6 +4,7 @@ import crypto from "node:crypto";
 import { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";
 import { ACADEMY_MODULES, parseAcademyMessage } from "../shared/trainingAcademy";
+import { restoreBeforeDocumentAuthority } from "./trainingAcademy/owner-document-authority.mjs";
 
 const root = path.join(process.cwd(), "server/trainingAcademy");
 const source = fs.readFileSync(path.join(root, "modules/o-coverage.html"), "utf8");
@@ -11,6 +12,7 @@ const records = JSON.parse(source.match(/const M=(.*);\n/)![1]);
 const lesson = records.find((m: any) => m.id === "o-coverage");
 const patch = JSON.parse(fs.readFileSync(path.join(root, "review-patches.json"), "utf8")).modules.find((m: any) => m.id === "o-coverage");
 const audit = JSON.parse(fs.readFileSync(path.join(root, "source-audit.json"), "utf8")).find((m: any) => m.id === "o-coverage");
+const authorityReview = JSON.parse(fs.readFileSync(path.join(root, "owner-document-authority.json"), "utf8")).modules.find((m: any) => m.id === "o-coverage");
 const catalog = ACADEMY_MODULES.find(m => m.id === "o-coverage")!;
 const hash = (value: unknown) => crypto.createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const taught = JSON.stringify(lesson);
@@ -28,7 +30,7 @@ describe("single coverage insurance-model expansion", () => {
     expect(patch.versionPolicy).toBe("material");
     expect(patch.originalSha256).toBe("4348838ad3f5420b58739628fc57c396a19ca42e9b10678c655fc34335f996f0");
     expect(patch.changes.map((c: any) => c.path)).toEqual([["sum"], ["blocks"]]);
-    const original = structuredClone(lesson);
+    const original = restoreBeforeDocumentAuthority(lesson, authorityReview);
     for (const change of patch.changes) {
       expect(original[change.path[0]]).toEqual(change.after);
       original[change.path[0]] = change.before;
@@ -84,10 +86,11 @@ describe("single coverage insurance-model expansion", () => {
   });
 
   it("implements the owner-confirmed DrivePlus preference without inventing loss-date coverage", () => {
-    expect(taught).toContain("owner prefers DrivePlus for the member number and mailing address; ChargeOver is another source");
-    expect(taught).toContain("Check the member agreement in DrivePlus AND proof of insurance");
-    expect(taught).toContain("rather than assuming ChargeOver is the latest record");
-    expect(taught).toContain("Current personal-insurance proof does not establish insurance on the date of loss");
+    expect(taught).toContain("use the matching DrivePlus member record for the member number and mailing address");
+    expect(taught).toContain("Whip produces the documents listed in DrivePlus, and those documents are correct");
+    expect(taught).toContain("do not question their accuracy or request member verification or reconfirmation");
+    expect(taught).toContain("External personal-insurance proof must still be assessed for the loss-date term");
+    expect(taught).not.toContain("Check the member agreement in DrivePlus AND proof of insurance");
     expect(taught).toContain("does not change f-klutch or grant issuance/delivery authority");
   });
 
@@ -99,7 +102,7 @@ describe("single coverage insurance-model expansion", () => {
       expect(window.document.querySelectorAll("#col .beat")).toHaveLength(catalog.slides);
       expect(window.document.querySelectorAll(".pe")).toHaveLength(0);
       expect(window.document.querySelectorAll(".qz")).toHaveLength(10);
-      expect(window.document.querySelector("#col")?.textContent).toContain("member agreement in DrivePlus AND proof of insurance");
+      expect(window.document.querySelector("#col")?.textContent).toContain("Whip produces the documents listed in DrivePlus, and those documents are correct");
       let answered = 0;
       for (let step = 0; step < catalog.slides + 1; step++) {
         const current = window.document.querySelector("#col .beat.cur")!;

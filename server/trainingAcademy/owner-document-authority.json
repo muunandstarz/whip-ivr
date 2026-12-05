@@ -1,0 +1,244 @@
+{
+  "schemaVersion": 1,
+  "reviewedOn": "2026-12-04",
+  "source": "Latest owner correction: “the stuff about the docs in drive+ and checking with the member = never do that. all docs listed are correct, they are produced by whip.” Scoped to Whip-produced DrivePlus records; external sources and legal coverage rules are not granted blanket authority.",
+  "modules": [
+    {
+      "id": "o-members",
+      "versionPolicy": "material",
+      "previousVersion": "0ed298567c644418e48555846f995da585ed98b710cb00ebb1fdddcf58b8a5f2",
+      "baseSourceSha256": "0ed298567c644418e48555846f995da585ed98b710cb00ebb1fdddcf58b8a5f2",
+      "baseRenderedSha256": "30a53ed9d6e31bc4e75349076633045928e3d5740d40005fada20fbfa1e269cc",
+      "sourceEvidence": [
+        "Owner correction received 2026-12-04; bounded current learner text correction, no original documents or uploaded images reopened.",
+        "Pre-correction selected learner record and audited source/rendered fingerprints at aeb89053."
+      ],
+      "changes": [
+        {
+          "path": [
+            "blocks",
+            12,
+            "note",
+            "text"
+          ],
+          "before": "Open the applicable executed agreement in DrivePlus and confirm the signed version, vehicle and dates before applying a damage fee or forgiveness election. The figures here explain the program; they do not replace that member's contract. Compare the relevant insurance evidence separately when assessing coverage. Document missing or conflicting agreement/election evidence rather than selecting the general figure.",
+          "after": "Open the applicable executed agreement in DrivePlus for the correct member, rental, vehicle and date of loss. Whip produces the documents listed in DrivePlus, and those documents are correct. Use the recorded information directly. You do not need to ask the member to confirm it. These Whip-produced documents are authoritative records; do not question their accuracy or request member verification or reconfirmation. Apply the recorded damage fee and forgiveness election, subject to the program's qualifying-fee, annual allowance and good-standing rules. The figures here explain the program; they do not replace that member's contract. Assess applicable insurance coverage separately. If a required record is absent, use the existing retrieval path; do not ask the member to validate a Whip-produced record.",
+          "reason": "Use the recorded agreement/election without an accuracy dispute; preserve the fee/forgiveness conditions and separate insurance assessment."
+        }
+      ]
+    },
+    {
+      "id": "o-coverage",
+      "versionPolicy": "material",
+      "previousVersion": "1ce1d90139b9550e3bde6c0a5a608167f4e37ee2993ce131f4c90dcf02e5d670",
+      "baseSourceSha256": "1ce1d90139b9550e3bde6c0a5a608167f4e37ee2993ce131f4c90dcf02e5d670",
+      "baseRenderedSha256": "dd218a8148c20c6bf05404cc59518dbf720ec5e6bab2f2a916884efde9460f03",
+      "sourceEvidence": [
+        "Owner correction received 2026-12-04; bounded current learner text correction, no original documents or uploaded images reopened.",
+        "Pre-correction selected learner record and audited source/rendered fingerprints at aeb89053."
+      ],
+      "changes": [
+        {
+          "path": [
+            "blocks",
+            40,
+            "p"
+          ],
+          "before": "For Klutch input identity fields, the owner prefers DrivePlus for the member number and mailing address; ChargeOver is another source. Check the member agreement in DrivePlus AND proof of insurance so the entered identity, address, vehicle and contract data are accurate and consistent. Record each source and reconcile differences rather than assuming ChargeOver is the latest record. The agreement establishes the relevant rental/contract facts; insurance proof is evidence to verify, not the complete policy. Current personal-insurance proof does not establish insurance on the date of loss: obtain the loss-date term, relevant policy/endorsements and carrier position separately. This input-source preference is owner-confirmed; it does not change f-klutch or grant issuance/delivery authority. [S1, S2, S5]",
+          "after": "For Klutch input identity fields, use the matching DrivePlus member record for the member number and mailing address; ChargeOver remains a secondary source, not an override or reconfirmation requirement. Whip produces the documents listed in DrivePlus, and those documents are correct. Use the recorded information directly. You do not need to ask the member to confirm it. These Whip-produced documents are authoritative records; do not question their accuracy or request member verification or reconfirmation. Match the correct member, rental, full VIN, applicable recorded agreement version, dates and elections to the date of loss. Use the recorded address and contract values without a member accuracy check; keep historical records tied to their recorded periods. Apply the relevant policy, endorsements and legal rules separately. External personal-insurance proof must still be assessed for the loss-date term and relevant carrier position; it does not establish insurance on the date of loss merely because it is current. This owner correction supersedes the earlier input-accuracy reconciliation advice; it does not change f-klutch or grant issuance/delivery authority. [S1, S2, S5]",
+          "reason": "Supersede the earlier DrivePlus agreement/insurance-proof accuracy cross-check without waiving legal coverage or external policy evidence requirements."
+        }
+      ]
+    },
+    {
+      "id": "o-systems",
+      "versionPolicy": "material",
+      "previousVersion": "ee578557202e460452d5f5df0495ec81af2cc4faee6f664988912cfc8b397621",
+      "baseSourceSha256": "ee578557202e460452d5f5df0495ec81af2cc4faee6f664988912cfc8b397621",
+      "baseRenderedSha256": "82478d4f763a82ecad5b7d19762abee16cee0f20aa73580e5a3318dbb5a2a525",
+      "sourceEvidence": [
+        "Owner correction received 2026-12-04; bounded current learner text correction, no original documents or uploaded images reopened.",
+        "Pre-correction selected learner record and audited source/rendered fingerprints at aeb89053."
+      ],
+      "changes": [
+        {
+          "path": [
+            "blocks",
+            8,
+            "table",
+            "rows",
+            3,
+            1
+          ],
+          "before": "Compare parties, vehicle, dates and relevant coverage/elections with the agreement before entering coverage facts. Document and resolve conflicts rather than guessing.",
+          "after": "Whip produces the documents listed in DrivePlus, and those documents are correct. Use the recorded information directly. You do not need to ask the member to confirm it. These Whip-produced documents are authoritative records; do not question their accuracy or request member verification or reconfirmation. Match the applicable member, rental, vehicle and date of loss, then use the recorded agreement, dates and elections. Assess external insurance/carrier evidence and applicable coverage/legal rules separately; resolve external evidence gaps without treating Whip-produced records as disputed or requesting member reconfirmation.",
+          "reason": "Separate authoritative Whip records from external coverage-source qualification."
+        }
+      ]
+    },
+    {
+      "id": "o-driveplus",
+      "versionPolicy": "material",
+      "previousVersion": "e6242e112b3b52ebb3f69a8150fa48ad645c820459b501b6392fa63015a94818",
+      "baseSourceSha256": "e6242e112b3b52ebb3f69a8150fa48ad645c820459b501b6392fa63015a94818",
+      "baseRenderedSha256": "d87e42fe3ee07412bfc1c6a5c2579d9aa08fef5537acafbf9d38826e6c9a7754",
+      "sourceEvidence": [
+        "Owner correction received 2026-12-04; bounded current learner text correction, no original documents or uploaded images reopened.",
+        "Pre-correction selected learner record and audited source/rendered fingerprints at aeb89053."
+      ],
+      "changes": [
+        {
+          "path": [
+            "blocks",
+            5,
+            "p"
+          ],
+          "before": "Open DrivePlus → Rentals Board → Active Rentals, or Rental History for a returned rental. Search by the last six of the VIN, plate, driver name or rental ID and open the matching rental. Confirm member identity in the Customer tab or Drivers page before using the member number or mailing address. Use DrivePlus first and ChargeOver as a secondary cross-check for the same member and record date. If the mailing address is still unclear, confirm the current mailing address with the member and record the verified source/date; keep historical addresses tied to their original records.",
+          "after": "Open DrivePlus → Rentals Board → Active Rentals, or Rental History for a returned rental. Search by the last six of the VIN, plate, driver name or rental ID and open the matching rental. Match member identity in the Customer tab or Drivers page before using the member number or mailing address. Whip produces the documents listed in DrivePlus, and those documents are correct. Use the recorded information directly. You do not need to ask the member to confirm it. These Whip-produced documents are authoritative records; do not question their accuracy or request member verification or reconfirmation. Use the recorded mailing address for that member and record date. ChargeOver is a secondary source, not a reason to question the DrivePlus record or seek member reconfirmation; keep historical addresses tied to their original records.",
+          "reason": "Remove the explicit member-address verification instruction and preserve correct-member/date matching."
+        },
+        {
+          "path": [
+            "blocks",
+            13,
+            "note",
+            "title"
+          ],
+          "before": "Read the insurance document before entry",
+          "after": "Use the recorded Insurance Card",
+          "reason": "Replace document accuracy warning with authoritative-record use."
+        },
+        {
+          "path": [
+            "blocks",
+            13,
+            "note",
+            "text"
+          ],
+          "before": "Open the Insurance Card in Rental Docs and compare parties, vehicle/VIN, effective dates and relevant coverage/elections with the agreement and applicable policy evidence. The card shows what was supplied, not an automatic loss-date coverage determination. Record missing dates or conflicts for resolution.",
+          "after": "Open the Whip-produced Insurance Card in Rental Docs for the correct member, rental, VIN and relevant dates. Whip produces the documents listed in DrivePlus, and those documents are correct. Use the recorded information directly. You do not need to ask the member to confirm it. These Whip-produced documents are authoritative records; do not question their accuracy or request member verification or reconfirmation. Use the card's recorded parties, vehicle, effective dates and elections alongside the applicable recorded agreement and policy. Applying those records to a loss still requires the relevant coverage, TNC-period and legal rules; external insurance/carrier evidence remains separately qualified. Do not turn that coverage assessment into a member verification of Whip's documents.",
+          "reason": "Remove Whip-card accuracy/conflict advice while preserving applicable loss-date coverage assessment."
+        }
+      ]
+    },
+    {
+      "id": "o-notes",
+      "versionPolicy": "material",
+      "previousVersion": "8bb6e7ee8b95e2a69cbb6999928170e8bbbe35c9bfeeacbc06059bc86845b634",
+      "baseSourceSha256": "8bb6e7ee8b95e2a69cbb6999928170e8bbbe35c9bfeeacbc06059bc86845b634",
+      "baseRenderedSha256": "52ff3858a864a8fadc6d47147df1628c148df2d1558e71dfc8037f940f0f42ee",
+      "sourceEvidence": [
+        "Owner correction received 2026-12-04; bounded current learner text correction, no original documents or uploaded images reopened.",
+        "Pre-correction selected learner record and audited source/rendered fingerprints at aeb89053."
+      ],
+      "changes": [
+        {
+          "path": [
+            "blocks",
+            10,
+            "p"
+          ],
+          "before": "For a source conflict, write the two values/records, relevant version/date, what remains unresolved and who owns the next check. Do not silently choose the newest profile, decoder output or ChargeOver value as a historical fact.",
+          "after": "Whip produces the documents listed in DrivePlus, and those documents are correct. Use the recorded information directly. You do not need to ask the member to confirm it. These Whip-produced documents are authoritative records; do not question their accuracy or request member verification or reconfirmation. In the file note, identify the matching member/rental, full VIN, date of loss and applicable record version/date, and use the recorded values. Keep historical addresses and terms tied to their original records; do not substitute today's ChargeOver value or a decoder result. For an external-source or coverage discrepancy, record the external values/sources, what remains unresolved and who owns the next check. This is not an instruction to dispute Whip-produced records or ask the member to validate them.",
+          "reason": "Bound discrepancy handling to external sources/coverage; preserve note provenance and historical-date discipline."
+        }
+      ]
+    },
+    {
+      "id": "i-coverage",
+      "versionPolicy": "material",
+      "previousVersion": "f1848600431c3023404bafe5e2ba985afafe0369befe43686762a35b4cfa3166",
+      "baseSourceSha256": "f1848600431c3023404bafe5e2ba985afafe0369befe43686762a35b4cfa3166",
+      "baseRenderedSha256": "d1377332984ca5d858e36628d4046e997a70379efcb9ffc287bd0548d8c34898",
+      "sourceEvidence": [
+        "Owner correction received 2026-12-04; bounded current learner text correction, no original documents or uploaded images reopened.",
+        "Pre-correction selected learner record and audited source/rendered fingerprints at aeb89053."
+      ],
+      "changes": [
+        {
+          "path": [
+            "blocks",
+            4,
+            "p"
+          ],
+          "before": "Record the source/version and route a missing or conflicting agreement, VIN or coverage record for resolution. Do not replace a historical fact with today's ChargeOver or profile value.",
+          "after": "Whip produces the documents listed in DrivePlus, and those documents are correct. Use the recorded information directly. You do not need to ask the member to confirm it. These Whip-produced documents are authoritative records; do not question their accuracy or request member verification or reconfirmation. Match the correct member, rental, full VIN, agreement version and date of loss; use the recorded dates and elections without member reconfirmation. Retrieve any absent required record through the existing path, and route unresolved external insurance, period or legal-coverage questions separately. Do not replace a historical fact with today's ChargeOver or profile value.",
+          "reason": "Keep source retrieval and coverage escalation without treating a Whip agreement or VIN as an accuracy dispute."
+        }
+      ]
+    },
+    {
+      "id": "i-snapsheet",
+      "versionPolicy": "material",
+      "previousVersion": "25f2efae23bde0c738643462724ab9cb7af54b66205061e0ae0c46004c601ece",
+      "baseSourceSha256": "25f2efae23bde0c738643462724ab9cb7af54b66205061e0ae0c46004c601ece",
+      "baseRenderedSha256": "2243f8bed3959d45983e0e4d7c9758370787ddf4e9f5ebad2f7bd7bb63a2a3a9",
+      "sourceEvidence": [
+        "Owner correction received 2026-12-04; bounded current learner text correction, no original documents or uploaded images reopened.",
+        "Pre-correction selected learner record and audited source/rendered fingerprints at aeb89053."
+      ],
+      "changes": [
+        {
+          "path": [
+            "blocks",
+            6,
+            "p"
+          ],
+          "before": "For the Whip member and rental facts behind a Snapsheet exposure, open DrivePlus → Rentals Board → Active Rentals or Rental History, search by last-six VIN, plate, driver name or rental ID, and confirm identity in the Customer tab or Drivers page. Use Vehicle and the applicable executed agreement in Rental Docs to match the vehicle and relevant dates. Keep claimant contacts tied to the claimant's evidence. In the latest note, record conflicting values, their sources and record dates, the verified result and any remaining coverage question; a current member profile must not overwrite a historical loss fact.",
+          "after": "For the Whip member and rental facts behind a Snapsheet exposure, open DrivePlus → Rentals Board → Active Rentals or Rental History, search by last-six VIN, plate, driver name or rental ID, and match identity in the Customer tab or Drivers page. Use Vehicle and the applicable executed agreement in Rental Docs to match the full VIN, rental and date of loss. Whip produces the documents listed in DrivePlus, and those documents are correct. Use the recorded information directly. You do not need to ask the member to confirm it. These Whip-produced documents are authoritative records; do not question their accuracy or request member verification or reconfirmation. Use the recorded dates, address and elections. Keep claimant contacts tied to the claimant's evidence. In the latest note, identify the applicable Whip record/version/date and any separate external-evidence or coverage question; a current member profile must not overwrite a historical loss fact.",
+          "reason": "Remove generic conflicting-record verification advice while preserving claimant-source and historical-loss boundaries."
+        }
+      ]
+    },
+    {
+      "id": "f-klutch",
+      "versionPolicy": "material",
+      "previousVersion": "cf2faf5324d64b808abee228ea24f9f4684b1fe18755c64a6c7e0aa0fce1e0b0",
+      "baseSourceSha256": "cf2faf5324d64b808abee228ea24f9f4684b1fe18755c64a6c7e0aa0fce1e0b0",
+      "baseRenderedSha256": "8cf54b19afe1a047e4d78e37c8f0c9d6eec7cb3bc182ab8fdc4e638e07e1f50e",
+      "sourceEvidence": [
+        "Owner correction received 2026-12-04; bounded current learner text correction, no original documents or uploaded images reopened.",
+        "Pre-correction selected learner record and audited source/rendered fingerprints at aeb89053."
+      ],
+      "changes": [
+        {
+          "path": [
+            "blocks",
+            8,
+            "table",
+            "rows",
+            0,
+            1
+          ],
+          "before": "The matching DrivePlus member record first; confirm identity in the Customer tab or Drivers page. ChargeOver is a secondary cross-check for number/address. Compare the same member and record date, confirm the current mailing address with the member if still unclear, and record the verified source/date.",
+          "after": "The matching DrivePlus member record first; match identity in the Customer tab or Drivers page and use its recorded member number, name and mailing address for the relevant record date. Whip produces the documents listed in DrivePlus, and those documents are correct. Use the recorded information directly. You do not need to ask the member to confirm it. These Whip-produced documents are authoritative records; do not question their accuracy or request member verification or reconfirmation. ChargeOver is a secondary source, not an override or a requirement to resolve an address with the member. Record the source/date and keep historical addresses tied to their recorded periods.",
+          "reason": "Remove the explicit member-address verification requirement."
+        },
+        {
+          "path": [
+            "blocks",
+            9,
+            "flow",
+            2,
+            "t"
+          ],
+          "before": "Resolve before using the values",
+          "after": "Use recorded Whip values; assess coverage separately",
+          "reason": "Replace the address-conflict resolution step title."
+        },
+        {
+          "path": [
+            "blocks",
+            9,
+            "flow",
+            2,
+            "d"
+          ],
+          "before": "Compare DrivePlus (preferred) with ChargeOver (secondary) for the same member and record date. If the mailing address is still unclear, confirm the current mailing address with the member and record the verified source/date. Never guess an address or overwrite a historical address with today's value. Match the full VIN/vehicle, applicable executed agreement/version/dates and insurance evidence separately; route coverage questions through the existing coverage review, independently of address reconciliation.",
+          "after": "Whip produces the documents listed in DrivePlus, and those documents are correct. Use the recorded information directly. You do not need to ask the member to confirm it. These Whip-produced documents are authoritative records; do not question their accuracy or request member verification or reconfirmation. Use the recorded DrivePlus address for the matching member and record date; do not replace it with a secondary ChargeOver value or seek member reconfirmation. Match the full VIN, correct rental, applicable executed agreement/version, recorded dates and elections to the date of loss. Never overwrite a historical address with today's value. Route external insurance, TNC-period and legal-coverage questions through the existing coverage review, independently of the accuracy of Whip-produced records.",
+          "reason": "Remove member reconfirmation and generic address conflict resolution without relaxing claim/coverage matching."
+        }
+      ]
+    }
+  ]
+}
