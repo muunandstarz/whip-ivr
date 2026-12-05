@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getTableColumns, getTableName, type SQL } from "drizzle-orm";
 import { MySqlDialect } from "drizzle-orm/mysql-core";
@@ -78,11 +80,137 @@ async function play(client: ReturnType<typeof caller>, attemptId: string, from: 
   vi.advanceTimersByTime((to - from) * 1000);
   return client.reportToolPlayback({ attemptId, segment: [from, to], position: to, ended: false });
 }
+const NEW_APPROVED_TOOLS = [
+  {
+    "id": "tools-snapsheet-financials",
+    "version": "snapsheet-financials-20261205-v1",
+    "duration": 127.84,
+    "chapters": [
+      {
+        "title": "Read the financial overview",
+        "start": 0.0
+      },
+      {
+        "title": "Trace transactions and status",
+        "start": 61.32
+      }
+    ],
+    "transcriptHashes": [
+      "ba976256a0e0b228e5870d0c32fda86d3383bb810f01c28306c61fec7529da67",
+      "db65f8c0bc91d0939cc7fbecf0e186d7df1bf2ecbee79625c21a9786c1aab555"
+    ]
+  },
+  {
+    "id": "tools-snapsheet-email",
+    "version": "snapsheet-email-20261205-v1",
+    "duration": 170.56,
+    "chapters": [
+      {
+        "title": "Compose and find the claim email",
+        "start": 0.0
+      },
+      {
+        "title": "Choose and finish an email template",
+        "start": 57.16
+      },
+      {
+        "title": "Forward Gmail correspondence to the correct claim email",
+        "start": 109.76
+      }
+    ],
+    "transcriptHashes": [
+      "8dde0608d339b77a6d11c2978cd2d6977987d33b0a29a5ffc8167b4e6602667d",
+      "547d82e281be9014493771a13e7b32dc1354ac762464de99259e78362a04d312",
+      "3ca48ea41d5483d00314fed66088d6f5ed3a9acf683522fcf7b01b5e54cb3c12"
+    ]
+  },
+{
+  "id": "tools-slack",
+  "version": "slack-20261205-v1",
+  "duration": 219.68,
+  "chapters": [
+    {
+      "title": "Find the right public channel",
+      "start": 0.0
+    },
+    {
+      "title": "Search VIN last six and reconcile DOL",
+      "start": 48.0
+    },
+    {
+      "title": "Read handoffs and locate history/photo references",
+      "start": 120.72
+    },
+    {
+      "title": "Recognize billing/member context and stop at the handoff",
+      "start": 168.44
+    }
+  ],
+  "transcriptHashes": [
+    "94774b0e4bf4a1a9a0aea6838d602bff33beb5eee945aa7c78d7364fb4b28b46",
+    "4e9500a80d98617cbd0ff4a154e68f4bf9153ef05a53f08bf9e53bb26caf26b2",
+    "ffe1d461ac1848ad54b5f89c3a43f0e7aa5a9f6b406f37c735f9f47fe6b8d1fb",
+    "1c0f9ab75bb407ca3cb059a83500a6d36119a819bfb7022f5ec51698170c125f"
+  ]
+}
+,
+{
+  "id": "tools-claims-desk",
+  "version": "claims-desk-20261205-v1",
+  "duration": 308.36,
+  "chapters": [
+    {
+      "title": "Start at Home and read your priorities",
+      "start": 0.0
+    },
+    {
+      "title": "Find the intake and read its callback context",
+      "start": 48.0
+    },
+    {
+      "title": "Read Call Performance without inventing causes",
+      "start": 95.56
+    },
+    {
+      "title": "Find references and prepare an Ask question",
+      "start": 146.8
+    },
+    {
+      "title": "Choose the right document workspace",
+      "start": 199.88
+    },
+    {
+      "title": "Use Lessons and Tools as separate learning collections",
+      "start": 263.68
+    }
+  ],
+  "transcriptHashes": [
+    "03e6a66675746d0e8127cc66f17355b509341b841be9fb9186d1227af0cdc33e",
+    "b2f10b0fefa4adee28b61d029da3673079691747382e1ab1325be191790f1373",
+    "86fd66a8e332bf565fb9caba5a4a87e08a2e62832892caee79ffb8da8b7e2b2a",
+    "fed8145806316685e5fb7311cb509272c51a4dd539f78319c3b23adc32196b12",
+    "350421a765a6269c0cef4ec14036e56dc584798c09d3a4fe5639f2659c925348",
+    "50be904c5d560c88219061bdf2030bdabb61e68a96eedf6851514e709326ee89"
+  ]
+}
+];
 describe("Tools protected video progress", () => {
-  it("preserves original36 and enables corrected DrivePlus only with zero seeds", async () => {
+  it("preserves original36 and enables exactly DrivePlus, all five Snapsheet modules, Slack and Claims Desk with zero seeds", async () => {
     const summary = await caller().academySummary();
-    expect(summary).toMatchObject({ total: 36, tools: { total: 1, planned: 9, watched: 0 } });
-    expect(summary.tools.modules.filter(m => m.available).map(m => m.id)).toEqual([tool.id]);
+    expect(summary).toMatchObject({ total: 36, tools: { total: 8, planned: 9, watched: 0 } });
+    expect(summary.tools.modules.filter(m => m.available).map(m => m.id)).toEqual(["tools-driveplus", "tools-snapsheet-queues-details", "tools-snapsheet-exposures", "tools-snapsheet-financials", "tools-snapsheet-notes", "tools-snapsheet-email", "tools-slack", "tools-claims-desk"]);
+    expect(summary.tools.modules.filter(m => !m.available).map(m => m.id)).toEqual([
+      "tools-claims-pulse",
+    ]);
+    expect(summary.tools.modules.map(m => m.order)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    for (const id of ["tools-claims-pulse"]) expect(ACADEMY_TOOLS.find(m => m.id === id)).toMatchObject({ version: "pending-v1", media: null });
+    const snapsheet = ACADEMY_TOOLS.find(m => m.id === "tools-snapsheet-queues-details")!;
+    expect(toolMediaReady(snapsheet)).toBe(true);
+    expect(snapsheet.version).toBe("snapsheet-queues-details-20261205-v1");
+    expect(snapsheet.media!.duration).toBe(112.44);
+    expect(snapsheet.media!.chapters).toEqual([
+      { title: "Work Queues and priorities", start: 0 }, { title: "Claim details, tags and TNC fields", start: 52.16 },
+    ]);
     expect(toolMediaReady(tool)).toBe(true);
     expect(tool.media!.duration).toBe(305.03333333333336);
     expect(JSON.stringify(summary)).not.toContain("private/");
@@ -90,7 +218,9 @@ describe("Tools protected video progress", () => {
   });
   it("denies unknown/unavailable/foreign input before DB", async () => {
     await expect(caller().startToolModule({ moduleId: "unknown" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
-    await expect(caller().startToolModule({ moduleId: ACADEMY_TOOLS[1].id })).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    const pending = ACADEMY_TOOLS.find(module => !toolMediaReady(module))!;
+    expect(pending.id).toBe("tools-claims-pulse");
+    await expect(caller().startToolModule({ moduleId: pending.id })).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
     for (const key of ["userId", "handlerId", "version", "watched", "completedAt"]) {
       await expect((caller().startToolModule as Function)({ moduleId: tool.id, [key]: 92 })).rejects.toMatchObject({ code: "BAD_REQUEST" });
       await expect((caller().reportToolPlayback as Function)({ attemptId: run().attemptId, segment: null, position: 0, ended: false, [key]: 92 })).rejects.toMatchObject({ code: "BAD_REQUEST" });
@@ -149,6 +279,146 @@ describe("Tools protected video progress", () => {
     expect(tables.training_completions).toEqual([]);
     expect(locks).toContain("update");
   });
+  it("applies unchanged coverage/end/acknowledgment guards to Snapsheet and preserves prior revision history", async () => {
+    const snapsheet = ACADEMY_TOOLS.find(m => m.id === "tools-snapsheet-queues-details")!;
+    const oldRun = run({ moduleId: snapsheet.id, version: "pending-v1", slides: 0, quizTotal: 0 });
+    tables.training_academy_runs = [oldRun];
+    const client = caller();
+    const started = await client.startToolModule({ moduleId: snapsheet.id });
+    expect(started).toMatchObject({ moduleId: snapsheet.id, version: snapsheet.version, coveredSeconds: 0, watched: false });
+    expect(tables.training_academy_runs[0]).toEqual(oldRun);
+    await expect(client.acknowledgeToolModule({ attemptId: started.attemptId, acknowledged: true })).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    await expect(client.reportToolPlayback({ attemptId: started.attemptId, segment: [0, 8], position: 8, ended: false })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(client.reportToolPlayback({ attemptId: started.attemptId, segment: null, position: snapsheet.media!.duration, ended: true })).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    await expect(caller(person(92)).reportToolPlayback({ attemptId: started.attemptId, segment: null, position: 0, ended: false })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    const duration = snapsheet.media!.duration;
+    for (let from = 0; from < duration; from += 8) await play(client, started.attemptId, from, Math.min(from + 8, duration));
+    await expect(client.acknowledgeToolModule({ attemptId: started.attemptId, acknowledged: true })).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    await client.reportToolPlayback({ attemptId: started.attemptId, segment: null, position: duration, ended: true });
+    const result = await client.acknowledgeToolModule({ attemptId: started.attemptId, acknowledged: true });
+    const count = writes.length;
+    expect(await client.acknowledgeToolModule({ attemptId: started.attemptId, acknowledged: true })).toEqual(result);
+    expect(writes).toHaveLength(count);
+    expect(await client.academySummary()).toMatchObject({ total: 36, completed: 0, tools: { total: 8, watched: 1 } });
+    expect(tables.training_academy_runs[0]).toEqual(oldRun);
+    expect(tables.training_completions).toEqual([]);
+  });
+  it("requires current own 95percent coverage plus end and acknowledgment for approved exposures without altering history", async () => {
+    const exposures = ACADEMY_TOOLS.find(m => m.id === "tools-snapsheet-exposures")!;
+    expect(toolMediaReady(exposures)).toBe(true);
+    expect(exposures.version).toBe("snapsheet-exposures-20261205-v1");
+    expect(exposures.media!.duration).toBe(120.28);
+    expect(exposures.media!.chapters).toEqual([
+      { title: "Vehicle exposures", start: 0 }, { title: "Injury exposures and ownership", start: 60.4 },
+    ]);
+    const oldRun = run({ moduleId: exposures.id, version: "pending-v1", slides: 0, quizTotal: 0 });
+    const oldSnapshot = structuredClone(oldRun);
+    tables.training_academy_runs = [oldRun];
+    const client = caller();
+    const started = await client.startToolModule({ moduleId: exposures.id });
+    expect(started).toMatchObject({ moduleId: exposures.id, version: exposures.version, coveredSeconds: 0, watched: false });
+    await expect(client.reportToolPlayback({ attemptId: started.attemptId, segment: [0, 8], position: 8, ended: false })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(caller(person(92)).reportToolPlayback({ attemptId: started.attemptId, segment: null, position: 0, ended: false })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(client.reportToolPlayback({ attemptId: oldRun.attemptId, segment: null, position: 0, ended: false })).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    const duration = exposures.media!.duration;
+    const belowThreshold = duration * 0.94;
+    for (let from = 0; from < belowThreshold; from += 8) await play(client, started.attemptId, from, Math.min(from + 8, belowThreshold));
+    await expect(client.reportToolPlayback({ attemptId: started.attemptId, segment: null, position: duration, ended: true })).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    await expect(client.acknowledgeToolModule({ attemptId: started.attemptId, acknowledged: true })).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    await play(client, started.attemptId, belowThreshold, duration);
+    await expect(client.acknowledgeToolModule({ attemptId: started.attemptId, acknowledged: true })).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    await client.reportToolPlayback({ attemptId: started.attemptId, segment: null, position: duration, ended: true });
+    expect((await client.academySummary()).tools.watched).toBe(0);
+    await expect(client.acknowledgeToolModule({ attemptId: started.attemptId, acknowledged: false })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    const result = await client.acknowledgeToolModule({ attemptId: started.attemptId, acknowledged: true });
+    const count = writes.length;
+    expect(result).toMatchObject({ watched: true, completedAt: expect.any(Number) });
+    expect(await client.acknowledgeToolModule({ attemptId: started.attemptId, acknowledged: true })).toEqual(result);
+    expect(writes).toHaveLength(count);
+    expect(await client.academySummary()).toMatchObject({ total: 36, completed: 0, tools: { total: 8, watched: 1 } });
+    expect(tables.training_academy_runs[0]).toEqual(oldSnapshot);
+    expect(tables.training_completions).toEqual([]);
+  });
+  it("uses approved Notes metadata and unchanged own-revision coverage/end/acknowledgment guards without legacy credit", async () => {
+    const notes = ACADEMY_TOOLS.find(m => m.id === "tools-snapsheet-notes")!;
+    expect(toolMediaReady(notes)).toBe(true);
+    expect(notes.version).toBe("snapsheet-notes-20261205-v1");
+    expect(notes.media).toMatchObject({
+      videoUrl: "/api/academy-tools/tools-snapsheet-notes/video",
+      captionsUrl: "/api/academy-tools/tools-snapsheet-notes/captions",
+      transcriptUrl: "/api/academy-tools/tools-snapsheet-notes/transcript",
+      duration: 87.8,
+      chapters: [{ title: "Write a useful claim note", start: 0 }],
+    });
+    expect(notes.media!.transcript).toHaveLength(1);
+    expect(notes.media!.transcript[0].title).toBe("Write a useful claim note");
+    for (const phrase of ["file summary, claim summary, pending tasks, and next steps", "WIP-produced records in Drive+ are authoritative", "follow-up choice is separate", "use Save", "closes the unsaved entry without adding a note"]) expect(notes.media!.transcript[0].text).toContain(phrase);
+    const oldRun = run({ moduleId: notes.id, version: "pending-v1", slides: 0, quizTotal: 0 });
+    const oldSnapshot = structuredClone(oldRun);
+    tables.training_academy_runs = [oldRun];
+    const client = caller();
+    const started = await client.startToolModule({ moduleId: notes.id });
+    expect(started).toMatchObject({ moduleId: notes.id, version: notes.version, coveredSeconds: 0, watched: false });
+    await expect(client.reportToolPlayback({ attemptId: started.attemptId, segment: [0, 8], position: 8, ended: false })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(caller(person(92)).reportToolPlayback({ attemptId: started.attemptId, segment: null, position: 0, ended: false })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(client.reportToolPlayback({ attemptId: oldRun.attemptId, segment: null, position: 0, ended: false })).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    const duration = notes.media!.duration;
+    const belowThreshold = duration * 0.94;
+    for (let from = 0; from < belowThreshold; from += 8) await play(client, started.attemptId, from, Math.min(from + 8, belowThreshold));
+    await expect(client.reportToolPlayback({ attemptId: started.attemptId, segment: null, position: duration, ended: true })).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    await expect(client.acknowledgeToolModule({ attemptId: started.attemptId, acknowledged: true })).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    await play(client, started.attemptId, belowThreshold, duration);
+    await expect(client.acknowledgeToolModule({ attemptId: started.attemptId, acknowledged: true })).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    await client.reportToolPlayback({ attemptId: started.attemptId, segment: null, position: duration, ended: true });
+    expect((await client.academySummary()).tools.watched).toBe(0);
+    await expect(client.acknowledgeToolModule({ attemptId: started.attemptId, acknowledged: false })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    const result = await client.acknowledgeToolModule({ attemptId: started.attemptId, acknowledged: true });
+    const count = writes.length;
+    expect(result).toMatchObject({ watched: true, completedAt: expect.any(Number) });
+    expect(await client.acknowledgeToolModule({ attemptId: started.attemptId, acknowledged: true })).toEqual(result);
+    expect(writes).toHaveLength(count);
+    expect(await client.academySummary()).toMatchObject({ total: 36, completed: 0, tools: { total: 8, watched: 1 } });
+    expect(tables.training_academy_runs[0]).toEqual(oldSnapshot);
+    expect(tables.training_completions).toEqual([]);
+  });
+  it.each(NEW_APPROVED_TOOLS)("uses exact approved native metadata and full transcript for $id", row => {
+    const module = ACADEMY_TOOLS.find(m => m.id === row.id)!;
+    expect(toolMediaReady(module)).toBe(true);
+    expect(module.version).toBe(row.version);
+    expect(module.media).toMatchObject({
+      videoUrl: `/api/academy-tools/${row.id}/video`, captionsUrl: `/api/academy-tools/${row.id}/captions`,
+      transcriptUrl: `/api/academy-tools/${row.id}/transcript`, duration: row.duration, chapters: row.chapters,
+    });
+    expect(module.media!.transcript.map(section => section.title)).toEqual(row.chapters.map(c => c.title));
+    expect(module.media!.transcript.map(section => createHash("sha256").update(section.text).digest("hex"))).toEqual(row.transcriptHashes);
+    expect(JSON.stringify(module.media)).not.toMatch(/private\/|Signature=|X-Amz-|https?:\/\//);
+  });
+  it.each(NEW_APPROVED_TOOLS)("requires unique 95percent own-revision coverage plus end and explicit ack for $id, preserving history", async row => {
+    const module = ACADEMY_TOOLS.find(m => m.id === row.id)!;
+    const oldRun = run({ moduleId: module.id, version: "pending-v1", slides: 0, quizTotal: 0 });
+    const oldSnapshot = structuredClone(oldRun); tables.training_academy_runs = [oldRun];
+    const client = caller(); const started = await client.startToolModule({ moduleId: module.id });
+    expect(started).toMatchObject({ moduleId: module.id, version: row.version, coveredSeconds: 0, watched: false });
+    await expect(client.reportToolPlayback({ attemptId: started.attemptId, segment: [0, 8], position: 8, ended: false })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(caller(person(92)).reportToolPlayback({ attemptId: started.attemptId, segment: null, position: 0, ended: false })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(client.reportToolPlayback({ attemptId: oldRun.attemptId, segment: null, position: 0, ended: false })).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    const below = row.duration * 0.94;
+    for (let from = 0; from < below; from += 8) await play(client, started.attemptId, from, Math.min(from + 8, below));
+    await play(client, started.attemptId, 0, 8);
+    expect((await client.academySummary()).tools.modules.find(m => m.id === row.id)!.coveredSeconds).toBeCloseTo(below);
+    await expect(client.reportToolPlayback({ attemptId: started.attemptId, segment: null, position: row.duration, ended: true })).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    await expect(client.acknowledgeToolModule({ attemptId: started.attemptId, acknowledged: true })).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    for (let from = below; from < row.duration; from += 8) await play(client, started.attemptId, from, Math.min(from + 8, row.duration));
+    await expect(client.acknowledgeToolModule({ attemptId: started.attemptId, acknowledged: true })).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    await client.reportToolPlayback({ attemptId: started.attemptId, segment: null, position: row.duration, ended: true });
+    expect((await client.academySummary()).tools.watched).toBe(0);
+    await expect(client.acknowledgeToolModule({ attemptId: started.attemptId, acknowledged: false })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    const result = await client.acknowledgeToolModule({ attemptId: started.attemptId, acknowledged: true }); const count = writes.length;
+    expect(result).toMatchObject({ watched: true, completedAt: expect.any(Number) });
+    expect(await client.acknowledgeToolModule({ attemptId: started.attemptId, acknowledged: true })).toEqual(result); expect(writes).toHaveLength(count);
+    expect(await client.academySummary()).toMatchObject({ total: 36, completed: 0, tools: { total: 8, watched: 1 } });
+    expect(tables.training_academy_runs[0]).toEqual(oldSnapshot); expect(tables.training_completions).toEqual([]);
+  });
   it("foreign, guessed, expired, revised and original slide attempts cannot enter Tools", async () => {
     const started = await startTool();
     const row = tables.training_academy_runs[0];
@@ -172,4 +442,36 @@ describe("Tools protected video progress", () => {
     tables.users = [person(41)];
     expect(await preview.academySummary()).toMatchObject({ viewer: { accountLinked: false }, tools: { watched: 0 } });
   });
+});
+
+it("preserves prior queues/details, exposures and Notes native metadata byte exactly", () => {
+  const source = readFileSync(new URL("../shared/academyToolSnapsheet.ts", import.meta.url));
+  expect(createHash("sha256").update(source.subarray(0, 6806)).digest("hex")).toBe("615543c768ba99fc6b9cfa423fad3e2c1750877602b43df3bb2f9e4c38bb5faf");
+});
+
+it("preserves complete DrivePlus and all five Snapsheet metadata files byte exactly after Slack activation", () => {
+  expect(createHash("sha256").update(readFileSync(new URL("../shared/academyToolDrivePlus.ts", import.meta.url))).digest("hex")).toBe("b4513c5dbcd84cf48fc527370c81cf97c24c053691a00fd12ef7107e173d1ee0");
+  expect(createHash("sha256").update(readFileSync(new URL("../shared/academyToolSnapsheet.ts", import.meta.url))).digest("hex")).toBe("a58b6a6599c40263ecd7f60af4a327e1d7f2c52812358f930c089a76fb4d7134");
+});
+
+it("pins all four Slack canonical sections and the full 508-word narration without abbreviated notes", () => {
+  const slack = ACADEMY_TOOLS.find(m => m.id === "tools-slack")!;
+  const canonical = slack.media!.transcript.map(s => s.text).join(" ");
+  expect(slack.media!.transcript).toHaveLength(4);
+  expect(canonical.split(/\s+/)).toHaveLength(508);
+  expect(createHash("sha256").update(canonical).digest("hex")).toBe("b00710472296e431b9e7280adc7460ca42bc77945b97e159a3a02c48b4c04fba");
+  for (const phrase of ["A Slack posting date is not automatically the date of loss", "A zero in the original mileage field is not confirmed odometer evidence", "Neither result proves there was no prior damage", "A request and a new status are not an approved plan or a completed billing decision"]) expect(canonical).toContain(phrase);
+});
+
+it("pins all six Claims Desk canonical sections and the complete 726-word actual narration", () => {
+  const desk = ACADEMY_TOOLS.find(m => m.id === "tools-claims-desk")!;
+  const canonical = desk.media!.transcript.map(s => s.text).join(" ");
+  expect(desk.media!.transcript).toHaveLength(6);
+  expect(canonical.split(/\s+/)).toHaveLength(726);
+  expect(createHash("sha256").update(canonical).digest("hex")).toBe("c72d1a344586200d81d2313fd9422081ac2249e75ac854eb943ef876560258ea");
+  for (const phrase of ["Closing a record is not a telephone callback", "Unanswered does not automatically mean abandoned", "No answer has been generated in this walkthrough", "The WIP-produced documents listed in Drive Plus are authoritative", "A certificate does not create coverage", "Skipping ahead does not earn viewing credit"]) expect(canonical).toContain(phrase);
+});
+
+it("preserves complete approved Slack metadata byte exactly after Claims Desk activation", () => {
+  expect(createHash("sha256").update(readFileSync(new URL("../shared/academyToolSlack.ts", import.meta.url))).digest("hex")).toBe("4fc42a05302caffbcc3a0d1f26d8663d6798a40d30553326e4e7cee160747f3d");
 });

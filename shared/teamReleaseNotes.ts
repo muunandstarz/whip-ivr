@@ -7,6 +7,36 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-academy-tools-claims-desk-20261205', publishedAt: Date.parse('2026-12-05T09:50:00Z'), source: 'release',
+    title: 'Tools: Claims Desk daily workflow',
+    message: 'Tools adds the Claims Desk daily workflow with captions, six chapters, a full transcript and saved viewing progress. Eight walkthroughs are available; Claims Pulse remains pending.',
+    actionLabel: 'Open Claims Academy', actionHref: '/training',
+  },
+  {
+    id: 'release-academy-tools-slack-20261205', publishedAt: Date.parse('2026-12-05T09:00:00Z'), source: 'release',
+    title: 'Tools: Slack channels, VIN searches and handoffs',
+    message: 'Tools adds Slack public channels, VIN searches and handoffs with captions, chapters, a full transcript and saved viewing progress. Seven walkthroughs are available; Claims Desk and Claims Pulse remain pending.',
+    actionLabel: 'Open Claims Academy', actionHref: '/training',
+  },
+  {
+    id: 'release-academy-tools-snapsheet-financials-email-20261205', publishedAt: Date.parse('2026-12-05T08:10:00Z'), source: 'release',
+    title: 'Tools: Snapsheet financials and email',
+    message: 'Tools adds Snapsheet financials and email, including Gmail forwarding, with captions, chapters, transcripts and saved viewing progress. DrivePlus and all five Snapsheet modules are available; three walkthroughs remain pending.',
+    actionLabel: 'Open Claims Academy', actionHref: '/training',
+  },
+  {
+    id: 'release-academy-tools-snapsheet-notes-20261205', publishedAt: Date.parse('2026-12-05T07:38:00Z'), source: 'release',
+    title: 'Tools: writing useful Snapsheet notes',
+    message: 'Tools adds the unsaved Snapsheet notes walkthrough with captions, a chapter, transcript and saved viewing progress. DrivePlus, queues/details and exposures remain available; three walkthroughs remain pending.',
+    actionLabel: 'Open Claims Academy', actionHref: '/training',
+  },
+  {
+    id: 'release-academy-tools-snapsheet-queues-details-20261204', publishedAt: Date.parse('2026-12-05T06:30:00Z'), source: 'release',
+    title: 'Tools: Snapsheet queues, claim details and exposures',
+    message: 'Tools adds Snapsheet queues and claim details, plus vehicle and injury exposures, with captions, chapters, transcripts and saved viewing progress. DrivePlus remains available; three other walkthroughs remain pending.',
+    actionLabel: 'Open Claims Academy', actionHref: '/training',
+  },
+  {
     id: 'release-academy-tools-driveplus-20261204', publishedAt: Date.parse('2026-12-05T03:56:00Z'), source: 'release',
     title: 'Tools: DrivePlus walkthrough with saved progress',
     message: 'Tools now includes the corrected DrivePlus walkthrough with captions, chapters, a transcript and saved viewing progress. Whip-produced DrivePlus documents are authoritative; the remaining walkthroughs will be added in sequence.',

@@ -3,7 +3,7 @@ import * as React from "react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ACADEMY_TOOLS } from "@shared/academyToolsCatalog";
+import { ACADEMY_TOOLS, toolMediaReady } from "@shared/academyToolsCatalog";
 import { ToolPlaybackTracker } from "./AcademyToolPlayback";
 const mocks = vi.hoisted(() => ({ start: vi.fn(), report: vi.fn(), ack: vi.fn() }));
 vi.mock("@/lib/trpc", () => ({ trpc: { training: {
@@ -54,11 +54,88 @@ describe("Tools native player", () => {
     expect(container.querySelector("iframe")).toBeNull();
     expect(button("I watched").disabled).toBe(true); expect(mocks.ack).not.toHaveBeenCalled();
   });
+  it("renders Snapsheet native media and measured chapters in read-only preview without learning writes", async () => {
+    const snapsheet = ACADEMY_TOOLS.find(module => module.id === "tools-snapsheet-queues-details")!;
+    await render({ module: snapsheet, preview: true, canWrite: false });
+    expect(video().controls).toBe(true); expect(video().hasAttribute("autoplay")).toBe(false);
+    expect(video().getAttribute("src")).toBe("/api/academy-tools/tools-snapsheet-queues-details/video");
+    expect(container.querySelector("track")?.getAttribute("src")).toBe("/api/academy-tools/tools-snapsheet-queues-details/captions");
+    expect(container.querySelectorAll(".ca-tool-chapters li")).toHaveLength(2);
+    expect(container.querySelector("details")?.textContent).toContain("transportation network company");
+    expect(container.querySelector("details")?.textContent).toContain("A blank carrier or coverage status field is not a coverage decision");
+    await act(async () => button("Claim details, tags and TNC fields").click());
+    expect(video().currentTime).toBe(52.16);
+    await event("ended", snapsheet.media!.duration);
+    expect(mocks.start).not.toHaveBeenCalled(); expect(mocks.report).not.toHaveBeenCalled(); expect(mocks.ack).not.toHaveBeenCalled();
+  });
+  it("renders approved exposures chapters and exact transcript in read-only preview without learning writes", async () => {
+    const exposures = ACADEMY_TOOLS.find(module => module.id === "tools-snapsheet-exposures")!;
+    await render({ module: exposures, preview: true, canWrite: false });
+    expect(video().controls).toBe(true); expect(video().hasAttribute("autoplay")).toBe(false);
+    expect(video().getAttribute("src")).toBe("/api/academy-tools/tools-snapsheet-exposures/video");
+    expect(container.querySelector("track")?.getAttribute("src")).toBe("/api/academy-tools/tools-snapsheet-exposures/captions");
+    expect(container.querySelectorAll(".ca-tool-chapters li")).toHaveLength(2);
+    expect(container.querySelector("details")?.textContent).toContain("full VIN");
+    expect(container.querySelector("details")?.textContent).toContain("a blank coverage field does not establish that benefits are unavailable");
+    await act(async () => button("Injury exposures and ownership").click());
+    expect(video().currentTime).toBe(60.4);
+    await event("ended", exposures.media!.duration);
+    expect(mocks.start).not.toHaveBeenCalled(); expect(mocks.report).not.toHaveBeenCalled(); expect(mocks.ack).not.toHaveBeenCalled();
+  });
+  it("renders approved Notes native media, one measured chapter and unsaved demonstration transcript without preview writes", async () => {
+    const notes = ACADEMY_TOOLS.find(module => module.id === "tools-snapsheet-notes")!;
+    await render({ module: notes, preview: true, canWrite: false });
+    expect(video().controls).toBe(true); expect(video().hasAttribute("autoplay")).toBe(false);
+    expect(video().getAttribute("src")).toBe("/api/academy-tools/tools-snapsheet-notes/video");
+    expect(container.querySelector("track")?.getAttribute("kind")).toBe("captions");
+    expect(container.querySelector("track")?.getAttribute("src")).toBe("/api/academy-tools/tools-snapsheet-notes/captions");
+    expect(container.querySelectorAll(".ca-tool-chapters li")).toHaveLength(1);
+    expect(container.querySelector("details")?.textContent).toContain(notes.media!.transcript[0].text);
+    for (const phrase of ["file summary, claim summary, pending tasks, and next steps", "follow-up choice is separate", "use Save", "closes the unsaved entry without adding a note"]) expect(container.querySelector("details")?.textContent).toContain(phrase);
+    await act(async () => button("Write a useful claim note").click());
+    expect(video().currentTime).toBe(0);
+    await event("ended", 87.8);
+    expect(container.querySelector("iframe")).toBeNull();
+    expect(container.innerHTML).not.toMatch(/private\/|Signature=|X-Amz-/);
+    expect(mocks.start).not.toHaveBeenCalled(); expect(mocks.report).not.toHaveBeenCalled(); expect(mocks.ack).not.toHaveBeenCalled();
+  });
+  it.each(["tools-snapsheet-financials", "tools-snapsheet-email", "tools-slack", "tools-claims-desk"])("renders %s native controls, exact full transcript and every chapter boundary without preview writes", async id => {
+    const module = ACADEMY_TOOLS.find(m => m.id === id)!;
+    await render({ module, preview: true, canWrite: false });
+    expect(video().controls).toBe(true); expect(video().hasAttribute("autoplay")).toBe(false);
+    expect(video().getAttribute("src")).toBe(`/api/academy-tools/${id}/video`);
+    expect(container.querySelector("track")?.getAttribute("kind")).toBe("captions");
+    expect(container.querySelector("track")?.getAttribute("src")).toBe(`/api/academy-tools/${id}/captions`);
+    expect(container.querySelectorAll(".ca-tool-chapters li")).toHaveLength(module.media!.chapters.length);
+    for (const section of module.media!.transcript) expect(container.querySelector("details")?.textContent).toContain(section.text);
+    for (const chapter of module.media!.chapters) { await act(async () => button(chapter.title).click()); expect(video().currentTime).toBe(chapter.start); }
+    if (id === "tools-snapsheet-email") expect(container.querySelector("details")?.textContent).toContain("Eight attachments are included. Review their full names in the forwarding draft.");
+    if (id === "tools-slack") {
+      expect(module.media!.duration).toBe(219.68);
+      expect(module.media!.chapters.map(c => c.start)).toEqual([0, 48, 120.72, 168.44]);
+      expect(module.media!.transcript).toHaveLength(4);
+      expect(container.querySelector("details")?.textContent).toContain("Neither result proves there was no prior damage");
+      expect(container.querySelector("details")?.textContent).toContain("A request and a new status are not an approved plan or a completed billing decision");
+    }
+    if (id === "tools-claims-desk") {
+      expect(module.media!.duration).toBe(308.36);
+      expect(module.media!.chapters.map(c => c.start)).toEqual([0, 48, 95.56, 146.8, 199.88, 263.68]);
+      expect(module.media!.transcript).toHaveLength(6);
+      expect(module.media!.transcript.map(s => s.text).join(" ").split(/\s+/)).toHaveLength(726);
+      expect(container.querySelector("details")?.textContent).toContain("No answer has been generated in this walkthrough");
+      expect(container.querySelector("details")?.textContent).toContain("A certificate does not create coverage");
+    }
+    await event("ended", module.media!.duration);
+    expect(container.querySelector("iframe")).toBeNull(); expect(container.innerHTML).not.toMatch(/private\/|Signature=|X-Amz-/);
+    expect(mocks.start).not.toHaveBeenCalled(); expect(mocks.report).not.toHaveBeenCalled(); expect(mocks.ack).not.toHaveBeenCalled();
+  });
   it("preview and unavailable media never start attempts or write playback", async () => {
     await render({ preview: true, canWrite: false });
     expect(video()).toBeTruthy(); await event("ended", tool.media!.duration);
     expect(mocks.start).not.toHaveBeenCalled(); expect(mocks.report).not.toHaveBeenCalled(); expect(mocks.ack).not.toHaveBeenCalled();
-    await render({ module: ACADEMY_TOOLS[1], preview: false });
+    const pending = ACADEMY_TOOLS.find(module => !toolMediaReady(module))!;
+    expect(pending.id).toBe("tools-claims-pulse");
+    await render({ module: pending, preview: false });
     expect(video()).toBeNull(); expect(container.textContent).toContain("No playable media"); expect(mocks.start).not.toHaveBeenCalled();
   });
   it("chapter seek and ended event alone never produce coverage or enable acknowledgment", async () => {
@@ -94,10 +171,14 @@ describe("Tools native player", () => {
     expect(button("I watched").disabled).toBe(false);
     expect(back).toHaveBeenCalledTimes(1);
   });
-  it("collection disables eight planned modules and doesn't seed watched progress", async () => {
-    const tools = { total: 1, planned: 9, watched: 0, modules: ACADEMY_TOOLS.map(m => ({ ...m, available: !!m.media, watched: false, coveredSeconds: 0, position: 0, ended: false, completedAt: null })) };
+  it("collection enables exactly DrivePlus, all five Snapsheet modules, Slack and Claims Desk, disables pending Pulse and doesn't seed watched progress", async () => {
+    const tools = { total: 8, planned: 9, watched: 0, modules: ACADEMY_TOOLS.map(m => ({ ...m, available: toolMediaReady(m), watched: false, coveredSeconds: 0, position: 0, ended: false, completedAt: null })) };
+    expect(tools.modules.filter(module => module.available).map(module => module.id)).toEqual(["tools-driveplus", "tools-snapsheet-queues-details", "tools-snapsheet-exposures", "tools-snapsheet-financials", "tools-snapsheet-notes", "tools-snapsheet-email", "tools-slack", "tools-claims-desk"]);
+    expect(tools.modules.filter(module => !module.available).map(module => module.id)).toEqual([
+      "tools-claims-pulse",
+    ]);
     await act(async () => root.render(React.createElement(Collection, { tools, preview: false, canWrite: true, unknown: false, onSaved: saved })));
-    expect(container.querySelectorAll("article")).toHaveLength(9); expect(container.querySelectorAll("article button:disabled")).toHaveLength(8);
-    expect(container.textContent).toContain("0 / 1 available modules watched"); expect(mocks.start).not.toHaveBeenCalled();
+    expect(container.querySelectorAll("article")).toHaveLength(9); expect(container.querySelectorAll("article button:disabled")).toHaveLength(1);
+    expect(container.textContent).toContain("0 / 8 available modules watched"); expect(mocks.start).not.toHaveBeenCalled();
   });
 });

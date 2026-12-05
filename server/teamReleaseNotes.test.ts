@@ -254,4 +254,66 @@ describe('team-facing published release catalogue', () => {
     expect(buildTeamUpdates([note], [], new Date(cutoff + 1)).latest).toBeNull();
   });
 
+  it('announces Snapsheet queues/details and exposures alongside retained DrivePlus and three pending walkthroughs', () => {
+    const note = TEAM_RELEASE_NOTES.find(item => item.id === 'release-academy-tools-snapsheet-queues-details-20261204')!;
+    expect(note).toMatchObject({ actionHref: '/training', source: 'release', publishedAt: Date.parse('2026-12-05T06:30:00Z') });
+    expect(note.message.length).toBeLessThanOrEqual(240);
+    for (const phrase of ['Snapsheet queues and claim details', 'vehicle and injury exposures', 'captions', 'chapters', 'transcript', 'saved viewing progress', 'DrivePlus remains available', 'three other walkthroughs remain pending']) expect(note.message).toContain(phrase);
+    expect(note.message).not.toMatch(/all walkthroughs.*complete|private\/|presenter|checkpoint|published|deployed|coverage decision/i);
+    expect(buildTeamUpdates([note], [], new Date(note.publishedAt - 1)).latest).toBeNull();
+    expect(buildTeamUpdates([note], [], new Date(note.publishedAt)).latest).toEqual(note);
+    const cutoff = companyBusinessDaysAfter(new Date(note.publishedAt), 2).getTime();
+    expect(buildTeamUpdates([note], [], new Date(cutoff)).latest).toEqual(note);
+    expect(buildTeamUpdates([note], [], new Date(cutoff + 1)).latest).toBeNull();
+  });
+
+  it('adds a concise dated unsaved Notes walkthrough note with the retained ready set and no live source action claims', () => {
+    const note = TEAM_RELEASE_NOTES.find(item => item.id === 'release-academy-tools-snapsheet-notes-20261205')!;
+    expect(note).toMatchObject({ actionHref: '/training', source: 'release', publishedAt: Date.parse('2026-12-05T07:38:00Z') });
+    expect(note.message.length).toBeLessThanOrEqual(240);
+    for (const phrase of ['unsaved Snapsheet notes walkthrough', 'captions', 'chapter', 'transcript', 'saved viewing progress', 'DrivePlus, queues/details and exposures remain available', 'three walkthroughs remain pending']) expect(note.message).toContain(phrase);
+    expect(note.message).not.toMatch(/note saved|email sent|all walkthroughs.*complete|private\/|presenter|checkpoint|published|deployed|Mailroom|MailBot/i);
+    expect(buildTeamUpdates([note], [], new Date(note.publishedAt - 1)).latest).toBeNull();
+    expect(buildTeamUpdates([note], [], new Date(note.publishedAt)).latest).toEqual(note);
+    const cutoff = companyBusinessDaysAfter(new Date(note.publishedAt), 2).getTime();
+    expect(buildTeamUpdates([note], [], new Date(cutoff)).latest).toEqual(note);
+    expect(buildTeamUpdates([note], [], new Date(cutoff + 1)).latest).toBeNull();
+  });
+
+  it('adds concise dated Financials and Email training notes without delivery, payment or automation claims', () => {
+    const note = TEAM_RELEASE_NOTES.find(item => item.id === 'release-academy-tools-snapsheet-financials-email-20261205')!;
+    expect(note).toMatchObject({ actionHref: '/training', source: 'release', publishedAt: Date.parse('2026-12-05T08:10:00Z') });
+    expect(note.message.length).toBeLessThanOrEqual(240);
+    for (const phrase of ['Snapsheet financials and email', 'Gmail forwarding', 'captions', 'chapters', 'transcripts', 'saved viewing progress', 'DrivePlus and all five Snapsheet modules are available', 'three walkthroughs remain pending']) expect(note.message).toContain(phrase);
+    expect(note.message).not.toMatch(/email sent|payment issued|check cleared|all walkthroughs.*complete|private\/|Signature=|presenter|checkpoint|published|deployed|Mailroom|MailBot/i);
+    expect(buildTeamUpdates([note], [], new Date(note.publishedAt - 1)).latest).toBeNull();
+    expect(buildTeamUpdates([note], [], new Date(note.publishedAt)).latest).toEqual(note);
+    const cutoff = companyBusinessDaysAfter(new Date(note.publishedAt), 2).getTime();
+    expect(buildTeamUpdates([note], [], new Date(cutoff)).latest).toEqual(note);
+    expect(buildTeamUpdates([note], [], new Date(cutoff + 1)).latest).toBeNull();
+  });
+
+});
+
+it("adds the concise dated Slack training link for seven ready and two pending walkthroughs, without source-action claims", () => {
+  const note = TEAM_RELEASE_NOTES.find(item => item.id === "release-academy-tools-slack-20261205")!;
+  expect(note).toMatchObject({ source: "release", publishedAt: Date.parse("2026-12-05T09:00:00Z"), actionHref: "/training", actionLabel: "Open Claims Academy" });
+  expect(note.message.length).toBeLessThan(240);
+  for (const phrase of ["Slack public channels", "VIN searches and handoffs", "captions", "chapters", "full transcript", "saved viewing progress", "Seven walkthroughs are available", "Claims Desk and Claims Pulse remain pending"]) expect(note.message).toContain(phrase);
+  expect(note.message).not.toMatch(/post sent|billing approved|all walkthroughs.*complete|private\/|Signature=|presenter|checkpoint|published|deployed|Mailroom|MailBot/i);
+  expect(buildTeamUpdates([note], [], new Date(note.publishedAt - 1)).latest).toBeNull();
+  expect(buildTeamUpdates([note], [], new Date(note.publishedAt)).latest).toEqual(note);
+  const cutoff = companyBusinessDaysAfter(new Date(note.publishedAt), 2).getTime();
+  expect(buildTeamUpdates([note], [], new Date(cutoff)).latest).toEqual(note);
+  expect(buildTeamUpdates([note], [], new Date(cutoff + 1)).latest).toBeNull();
+});
+
+it("adds one concise dated Claims Desk training note for eight ready and one pending walkthrough", () => {
+  const matches = TEAM_RELEASE_NOTES.filter(item => item.id === "release-academy-tools-claims-desk-20261205");
+  expect(matches).toHaveLength(1);
+  const note = matches[0];
+  expect(note).toMatchObject({ publishedAt: Date.parse("2026-12-05T09:50:00Z"), source: "release", actionHref: "/training", actionLabel: "Open Claims Academy" });
+  expect(note.message.length).toBeLessThan(300);
+  for (const phrase of ["Claims Desk daily workflow", "captions", "six chapters", "full transcript", "saved viewing progress", "Eight walkthroughs are available", "Claims Pulse remains pending"]) expect(note.message).toContain(phrase);
+  expect(note.message).not.toMatch(/policy issued|answer generated|callback submitted|learning certified/i);
 });

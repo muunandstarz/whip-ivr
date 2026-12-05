@@ -1,4 +1,7 @@
+import { CLAIMS_DESK_MEDIA } from "./academyToolClaimsDesk";
 import { DRIVEPLUS_MEDIA } from "./academyToolDrivePlus";
+import { SLACK_MEDIA } from "./academyToolSlack";
+import { SNAPSHEET_EMAIL_MEDIA, SNAPSHEET_FINANCIALS_MEDIA, SNAPSHEET_EXPOSURES_MEDIA, SNAPSHEET_NOTES_MEDIA, SNAPSHEET_QUEUES_DETAILS_MEDIA } from "./academyToolSnapsheet";
 
 export type ToolChapter = { start: number; title: string };
 export type ToolTranscriptSection = { title: string; text: string };
@@ -28,19 +31,19 @@ export type ToolModule = {
 export const ACADEMY_TOOLS: readonly ToolModule[] = [
   { id: "tools-driveplus", title: "DrivePlus for Claims", order: 1, version: "driveplus-corrected-20261205-v1", media: DRIVEPLUS_MEDIA,
     unavailableReason: "Corrected walkthrough awaiting approved media." },
-  { id: "tools-snapsheet-queues-details", title: "Snapsheet: queues and claim details", order: 2, version: "pending-v1", media: null,
+  { id: "tools-snapsheet-queues-details", title: "Snapsheet: queues and claim details", order: 2, version: "snapsheet-queues-details-20261205-v1", media: SNAPSHEET_QUEUES_DETAILS_MEDIA,
     unavailableReason: "Walkthrough not yet available." },
-  { id: "tools-snapsheet-exposures", title: "Snapsheet: exposures", order: 3, version: "pending-v1", media: null,
+  { id: "tools-snapsheet-exposures", title: "Snapsheet: exposures", order: 3, version: "snapsheet-exposures-20261205-v1", media: SNAPSHEET_EXPOSURES_MEDIA,
     unavailableReason: "Walkthrough not yet available." },
-  { id: "tools-snapsheet-financials", title: "Snapsheet: financials", order: 4, version: "pending-v1", media: null,
+  { id: "tools-snapsheet-financials", title: "Snapsheet: financials", order: 4, version: "snapsheet-financials-20261205-v1", media: SNAPSHEET_FINANCIALS_MEDIA,
     unavailableReason: "Walkthrough not yet available." },
-  { id: "tools-snapsheet-notes", title: "Snapsheet: notes", order: 5, version: "pending-v1", media: null,
+  { id: "tools-snapsheet-notes", title: "Snapsheet: notes", order: 5, version: "snapsheet-notes-20261205-v1", media: SNAPSHEET_NOTES_MEDIA,
     unavailableReason: "Walkthrough not yet available." },
-  { id: "tools-snapsheet-email", title: "Snapsheet: email templates, claim email and Gmail forwarding", order: 6, version: "pending-v1", media: null,
+  { id: "tools-snapsheet-email", title: "Snapsheet: email templates, claim email and Gmail forwarding", order: 6, version: "snapsheet-email-20261205-v1", media: SNAPSHEET_EMAIL_MEDIA,
     unavailableReason: "Walkthrough not yet available." },
-  { id: "tools-slack", title: "Slack walkthrough", order: 7, version: "pending-v1", media: null,
+  { id: "tools-slack", title: "Slack walkthrough", order: 7, version: "slack-20261205-v1", media: SLACK_MEDIA,
     unavailableReason: "Walkthrough not yet available." },
-  { id: "tools-claims-desk", title: "Claims Desk walkthrough", order: 8, version: "pending-v1", media: null,
+  { id: "tools-claims-desk", title: "Claims Desk walkthrough", order: 8, version: "claims-desk-20261205-v1", media: CLAIMS_DESK_MEDIA,
     unavailableReason: "Walkthrough not yet available." },
   { id: "tools-claims-pulse", title: "Claims Pulse walkthrough", order: 9, version: "pending-v1", media: null,
     unavailableReason: "Walkthrough not yet available." },
