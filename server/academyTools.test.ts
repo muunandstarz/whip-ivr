@@ -195,23 +195,25 @@ const NEW_APPROVED_TOOLS = [
 },
 {
   "id": "tools-claims-pulse",
-  "version": "claims-pulse-20261206-v1",
-  "duration": 343.08,
+  "version": "claims-pulse-20261206-v2",
+  "duration": 389.76,
   "chapters": [
     { "title": "Choose your scope and check the snapshot", "start": 0 },
-    { "title": "Read exposure aging and drill into the files", "start": 49.32 },
-    { "title": "Act on aging drafts and reserve exceptions", "start": 95.16 },
-    { "title": "Turn stale exposures into a substantive work plan", "start": 166.48 },
-    { "title": "Read the beta Claims Quality report card", "start": 223.76 },
-    { "title": "Export a work list and measure improvement", "start": 283.6 }
+    { "title": "Read exposure aging and drill into the files", "start": 56 },
+    { "title": "Act on aging drafts and reserve exceptions", "start": 101.84 },
+    { "title": "Turn stale exposures into a substantive work plan", "start": 173.16 },
+    { "title": "Read the beta Claims Quality report card", "start": 230.44 },
+    { "title": "Download data directly or build a custom report", "start": 290.28 },
+    { "title": "Members: Operations risk and lifetime value", "start": 347.76 }
   ],
   "transcriptHashes": [
-    "54e14993f75a14452a2b31abdb20a252b898fe070cd864fdfdfdcb45431f5eb9",
+    "40f3da570a0a5b773f43b56e9b1230d667cb52ac2b55d19ac7eb6438a53bb21b",
     "0537bf008b46cfe09767763ba5d406f43788e0396eb4f02f7d20edcb757a2aac",
     "746966d1d966bcb3877cbf299f2c4289de33b25ef80c2a95070fe0bb7339c9da",
     "5a5f069c6340cebe39914dc36d0fb38573de96cf5a675e6f1fa51fcaf2182607",
     "72b32c1648071b7b183062af0f73d6be7edb491ef98000700d84e0e2692b7787",
-    "b8df4be5f5818574483668525547fc9c583a25a8a6340ec652cf5068c6f5d5df"
+    "46e6df3d3426f0eeec4c3085e56e5f443bfd4e7b925c8b186f6f9d107e8e77db",
+    "03f64f391b1fcb2d00c1f57b37e9c0446f4d2ec323ef5ee4e06d3a2506115308"
   ]
 }
 ];
@@ -223,7 +225,7 @@ describe("Tools protected video progress", () => {
     expect(summary.tools.modules.filter(m => !m.available)).toEqual([]);
     expect(summary.tools.modules.map(m => m.order)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
     expect(ACADEMY_TOOLS.find(m => m.id === "tools-claims-desk")?.version).toBe("claims-desk-20261206-v2");
-    expect(ACADEMY_TOOLS.find(m => m.id === "tools-claims-pulse")?.version).toBe("claims-pulse-20261206-v1");
+    expect(ACADEMY_TOOLS.find(m => m.id === "tools-claims-pulse")?.version).toBe("claims-pulse-20261206-v2");
     const snapsheet = ACADEMY_TOOLS.find(m => m.id === "tools-snapsheet-queues-details")!;
     expect(toolMediaReady(snapsheet)).toBe(true);
     expect(snapsheet.version).toBe("snapsheet-queues-details-20261205-v1");
@@ -449,9 +451,12 @@ describe("Tools protected video progress", () => {
   });
   it.each([
     { id: "tools-claims-desk", priorVersion: "claims-desk-20261205-v1", version: "claims-desk-20261206-v2" },
-    { id: "tools-claims-pulse", priorVersion: "pending-v1", version: "claims-pulse-20261206-v1" },
+    { id: "tools-claims-pulse", priorVersion: "pending-v1", version: "claims-pulse-20261206-v2" },
+    { id: "tools-claims-pulse", priorVersion: "claims-pulse-20261206-v1", version: "claims-pulse-20261206-v2" },
   ])("does not inherit watched credit from a completed superseded $id revision", async ({ id, priorVersion, version }) => {
-    const oldRun = run({ moduleId: id, version: priorVersion, slides: 0, quizTotal: 0, passed: true, completedAt: Date.now() - 1000 });
+    const oldRun = run({ moduleId: id, version: priorVersion, slides: 0, quizTotal: 0, passed: true, completedAt: Date.now() - 1000,
+      ...(priorVersion === "claims-pulse-20261206-v1" ? { videoProgress: { ranges: [[0, 343.08]], position: 343.08, ended: true } } : {}),
+    });
     const oldSnapshot = structuredClone(oldRun);
     tables.training_academy_runs = [oldRun];
     const client = caller();
@@ -519,12 +524,12 @@ it("pins all six revised Claims Desk canonical sections and the complete 568-wor
   for (const phrase of ["Closing a record is not a telephone callback", "Call performance provides a further breakdown of Aircall metrics and data", "Reference Hub brings together calculators, legal references, and practical claims resources", "The WIP-produced documents listed in Drive Plus are authoritative", "A certificate does not create coverage", "Skipping ahead does not earn viewing credit"]) expect(canonical).toContain(phrase);
 });
 
-it("pins all six Claims Pulse canonical sections and the complete 785-word actual narration", () => {
+it("pins all seven Claims Pulse canonical sections and the complete 904-word actual narration", () => {
   const pulse = ACADEMY_TOOLS.find(m => m.id === "tools-claims-pulse")!;
   const canonical = pulse.media!.transcript.map(s => s.text).join(" ");
-  expect(pulse.media!.transcript).toHaveLength(6);
-  expect(canonical.split(/\s+/)).toHaveLength(785);
-  expect(createHash("sha256").update(canonical).digest("hex")).toBe("51d68fd0faabc31ac350a7ce21cc100db44c2b1457baf91bd2aef6d44c96341e");
+  expect(pulse.media!.transcript).toHaveLength(7);
+  expect(canonical.split(/\s+/)).toHaveLength(904);
+  expect(createHash("sha256").update(canonical).digest("hex")).toBe("c3ef58df3d2e0f50428a3a9614761e223bbce23db1510ead3cc51a812a6b8927");
 });
 
 it("preserves complete approved Slack metadata byte exactly after Claims Desk activation", () => {

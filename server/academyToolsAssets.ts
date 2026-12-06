@@ -53,10 +53,10 @@ export const TOOL_ASSETS: Record<string, ToolAssetSet> = {
     transcript: { key: "private/tools-claims-desk_446f6d1b.md", sha256: "9bf8e802b5c5e788fd0af82b0ee0194b94e2d5dd50e7a01214b309407625fd02", bytes: 4471, mime: "text/markdown" },
   },
   "tools-claims-pulse": {
-    version: "claims-pulse-20261206-v1",
-    video: { key: "private/tools-claims-pulse_ccbdf67f.mp4", sha256: "767887516a7ef477f4bc6978b1d2d591af89bdb72af2b1416c2f2f48d8cfca81", bytes: 15323969, mime: "video/mp4" },
-    captions: { key: "private/tools-claims-pulse_ad3184b2.vtt", sha256: "b4c2ed387ffcf246cdb32c7caf4ff494f3a70f7ef69821e3fcd997a63e980cba", bytes: 8457, mime: "text/vtt" },
-    transcript: { key: "private/tools-claims-pulse_55c528bf.md", sha256: "796cc981cb7a7269ba1223c167f29c850b6422d8071836eda984781cc0cf7e13", bytes: 6239, mime: "text/markdown" },
+    version: "claims-pulse-20261206-v2",
+    video: { key: "private/tools-claims-pulse_177c70e4.mp4", sha256: "7f1d4e4c6cbfd0e5b24a4f412d9925441880f29e287c492d20f3007f09d990bb", bytes: 18733956, mime: "video/mp4" },
+    captions: { key: "private/tools-claims-pulse_89387840.vtt", sha256: "3b2947b3af66f8d84d14bdaabf9740d588715963c3b2b3204fb958cfa22ef90b", bytes: 9779, mime: "text/vtt" },
+    transcript: { key: "private/tools-claims-pulse_ff8940af.md", sha256: "f6f873b35aeca3a62af39139904bc0dd15088efbd2aefa4cc0b885644c5fcb03", bytes: 6970, mime: "text/markdown" },
   },
 };
 export function validToolAsset(asset: ToolAsset) {

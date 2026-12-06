@@ -46,7 +46,7 @@ export const ACADEMY_TOOLS: readonly ToolModule[] = [
     unavailableReason: "Walkthrough not yet available." },
   { id: "tools-claims-desk", title: "Claims Desk walkthrough", order: 8, version: "claims-desk-20261206-v2", media: CLAIMS_DESK_MEDIA,
     unavailableReason: "Walkthrough not yet available." },
-  { id: "tools-claims-pulse", title: "Claims Pulse walkthrough", order: 9, version: "claims-pulse-20261206-v1", media: CLAIMS_PULSE_MEDIA,
+  { id: "tools-claims-pulse", title: "Claims Pulse walkthrough", order: 9, version: "claims-pulse-20261206-v2", media: CLAIMS_PULSE_MEDIA,
     unavailableReason: "Walkthrough not yet available." },
 ];
 

@@ -5,7 +5,7 @@ export const CLAIMS_PULSE_MEDIA: ToolMedia = {
   "videoUrl": "/api/academy-tools/tools-claims-pulse/video",
   "captionsUrl": "/api/academy-tools/tools-claims-pulse/captions",
   "transcriptUrl": "/api/academy-tools/tools-claims-pulse/transcript",
-  "duration": 343.08,
+  "duration": 389.76,
   "chapters": [
     {
       "title": "Choose your scope and check the snapshot",
@@ -13,29 +13,33 @@ export const CLAIMS_PULSE_MEDIA: ToolMedia = {
     },
     {
       "title": "Read exposure aging and drill into the files",
-      "start": 49.32
+      "start": 56.0
     },
     {
       "title": "Act on aging drafts and reserve exceptions",
-      "start": 95.16
+      "start": 101.84
     },
     {
       "title": "Turn stale exposures into a substantive work plan",
-      "start": 166.48
+      "start": 173.16
     },
     {
       "title": "Read the beta Claims Quality report card",
-      "start": 223.76
+      "start": 230.44
     },
     {
-      "title": "Export a work list and measure improvement",
-      "start": 283.6
+      "title": "Download data directly or build a custom report",
+      "start": 290.28
+    },
+    {
+      "title": "Members: Operations risk and lifetime value",
+      "start": 347.76
     }
   ],
   "transcript": [
     {
       "title": "Choose your scope and check the snapshot",
-      "text": "Claims Pulse helps you understand your workload and decide what needs attention. The goal is better claim handling, not just better-looking numbers. Start with your team, then select your name in Handler. Month and Week change the comparison. Period also offers quarters, half years, and year to date. Read the selected period before interpreting a card. Full period comparisons exclude the period still in progress. Pulse updates Tuesdays and Thursdays at six PM Eastern. That is the planned cadence, not proof that every source refreshed successfully. Check the display data date on the section you are using. Different sections can have different snapshots. Work completed afterward may still appear outstanding."
+      "text": "Claims Pulse can draw on the data captured throughout SnapSheet and bring it together here to explain handler productivity across different areas. Use it to understand your results, decide what needs attention, and keep improving. Start with your team, then select your name in handler. Month and week change the comparison period. Also offers quarters, half years, and year to date. Read the selected period before interpreting a card. Full period comparisons exclude the period still in progress. Pulse updates Tuesdays and Thursdays at six PM Eastern. That is the planned cadence, not proof that every source refreshed successfully. Check the displayed data date on the section you are using. Different sections can have different snapshots. Work completed afterward may still appear outstanding."
     },
     {
       "title": "Read exposure aging and drill into the files",
@@ -54,8 +58,12 @@ export const CLAIMS_PULSE_MEDIA: ToolMedia = {
       "text": "Open Claims Quality, then Report Card, and choose the handler. This is the beta report card section. Check its week. The card shown here covers an older week than the main dashboard. Start with Needs Attention, then read Going Well and Focus for Next Week. Expand all metrics and standards to see the actual measures, targets, and supporting context. Who each file is waiting on and past touch schedule help turn a rating into specific follow-ups. Beta ratings and cutoffs can change. Some labels here still show older draft and reserve thresholds. They do not replace the current seven-day draft and three-day reserve standards we just covered. Review the file and discuss mismatches rather than treating a color as a final judgment. The goal is to understand the result and improve the work behind it."
     },
     {
-      "title": "Export a work list and measure improvement",
-      "text": "For a downloadable work list, return to Pulse and open Reports and Tools. Choose Stale List or one of the reserve/compliance quick reports. Check the teams, handlers, filters, and columns before relying on the preview. The preview shows the first fifteen rows. The download includes the full selected result. Choose Download CSV, then open or import that file in Google Sheets, not Google Docs. Keep full claim identifiers intact and store claim data only in approved company locations. The export is a snapshot, not a live task list. Work the current file in Snapsheet, then compare the same scope after the next successful refresh. Look for fewer overdue drafts, timely supported reserves, and fewer untouched exposures while accounting for new assignments and completed work."
+      "title": "Download data directly or build a custom report",
+      "text": "Handlers and leadership can download each underlying data set directly from its section. Look for a Download CSV beside the data you are reviewing. For example, the Exposure Aging section offers exports for the selected handler, the current team, or all teams. Reserve compliance and financials also have their own download controls. Check the handler, team, time period, and filters before exporting. Click Download CSV and accept Save File when the artifact asks for permission. Open or import the file in Google Sheets to sort, filter, and work through the rows. You can also use reports and tools to build a report for almost any area with your own filters and columns. The export is a snapshot, so do the actual claims work in Snapsheet. Compare the same scope after the next successful refresh to see what is improving."
+    },
+    {
+      "title": "Members: Operations risk and lifetime value",
+      "text": "An honorable mention is Members, which Operations currently uses to understand member risk. It brings together claim counts, at-fault claims, lifetime value, and what those claims have cost us. Operations uses those signals when reviewing the criteria for terminating membership. Open a member to see the claims behind their totals. Then compare total cost, cost less recoveries, lifetime value, and net paid minus cost. Cost includes paid claims, open reserves, and matched repair bills. Check the data dates and matching notes. Members offers Download Excel, which also opens in Google Sheets."
     }
   ]
 };

@@ -41,11 +41,20 @@ describe("final Claims Desk and Claims Pulse narration scope", () => {
     expect(sha256(desk.media!.transcript[index].text)).toBe(hash);
   });
 
-  it("activates six Pulse chapters with current seven-day draft, three-day reserve and twenty-one-plus-day stale standards", () => {
-    expect(pulse.version).toBe("claims-pulse-20261206-v1");
+  it("activates seven Pulse chapters with current seven-day draft, three-day reserve and twenty-one-plus-day stale standards", () => {
+    expect(pulse.version).toBe("claims-pulse-20261206-v2");
     expect(toolMediaReady(pulse)).toBe(true);
-    expect(pulse.media!.chapters).toHaveLength(6);
-    expect(pulse.media!.transcript).toHaveLength(6);
+    expect(pulse.media!.duration).toBe(389.76);
+    expect(pulse.media!.chapters).toEqual([
+      { title: "Choose your scope and check the snapshot", start: 0 },
+      { title: "Read exposure aging and drill into the files", start: 56 },
+      { title: "Act on aging drafts and reserve exceptions", start: 101.84 },
+      { title: "Turn stale exposures into a substantive work plan", start: 173.16 },
+      { title: "Read the beta Claims Quality report card", start: 230.44 },
+      { title: "Download data directly or build a custom report", start: 290.28 },
+      { title: "Members: Operations risk and lifetime value", start: 347.76 },
+    ]);
+    expect(pulse.media!.transcript).toHaveLength(7);
     expect(pulse.media!.transcript.map(section => section.title)).toEqual(pulse.media!.chapters.map(chapter => chapter.title));
     const reserves = pulse.media!.transcript[2].text;
     for (const phrase of [
@@ -65,12 +74,36 @@ describe("final Claims Desk and Claims Pulse narration scope", () => {
     ]) expect(stale).toContain(phrase);
   });
 
+  it.each([
+    { index: 1, title: "Read exposure aging and drill into the files", hash: "0537bf008b46cfe09767763ba5d406f43788e0396eb4f02f7d20edcb757a2aac" },
+    { index: 2, title: "Act on aging drafts and reserve exceptions", hash: "746966d1d966bcb3877cbf299f2c4289de33b25ef80c2a95070fe0bb7339c9da" },
+    { index: 3, title: "Turn stale exposures into a substantive work plan", hash: "5a5f069c6340cebe39914dc36d0fb38573de96cf5a675e6f1fa51fcaf2182607" },
+    { index: 4, title: "Read the beta Claims Quality report card", hash: "72b32c1648071b7b183062af0f73d6be7edb491ef98000700d84e0e2692b7787" },
+  ])("preserves unchanged Pulse section $index ($title) byte exactly", ({ index, title, hash }) => {
+    expect(pulse.media!.transcript[index].title).toBe(title);
+    expect(sha256(pulse.media!.transcript[index].text)).toBe(hash);
+  });
+
+  it("opens positively with Snapsheet-wide handler productivity and scope selection", () => {
+    const scope = pulse.media!.transcript[0].text;
+    for (const phrase of [
+      "Claims Pulse can draw on the data captured throughout SnapSheet",
+      "bring it together here to explain handler productivity across different areas",
+      "Use it to understand your results, decide what needs attention, and keep improving",
+      "Start with your team, then select your name in handler",
+      "Month and week change the comparison period",
+      "quarters, half years, and year to date",
+      "Read the selected period before interpreting a card",
+    ]) expect(scope).toContain(phrase);
+  });
+
   it("preserves Pulse snapshot, refresh and beta caveats instead of treating ratings as current final judgments", () => {
     const scope = pulse.media!.transcript[0].text;
     for (const phrase of [
       "Full period comparisons exclude the period still in progress",
       "Pulse updates Tuesdays and Thursdays at six PM Eastern",
       "planned cadence, not proof that every source refreshed successfully",
+      "Check the displayed data date on the section you are using",
       "Different sections can have different snapshots",
       "Work completed afterward may still appear outstanding",
     ]) expect(scope).toContain(phrase);
@@ -91,21 +124,40 @@ describe("final Claims Desk and Claims Pulse narration scope", () => {
     ]) expect(quality).toContain(phrase);
   });
 
-  it("keeps actual claims work in Snapsheet and CSV review in Sheets, never implying Pulse changes claim records", () => {
+  it("teaches direct per-section CSV downloads with optional custom reports, keeping actual claims work in Snapsheet", () => {
     expect(pulse.media!.transcript[1].text).toContain("Use the full claim number and exposure type to find the right file in Snapsheet");
     expect(pulse.media!.transcript[2].text).toContain("All reserve creation, reserve updates, and actual claims work happen in Snapsheet");
     const reports = pulse.media!.transcript[5].text;
     for (const phrase of [
-      "The preview shows the first fifteen rows",
-      "The download includes the full selected result",
-      "Google Sheets, not Google Docs",
-      "Keep full claim identifiers intact",
-      "store claim data only in approved company locations",
-      "The export is a snapshot, not a live task list",
-      "after the next successful refresh",
+      "Handlers and leadership can download each underlying data set directly from its section",
+      "Look for a Download CSV beside the data you are reviewing",
+      "Exposure Aging section offers exports for the selected handler, the current team, or all teams",
+      "Reserve compliance and financials also have their own download controls",
+      "Check the handler, team, time period, and filters before exporting",
+      "Click Download CSV and accept Save File when the artifact asks for permission",
+      "Open or import the file in Google Sheets to sort, filter, and work through the rows",
+      "You can also use reports and tools to build a report for almost any area with your own filters and columns",
+      "The export is a snapshot, so do the actual claims work in Snapsheet",
+      "Compare the same scope after the next successful refresh to see what is improving",
     ]) expect(reports).toContain(phrase);
-    expect(reports).toContain("Work the current file in Snapsheet, then compare the same scope");
+    expect(reports).not.toMatch(/first fifteen rows|return to Pulse and open Reports and Tools|Google Docs/);
     expect(pulse.media!.transcript[3].text).toContain("then check the current Snapsheet file");
+  });
+
+  it("introduces Members as Operations risk review with cost definitions, dated data and the exact Excel label", () => {
+    const members = pulse.media!.transcript[6];
+    expect(members.title).toBe("Members: Operations risk and lifetime value");
+    for (const phrase of [
+      "Members, which Operations currently uses to understand member risk",
+      "claim counts, at-fault claims, lifetime value, and what those claims have cost us",
+      "Operations uses those signals when reviewing the criteria for terminating membership",
+      "Open a member to see the claims behind their totals",
+      "compare total cost, cost less recoveries, lifetime value, and net paid minus cost",
+      "Cost includes paid claims, open reserves, and matched repair bills",
+      "Check the data dates and matching notes",
+      "Members offers Download Excel, which also opens in Google Sheets",
+    ]) expect(members.text).toContain(phrase);
+    expect(members.text).not.toMatch(/\bCSV\b|beta|Claims Quality|automatically terminat|termination (?:approved|completed)/i);
   });
 
   it("keeps all nine Tools separate from the original thirty-six lessons", () => {

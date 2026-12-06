@@ -337,3 +337,26 @@ it("announces the final Pulse and revised Desk walkthroughs only within their da
   expect(buildTeamUpdates([note], [], new Date(cutoff)).latest).toEqual(note);
   expect(buildTeamUpdates([note], [], new Date(cutoff + 1)).latest).toBeNull();
 });
+
+it("announces the revised Pulse opening, direct CSV downloads and Members with saved viewing only at its dated release time", () => {
+  const id = "release-academy-tools-pulse-downloads-members-20261206";
+  const matches = TEAM_RELEASE_NOTES.filter(item => item.id === id);
+  expect(matches).toHaveLength(1);
+  const note = matches[0];
+  expect(note).toMatchObject({
+    source: "release", publishedAt: Date.parse("2026-12-06T05:40:00Z"),
+    title: "Tools: Pulse downloads and Members",
+    actionHref: "/training", actionLabel: "Open Claims Academy",
+  });
+  expect(note.message.length).toBeLessThanOrEqual(240);
+  expect(note.message.split(/[.!?]+/).filter(sentence => sentence.trim())).toHaveLength(2);
+  for (const phrase of ["Claims Pulse", "Snapsheet-wide productivity", "direct section CSV downloads", "Members risk and lifetime value", "Captions and saved viewing progress"]) expect(note.message).toContain(phrase);
+  expect(`${note.title} ${note.message}`).not.toMatch(/claims? updated|reserves? (?:set|changed)|email sent|callback submitted|answer generated|learning certified|Members (?:offers|exports?|downloads?) CSV|private\/|Signature=|X-Amz-|presenter|checkpoint|published|deployed|\blive\b/i);
+  const before = buildTeamUpdates(TEAM_RELEASE_NOTES, [], new Date(note.publishedAt - 1));
+  expect(before.items.some(item => item.id === id)).toBe(false);
+  expect(before.latest?.id).toBe("release-academy-tools-pulse-desk-20261206");
+  expect(buildTeamUpdates(TEAM_RELEASE_NOTES, [], new Date(note.publishedAt)).latest).toEqual(note);
+  const cutoff = companyBusinessDaysAfter(new Date(note.publishedAt), 2).getTime();
+  expect(buildTeamUpdates([note], [], new Date(cutoff)).latest).toEqual(note);
+  expect(buildTeamUpdates([note], [], new Date(cutoff + 1)).latest).toBeNull();
+});

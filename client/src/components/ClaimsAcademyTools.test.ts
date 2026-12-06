@@ -127,12 +127,16 @@ describe("Tools native player", () => {
       expect(container.querySelector("details")?.textContent).toContain("A certificate does not create coverage");
     }
     if (id === "tools-claims-pulse") {
-      expect(module.media!.duration).toBe(343.08);
-      expect(module.media!.chapters.map(c => c.start)).toEqual([0, 49.32, 95.16, 166.48, 223.76, 283.6]);
-      expect(module.media!.transcript).toHaveLength(6);
-      expect(module.media!.transcript.map(s => s.text).join(" ").split(/\s+/)).toHaveLength(785);
+      expect(module.version).toBe("claims-pulse-20261206-v2");
+      expect(module.media!.duration).toBe(389.76);
+      expect(module.media!.chapters.map(c => c.start)).toEqual([0, 56, 101.84, 173.16, 230.44, 290.28, 347.76]);
+      expect(module.media!.transcript).toHaveLength(7);
+      expect(module.media!.transcript.map(s => s.text).join(" ").split(/\s+/)).toHaveLength(904);
       expect(container.querySelector("details")?.textContent).toContain("All reserve creation, reserve updates, and actual claims work happen in Snapsheet");
-      expect(container.querySelector("details")?.textContent).toContain("Google Sheets, not Google Docs");
+      expect(container.querySelector("details")?.textContent).toContain("download each underlying data set directly from its section");
+      expect(container.querySelector("details")?.textContent).toContain("Open or import the file in Google Sheets");
+      expect(container.querySelector("details")?.textContent).toContain("Members offers Download Excel");
+      expect(container.querySelector("details")?.textContent).toContain("Operations uses those signals when reviewing the criteria for terminating membership");
     }
     await event("ended", module.media!.duration);
     expect(container.querySelector("iframe")).toBeNull(); expect(container.innerHTML).not.toMatch(/private\/|Signature=|X-Amz-/);
