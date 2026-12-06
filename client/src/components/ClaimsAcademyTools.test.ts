@@ -99,7 +99,7 @@ describe("Tools native player", () => {
     expect(container.innerHTML).not.toMatch(/private\/|Signature=|X-Amz-/);
     expect(mocks.start).not.toHaveBeenCalled(); expect(mocks.report).not.toHaveBeenCalled(); expect(mocks.ack).not.toHaveBeenCalled();
   });
-  it.each(["tools-snapsheet-financials", "tools-snapsheet-email", "tools-slack", "tools-claims-desk"])("renders %s native controls, exact full transcript and every chapter boundary without preview writes", async id => {
+  it.each(["tools-snapsheet-financials", "tools-snapsheet-email", "tools-slack", "tools-claims-desk", "tools-claims-pulse"])("renders %s native controls, exact full transcript and every chapter boundary without preview writes", async id => {
     const module = ACADEMY_TOOLS.find(m => m.id === id)!;
     await render({ module, preview: true, canWrite: false });
     expect(video().controls).toBe(true); expect(video().hasAttribute("autoplay")).toBe(false);
@@ -118,12 +118,21 @@ describe("Tools native player", () => {
       expect(container.querySelector("details")?.textContent).toContain("A request and a new status are not an approved plan or a completed billing decision");
     }
     if (id === "tools-claims-desk") {
-      expect(module.media!.duration).toBe(308.36);
-      expect(module.media!.chapters.map(c => c.start)).toEqual([0, 48, 95.56, 146.8, 199.88, 263.68]);
+      expect(module.media!.duration).toBe(246.4);
+      expect(module.media!.chapters.map(c => c.start)).toEqual([0, 48, 95.56, 104.36, 137.92, 201.72]);
       expect(module.media!.transcript).toHaveLength(6);
-      expect(module.media!.transcript.map(s => s.text).join(" ").split(/\s+/)).toHaveLength(726);
-      expect(container.querySelector("details")?.textContent).toContain("No answer has been generated in this walkthrough");
+      expect(module.media!.transcript.map(s => s.text).join(" ").split(/\s+/)).toHaveLength(568);
+      expect(module.media!.transcript[2].text).toBe("Call performance provides a further breakdown of Aircall metrics and data");
+      expect(container.querySelector("details")?.textContent).not.toMatch(/Ask Claude|No answer has been generated/);
       expect(container.querySelector("details")?.textContent).toContain("A certificate does not create coverage");
+    }
+    if (id === "tools-claims-pulse") {
+      expect(module.media!.duration).toBe(343.08);
+      expect(module.media!.chapters.map(c => c.start)).toEqual([0, 49.32, 95.16, 166.48, 223.76, 283.6]);
+      expect(module.media!.transcript).toHaveLength(6);
+      expect(module.media!.transcript.map(s => s.text).join(" ").split(/\s+/)).toHaveLength(785);
+      expect(container.querySelector("details")?.textContent).toContain("All reserve creation, reserve updates, and actual claims work happen in Snapsheet");
+      expect(container.querySelector("details")?.textContent).toContain("Google Sheets, not Google Docs");
     }
     await event("ended", module.media!.duration);
     expect(container.querySelector("iframe")).toBeNull(); expect(container.innerHTML).not.toMatch(/private\/|Signature=|X-Amz-/);
@@ -133,8 +142,8 @@ describe("Tools native player", () => {
     await render({ preview: true, canWrite: false });
     expect(video()).toBeTruthy(); await event("ended", tool.media!.duration);
     expect(mocks.start).not.toHaveBeenCalled(); expect(mocks.report).not.toHaveBeenCalled(); expect(mocks.ack).not.toHaveBeenCalled();
-    const pending = ACADEMY_TOOLS.find(module => !toolMediaReady(module))!;
-    expect(pending.id).toBe("tools-claims-pulse");
+    const pending = { ...ACADEMY_TOOLS.find(module => module.id === "tools-claims-pulse")!, media: null };
+    expect(toolMediaReady(pending)).toBe(false);
     await render({ module: pending, preview: false });
     expect(video()).toBeNull(); expect(container.textContent).toContain("No playable media"); expect(mocks.start).not.toHaveBeenCalled();
   });
@@ -171,14 +180,12 @@ describe("Tools native player", () => {
     expect(button("I watched").disabled).toBe(false);
     expect(back).toHaveBeenCalledTimes(1);
   });
-  it("collection enables exactly DrivePlus, all five Snapsheet modules, Slack and Claims Desk, disables pending Pulse and doesn't seed watched progress", async () => {
-    const tools = { total: 8, planned: 9, watched: 0, modules: ACADEMY_TOOLS.map(m => ({ ...m, available: toolMediaReady(m), watched: false, coveredSeconds: 0, position: 0, ended: false, completedAt: null })) };
-    expect(tools.modules.filter(module => module.available).map(module => module.id)).toEqual(["tools-driveplus", "tools-snapsheet-queues-details", "tools-snapsheet-exposures", "tools-snapsheet-financials", "tools-snapsheet-notes", "tools-snapsheet-email", "tools-slack", "tools-claims-desk"]);
-    expect(tools.modules.filter(module => !module.available).map(module => module.id)).toEqual([
-      "tools-claims-pulse",
-    ]);
+  it("collection enables all nine approved Tools including Pulse without seeding watched progress", async () => {
+    const tools = { total: 9, planned: 9, watched: 0, modules: ACADEMY_TOOLS.map(m => ({ ...m, available: toolMediaReady(m), watched: false, coveredSeconds: 0, position: 0, ended: false, completedAt: null })) };
+    expect(tools.modules.filter(module => module.available).map(module => module.id)).toEqual(["tools-driveplus", "tools-snapsheet-queues-details", "tools-snapsheet-exposures", "tools-snapsheet-financials", "tools-snapsheet-notes", "tools-snapsheet-email", "tools-slack", "tools-claims-desk", "tools-claims-pulse"]);
+    expect(tools.modules.filter(module => !module.available)).toEqual([]);
     await act(async () => root.render(React.createElement(Collection, { tools, preview: false, canWrite: true, unknown: false, onSaved: saved })));
-    expect(container.querySelectorAll("article")).toHaveLength(9); expect(container.querySelectorAll("article button:disabled")).toHaveLength(1);
-    expect(container.textContent).toContain("0 / 8 available modules watched"); expect(mocks.start).not.toHaveBeenCalled();
+    expect(container.querySelectorAll("article")).toHaveLength(9); expect(container.querySelectorAll("article button:disabled")).toHaveLength(0);
+    expect(container.textContent).toContain("0 / 9 available modules watched"); expect(mocks.start).not.toHaveBeenCalled();
   });
 });

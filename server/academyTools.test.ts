@@ -156,8 +156,8 @@ const NEW_APPROVED_TOOLS = [
 ,
 {
   "id": "tools-claims-desk",
-  "version": "claims-desk-20261205-v1",
-  "duration": 308.36,
+  "version": "claims-desk-20261206-v2",
+  "duration": 246.4,
   "chapters": [
     {
       "title": "Start at Home and read your priorities",
@@ -168,42 +168,62 @@ const NEW_APPROVED_TOOLS = [
       "start": 48.0
     },
     {
-      "title": "Read Call Performance without inventing causes",
+      "title": "Find the Aircall metrics breakdown",
       "start": 95.56
     },
     {
-      "title": "Find references and prepare an Ask question",
-      "start": 146.8
+      "title": "Find calculators and claims references",
+      "start": 104.36
     },
     {
       "title": "Choose the right document workspace",
-      "start": 199.88
+      "start": 137.92
     },
     {
       "title": "Use Lessons and Tools as separate learning collections",
-      "start": 263.68
+      "start": 201.72
     }
   ],
   "transcriptHashes": [
     "03e6a66675746d0e8127cc66f17355b509341b841be9fb9186d1227af0cdc33e",
     "b2f10b0fefa4adee28b61d029da3673079691747382e1ab1325be191790f1373",
-    "86fd66a8e332bf565fb9caba5a4a87e08a2e62832892caee79ffb8da8b7e2b2a",
-    "fed8145806316685e5fb7311cb509272c51a4dd539f78319c3b23adc32196b12",
+    "0d0f46b20ac1896b1f152f9939aacc17b8bfd5c45a6868dcadd975f2ce69c000",
+    "cc53d7b8b15f48ddc28a3e724edc510818db230f57f4611185075f7c58af17a4",
     "350421a765a6269c0cef4ec14036e56dc584798c09d3a4fe5639f2659c925348",
     "50be904c5d560c88219061bdf2030bdabb61e68a96eedf6851514e709326ee89"
+  ]
+},
+{
+  "id": "tools-claims-pulse",
+  "version": "claims-pulse-20261206-v1",
+  "duration": 343.08,
+  "chapters": [
+    { "title": "Choose your scope and check the snapshot", "start": 0 },
+    { "title": "Read exposure aging and drill into the files", "start": 49.32 },
+    { "title": "Act on aging drafts and reserve exceptions", "start": 95.16 },
+    { "title": "Turn stale exposures into a substantive work plan", "start": 166.48 },
+    { "title": "Read the beta Claims Quality report card", "start": 223.76 },
+    { "title": "Export a work list and measure improvement", "start": 283.6 }
+  ],
+  "transcriptHashes": [
+    "54e14993f75a14452a2b31abdb20a252b898fe070cd864fdfdfdcb45431f5eb9",
+    "0537bf008b46cfe09767763ba5d406f43788e0396eb4f02f7d20edcb757a2aac",
+    "746966d1d966bcb3877cbf299f2c4289de33b25ef80c2a95070fe0bb7339c9da",
+    "5a5f069c6340cebe39914dc36d0fb38573de96cf5a675e6f1fa51fcaf2182607",
+    "72b32c1648071b7b183062af0f73d6be7edb491ef98000700d84e0e2692b7787",
+    "b8df4be5f5818574483668525547fc9c583a25a8a6340ec652cf5068c6f5d5df"
   ]
 }
 ];
 describe("Tools protected video progress", () => {
-  it("preserves original36 and enables exactly DrivePlus, all five Snapsheet modules, Slack and Claims Desk with zero seeds", async () => {
+  it("preserves original36 and enables exactly DrivePlus, all five Snapsheet modules, Slack, Claims Desk and Claims Pulse with zero seeds", async () => {
     const summary = await caller().academySummary();
-    expect(summary).toMatchObject({ total: 36, tools: { total: 8, planned: 9, watched: 0 } });
-    expect(summary.tools.modules.filter(m => m.available).map(m => m.id)).toEqual(["tools-driveplus", "tools-snapsheet-queues-details", "tools-snapsheet-exposures", "tools-snapsheet-financials", "tools-snapsheet-notes", "tools-snapsheet-email", "tools-slack", "tools-claims-desk"]);
-    expect(summary.tools.modules.filter(m => !m.available).map(m => m.id)).toEqual([
-      "tools-claims-pulse",
-    ]);
+    expect(summary).toMatchObject({ total: 36, tools: { total: 9, planned: 9, watched: 0 } });
+    expect(summary.tools.modules.filter(m => m.available).map(m => m.id)).toEqual(["tools-driveplus", "tools-snapsheet-queues-details", "tools-snapsheet-exposures", "tools-snapsheet-financials", "tools-snapsheet-notes", "tools-snapsheet-email", "tools-slack", "tools-claims-desk", "tools-claims-pulse"]);
+    expect(summary.tools.modules.filter(m => !m.available)).toEqual([]);
     expect(summary.tools.modules.map(m => m.order)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
-    for (const id of ["tools-claims-pulse"]) expect(ACADEMY_TOOLS.find(m => m.id === id)).toMatchObject({ version: "pending-v1", media: null });
+    expect(ACADEMY_TOOLS.find(m => m.id === "tools-claims-desk")?.version).toBe("claims-desk-20261206-v2");
+    expect(ACADEMY_TOOLS.find(m => m.id === "tools-claims-pulse")?.version).toBe("claims-pulse-20261206-v1");
     const snapsheet = ACADEMY_TOOLS.find(m => m.id === "tools-snapsheet-queues-details")!;
     expect(toolMediaReady(snapsheet)).toBe(true);
     expect(snapsheet.version).toBe("snapsheet-queues-details-20261205-v1");
@@ -218,9 +238,17 @@ describe("Tools protected video progress", () => {
   });
   it("denies unknown/unavailable/foreign input before DB", async () => {
     await expect(caller().startToolModule({ moduleId: "unknown" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
-    const pending = ACADEMY_TOOLS.find(module => !toolMediaReady(module))!;
-    expect(pending.id).toBe("tools-claims-pulse");
-    await expect(caller().startToolModule({ moduleId: pending.id })).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    const unavailable = ACADEMY_TOOLS.find(module => module.id === "tools-claims-pulse")!;
+    const approvedMedia = unavailable.media;
+    try {
+      unavailable.media = null;
+      expect(toolMediaReady(unavailable)).toBe(false);
+      await expect(caller().startToolModule({ moduleId: unavailable.id })).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+      expect(mocks.getDb).not.toHaveBeenCalled();
+    } finally {
+      unavailable.media = approvedMedia;
+    }
+    expect(unavailable.media).toBe(approvedMedia);
     for (const key of ["userId", "handlerId", "version", "watched", "completedAt"]) {
       await expect((caller().startToolModule as Function)({ moduleId: tool.id, [key]: 92 })).rejects.toMatchObject({ code: "BAD_REQUEST" });
       await expect((caller().reportToolPlayback as Function)({ attemptId: run().attemptId, segment: null, position: 0, ended: false, [key]: 92 })).rejects.toMatchObject({ code: "BAD_REQUEST" });
@@ -299,7 +327,7 @@ describe("Tools protected video progress", () => {
     const count = writes.length;
     expect(await client.acknowledgeToolModule({ attemptId: started.attemptId, acknowledged: true })).toEqual(result);
     expect(writes).toHaveLength(count);
-    expect(await client.academySummary()).toMatchObject({ total: 36, completed: 0, tools: { total: 8, watched: 1 } });
+    expect(await client.academySummary()).toMatchObject({ total: 36, completed: 0, tools: { total: 9, watched: 1 } });
     expect(tables.training_academy_runs[0]).toEqual(oldRun);
     expect(tables.training_completions).toEqual([]);
   });
@@ -335,7 +363,7 @@ describe("Tools protected video progress", () => {
     expect(result).toMatchObject({ watched: true, completedAt: expect.any(Number) });
     expect(await client.acknowledgeToolModule({ attemptId: started.attemptId, acknowledged: true })).toEqual(result);
     expect(writes).toHaveLength(count);
-    expect(await client.academySummary()).toMatchObject({ total: 36, completed: 0, tools: { total: 8, watched: 1 } });
+    expect(await client.academySummary()).toMatchObject({ total: 36, completed: 0, tools: { total: 9, watched: 1 } });
     expect(tables.training_academy_runs[0]).toEqual(oldSnapshot);
     expect(tables.training_completions).toEqual([]);
   });
@@ -377,7 +405,7 @@ describe("Tools protected video progress", () => {
     expect(result).toMatchObject({ watched: true, completedAt: expect.any(Number) });
     expect(await client.acknowledgeToolModule({ attemptId: started.attemptId, acknowledged: true })).toEqual(result);
     expect(writes).toHaveLength(count);
-    expect(await client.academySummary()).toMatchObject({ total: 36, completed: 0, tools: { total: 8, watched: 1 } });
+    expect(await client.academySummary()).toMatchObject({ total: 36, completed: 0, tools: { total: 9, watched: 1 } });
     expect(tables.training_academy_runs[0]).toEqual(oldSnapshot);
     expect(tables.training_completions).toEqual([]);
   });
@@ -416,8 +444,27 @@ describe("Tools protected video progress", () => {
     const result = await client.acknowledgeToolModule({ attemptId: started.attemptId, acknowledged: true }); const count = writes.length;
     expect(result).toMatchObject({ watched: true, completedAt: expect.any(Number) });
     expect(await client.acknowledgeToolModule({ attemptId: started.attemptId, acknowledged: true })).toEqual(result); expect(writes).toHaveLength(count);
-    expect(await client.academySummary()).toMatchObject({ total: 36, completed: 0, tools: { total: 8, watched: 1 } });
+    expect(await client.academySummary()).toMatchObject({ total: 36, completed: 0, tools: { total: 9, watched: 1 } });
     expect(tables.training_academy_runs[0]).toEqual(oldSnapshot); expect(tables.training_completions).toEqual([]);
+  });
+  it.each([
+    { id: "tools-claims-desk", priorVersion: "claims-desk-20261205-v1", version: "claims-desk-20261206-v2" },
+    { id: "tools-claims-pulse", priorVersion: "pending-v1", version: "claims-pulse-20261206-v1" },
+  ])("does not inherit watched credit from a completed superseded $id revision", async ({ id, priorVersion, version }) => {
+    const oldRun = run({ moduleId: id, version: priorVersion, slides: 0, quizTotal: 0, passed: true, completedAt: Date.now() - 1000 });
+    const oldSnapshot = structuredClone(oldRun);
+    tables.training_academy_runs = [oldRun];
+    const client = caller();
+    const summary = await client.academySummary();
+    expect(summary).toMatchObject({ total: 36, completed: 0, tools: { total: 9, watched: 0 } });
+    expect(summary.tools.modules.find(module => module.id === id)).toMatchObject({ version, watched: false, coveredSeconds: 0 });
+    const started = await client.startToolModule({ moduleId: id });
+    expect(started).toMatchObject({ moduleId: id, version, watched: false, coveredSeconds: 0 });
+    expect(started.attemptId).not.toBe(oldRun.attemptId);
+    await expect(client.reportToolPlayback({ attemptId: oldRun.attemptId, segment: null, position: 0, ended: false })).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    await expect(client.acknowledgeToolModule({ attemptId: oldRun.attemptId, acknowledged: true })).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    expect(tables.training_academy_runs[0]).toEqual(oldSnapshot);
+    expect(tables.training_completions).toEqual([]);
   });
   it("foreign, guessed, expired, revised and original slide attempts cannot enter Tools", async () => {
     const started = await startTool();
@@ -463,13 +510,21 @@ it("pins all four Slack canonical sections and the full 508-word narration witho
   for (const phrase of ["A Slack posting date is not automatically the date of loss", "A zero in the original mileage field is not confirmed odometer evidence", "Neither result proves there was no prior damage", "A request and a new status are not an approved plan or a completed billing decision"]) expect(canonical).toContain(phrase);
 });
 
-it("pins all six Claims Desk canonical sections and the complete 726-word actual narration", () => {
+it("pins all six revised Claims Desk canonical sections and the complete 568-word actual narration", () => {
   const desk = ACADEMY_TOOLS.find(m => m.id === "tools-claims-desk")!;
   const canonical = desk.media!.transcript.map(s => s.text).join(" ");
   expect(desk.media!.transcript).toHaveLength(6);
-  expect(canonical.split(/\s+/)).toHaveLength(726);
-  expect(createHash("sha256").update(canonical).digest("hex")).toBe("c72d1a344586200d81d2313fd9422081ac2249e75ac854eb943ef876560258ea");
-  for (const phrase of ["Closing a record is not a telephone callback", "Unanswered does not automatically mean abandoned", "No answer has been generated in this walkthrough", "The WIP-produced documents listed in Drive Plus are authoritative", "A certificate does not create coverage", "Skipping ahead does not earn viewing credit"]) expect(canonical).toContain(phrase);
+  expect(canonical.split(/\s+/)).toHaveLength(568);
+  expect(createHash("sha256").update(canonical).digest("hex")).toBe("b45e6b57c8782b4f284b430783f496fec3fcf6e79e93656c6735f9112ec49746");
+  for (const phrase of ["Closing a record is not a telephone callback", "Call performance provides a further breakdown of Aircall metrics and data", "Reference Hub brings together calculators, legal references, and practical claims resources", "The WIP-produced documents listed in Drive Plus are authoritative", "A certificate does not create coverage", "Skipping ahead does not earn viewing credit"]) expect(canonical).toContain(phrase);
+});
+
+it("pins all six Claims Pulse canonical sections and the complete 785-word actual narration", () => {
+  const pulse = ACADEMY_TOOLS.find(m => m.id === "tools-claims-pulse")!;
+  const canonical = pulse.media!.transcript.map(s => s.text).join(" ");
+  expect(pulse.media!.transcript).toHaveLength(6);
+  expect(canonical.split(/\s+/)).toHaveLength(785);
+  expect(createHash("sha256").update(canonical).digest("hex")).toBe("51d68fd0faabc31ac350a7ce21cc100db44c2b1457baf91bd2aef6d44c96341e");
 });
 
 it("preserves complete approved Slack metadata byte exactly after Claims Desk activation", () => {

@@ -1,11 +1,11 @@
-// Parent-approved immutable Claims Desk media: edited genuine authenticated native takes.
-// Complete actual-word canonical narration and measured native chapters; no media bytes or keys.
+// Approved genuine native walkthrough: measured chapters and actual-word narration.
+// Private media bytes and object keys remain server-only.
 import type { ToolMedia } from "./academyToolsCatalog";
 export const CLAIMS_DESK_MEDIA: ToolMedia = {
   "videoUrl": "/api/academy-tools/tools-claims-desk/video",
   "captionsUrl": "/api/academy-tools/tools-claims-desk/captions",
   "transcriptUrl": "/api/academy-tools/tools-claims-desk/transcript",
-  "duration": 308.36,
+  "duration": 246.4,
   "chapters": [
     {
       "title": "Start at Home and read your priorities",
@@ -16,20 +16,20 @@ export const CLAIMS_DESK_MEDIA: ToolMedia = {
       "start": 48.0
     },
     {
-      "title": "Read Call Performance without inventing causes",
+      "title": "Find the Aircall metrics breakdown",
       "start": 95.56
     },
     {
-      "title": "Find references and prepare an Ask question",
-      "start": 146.8
+      "title": "Find calculators and claims references",
+      "start": 104.36
     },
     {
       "title": "Choose the right document workspace",
-      "start": 199.88
+      "start": 137.92
     },
     {
       "title": "Use Lessons and Tools as separate learning collections",
-      "start": 263.68
+      "start": 201.72
     }
   ],
   "transcript": [
@@ -42,12 +42,12 @@ export const CLAIMS_DESK_MEDIA: ToolMedia = {
       "text": "Open intake records from the sidebar. The return view keeps the records that still need a callback together. Read the caller, assigned handler, source, receive time, and callback deadline before opening the row. Older history remains available. It has not been deleted. Open a row to read its quick detail without leaving the queue. Here you can find the full whip claim number, callback phone, message, local notes, and voicemail transcript. A claim match is a separate lookup, not something to assume from a caller's name. Closing a record is not a telephone callback. Make the actual return call and record the real outcome through the callback workflow when you do the work"
     },
     {
-      "title": "Read Call Performance without inventing causes",
-      "text": "Call performance lets you choose the reporting period and in admin view, the team and individual handler. The calendar controls include month, quarters, half years, and year to date. Read inbound answered against inbound received. Outbound calls do not belong in that rate. The view also separates business hours results and equal time comparisons. These are retained captured records, not proof that every source call is present. Unanswered does not automatically mean abandoned. Callback backlog age does not tell you how long someone waited in the phone queue, and unavailable away time evidence cannot identify who took an extended break. Open the counted records to understand the stored outcomes."
+      "title": "Find the Aircall metrics breakdown",
+      "text": "Call performance provides a further breakdown of Aircall metrics and data"
     },
     {
-      "title": "Find references and prepare an Ask question",
-      "text": "Reference Hub is the place to find a calculator, legal reference, or working space. Featured calculators brings together pro rata, loss of use, diminished value, subrogation, and total loss. Liability and recovery contains the liability guide, traffic laws, negligence rules, and denied claim escalation. Search resource names and indexed reference content. A total recon search can also return related calculator help and rental resources. So open the relevant full page rather than relying on the excerpt alone. Ask Claims Desk is in the sidebar. Its suggested Georgia tax question fills a draft and selects the state. It does not run the question. Set the context before choosing Ask Claude. A successful answer needs its sources and limitations reviewed. No answer has been generated in this walkthrough."
+      "title": "Find calculators and claims references",
+      "text": "Reference Hub brings together calculators, legal references, and practical claims resources. Featured calculators includes pro rata, loss of use, diminished value, subrogation, and total loss. Liability and recovery groups the liability guide, traffic laws, negligence rules, and denied claim escalation. Use search to find a resource by name or by information indexed within it. Open the full resource to read its guidance and use its tools."
     },
     {
       "title": "Choose the right document workspace",

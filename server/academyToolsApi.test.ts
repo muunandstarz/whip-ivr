@@ -15,7 +15,7 @@ let server: Server; let base: string;
 const media = Buffer.from("TEST_ONLY_MP4_BYTES");
 const captions = Buffer.from("WEBVTT\n\n00:00.000 --> 00:01.000\nTest-only caption\n");
 const transcript = Buffer.from("# Test-only transcript\n");
-const readyIds = ["tools-driveplus", "tools-snapsheet-queues-details", "tools-snapsheet-exposures", "tools-snapsheet-financials", "tools-snapsheet-notes", "tools-snapsheet-email", "tools-slack", "tools-claims-desk"] as const;
+const readyIds = ["tools-driveplus", "tools-snapsheet-queues-details", "tools-snapsheet-exposures", "tools-snapsheet-financials", "tools-snapsheet-notes", "tools-snapsheet-email", "tools-slack", "tools-claims-desk", "tools-claims-pulse"] as const;
 const original = structuredClone(TOOL_ASSETS);
 beforeAll(async () => {
   const app = express(); registerAcademyToolsApi(app); server = app.listen(0, "127.0.0.1");
@@ -45,7 +45,7 @@ beforeEach(() => {
 });
 describe.each(readyIds)("private Tools media API: %s", moduleId => {
   const request = (resource = "video", init?: RequestInit) => nativeFetch(`${base}/api/academy-tools/${moduleId}/${resource}`, init);
-  it("allows exactly the eight approved ready IDs with matching asset revisions", () => {
+  it("allows exactly the nine approved ready IDs with matching asset revisions", () => {
     expect(ACADEMY_TOOLS.filter(toolMediaReady).map(module => module.id)).toEqual(readyIds);
     expect(Object.keys(TOOL_ASSETS).sort()).toEqual([...readyIds].sort());
     for (const id of readyIds) expect(TOOL_ASSETS[id].version).toBe(ACADEMY_TOOLS.find(module => module.id === id)!.version);
@@ -54,8 +54,19 @@ describe.each(readyIds)("private Tools media API: %s", moduleId => {
     for (const user of [null, { id: 0 }, { id: 41, isCron: true }]) { mocks.auth.mockResolvedValue(user); expect((await request()).status).toBe(401); }
     expect(mocks.signed).not.toHaveBeenCalled();
   });
-  it("rejects arbitrary keys, query selectors, pending modules and invalid resource routes", async () => {
-    for (const path of ["tools-driveplus/video?key=private/foreign", "tools-claims-pulse/video", "tools-driveplus/foreign", "unknown/video", "tools-driveplus/video/extra"]) expect((await nativeFetch(`${base}/api/academy-tools/${path}`)).status).toBe(404);
+  it("rejects arbitrary keys, query selectors, unavailable modules and invalid resource routes", async () => {
+    for (const path of ["tools-driveplus/video?key=private/foreign", "tools-driveplus/foreign", "unknown/video", "tools-driveplus/video/extra"]) expect((await nativeFetch(`${base}/api/academy-tools/${path}`)).status).toBe(404);
+    const unavailable = ACADEMY_TOOLS.find(module => module.id === moduleId)!;
+    const approvedMedia = unavailable.media;
+    try {
+      unavailable.media = null;
+      for (const resource of ["video", "captions", "transcript"]) expect((await request(resource)).status).toBe(404);
+      expect(mocks.signed).not.toHaveBeenCalled();
+      expect(upstream).not.toHaveBeenCalled();
+    } finally {
+      unavailable.media = approvedMedia;
+    }
+    expect(unavailable.media).toBe(approvedMedia);
     expect(mocks.signed).not.toHaveBeenCalled();
   });
   it("denies cross-site Origin and malformed/nonadmin preview but permits read-only native admin preview", async () => {
@@ -220,20 +231,20 @@ it.each([
 
 it("pins approved Claims Desk immutable MP4, VTT and full Markdown hashes, sizes, MIME and private registration", () => {
   expect(original["tools-claims-desk"]).toMatchObject({
-  "version": "claims-desk-20261205-v1",
+  "version": "claims-desk-20261206-v2",
   "video": {
-    "sha256": "4b84ae2575183096958b6eb7b0b5a5ad95e84a4deb27fd29114bcff601526d10",
-    "bytes": 13575595,
+    "sha256": "35256d9951d8e94dc06da5e842ff60ac6c7efe1a82541ab1b6b05411dd13fcf0",
+    "bytes": 10540351,
     "mime": "video/mp4"
   },
   "captions": {
-    "sha256": "29a27c3b1d611b5bfe37818843204dd8831268edd9474223927e6d16fc1c3830",
-    "bytes": 8075,
+    "sha256": "adc224b515110b71ad4fff7dec59e062fcbd05ab64b67e03feb35a721bb8d212",
+    "bytes": 6363,
     "mime": "text/vtt"
   },
   "transcript": {
-    "sha256": "78c79e4cccb7fef12ff107efcee65215bb03ab31f9e9b9856ebba9550208a5a8",
-    "bytes": 5483,
+    "sha256": "9bf8e802b5c5e788fd0af82b0ee0194b94e2d5dd50e7a01214b309407625fd02",
+    "bytes": 4471,
     "mime": "text/markdown"
   }
 });
@@ -241,6 +252,19 @@ it("pins approved Claims Desk immutable MP4, VTT and full Markdown hashes, sizes
   expect(desk.version).toBe(original[desk.id].version);
   for (const resource of ["video", "captions", "transcript"] as const) expect(original[desk.id][resource].key).toMatch(/^private\//);
   expect(JSON.stringify(desk.media)).not.toMatch(/private\/|Signature=|X-Amz-|https?:\/\//);
+});
+
+it("pins approved Claims Pulse immutable MP4, VTT and full Markdown hashes, sizes, MIME and private registration", () => {
+  expect(original["tools-claims-pulse"]).toMatchObject({
+    version: "claims-pulse-20261206-v1",
+    video: { sha256: "767887516a7ef477f4bc6978b1d2d591af89bdb72af2b1416c2f2f48d8cfca81", bytes: 15323969, mime: "video/mp4" },
+    captions: { sha256: "b4c2ed387ffcf246cdb32c7caf4ff494f3a70f7ef69821e3fcd997a63e980cba", bytes: 8457, mime: "text/vtt" },
+    transcript: { sha256: "796cc981cb7a7269ba1223c167f29c850b6422d8071836eda984781cc0cf7e13", bytes: 6239, mime: "text/markdown" },
+  });
+  const pulse = ACADEMY_TOOLS.find(m => m.id === "tools-claims-pulse")!;
+  expect(pulse.version).toBe(original[pulse.id].version);
+  for (const resource of ["video", "captions", "transcript"] as const) expect(original[pulse.id][resource].key).toMatch(/^private\//);
+  expect(JSON.stringify(pulse.media)).not.toMatch(/private\/|Signature=|X-Amz-|https?:\/\//);
 });
 
 it("preserves prior Slack registration byte exactly after Claims Desk append", () => {

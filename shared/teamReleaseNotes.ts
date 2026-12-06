@@ -7,6 +7,12 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-academy-tools-pulse-desk-20261206', publishedAt: Date.parse('2026-12-06T05:00:00Z'), source: 'release',
+    title: 'Tools: Pulse metrics and a simpler Desk tour',
+    message: 'Claims Pulse covers aging, reserves, stale worklists and beta report cards with captions and saved viewing. The Desk tour now has a brief Aircall introduction and focused resource guidance; all nine Tools walkthroughs are ready.',
+    actionLabel: 'Open Claims Academy', actionHref: '/training',
+  },
+  {
     id: 'release-academy-tools-claims-desk-20261205', publishedAt: Date.parse('2026-12-05T09:50:00Z'), source: 'release',
     title: 'Tools: Claims Desk daily workflow',
     message: 'Tools adds the Claims Desk daily workflow with captions, six chapters, a full transcript and saved viewing progress. Eight walkthroughs are available; Claims Pulse remains pending.',

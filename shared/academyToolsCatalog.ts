@@ -1,4 +1,5 @@
 import { CLAIMS_DESK_MEDIA } from "./academyToolClaimsDesk";
+import { CLAIMS_PULSE_MEDIA } from "./academyToolClaimsPulse";
 import { DRIVEPLUS_MEDIA } from "./academyToolDrivePlus";
 import { SLACK_MEDIA } from "./academyToolSlack";
 import { SNAPSHEET_EMAIL_MEDIA, SNAPSHEET_FINANCIALS_MEDIA, SNAPSHEET_EXPOSURES_MEDIA, SNAPSHEET_NOTES_MEDIA, SNAPSHEET_QUEUES_DETAILS_MEDIA } from "./academyToolSnapsheet";
@@ -43,9 +44,9 @@ export const ACADEMY_TOOLS: readonly ToolModule[] = [
     unavailableReason: "Walkthrough not yet available." },
   { id: "tools-slack", title: "Slack walkthrough", order: 7, version: "slack-20261205-v1", media: SLACK_MEDIA,
     unavailableReason: "Walkthrough not yet available." },
-  { id: "tools-claims-desk", title: "Claims Desk walkthrough", order: 8, version: "claims-desk-20261205-v1", media: CLAIMS_DESK_MEDIA,
+  { id: "tools-claims-desk", title: "Claims Desk walkthrough", order: 8, version: "claims-desk-20261206-v2", media: CLAIMS_DESK_MEDIA,
     unavailableReason: "Walkthrough not yet available." },
-  { id: "tools-claims-pulse", title: "Claims Pulse walkthrough", order: 9, version: "pending-v1", media: null,
+  { id: "tools-claims-pulse", title: "Claims Pulse walkthrough", order: 9, version: "claims-pulse-20261206-v1", media: CLAIMS_PULSE_MEDIA,
     unavailableReason: "Walkthrough not yet available." },
 ];
 

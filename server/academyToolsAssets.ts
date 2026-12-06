@@ -47,10 +47,16 @@ export const TOOL_ASSETS: Record<string, ToolAssetSet> = {
     transcript: { key: "private/tools-slack_6814108e.md", sha256: "74076071564c54fe24e50a3a3a6eaf442d8c597d9aaadd6661a70a6be1fe29f9", bytes: 3838, mime: "text/markdown" },
   },
   "tools-claims-desk": {
-    version: "claims-desk-20261205-v1",
-    video: { key: "private/tools-claims-desk_1873cc28.mp4", sha256: "4b84ae2575183096958b6eb7b0b5a5ad95e84a4deb27fd29114bcff601526d10", bytes: 13575595, mime: "video/mp4" },
-    captions: { key: "private/tools-claims-desk_7d370ef0.vtt", sha256: "29a27c3b1d611b5bfe37818843204dd8831268edd9474223927e6d16fc1c3830", bytes: 8075, mime: "text/vtt" },
-    transcript: { key: "private/tools-claims-desk_2a8927d9.md", sha256: "78c79e4cccb7fef12ff107efcee65215bb03ab31f9e9b9856ebba9550208a5a8", bytes: 5483, mime: "text/markdown" },
+    version: "claims-desk-20261206-v2",
+    video: { key: "private/tools-claims-desk_4f7a854e.mp4", sha256: "35256d9951d8e94dc06da5e842ff60ac6c7efe1a82541ab1b6b05411dd13fcf0", bytes: 10540351, mime: "video/mp4" },
+    captions: { key: "private/tools-claims-desk_35a91176.vtt", sha256: "adc224b515110b71ad4fff7dec59e062fcbd05ab64b67e03feb35a721bb8d212", bytes: 6363, mime: "text/vtt" },
+    transcript: { key: "private/tools-claims-desk_446f6d1b.md", sha256: "9bf8e802b5c5e788fd0af82b0ee0194b94e2d5dd50e7a01214b309407625fd02", bytes: 4471, mime: "text/markdown" },
+  },
+  "tools-claims-pulse": {
+    version: "claims-pulse-20261206-v1",
+    video: { key: "private/tools-claims-pulse_ccbdf67f.mp4", sha256: "767887516a7ef477f4bc6978b1d2d591af89bdb72af2b1416c2f2f48d8cfca81", bytes: 15323969, mime: "video/mp4" },
+    captions: { key: "private/tools-claims-pulse_ad3184b2.vtt", sha256: "b4c2ed387ffcf246cdb32c7caf4ff494f3a70f7ef69821e3fcd997a63e980cba", bytes: 8457, mime: "text/vtt" },
+    transcript: { key: "private/tools-claims-pulse_55c528bf.md", sha256: "796cc981cb7a7269ba1223c167f29c850b6422d8071836eda984781cc0cf7e13", bytes: 6239, mime: "text/markdown" },
   },
 };
 export function validToolAsset(asset: ToolAsset) {

@@ -317,3 +317,23 @@ it("adds one concise dated Claims Desk training note for eight ready and one pen
   for (const phrase of ["Claims Desk daily workflow", "captions", "six chapters", "full transcript", "saved viewing progress", "Eight walkthroughs are available", "Claims Pulse remains pending"]) expect(note.message).toContain(phrase);
   expect(note.message).not.toMatch(/policy issued|answer generated|callback submitted|learning certified/i);
 });
+
+it("announces the final Pulse and revised Desk walkthroughs only within their dated release window", () => {
+  const id = "release-academy-tools-pulse-desk-20261206";
+  const matches = TEAM_RELEASE_NOTES.filter(item => item.id === id);
+  expect(matches).toHaveLength(1);
+  const note = matches[0];
+  expect(note).toMatchObject({
+    source: "release", publishedAt: Date.parse("2026-12-06T05:00:00Z"),
+    title: "Tools: Pulse metrics and a simpler Desk tour",
+    actionHref: "/training", actionLabel: "Open Claims Academy",
+  });
+  expect(note.message.length).toBeLessThanOrEqual(240);
+  for (const phrase of ["Claims Pulse", "aging, reserves, stale worklists and beta report cards", "captions and saved viewing", "brief Aircall introduction", "focused resource guidance", "all nine Tools walkthroughs are ready"]) expect(note.message).toContain(phrase);
+  expect(`${note.title} ${note.message}`).not.toMatch(/claims? updated|reserves? (?:set|changed)|email sent|callback submitted|answer generated|learning certified|private\/|Signature=|X-Amz-|presenter|checkpoint|published|deployed/i);
+  expect(buildTeamUpdates(TEAM_RELEASE_NOTES, [], new Date(note.publishedAt - 1)).items.some(item => item.id === id)).toBe(false);
+  expect(buildTeamUpdates(TEAM_RELEASE_NOTES, [], new Date(note.publishedAt)).latest).toEqual(note);
+  const cutoff = companyBusinessDaysAfter(new Date(note.publishedAt), 2).getTime();
+  expect(buildTeamUpdates([note], [], new Date(cutoff)).latest).toEqual(note);
+  expect(buildTeamUpdates([note], [], new Date(cutoff + 1)).latest).toBeNull();
+});
