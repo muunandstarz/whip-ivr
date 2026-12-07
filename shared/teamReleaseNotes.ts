@@ -7,6 +7,24 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-academy-learning-dashboard-20261207', publishedAt: Date.parse('2026-12-07T23:47:02Z'), source: 'release',
+    title: 'A clearer Claims Academy learning dashboard',
+    message: 'Academy now has a white learning dashboard with a Continue banner, compact module library and video walkthroughs alongside it. All 36 lessons, nine videos, saved progress and viewing options are preserved.',
+    actionLabel: 'Open Claims Academy', actionHref: '/training',
+  },
+  {
+    id: 'release-klutch-issued-dec-copy-20261207', publishedAt: Date.parse('2026-12-07T23:47:01Z'), source: 'release',
+    title: 'Copy an issued DEC without moving claim links',
+    message: 'Open the matching policy from Register and use Copy issued DEC only to choose its issued term. The DEC copy leaves Snapsheet claim links and coverage unchanged; normal claim-document packets retain their checks.',
+    actionLabel: 'Open Klutch Policy Documents', actionHref: '/kb/klutch-policy-documents',
+  },
+  {
+    id: 'release-handler-voicemail-handoff-20261207', publishedAt: Date.parse('2026-12-07T23:47:00Z'), source: 'release',
+    title: 'Handlers can hand off their own voicemails',
+    message: 'Reassign is available for each handler’s own voicemail records, including the selected-handler view. Choose an active recipient; the record moves queues while its received time, callback history and original SLA stay unchanged.',
+    actionLabel: 'Open voicemail callbacks', actionHref: '/intake?return=1',
+  },
+  {
     id: 'release-voicemail-reassignment-20261207', publishedAt: Date.parse('2026-12-07T23:20:00Z'), source: 'release',
     title: 'Voicemail reassignment is easy to find again',
     message: 'Admins can reassign voicemails directly from Home records or intake details. Active handler choices, callback history and the original SLA are preserved.',

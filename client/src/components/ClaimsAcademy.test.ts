@@ -1149,6 +1149,87 @@ describe("Academy walkthrough discovery and safe deep links", () => {
 
 
 describe("Compact Academy tracks and persistent video presentation", () => {
+  it("places the complete module library before a separate nine-video rail with a real DrivePlus discovery tile", async () => {
+    mocks.summary.data = withToolsSummary();
+    await render();
+    expect(container.querySelector("h1")?.textContent).toBe("Claims Academy");
+    expect(container.querySelector(".ca-catalog-meta")?.textContent).toBe("36 modules across 4 tracks");
+    const layout = container.querySelector(".ca-learning-layout")!;
+    expect(Array.from(layout.children).map(child => child.className)).toEqual(["ca-module-library", "ca-walkthrough-rail"]);
+    expect(layout.querySelectorAll(".ca-module-library .ca-module")).toHaveLength(36);
+    expect(layout.querySelectorAll(".ca-walkthrough-rail .aw-video-link")).toHaveLength(9);
+    expect(layout.querySelectorAll(".ca-walkthrough-rail .aw-featured")).toHaveLength(1);
+    expect(layout.querySelector(".aw-featured")?.getAttribute("data-walkthrough-id")).toBe("tools-driveplus");
+    expect(layout.querySelector(".aw-featured .aw-video-title")?.textContent).toBe(ACADEMY_TOOLS[0].title);
+    expect(layout.querySelector(".aw-featured .aw-duration")?.textContent).toContain(`${Math.ceil(ACADEMY_TOOLS[0].media!.duration / 60)} min`);
+    expect(layout.querySelector(".aw-browse")?.textContent).toContain("View all 9 videos");
+    expect(layout.querySelector("video, iframe, audio, img")).toBeNull();
+    expect(mocks.start).not.toHaveBeenCalled();
+    expect(mocks.startTool).not.toHaveBeenCalled();
+  });
+  it("uses genuine passed count and a track-scoped saved lesson for Resume without treating search as learning scope", async () => {
+    mocks.summary.data = withToolsSummary();
+    const modules = mocks.summary.data.modules;
+    modules[0].passed = true;
+    modules[0].finished = true;
+    const target = modules.find((module: any) => module.track === "Injury Track")!;
+    target.slide = 3;
+    mocks.summary.data.completed = 1;
+    mocks.summary.data.finished = 1;
+    await render();
+    const hero = container.querySelector(".ca-continue-hero")!;
+    expect(hero.querySelector("h2")?.textContent).toBe(target.title);
+    expect(hero.querySelector(".ca-saved-progress")?.textContent).toBe("1 / 36 passed3% passed");
+    expect(hero.querySelector("progress")?.value).toBe(1);
+    expect(hero.querySelector("progress")?.max).toBe(36);
+    expect(hero.textContent).toContain("Reopening starts the lesson from the beginning");
+    const track = container.querySelector<HTMLSelectElement>('[aria-label="Filter by track"]')!;
+    await act(async () => {
+      track.value = "Orientation";
+      track.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(hero.querySelector("h2")?.textContent).toBe(modules[1].title);
+    expect(hero.textContent).toContain("Within Orientation");
+    const search = container.querySelector<HTMLInputElement>('input[type="search"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "no matching module");
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(container.querySelectorAll(".ca-module")).toHaveLength(0);
+    expect(hero.querySelector("h2")?.textContent).toBe(modules[1].title);
+    await act(async () => {
+      track.value = "Injury Track";
+      track.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(hero.querySelector("h2")?.textContent).toBe(target.title);
+    await click(findButton("Resume lesson"));
+    expect(mocks.start).toHaveBeenCalledWith({ moduleId: target.id, previewHandlerId: null });
+    expect(frame()).toBeTruthy();
+    expect(container.querySelector(".ca-walkthrough-rail")).toBeNull();
+    expect(mocks.complete).not.toHaveBeenCalled();
+    expect(mocks.startTool).not.toHaveBeenCalled();
+  });
+  it("does not imply the whole Academy is passed when only the selected track has been passed", async () => {
+    const modules = mocks.summary.data.modules;
+    for (const module of modules.filter((module: any) => module.track === "Orientation")) {
+      module.passed = true;
+      module.finished = true;
+    }
+    mocks.summary.data.completed = 19;
+    mocks.summary.data.finished = 19;
+    await render();
+    const track = container.querySelector<HTMLSelectElement>('[aria-label="Filter by track"]')!;
+    await act(async () => {
+      track.value = "Orientation";
+      track.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    const hero = container.querySelector(".ca-continue-hero")!;
+    expect(hero.querySelector("h2")?.textContent).toBe("All modules in this track passed");
+    expect(hero.querySelector(".ca-saved-progress")?.textContent).toContain("19 / 36 passed");
+    expect(hero.querySelector("button")).toBeNull();
+    expect(container.querySelectorAll(".ca-module")).toHaveLength(19);
+    expect(mocks.complete).not.toHaveBeenCalled();
+  });
   it("keeps four compact track disclosures and expands/collapses without learning writes", async () => {
     await render();
     const tracks = Array.from(container.querySelectorAll<HTMLDetailsElement>("details.ca-track"));

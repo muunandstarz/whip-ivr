@@ -212,6 +212,25 @@ export const intakeRouter = router({
       const access = await loadIntakeAccess(ctx);
       return ownedRecord(access.db, access, input.id);
     }),
+  reassign: protectedProcedure
+    .input(z.object({ id, handlerId: id, handlerName: z.string().trim().min(1).max(128) }).strict())
+    .mutation(async ({ ctx, input }) => {
+      const access = await loadIntakeAccess(ctx);
+      return access.db.transaction(async tx => {
+        const record = await ownedRecord(tx, access, input.id, true);
+        const owner = currentIntakeOwner(record, access.roster);
+        if (!access.nativeAdmin && (!owner || !owner.sourceHandlerIds.some(id => access.scope.sourceHandlerIds.includes(id))))
+          throw new TRPCError({ code: "NOT_FOUND", message: "Intake record not found in your queue" });
+        const target = access.roster.find(handler => handler.id === input.handlerId && handler.active === true);
+        if (!target || target.name.trim() !== input.handlerName)
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Choose a current active handler and try again" });
+        const assigned = { handlerId: target.id, handlerName: target.name };
+        const targetOwner = currentIntakeOwner(assigned, access.roster);
+        if (owner?.id !== targetOwner?.id)
+          await tx.update(intakeRecords).set(assigned).where(and(eq(intakeRecords.id, input.id), access.where));
+        return { success: true, intakeId: input.id, ...assigned, remainsInScope: access.nativeAdmin || Boolean(targetOwner?.sourceHandlerIds.some(id => access.scope.sourceHandlerIds.includes(id))) };
+      });
+    }),
   update: protectedProcedure
     .input(z.object({ id, status: status.optional(), ...editFields }))
     .mutation(async ({ ctx, input }) => {

@@ -16,6 +16,7 @@ vi.mock('@/contexts/SoftphoneContext', () => ({ useSoftphone: () => ({ sdkReady:
 vi.mock('@/components/WhipLayout', () => ({ default: ({ children }: any) => children }));
 vi.mock('@/components/ClaimsDeskAnnouncements', () => ({ default: () => null }));
 vi.mock('@/lib/trpc', () => ({ trpc: {
+  handlers: { list: { useQuery: () => ({ data: [{ id: 7, name: 'Actual Fixture Handler', role: 'handler', active: true }] }) } },
   claimsDesk: { snapshot: { useQuery: mocks.snapshot }, focus: { useQuery: () => ({ data: { scope: mocks.preview || mocks.user?.role !== 'admin' ? { kind: 'handler', handlerId: mocks.preview?.id ?? mocks.user?.handlerProfileId, sourceHandlerIds: [mocks.preview?.id ?? mocks.user?.handlerProfileId], handlerName: mocks.preview?.name ?? mocks.user?.name } : { kind: 'all', handlerId: null, handlerName: null, sourceHandlerIds: [] }, overdue: 12, dueSoon: 0, outsideHoursMissed: 0 }, refetch: vi.fn() }) } },
   training: { academySummary: { useQuery: mocks.training } },
   announcements: { getDashboardMessage: { useQuery: mocks.announcement } },

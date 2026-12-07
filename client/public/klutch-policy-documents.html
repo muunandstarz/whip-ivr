@@ -238,7 +238,7 @@ body:not(.home) #home{display:none}
 <header><div class="hw mid"><a class="lg" href="#home" title="Home"><img src="/manus-storage/klutch-risk-retention-group-print_94cb75e0.png" alt="Klutch Risk Retention Group"></a><div style="flex:1"><div style="font-weight:700;color:var(--teal);font-size:17px">Policy Documents</div></div><button class="b ghost" data-act="reg">Policy register</button><button class="b" data-act="clear">Reset form</button></div></header>
 <main class="mid">
 <div class="split"><div class="card panel" id="form"></div>
-<div id="printroot"><div class="docs" id="docs"></div><div id="packetpicker" class="noprint"></div><div id="ban"></div><div class="row2 noprint" style="margin-bottom:12px"><label class="output-choice">Output <select id="outputmode" aria-label="Output format"><option value="pdf">Download PDF</option><option value="print">Print / Save as PDF</option></select></label><button class="b lime" id="prt">Download current document</button><button class="b ghost" id="prtall">Download selected packet</button></div><div class="preview" id="pv"></div></div></div>
+<div id="printroot"><div class="docs" id="docs"></div><div id="packetpicker" class="noprint"></div><div id="ban"></div><div class="row2 noprint" style="margin-bottom:12px"><label class="output-choice">Output <select id="outputmode" aria-label="Output format"><option value="pdf">Download PDF</option><option value="print">Print / Save as PDF</option></select></label><button class="b lime" id="prt">Download current document</button><button class="b ghost" id="prtall">Download selected packet</button><button type="button" class="b ghost" id="copydec" disabled>Copy issued DEC only</button></div><div class="preview" id="pv"></div></div></div>
 <div id="allroot"></div>
 <div id="reg" class="hide" style="position:fixed;inset:0;background:rgba(1,51,57,.55);z-index:20;display:flex;align-items:flex-start;justify-content:center;padding:40px 16px;overflow:auto"><div class="card" style="width:min(1000px,100%)"><div class="row2" style="justify-content:space-between;margin-bottom:12px"><div class="row2"><button class="b ghost lime" data-regt="p" data-act="regtab" data-v="p">Policies</button><button class="b ghost" data-regt="l" data-act="regtab" data-v="l">Document log</button></div><button class="b ghost" data-act="regx">Close</button></div><input id="regq" placeholder="Search by policy number, member or VIN" style="margin-bottom:12px"><div id="regb"></div><div class="row2" style="margin-top:14px"><button class="b ghost" data-act="export">Back up all records</button><button class="b ghost" data-act="import">Restore from backup</button><input type="file" id="imp" accept=".json" class="hide"><span class="note">Records are saved in this browser. Back up regularly.</span></div></div></div>
 </main>
@@ -495,7 +495,7 @@ function buildForm(){
   h+=`<div class="s6" role="status" style="border:1px solid #9b6b20;background:#fff8e8;color:#50370d;border-radius:9px;padding:12px 14px;line-height:1.45"><b>Confirm garaging state to continue.</b> The rest of the policy form, draft-policy number, and Print / Save PDF remain unavailable until you confirm the state above. This prevents a state-specific policy number or coverage package from being prepared for the wrong state.</div>`;
   $("#form").innerHTML=h+"</div>";return;
  }
- h+=`<div class="s6 note">All forms are available above the preview. Use the packet checklist to include optional letters. Printing declarations automatically includes the standard endorsement, TNC denial, and any applicable cancellation or Maryland PIP change endorsement.</div>`;
+ h+=`<div class="s6 note">All forms are available above the preview. Use the packet checklist to include optional letters. Printing declarations automatically includes the standard endorsement, TNC denial, and any applicable cancellation or Maryland PIP change endorsement. For an existing policy, <b>Copy issued DEC only</b> retrieves one issued term without creating a denial, changing coverage, or moving a SnapSheet claim association. Open the policy from the Register first.</div>`;
  if(d==="dec"||d==="can"){
   h+=sec("Lease status");
   h+=`<div class="s3"><label>Is the member still in the lease?</label>${seg("lease",[["a","Still in the lease"],["t","Lease terminated"]])}</div>`;
@@ -658,6 +658,7 @@ function preview(){
  const verb=F.outputMode==="print"?"Print":"Download",currentIds=packetDocumentIds(false);
  $("#prt").textContent=verb+(F.sel==="dec"?" declaration packet":" current document");
  $("#prtall").textContent=verb+` selected packet (${packetDocumentIds(true).length})`;
+ $("#copydec").style.display=F.sel==="dec"?"":"none";$("#copydec").disabled=F.sel!=="dec"||!/^KIC-[A-Z]{2}-\d{6}$/.test(F.pn||"")||F.sourceMode==="existing"||!isStateConfirmed()||printing||signoffPending;
  if(F.sourceMode==="existing")$("#ban").innerHTML=`<div class="warn">Existing POI mode: only source-backed Coverage Position correspondence is available. Use original issued declarations, endorsements and denial records from the retained source; no policy packet or cancellation is generated here.</div>`+$("#ban").innerHTML;
  $("#pv").innerHTML=r.html||`<div class="empty">Fill in the form to see the document.</div>`;fit();return rs}
 function fit(){const pv=$("#pv");if(!pv)return;const k=Math.min(1,(pv.clientWidth-36)/816);document.querySelectorAll("#pv .sheet").forEach(sh=>{sh.style.transform=k<1?`scale(${k})`:"";sh.style.marginBottom=k<1?`${(1056*k-1056)+18}px`:"18px"})}
@@ -1193,6 +1194,52 @@ go(location.hash==="#coverage"?"#coverage":"#home");
       restoreTitles();document.body.classList.remove("pall");root.innerHTML=oldRootHtml;if(oldRootStyle===null)root.removeAttribute("style");else root.setAttribute("style",oldRootStyle);$("#pv").innerHTML=oldPreview;setTimeout(fit,300);
     }
   }
+  function issuedDecCopySource(policy, termId) {
+    if(!policy||policy.policyNumber!==F.pn)throw new Error("Open the correct issued policy from the Register before copying its DEC. No policy will be created.");
+    const term=(policy.termsHistory||[]).find(item=>item.id===termId),t=term?.terms;
+    if(!term||!t)throw new Error("Choose an issued term from this policy. Missing terms cannot be recreated from claim details.");
+    const same=(a,b)=>clean(a).replace(/\s+/g," ").toUpperCase()===clean(b).replace(/\s+/g," ").toUpperCase();
+    const facts=[["member name",F.member,t.memberName],["member number",F.mno,t.memberNumber],["VIN",F.vin,t.vin],["garaging state",F.st,t.state],...(F.leaseId?[["rental / lease",F.leaseId,t.leaseId]]:[])];
+    const mismatch=facts.find(([,requested,issued])=>!same(requested,issued));
+    if(mismatch)throw new Error("The "+mismatch[0]+" does not match this issued DEC. Open the correct policy and term for the member, rental and VIN, or ask your team to review the record. Do not create a duplicate policy or move a SnapSheet claim to get a copy.");
+    const required=[t.leaseId,t.memberName,t.memberNumber,t.vin,t.vehicle,t.state,t.memberStreet||t.memberAddress,t.memberCity,t.memberZip];
+    if(required.some(value=>!clean(value))||!validMdDate(term.effectiveOn)||!validMdDate(term.expiresOn)||term.effectiveOn>=term.expiresOn||!Array.isArray(t.coverages)||!t.coverages.length)throw new Error("This issued DEC source is incomplete. Ask your team to review the retained policy record; claim details cannot fill in missing coverage or rental information.");
+    return {...term,termId:term.id,policyNumber:policy.policyNumber};
+  }
+  function chooseIssuedDecTerm(policy) {
+    const terms=policy.termsHistory||[];
+    if(!terms.length)throw new Error("No issued terms are available for this policy. Ask your team to locate the original DEC; do not issue a replacement policy.");
+    return new Promise(resolve=>{
+      const overlay=document.createElement("div");overlay.style.cssText="position:fixed;inset:0;background:rgba(1,51,57,.55);z-index:99;display:flex;align-items:center;justify-content:center;padding:16px";
+      overlay.innerHTML=`<section role="dialog" aria-modal="true" aria-labelledby="dec-copy-title" style="background:#fff;border-radius:14px;padding:24px;max-width:560px;width:100%"><h2 id="dec-copy-title">Copy issued DEC only</h2><p class="note">${esc(policy.policyNumber)} · ${esc(policy.memberName||policy.terms?.memberName)} · ${esc(policy.memberNumber||policy.terms?.memberNumber)}<br>VIN: ${esc(policy.vin||policy.terms?.vin)}<br>Choose the exact issued term / revision. This does not issue, renew, correct or cancel coverage, create a denial, or move a claim attachment.</p><label for="dec-copy-term">Issued policy term / revision</label><select id="dec-copy-term" style="width:100%;margin:8px 0">${terms.map(term=>`<option value="${Number(term.id)}">${esc(term.effectiveOn)} – ${esc(term.expiresOn)} · revision ${Number(term.revisionNumber)} · ${esc(term.terms?.leaseId||"rental unavailable")}</option>`).join("")}</select><label style="display:flex;gap:8px;margin:12px 0"><input type="checkbox" id="dec-copy-confirm"><span>I checked that this issued member, rental, VIN and term match my file. The source claim is a reference only; no coverage decision is made.</span></label><div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="b ghost" data-dec-choice="cancel">Cancel</button><button type="button" class="b" data-dec-choice="copy" disabled>Copy this issued DEC</button></div></section>`;
+      overlay.querySelector("#dec-copy-confirm").addEventListener("change",event=>{overlay.querySelector('[data-dec-choice="copy"]').disabled=!event.target.checked});
+      overlay.addEventListener("click",event=>{const choice=event.target.closest("[data-dec-choice]");if(!choice||choice.disabled)return;const id=choice.dataset.decChoice==="copy"?Number(overlay.querySelector("#dec-copy-term").value):null;overlay.remove();resolve(id)});
+      document.body.appendChild(overlay);overlay.querySelector("#dec-copy-term").focus();
+    });
+  }
+  async function copyIssuedDeclaration() {
+    if(klutchPrintBusy){say("A document output is already being prepared.");return}
+    const binding=()=>JSON.stringify([F.pn,F.member,F.mno,F.leaseId,F.vin,F.st,F.snap,F.outputMode]);
+    try{
+      if(F.sourceMode==="existing"||!isIssuedPolicyNumber(F.pn))throw new Error("Open an existing issued policy from the Register. This action cannot create a policy or replace external POI.");
+      if(!isStateConfirmed())throw new Error("Confirm the correct garaging state before copying the issued DEC.");
+      const registered=serverPolicies.get(F.pn);if(!registered)throw new Error("Open the issued policy from the shared Register first. No policy will be created.");
+      klutchPrintBusy=true;preview();await refreshApprovedSignoff();
+      const requested=binding(),policy=(await plain(`/policy/${registered.id}`)).policy;
+      if(requested!==binding())throw new Error("Policy or claim details changed. Review the issued DEC source and try again.");
+      const termId=await chooseIssuedDecTerm(policy);if(termId===null)return;
+      const source=issuedDecCopySource(policy,termId),rendered=declarationResultForIssuedTerm(source);
+      if(rendered.err||rendered.miss.length)throw new Error("The issued DEC needs record review: "+[rendered.err,...rendered.miss].filter(Boolean).join(", ")+". No missing terms or coverage were created.");
+      if(requested!==binding())throw new Error("Policy or claim details changed. Review the issued DEC source and try again.");
+      const t=source.terms,claimNumber=clean(F.snap),snapshot={policyNumber:policy.policyNumber,leaseId:t.leaseId,memberName:t.memberName,memberNumber:t.memberNumber,vin:t.vin,state:t.state,effectiveOn:source.effectiveOn,expiresOn:source.expiresOn,sourceClaimNumber:claimNumber,handlerName:klutchSignoffAccess.signoff.name,handlerTitle:klutchSignoffAccess.signoff.title,copyOnly:true};
+      const {result}=await plain("/document",{method:"POST",body:JSON.stringify({policyId:policy.id,documentType:"declarations",termId:source.termId,claimNumber:claimNumber||undefined,snapshot})});
+      if(requested!==binding())throw new Error("Details changed during recording. Reopen the correct policy before output; no claim association was moved.");
+      if(!result.declaration||result.declaration.termId!==source.termId)throw new Error("The issued DEC source could not be confirmed. Reopen the policy and try again.");
+      const output=declarationResultForIssuedTerm(result.declaration);if(output.err||output.miss.length)throw new Error("The recorded issued DEC source needs review before output.");
+      const fileName=await outputKlutchHtml(output.html,["dec"],false);say("Issued DEC copy prepared: "+fileName+". Policy and claim associations unchanged; nothing sent.");
+    }catch(error){say("Could not copy issued DEC: "+(error instanceof Error?error.message:"Unexpected error."))}
+    finally{klutchPrintBusy=false;preview()}
+  }
   const markDraft=html=>{const box=document.createElement("div");box.innerHTML=html;box.querySelectorAll(".sheet").forEach(sheet=>{sheet.classList.add("klutch-draft");const stamp=document.createElement("div");stamp.className="klutch-draft-stamp";stamp.textContent="DRAFT — INCOMPLETE / NOT ISSUED — DO NOT USE AS COVERAGE OR SIGNATURE CONFIRMATION";sheet.prepend(stamp)});return box.innerHTML};
   async function durablePrint(all) {
     if(klutchPrintBusy){say("A document output is already being prepared.");return}
@@ -1243,10 +1290,12 @@ go(location.hash==="#coverage"?"#coverage":"#home");
     if (action === "export" || action === "import") { event.preventDefault(); event.stopImmediatePropagation(); say("Export and import are disabled. The shared Klutch register is the source of record."); }
   }, true);
   window.doPrint = durablePrint;
+  window.copyIssuedDeclaration = copyIssuedDeclaration;
   window.isKlutchPrinting = () => klutchPrintBusy;
   window.genpolFlow = createPolicyNumber;
   window.save = saveDraft;
   document.addEventListener("click", event => {
+    if (event.target.closest("#copydec")) { event.preventDefault(); event.stopImmediatePropagation(); copyIssuedDeclaration(); }
     if (event.target.closest("#prt")) { event.preventDefault(); event.stopImmediatePropagation(); durablePrint(false); }
     if (event.target.closest("#prtall")) { event.preventDefault(); event.stopImmediatePropagation(); durablePrint(true); }
   }, true);

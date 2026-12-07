@@ -233,7 +233,7 @@ async function getClaimForPolicy(conn: mysql.Connection, policyId: number, snaps
     [canonical],
   );
   if (existingRows[0]) {
-    if (Number(existingRows[0].policy_id) !== policyId) throw new Error("This SnapSheet claim is already mapped to another Klutch policy.");
+    if (Number(existingRows[0].policy_id) !== policyId) throw new Error("This SnapSheet claim is already mapped to another Klutch policy. Claim-specific documents must use that claim's correct policy. Check the member, rental, VIN and loss date with your team before correcting a record. For a DEC copy only, open the matching issued policy and term; do not create a new policy or move the claim.");
     return existingRows[0];
   }
   for (let attempt = 0; attempt < 10; attempt += 1) {
@@ -607,6 +607,35 @@ async function cancellationTerm(conn: mysql.Connection, policyId: number, cancel
   return terms[0];
 }
 
+// A DEC is a copy of an issued policy term, not a claim determination. Source
+// claim numbers are context only; never allocate, move, or borrow their mapping.
+// Both UIs may supply policy facts. Reject a conflicting fact rather than record
+// an unrelated member/rental or silently replace a requested historical term.
+function assertDeclarationSnapshot(snapshot: Record<string, unknown>, policy: DbPolicy, term: DbTerm, explicitTerm: boolean) {
+  const terms = parseTerms(term.terms);
+  const normalize = (value: unknown) => String(value ?? "").trim().replace(/\s+/g, " ").toUpperCase();
+  const facts: Array<[string[], unknown, string]> = [
+    [["policyNumber", "pn"], policy.policy_number, "policy number"],
+    [["leaseId"], terms.leaseId, "rental / lease"],
+    [["memberName", "member"], terms.memberName, "member name"],
+    [["memberNumber", "mno"], terms.memberNumber, "member number"],
+    [["vin"], terms.vin, "VIN"],
+    [["state", "st"], terms.state, "garaging state"],
+    // The printable app's automatic multi-term packet retains the original
+    // form eff/exp for every item; its explicit termId chooses each issued term.
+    // Canonical dates, when supplied, must always match the selected term.
+    [["effectiveOn", ...(!explicitTerm ? ["eff"] : [])], toDateOnly(term.effective_on), "effective date"],
+    [["expiresOn", ...(!explicitTerm ? ["exp"] : [])], toDateOnly(term.expires_on), "expiration date"],
+  ];
+  for (const [aliases, expected, label] of facts) {
+    for (const alias of aliases) {
+      if (snapshot[alias] !== undefined && normalize(snapshot[alias]) !== normalize(expected)) {
+        throw new Error(`The DEC ${label} does not match the selected issued policy term. Open the correct policy and term for this member, rental and VIN, then try again. If the issued record is incorrect, ask your team to review it; do not create a duplicate policy or move a claim to get a copy.`);
+      }
+    }
+  }
+}
+
 export async function recordKlutchDocument(input: {
   policyId: number;
   documentType: KlutchDocumentType;
@@ -641,7 +670,16 @@ export async function recordKlutchDocument(input: {
       : cancellationDate !== undefined ? await cancellationTerm(conn, input.policyId, cancellationDate) : await latestTerm(conn, input.policyId);
     if (!term) throw new Error("The selected Klutch policy term was not found.");
     if (cancellationDate !== undefined) assertCancellationTerm(term, cancellationDate);
-    const claim = input.claimNumber?.trim() ? await getClaimForPolicy(conn, input.policyId, input.claimNumber, actor) : null;
+    const isDeclaration = input.documentType === "declarations";
+    if (isDeclaration) {
+      assertDeclarationSnapshot(input.snapshot, policy, term, input.termId !== undefined);
+      Object.assign(approvedSnapshot, {
+        documentScope: "policy",
+        sourceClaimNumber: input.claimNumber?.trim() || input.snapshot.sourceClaimNumber || null,
+        issuedDeclaration: declarationTerm(policy.policy_number, term),
+      });
+    }
+    const claim = !isDeclaration && input.claimNumber?.trim() ? await getClaimForPolicy(conn, input.policyId, input.claimNumber, actor) : null;
     const handler = handlerFor(actor);
     const transactionType = String(parseTerms(term.terms).transactionType ?? "new");
     const [result] = await conn.execute<mysql.ResultSetHeader>(
@@ -649,7 +687,7 @@ export async function recordKlutchDocument(input: {
        (policy_id, claim_id, term_id, document_type, document_version, delivery_status, policy_transaction_type, policy_number, klutch_claim_number, member_name, handler_title, input_snapshot, created_by_user_id, created_by_name)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [input.policyId, claim?.id ?? null, term.id, input.documentType, input.snapshot.formId === "MD-PIP-HISTORY" ? "MD-PIP-HISTORY-2026.11" : POLICY_DOCUMENT_VERSION, KLUTCH_CREATED_NOT_SENT, transactionType, policy.policy_number,
-       claim?.klutch_claim_number ?? null, policy.member_name, handler.title, JSON.stringify(approvedSnapshot), actor.userId, actor.name],
+       claim?.klutch_claim_number ?? null, isDeclaration ? parseTerms(term.terms).memberName : policy.member_name, handler.title, JSON.stringify(approvedSnapshot), actor.userId, actor.name],
     );
     await conn.execute(
       `INSERT INTO klutch_policy_events (policy_id, event_type, actor_user_id, actor_name, metadata)
@@ -657,7 +695,8 @@ export async function recordKlutchDocument(input: {
       [input.policyId, actor.userId, actor.name, JSON.stringify({ documentType: input.documentType, documentId: Number(result.insertId), klutchClaimNumber: claim?.klutch_claim_number ?? null, deliveryStatus: KLUTCH_CREATED_NOT_SENT, handler })],
     );
     await conn.commit();
-    return { documentId: Number(result.insertId), klutchClaimNumber: claim?.klutch_claim_number ?? null, deliveryStatus: KLUTCH_CREATED_NOT_SENT };
+    return { documentId: Number(result.insertId), klutchClaimNumber: claim?.klutch_claim_number ?? null, deliveryStatus: KLUTCH_CREATED_NOT_SENT,
+      ...(isDeclaration ? { declaration: declarationTerm(policy.policy_number, term), signoff: canonical.signoff } : {}) };
   } catch (error) {
     await conn.rollback();
     throw error;

@@ -1,12 +1,13 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 const h = vi.hoisted(() => ({ conn: {} as any, policy: {} as any, terms: [] as any[], writes: [] as any[], opened: 0 }));
-vi.mock("mysql2/promise", () => ({ default: { createConnection: async () => { h.opened++; return h.conn; } } }));
+vi.mock("mysql2/promise", () => ({ default: { createConnection: async (url: string) => { expect(url).toBe("mysql://synthetic.invalid/maryland-pip-fixture"); h.opened++; return h.conn; } } }));
 import { documentMarylandPipHistory, issueKlutchPolicy, recordKlutchDocument } from "./klutchPolicies";
 const history = { rentalEffectiveOn: "2025-08-01", initialSelection: "elected" as const, initialElectionDetails: "", changes: [{ selection: "waived" as const, effectiveOn: "2026-05-15", signedOn: "2026-05-14", sourceReference: "SYNTHETIC signed waiver — exhibit A", electionDetails: "", confirmed: true }] };
 const actor = { userId: 999999, name: "SYNTHETIC HANDLER" };
 const policyTerms = { leaseId: "SYNTHETIC", memberName: "SYNTHETIC MEMBER", memberNumber: "SYNTHETIC", vehicle: "2024 Tesla Model 3", vin: "5YJ3E1EA1RF000001", state: "MD" as const, effectiveOn: "2025-08-01", expiresOn: "2026-08-01", termMonths: 12 as const, transactionType: "new" as const, coverages: [], totalPremium: 1820, weeklyMembershipFee: 35, coverageWeeks: 52, pipWaived: false, leaseStatus: "active" as const };
 beforeEach(() => {
+ vi.stubEnv("DATABASE_URL", "mysql://synthetic.invalid/maryland-pip-fixture");
  h.opened = 0; h.writes = [];
  h.policy = { id: 998, policy_number: "KIC-MD-999991", state: "MD", terms: policyTerms, effective_on: "2026-08-01", expires_on: "2027-08-01", cancelled_on: null, member_name: "SYNTHETIC MEMBER", vin_normalized: policyTerms.vin };
  h.terms = [{ id: 1, policy_id: 998, term_number: 1, revision_number: 1, effective_on: "2025-08-01", expires_on: "2026-08-01", terms: policyTerms }, { id: 2, policy_id: 998, term_number: 2, revision_number: 1, effective_on: "2026-08-01", expires_on: "2027-08-01", terms: { ...policyTerms, effectiveOn: "2026-08-01", expiresOn: "2027-08-01" } }];
@@ -17,9 +18,10 @@ beforeEach(() => {
   h.writes.push({ sql, args }); return [{ insertId: 77 }, []];
  }) };
 });
-	describe("Maryland PIP durable documentation integration", () => {
-	 it("keeps original and renewal term records and amounts immutable when documenting a later change", async () => {
-	  const policyDatesBefore = { effective_on: h.policy.effective_on, expires_on: h.policy.expires_on };
+afterEach(() => vi.unstubAllEnvs());
+		describe("Maryland PIP durable documentation integration", () => {
+		 it("keeps original and renewal term records and amounts immutable when documenting a later change", async () => {
+		  const policyDatesBefore = { effective_on: h.policy.effective_on, expires_on: h.policy.expires_on };
 	  const termBoundariesBefore = h.terms.map(term => ({ term_number: term.term_number, revision_number: term.revision_number, effective_on: term.effective_on, expires_on: term.expires_on }));
 	  const termCountBefore = h.terms.length; const before = JSON.stringify(h.terms); const result = await documentMarylandPipHistory(998, history, actor);
 	  expect(result.terms.marylandPipHistory).toEqual(history); expect(result.terms.totalPremium).toBe(1820);

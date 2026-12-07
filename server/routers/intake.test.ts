@@ -58,7 +58,9 @@ const own = {
   notes: "SYNTHETIC notes",
 };
 const dialect = new MySqlDialect();
-function fakeDb() {
+function fakeDb(options: { roster?: typeof roster; record?: typeof own } = {}) {
+  const sourceRoster = options.roster ?? roster;
+  const sourceRecord = options.record ?? own;
   const conditions: { table: unknown; sql: string; params: unknown[] }[] = [];
   const updates: any[] = [];
   const inserts: any[] = [];
@@ -92,7 +94,7 @@ function fakeDb() {
             then(resolve: any, reject: any) {
               let rows: unknown[] =
                 table === handlers
-                  ? roster
+                  ? sourceRoster
                   : fields?.count
                     ? [{ count: 0 }]
                     : [];
@@ -108,7 +110,7 @@ function fakeDb() {
                 rows = fields?.count
                   ? [{ count: 0 }]
                   : recordId === 102
-                    ? [own]
+                    ? [sourceRecord]
                     : [];
               }
               return Promise.resolve(rows).then(resolve, reject);
@@ -145,7 +147,7 @@ function fakeDb() {
   };
   mocks.db.mockResolvedValue(db);
   mocks.evidence.mockResolvedValue({
-    handlers: roster,
+    handlers: sourceRoster,
     calls: [],
     intakes: [],
     callbacks: [],
@@ -412,5 +414,70 @@ describe("Intake canonical private access", () => {
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
     await intakeRouter.createCaller(context("admin")).analytics();
     expect(mocks.analytics).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("assignment-only owned intake handoff", () => {
+  const target = { id: 102, handlerId: 1, handlerName: "Jayla Bernard" };
+  it.each(["handler", "selected handler view"])("allows %s to reassign its canonical own record without changing callback or SLA fields", async mode => {
+    const mock = fakeDb();
+    const ctx = mode === "handler" ? context() : context("admin", { "x-impersonate-handler-id": "2" });
+    const result = await intakeRouter.createCaller(ctx).reassign(target);
+    expect(result).toEqual({ success: true, intakeId: 102, handlerId: 1, handlerName: "Jayla Bernard", remainsInScope: false });
+    expect(mock.updates).toEqual([{ table: intakeRecords, data: { handlerId: 1, handlerName: "Jayla Bernard" } }]);
+    expect(mock.inserts).toEqual([]);
+    expect(own).toMatchObject({ handlerId: 1, handlerName: "MJ Badua", status: "open", callbackAt: null, rawTranscript: "SYNTHETIC preserved", notes: "SYNTHETIC notes" });
+  });
+  it("keeps native-admin cross-queue reassignment and returns canonical owner fields", async () => {
+    const mock = fakeDb();
+    expect(await intakeRouter.createCaller(context("admin")).reassign(target)).toMatchObject({ remainsInScope: true, handlerId: 1, handlerName: "Jayla Bernard" });
+    expect(mock.updates).toHaveLength(1);
+  });
+  it("treats an exact configured owner alias as a no-op, not a duplicate handoff", async () => {
+    const mock = fakeDb();
+    expect(await intakeRouter.createCaller(context()).reassign({ id: 102, handlerId: 2, handlerName: "Mary Joy Badua" })).toMatchObject({ remainsInScope: true });
+    expect(mock.updates).toEqual([]);
+  });
+  it("rejects an unowned record even if its stale legacy ID points to the current handler", async () => {
+    const mock = fakeDb({ record: { ...own, handlerId: 2, handlerName: "Jayla Bernard" } });
+    await expect(intakeRouter.createCaller(context()).reassign(target)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(mock.updates).toEqual([]);
+  });
+  it("denies the former owner any subsequent handoff after a successful transfer", async () => {
+    const mock = fakeDb({ record: { ...own, handlerId: 1, handlerName: "Jayla Bernard" } });
+    await expect(intakeRouter.createCaller(context()).reassign({ id: 102, handlerId: 4, handlerName: "D'emily" })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(mock.updates).toEqual([]);
+  });
+  it("rejects foreign IDs without creating a replacement intake", async () => {
+    const mock = fakeDb();
+    await expect(intakeRouter.createCaller(context()).reassign({ ...target, id: 999 })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(mock.updates).toEqual([]); expect(mock.inserts).toEqual([]);
+  });
+  it.each([
+    { handlerId: 999, handlerName: "Unknown target" },
+    { handlerId: 1, handlerName: "Mary Joy Badua" },
+    { handlerId: 1, handlerName: "Jayla" },
+  ])("rejects an unknown or conflicting target %j", async assignment => {
+    const mock = fakeDb();
+    await expect(intakeRouter.createCaller(context()).reassign({ id: 102, ...assignment })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(mock.updates).toEqual([]);
+  });
+  it("rejects an inactive roster target even for native admin", async () => {
+    const mock = fakeDb({ roster: roster.map(h => ({ ...h, active: h.id !== 1 })) });
+    await expect(intakeRouter.createCaller(context("admin")).reassign(target)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(mock.updates).toEqual([]);
+  });
+  it("rejects overposted status, callback and content fields before source access", async () => {
+    await expect(intakeRouter.createCaller(context()).reassign({ ...target, status: "closed", callbackAt: new Date(), notes: "must not write" } as any)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(mocks.db).not.toHaveBeenCalled();
+  });
+  it("rejects unauthenticated, unlinked and forged selected-handler contexts", async () => {
+    await expect(intakeRouter.createCaller(context(null)).reassign(target)).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+    await expect(intakeRouter.createCaller(context("user", { "x-impersonate-handler-id": "2" })).reassign(target)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(intakeRouter.createCaller(context("admin", { "x-impersonate-handler-id": "1" })).reassign(target)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(mocks.db).not.toHaveBeenCalled();
+    const mock = fakeDb();
+    await expect(intakeRouter.createCaller(context("user", {}, null as any)).reassign(target)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(mock.updates).toEqual([]);
   });
 });

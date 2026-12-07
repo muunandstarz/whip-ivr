@@ -25,17 +25,15 @@ export default function AcademyWalkthroughSpotlight({ variant = "academy", onOpe
         </button></h2>
         <p>{available.length} videos available · learn the actual clicks</p>
       </div>
-      <div className="aw-heading-action">
-        {onBrowse ? <button type="button" className="aw-browse" onClick={onBrowse}>Explore all walkthroughs <ArrowRight size={15} aria-hidden="true" /></button>
-          : <Link href="/training?collection=tools" className="aw-browse">Explore all walkthroughs <ArrowRight size={15} aria-hidden="true" /></Link>}
-      </div>
     </header>
     <div id={listId} hidden={!expanded}>
       <ol className="aw-video-list" aria-label="Available video walkthroughs">
-        {available.map(module => <li key={module.id} data-walkthrough-id={module.id}>
+        {available.map(module => <li key={module.id} className={module.id === "tools-driveplus" ? "aw-featured" : undefined} data-walkthrough-id={module.id}>
           {onOpen ? <button type="button" className="aw-video-link" aria-label={`Watch: ${module.title}`} onClick={() => onOpen(module.id, "overlay")}>
+            {module.id === "tools-driveplus" && <span className="aw-featured-preview" aria-hidden="true"><Video size={32} strokeWidth={1.3} /><span>DrivePlus<span>Video walkthrough</span></span><span className="aw-featured-play"><Play size={19} /></span></span>}
             <span className="aw-play" aria-hidden="true"><Play size={14} /></span><span className="aw-video-copy"><span className="aw-video-title">{module.title}</span><span className="aw-duration">{Math.ceil(module.media.duration / 60)} min · video</span></span>
           </button> : <Link href={`/training?collection=tools&video=${encodeURIComponent(module.id)}`} className="aw-video-link" aria-label={`Watch: ${module.title}`}>
+            {module.id === "tools-driveplus" && <span className="aw-featured-preview" aria-hidden="true"><Video size={32} strokeWidth={1.3} /><span>DrivePlus<span>Video walkthrough</span></span><span className="aw-featured-play"><Play size={19} /></span></span>}
             <span className="aw-play" aria-hidden="true"><Play size={14} /></span><span className="aw-video-copy"><span className="aw-video-title">{module.title}</span><span className="aw-duration">{Math.ceil(module.media.duration / 60)} min · video</span></span>
           </Link>}
           {onOpen && <div className="aw-view-options">
@@ -46,6 +44,10 @@ export default function AcademyWalkthroughSpotlight({ variant = "academy", onOpe
         </li>)}
       </ol>
       <p className="aw-footnote">Play opens an overlay. Use the icons for a side panel, corner player or full training page. Captions, chapters and transcripts included.</p>
+    </div>
+    <div className="aw-heading-action">
+      {onBrowse ? <button type="button" className="aw-browse" onClick={onBrowse}>View all {available.length} videos <ArrowRight size={15} aria-hidden="true" /></button>
+        : <Link href="/training?collection=tools" className="aw-browse">View all {available.length} videos <ArrowRight size={15} aria-hidden="true" /></Link>}
     </div>
   </section>;
 }

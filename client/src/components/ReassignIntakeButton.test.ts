@@ -5,13 +5,20 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ClaimsDeskRecord, ClaimsDeskSnapshot } from "@shared/claimsDeskMetrics";
 
+type MutationResult = {
+  success: true;
+  intakeId: number;
+  handlerId: number;
+  handlerName: string;
+  remainsInScope: boolean;
+};
 type MutationCallbacks = {
-  onSuccess: () => Promise<void>;
+  onSuccess: (result: MutationResult) => Promise<void>;
   onError: (error: Error) => void;
 };
-type RosterEntry = { id: number; name: string; role: "handler" | "processor"; active: boolean };
+type RosterEntry = { id: number; name: string; role: "handler" | "processor"; active: boolean; aircallUserId?: number };
 const mocks = vi.hoisted(() => ({
-  user: { id: 101, role: "admin", handlerProfileId: null } as { id: number; role: string; handlerProfileId: number | null } | null,
+  user: { id: 101, role: "admin", handlerProfileId: null } as { id: number; role: string; handlerProfileId: number | null; name?: string } | null,
   isImpersonating: false,
   impersonating: null as { id: number; name: string; email: string } | null,
   roster: [] as RosterEntry[],
@@ -41,7 +48,7 @@ vi.mock("sonner", () => ({ toast: { success: mocks.success, error: mocks.error }
 vi.mock("@/lib/trpc", () => ({ trpc: {
   useUtils: mocks.utilsHook,
   handlers: { list: { useQuery: mocks.directoryHook } },
-  intake: { update: { useMutation: mocks.mutationHook } },
+  intake: { reassign: { useMutation: mocks.mutationHook } },
 } }));
 // Deliberately retain the real portaled Radix Dialog, buttons and records table.
 import ReassignIntakeButton from "./ReassignIntakeButton";
@@ -82,9 +89,12 @@ async function fail(callbacks = submissions.at(-1)!, message = "Synthetic assign
   mocks.pending = false;
   await act(async () => callbacks.onError(new Error(message)));
 }
-async function succeed(callbacks = submissions.at(-1)!) {
+function assignmentResult(overrides: Partial<MutationResult> = {}): MutationResult {
+  return { success: true, intakeId: 405, handlerId: 22, handlerName: "Synthetic Target Handler", remainsInScope: true, ...overrides };
+}
+async function succeed(callbacks = submissions.at(-1)!, result = assignmentResult()) {
   mocks.pending = false;
-  await act(async () => { await callbacks.onSuccess(); });
+  await act(async () => { await callbacks.onSuccess(result); });
 }
 function deferred() {
   let resolve!: () => void;
@@ -148,10 +158,9 @@ describe("ReassignIntakeButton actual rendered assignment workflow", () => {
     expect(mocks.mutate).not.toHaveBeenCalled();
   });
 
-  it("omits the action for ordinary/signed-out users and either preview signal independently", async () => {
+  it("omits the action for signed-out users and inconsistent preview signals before querying", async () => {
     const scenarios = [
       { user: null, flag: false, preview: null },
-      { user: { id: 102, role: "user", handlerProfileId: 11 }, flag: false, preview: null },
       { user: { id: 101, role: "admin", handlerProfileId: null }, flag: true, preview: null },
       { user: { id: 101, role: "admin", handlerProfileId: null }, flag: false, preview: { id: 11, name: "Synthetic Preview", email: "preview@example.test" } },
     ];
@@ -164,6 +173,113 @@ describe("ReassignIntakeButton actual rendered assignment workflow", () => {
       expect(dialog()).toBeNull();
     }
     expect(mocks.directoryHook).not.toHaveBeenCalled();
+    expect(mocks.mutationHook).not.toHaveBeenCalled();
+    expect(mocks.mutate).not.toHaveBeenCalled();
+  });
+
+  it("lets a linked actual handler reassign an owned source using roster identity, not the account display name", async () => {
+    mocks.user = { id: 102, role: "user", handlerProfileId: 11, name: "Unrelated Account Display Name" };
+    const onHandedOff = vi.fn();
+    await render({ onHandedOff });
+    expect(trigger()).not.toBeNull();
+    expect(mocks.directoryHook).toHaveBeenCalledWith(undefined, { staleTime: 0 });
+    expect(mocks.mutationHook).not.toHaveBeenCalled();
+    await click(trigger());
+    await choose("22");
+    await submit();
+    expect(mocks.mutate.mock.calls).toEqual([[{ id: 405, handlerId: 22, handlerName: "Synthetic Target Handler" }]]);
+    await succeed(undefined, assignmentResult({ remainsInScope: false }));
+    expect(onHandedOff.mock.calls).toEqual([["Synthetic Target Handler"]]);
+    expect(mocks.success.mock.calls).toEqual([["Assigned to Synthetic Target Handler."]]);
+    for (const invalidate of invalidations) expect(invalidate).toHaveBeenCalledOnce();
+    expect(dialog()).toBeNull();
+  });
+
+  it("lets a valid admin selected-handler preview hand off only its owned source", async () => {
+    mocks.isImpersonating = true;
+    mocks.impersonating = { id: 11, name: "Untrusted Preview Display Name", email: "preview@example.test" };
+    await open();
+    expect(mocks.directoryHook).toHaveBeenCalledWith(undefined, { staleTime: 0 });
+    await choose("33");
+    await submit();
+    expect(mocks.mutate.mock.calls).toEqual([[{ id: 405, handlerId: 33, handlerName: "Synthetic Target Processor" }]]);
+    await succeed(undefined, assignmentResult({ handlerId: 33, handlerName: "Synthetic Target Processor", remainsInScope: false }));
+    expect(mocks.success.mock.calls).toEqual([["Assigned to Synthetic Target Processor."]]);
+    for (const invalidate of invalidations) expect(invalidate).toHaveBeenCalledOnce();
+    expect(dialog()).toBeNull();
+  });
+
+  it("denies foreign recognized owners to both actual handlers and previews even with a stale own ID", async () => {
+    for (const preview of [false, true]) {
+      mocks.user = { id: 102, role: preview ? "admin" : "user", handlerProfileId: 11 };
+      mocks.isImpersonating = preview;
+      mocks.impersonating = preview ? { id: 11, name: "Synthetic Current Handler", email: "preview@example.test" } : null;
+      await render({ handlerId: 11, handlerName: "  synthetic TARGET handler  " });
+      expect(container.querySelector("button")).toBeNull();
+      expect(dialog()).toBeNull();
+    }
+    expect(mocks.directoryHook).toHaveBeenCalled();
+    expect(mocks.mutationHook).not.toHaveBeenCalled();
+    expect(mocks.utilsHook).not.toHaveBeenCalled();
+    expect(mocks.mutate).not.toHaveBeenCalled();
+  });
+
+  it("denies unlinked, unresolved, inactive and errored roster identities without trusting display names", async () => {
+    const activeRoster = mocks.roster;
+    for (const scenario of [
+      { profile: null, preview: false, roster: activeRoster, error: null },
+      { profile: 999, preview: false, roster: activeRoster, error: null },
+      { profile: 44, preview: false, roster: activeRoster, error: null },
+      { profile: 11, preview: false, roster: [], error: null },
+      { profile: 11, preview: false, roster: activeRoster, error: new Error("Cached roster is not authoritative") },
+      { profile: 999, preview: true, roster: activeRoster, error: null },
+      { profile: 44, preview: true, roster: activeRoster, error: null },
+    ]) {
+      mocks.user = { id: 102, role: scenario.preview ? "admin" : "user", handlerProfileId: scenario.profile, name: "Synthetic Current Handler" };
+      mocks.isImpersonating = scenario.preview;
+      mocks.impersonating = scenario.preview ? { id: scenario.profile!, name: "Synthetic Current Handler", email: "preview@example.test" } : null;
+      mocks.roster = scenario.roster;
+      mocks.directoryError = scenario.error;
+      await render();
+      expect(container.querySelector("button")).toBeNull();
+      expect(dialog()).toBeNull();
+    }
+    expect(mocks.mutationHook).not.toHaveBeenCalled();
+    expect(mocks.utilsHook).not.toHaveBeenCalled();
+    expect(mocks.mutate).not.toHaveBeenCalled();
+  });
+
+  it("recognizes exact retained aliases as own before stale IDs and prevents alias same-owner writes", async () => {
+    mocks.user = { id: 102, role: "user", handlerProfileId: 11 };
+    for (const [rosterName, sourceAlias] of [
+      ["Mary Joy Badua", "  MJ   Badua  "],
+      ["Carlito Legarde Jr", "Carlito Legarde"],
+      ["Giovanni Cabrera", "Geovanni Cabrera"],
+    ]) {
+      mocks.roster = mocks.roster.map(handler => handler.id === 11 ? { ...handler, name: rosterName } : handler);
+      await open({ handlerId: 22, handlerName: sourceAlias });
+      await choose("11");
+      expect(button("Save assignment").disabled).toBe(true);
+      expect(dialog()?.textContent).toContain("already assigned to this handler");
+      await submit();
+      await choose("22");
+      expect(button("Save assignment").disabled).toBe(false);
+      await click(button("Cancel"));
+    }
+    expect(mocks.mutate).not.toHaveBeenCalled();
+  });
+
+  it("does not infer ownership from fuzzy names or shared Aircall identifiers", async () => {
+    mocks.user = { id: 102, role: "user", handlerProfileId: 11 };
+    mocks.roster = mocks.roster.map(handler => ({ ...handler, name: handler.id === 11 ? "Mary Joy Badua" : handler.name, aircallUserId: 777 }));
+    for (const source of [
+      { handlerId: null, handlerName: "Mary Joy Badu" },
+      { handlerId: null, handlerName: "Mary Joy" },
+      { handlerId: 22, handlerName: "Synthetic Target Handler" },
+    ]) {
+      await render(source);
+      expect(container.querySelector("button")).toBeNull();
+    }
     expect(mocks.mutationHook).not.toHaveBeenCalled();
     expect(mocks.mutate).not.toHaveBeenCalled();
   });
@@ -326,21 +442,49 @@ describe("ReassignIntakeButton actual rendered assignment workflow", () => {
     expect(mocks.mutate).not.toHaveBeenCalled();
   });
 
-  it("invalidates all six scoped views on success and closes with the selected handler confirmation", async () => {
-    await open();
+  it("invalidates all six scoped views on retained-scope success and uses the endpoint's canonical confirmation", async () => {
+    const onHandedOff = vi.fn();
+    await open({ onHandedOff });
     await choose("22");
     await submit();
-    await succeed();
+    await succeed(undefined, assignmentResult({ handlerName: "Canonical Endpoint Handler" }));
     expect(mocks.invalidateList.mock.calls).toEqual([[]]);
     expect(mocks.invalidateGet.mock.calls).toEqual([[{ id: 405 }]]);
     expect(mocks.invalidateCallbacks.mock.calls).toEqual([[]]);
     expect(mocks.invalidateHistory.mock.calls).toEqual([[{ intakeId: 405 }]]);
     expect(mocks.invalidateFocus.mock.calls).toEqual([[]]);
     expect(mocks.invalidateSnapshot.mock.calls).toEqual([[]]);
-    expect(mocks.success).toHaveBeenCalledWith("Assigned to Synthetic Target Handler.");
+    expect(mocks.success.mock.calls).toEqual([["Assigned to Canonical Endpoint Handler."]]);
+    expect(onHandedOff).not.toHaveBeenCalled();
     expect(mocks.error).not.toHaveBeenCalled();
     expect(dialog()).toBeNull();
     expect(mocks.mutate).toHaveBeenCalledOnce();
+  });
+
+  it("acknowledges handoff before invalidation unmounts the former owned row", async () => {
+    mocks.user = { id: 102, role: "user", handlerProfileId: 11 };
+    const refresh = deferred();
+    const onHandedOff = vi.fn();
+    mocks.invalidateList.mockImplementationOnce(() => {
+      expect(mocks.success.mock.calls).toEqual([["Assigned to Synthetic Target Handler."]]);
+      expect(onHandedOff.mock.calls).toEqual([["Synthetic Target Handler"]]);
+      root.render(null); // The refreshed own-only list removes the old owner's row.
+      return refresh.promise;
+    });
+    mocks.invalidateSnapshot.mockRejectedValueOnce(new Error("Late refresh failure"));
+    await open({ onHandedOff });
+    await choose("22");
+    await submit();
+    let completion!: Promise<void>;
+    await act(async () => { completion = submissions.at(-1)!.onSuccess(assignmentResult({ remainsInScope: false })); });
+    expect(dialog()).toBeNull();
+    for (const invalidate of invalidations) expect(invalidate).toHaveBeenCalledOnce();
+    expect(mocks.success.mock.invocationCallOrder[0]).toBeLessThan(onHandedOff.mock.invocationCallOrder[0]);
+    expect(onHandedOff.mock.invocationCallOrder[0]).toBeLessThan(mocks.invalidateList.mock.invocationCallOrder[0]);
+    await act(async () => { refresh.resolve(); await completion; });
+    expect(mocks.success).toHaveBeenCalledOnce();
+    expect(onHandedOff).toHaveBeenCalledOnce();
+    expect(mocks.error).not.toHaveBeenCalled();
   });
 
   it("distinguishes a saved assignment from a refresh failure and still refreshes the other views", async () => {
@@ -348,7 +492,7 @@ describe("ReassignIntakeButton actual rendered assignment workflow", () => {
     await open();
     await choose("33");
     await submit();
-    await succeed();
+    await succeed(undefined, assignmentResult({ handlerId: 33, handlerName: "Synthetic Target Processor" }));
     for (const invalidate of invalidations) expect(invalidate).toHaveBeenCalledOnce();
     expect(mocks.success).toHaveBeenCalledWith("Assigned to Synthetic Target Processor.");
     expect(mocks.error).toHaveBeenCalledWith("Assignment saved, but a view could not refresh. Reload to see the latest assignment.");
@@ -410,6 +554,40 @@ describe("ReassignIntakeButton actual rendered assignment workflow", () => {
     expectNoFeedback();
   });
 
+  it("fences old owned dialogs after native or preview identity changes and after source ownership is refreshed", async () => {
+    for (const change of ["native-profile", "preview-profile", "source-owner"] as const) {
+      mocks.user = { id: 102, role: change === "preview-profile" ? "admin" : "user", handlerProfileId: 11 };
+      mocks.isImpersonating = change === "preview-profile";
+      mocks.impersonating = mocks.isImpersonating ? { id: 11, name: "Synthetic Current Handler", email: "preview@example.test" } : null;
+      const onHandedOff = vi.fn();
+      await open({ onHandedOff });
+      await choose("22");
+      await submit();
+      const old = submissions.at(-1)!;
+      if (change === "native-profile") mocks.user.handlerProfileId = 33;
+      if (change === "preview-profile") mocks.impersonating = { id: 33, name: "Synthetic Target Processor", email: "preview@example.test" };
+      const source = change === "source-owner" ? { handlerId: 22, handlerName: "Synthetic Target Handler" } : { handlerId: 33, handlerName: "Synthetic Target Processor" };
+      await render({ ...source, onHandedOff });
+      expect(dialog()).toBeNull();
+      if (change === "source-owner") expect(container.querySelector("button")).toBeNull();
+      else {
+        await click(trigger());
+        expect(select().value).toBe("");
+        await choose("11");
+      }
+      await succeed(old, assignmentResult({ remainsInScope: false }));
+      await fail(old, "Stale owned-scope error");
+      expect(onHandedOff).not.toHaveBeenCalled();
+      expectNoRefresh();
+      expectNoFeedback();
+      if (change !== "source-owner") {
+        expect(select().value).toBe("11");
+        expect(dialog()?.querySelector('[role="alert"]')).toBeNull();
+        await click(button("Cancel"));
+      }
+    }
+  });
+
   it("suppresses delayed refresh feedback after switching into preview during invalidation", async () => {
     const refresh = deferred();
     mocks.invalidateGet.mockReturnValueOnce(refresh.promise);
@@ -418,7 +596,7 @@ describe("ReassignIntakeButton actual rendered assignment workflow", () => {
     await choose("22");
     await submit();
     let completion!: Promise<void>;
-    await act(async () => { completion = submissions.at(-1)!.onSuccess(); });
+    await act(async () => { completion = submissions.at(-1)!.onSuccess(assignmentResult()); });
     for (const invalidate of invalidations) expect(invalidate).toHaveBeenCalledOnce();
     expectNoFeedback();
     mocks.isImpersonating = true;

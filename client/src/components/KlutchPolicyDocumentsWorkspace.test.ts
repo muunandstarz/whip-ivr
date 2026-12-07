@@ -8,6 +8,7 @@ const h = vi.hoisted(() => ({
   ready: true, canEdit: false, error: null as Error | null,
   approved: { name: "Morgan Ellis", title: "Liability Claims Specialist", revision: 1 },
   requireApproved: vi.fn(), issue: vi.fn(), record: vi.fn(), cancel: vi.fn(), text: vi.fn(), pdf: vi.fn(),
+  terms: [] as any[], claims: [] as any[],
 }));
 vi.mock("@/hooks/useKlutchSignoff", async (original) => ({
   ...(await original<typeof import("@/hooks/useKlutchSignoff")>()),
@@ -19,7 +20,7 @@ vi.mock("@/lib/trpc", () => ({ trpc: {
   useUtils: () => ({ klutchPolicies: { list: { invalidate }, get: { invalidate } } }),
   klutchPolicies: {
     list: { useQuery: () => ({ data: [policy], refetch: vi.fn() }) },
-    get: { useQuery: () => ({ data: { claims: [], documents: [] } }) },
+    get: { useQuery: () => ({ data: { termsHistory: h.terms, claims: h.claims, documents: [] } }) },
     issue: { useMutation: () => ({ mutateAsync: h.issue, isPending: false }) },
     recordDocument: { useMutation: () => ({ mutateAsync: h.record, isPending: false }) },
     cancelAndRecord: { useMutation: () => ({ mutateAsync: h.cancel, isPending: false }) },
@@ -44,10 +45,11 @@ async function selectPolicy() {
   const select = host.querySelector("select")!;
   await act(async () => { select.value = "1"; select.dispatchEvent(new Event("change", { bubbles: true })); });
 }
-function button(text: string) { const result = [...host.querySelectorAll("button")].find((item) => item.textContent?.includes(text)); expect(result).toBeTruthy(); return result!; }
+function button(text: string) { const result = Array.from(host.querySelectorAll("button")).find((item) => item.textContent?.includes(text)); expect(result).toBeTruthy(); return result!; }
 beforeEach(() => {
   (globalThis as any).React = React; (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
   vi.clearAllMocks(); h.ready = true; h.canEdit = false; h.error = null;
+  h.terms = []; h.claims = [];
   h.approved = { name: "Morgan Ellis", title: "Liability Claims Specialist", revision: 1 };
   h.requireApproved.mockImplementation(async () => { if (!h.ready) throw new Error("Approved sign-off unavailable"); return h.approved; });
   h.record.mockResolvedValue({ klutchClaimNumber: "KIC-TEST", deliveryStatus: "CREATED_NOT_SENT" });
@@ -95,5 +97,35 @@ describe("Klutch React compatibility workspace", () => {
     h.requireApproved.mockRejectedValueOnce(new Error("Canonical fetch failed"));
     await act(async () => button("Create record & download").click());
     expect(h.record).not.toHaveBeenCalled(); expect(h.pdf).not.toHaveBeenCalled();
+  });
+
+  it("records a selected historical DEC term as a policy copy and uses the server's issued terms, not a claim number", async () => {
+    const historical = { ...policy.terms, leaseId: "SYNTHETIC RENTAL", effectiveOn: "2025-07-01", expiresOn: "2026-07-01", totalPremium: 1820 };
+    h.terms = [
+      { id: 102, revisionNumber: 1, effectiveOn: policy.effectiveOn, expiresOn: policy.expiresOn, terms: { ...historical, effectiveOn: policy.effectiveOn, expiresOn: policy.expiresOn } },
+      { id: 101, revisionNumber: 2, effectiveOn: historical.effectiveOn, expiresOn: historical.expiresOn, terms: historical },
+    ];
+    h.record.mockResolvedValue({ deliveryStatus: "CREATED_NOT_SENT", klutchClaimNumber: null, declaration: { effectiveOn: historical.effectiveOn, expiresOn: historical.expiresOn, terms: { ...historical, memberName: "SYNTHETIC AUTHORITATIVE MEMBER" } } });
+    await render(); await selectPolicy();
+    const termSelect = Array.from(host.querySelectorAll("select")).find(select => Array.from(select.options).some(option => option.value === "101"))!;
+    await act(async () => { termSelect.value = "101"; termSelect.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(host.textContent).toContain("no claim mapping is created or changed");
+    await act(async () => button("Create record & download").click());
+    expect(h.record).toHaveBeenCalledWith(expect.objectContaining({ policyId: 1, termId: 101, documentType: "declarations", snapshot: expect.objectContaining({ leaseId: "SYNTHETIC RENTAL", effectiveOn: historical.effectiveOn, expiresOn: historical.expiresOn }) }));
+    expect(h.text.mock.calls.flat(2)).toContain("SYNTHETIC AUTHORITATIVE MEMBER");
+    expect(h.cancel).not.toHaveBeenCalled(); expect(h.issue).not.toHaveBeenCalled();
+  });
+
+  it("opens and downloads the same preview blob without creating any claim or document record", async () => {
+    vi.spyOn(console, "error").mockImplementation((error: unknown) => {
+      if (!(error instanceof Error) || !error.message.includes("Iframe page loading is disabled")) throw error;
+    });
+    await render(); await selectPolicy();
+    await act(async () => button("Preview PDF").click());
+    const print = Array.from(host.querySelectorAll("a")).find(anchor => anchor.textContent?.includes("Open / Print"))!;
+    const download = host.querySelector<HTMLAnchorElement>("a[download]")!;
+    expect(print.href).toBe("blob:synthetic"); expect(download.href).toBe(print.href);
+    expect(print.target).toBe("_blank"); expect(download.download).toMatch(/\.pdf$/);
+    expect(h.record).not.toHaveBeenCalled(); expect(h.cancel).not.toHaveBeenCalled(); expect(h.issue).not.toHaveBeenCalled();
   });
 });

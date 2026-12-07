@@ -315,12 +315,14 @@ function IntakeDetailContent({
       fetchedRecord,
       scope.effectiveHandlerId,
       scope.effectiveHandlerName,
-      scope.nativeAdmin
+      scope.nativeAdmin,
+      scope.handlers
     )
       ? fetchedRecord
       : undefined;
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState<Record<string, string>>({});
+  const [handedOff, setHandedOff] = useState<string | null>(null);
   const [callbackOpen, setCallbackOpen] = useState(false);
   const [callbackForm, setCallbackForm] = useState<{
     disposition:
@@ -381,6 +383,8 @@ function IntakeDetailContent({
     },
     onError: () => toast.error("Failed to save"),
   });
+
+  if (handedOff) return <EmbeddedPageLayout embedded={embedded}><div className="intake-detail intake-detail-state" role="status"><h2>Assigned to {handedOff}</h2><p>This record has moved out of your queue. Its callback history and original SLA are preserved.</p><Button type="button" variant="outline" onClick={() => navigate(safeBack)}>Back to your queue</Button></div></EmbeddedPageLayout>;
 
   if (isLoading) {
     return (
@@ -625,7 +629,7 @@ function IntakeDetailContent({
                   <Button variant="outline" size="sm" onClick={startEdit}>
                     Edit
                   </Button>
-                  <ReassignIntakeButton intakeId={id} handlerId={record.handlerId} handlerName={record.handlerName} voicemail={record.source === "voicemail"} />
+                  <ReassignIntakeButton intakeId={id} handlerId={record.handlerId} handlerName={record.handlerName} voicemail={record.source === "voicemail"} onHandedOff={setHandedOff} />
                 </>
               )}
             </div>

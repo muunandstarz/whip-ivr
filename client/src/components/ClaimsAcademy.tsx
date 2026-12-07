@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, BookOpen, CheckCircle2, ChevronDown, Circle, Clock3, Compass, FileCheck2, GraduationCap, HeartPulse, Play, Search, ShieldCheck, Video, Car } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { ArrowRight, BookOpen, CheckCircle2, ChevronDown, Circle, CircleAlert, Clock3, Compass, FileCheck2, GraduationCap, HeartPulse, Play, Search, ShieldCheck, Video, Car } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import ClaimsAcademyLegacy from "./ClaimsAcademyLegacy";
 import ClaimsAcademyPlayer from "./ClaimsAcademyPlayer";
@@ -14,6 +14,9 @@ import "./academyCleanLayout.css";
 import { useAcademyPresenter } from "@/hooks/useAcademyPresenter";
 import { isPresenterModule } from "@shared/academyPresenter";
 import { Link, useLocation, useSearch } from "wouter";
+
+// Optional decoration only. Set to null to retain the complete image-free layout.
+const ACADEMY_HERO_IMAGE: string | null = "/manus-storage/public/academy-learning-hero-20261207_26a298fd.webp";
 
 const trackNotes: Record<string, string> = {
   Orientation: "Get to know Whip, our members and the way we work.",
@@ -111,30 +114,42 @@ export default function ClaimsAcademy({ previewHandlerId, preview, previewName, 
   const saved = () => { void utils.training.academySummary.invalidate(input); if (nativeAdmin) void utils.training.academyTeam.invalidate(); };
   const filterChanged = () => setTrackOpen({});
   const expandTracks = (expanded: boolean) => setTrackOpen(Object.fromEntries(tracks.map(name => [name, expanded])));
-  return <div className="ca-inner ca-clean">
+  const showingLibrary = displayCollection === "lessons" && !selectedModule;
+  const passedPercent = data ? Math.round((data.completed / (data.total || 1)) * 100) : null;
+  return <div className="ca-inner ca-clean ca-dashboard">
     <div className={`ca-page-content ${floating && videoView === "side" ? "ca-content-with-side" : ""}`} inert={!!selectedTool && videoView === "overlay"}>
       <header className="ca-hero ca-hero-compact">
         <div className="ca-heading-mark" aria-hidden="true"><GraduationCap size={29} strokeWidth={1.6} /></div>
-        <div className="ca-hero-copy"><h1>Claims <span className="ca-title-accent">Academy</span></h1><p><span className="ca-catalog-meta">36 modules · 4 tracks</span><span>Practical learning for your everyday work.</span></p></div>
+        <div className="ca-hero-copy"><h1>Claims <span className="ca-title-accent">Academy</span></h1><p><span className="ca-catalog-meta">36 modules across 4 tracks</span><span>Practical learning for your everyday work.</span></p></div>
         {canPresent && <Link href="/training/presenter#home" className="ca-button ca-presenter-link">Presenter hub <ArrowRight size={14} aria-hidden="true" /></Link>}
       </header>
       {preview && <div className="ca-banner" role="status"><ShieldCheck size={19} aria-hidden="true" /><span><strong>View only · {previewName ?? "Handler"}’s training</strong><br />Handler Preview is read-only. No attempts or progress can be saved, and your own admin progress is never used here.</span></div>}
       {!data && !summary.error && <section className="ca-surface ca-state" role="status">{signedIn ? "Loading saved academy progress…" : "Sign in to view academy modules and your saved progress."}</section>}
       {summary.error && <section className="ca-surface ca-state" role="alert"><h2>Academy progress unavailable</h2><p>No progress has been assumed. Try again to load the module catalog and saved results.</p><button className="ca-button" type="button" onClick={() => void summary.refetch()}>Retry academy</button></section>}
       {data && <>
-        {displayCollection === "lessons" && <section className="ca-progress ca-surface" aria-label={preview ? `${data.viewer.name} saved academy progress` : "Your saved academy progress"}>
-          <div className="ca-progress-text"><span className="ca-kicker">{preview ? `${data.viewer.name} · saved progress` : "Your academy progress"}</span><h2>{unknown ? "Progress unknown" : <><strong>{data.completed}</strong> / {data.total} passed</>}</h2><p>{unknown ? "No linked account. No saved progress can be attributed to this member." : `${data.finished} finished · ${data.completed} passed · 70% knowledge-check threshold`}</p>
+        {displayCollection === "lessons" && <section className="ca-progress ca-surface ca-continue-hero" style={ACADEMY_HERO_IMAGE ? { "--academy-hero-image": `url("${ACADEMY_HERO_IMAGE}")` } as CSSProperties : undefined} aria-label={preview ? `${data.viewer.name} saved academy progress` : "Your saved academy progress"}>
+          <div className="ca-progress-text">
+            <span className="ca-kicker">{preview ? `${data.viewer.name} · saved progress` : "Continue learning"}</span>
+            <h2>{unknown ? "Explore the module library" : continueModule ? continueModule.title : track === "all" ? "All modules passed" : "All modules in this track passed"}</h2>
+            <p className="ca-continue-scope">{track === "all" ? "Across all tracks" : `Within ${track}`}{continueModule ? ` · ${continueModule.minutes} min` : ""}</p>
+            <div className="ca-saved-progress"><strong>{unknown ? "Progress unknown" : `${data.completed} / ${data.total} passed`}</strong>{!unknown && <span>{passedPercent}% passed</span>}</div>
             {!unknown && <progress aria-label={`${data.completed} of ${data.total} academy modules passed`} max={data.total || 1} value={data.completed} />}
+            <p className="ca-progress-detail">{unknown ? "No linked account. No saved progress can be attributed to this member." : `${data.finished} finished · ${data.completed} passed · 70% knowledge-check threshold`}</p>
+            {continueModule && !selectedModule && <div className="ca-progress-continue"><button className="ca-button ca-primary" type="button" onClick={() => open(continueModule.id)}><Play size={15} aria-hidden="true" />{preview ? "Explore modules" : (continueModule.slide ?? 0) > 0 ? "Resume lesson" : "Start lesson"}<ArrowRight size={15} aria-hidden="true" /></button>{!unknown && (continueModule.slide ?? 0) > 0 && <small>Reopening starts the lesson from the beginning.</small>}</div>}
           </div>
-          {continueModule && !selectedModule && <div className="ca-progress-continue"><span className="ca-continue-icon" aria-hidden="true"><BookOpen size={24} strokeWidth={1.7} /></span><div><span className="ca-kicker">Continue learning</span><strong>{continueModule.title}</strong><small>{track === "all" ? "Across all tracks" : `Within ${track}`} · {unknown ? "Progress unknown" : `${Math.round((data.completed / (data.total || 1)) * 100)}% passed`}</small></div><button className="ca-button ca-primary" type="button" onClick={() => open(continueModule.id)}><Play size={14} aria-hidden="true" />{preview ? "Explore modules" : (continueModule.slide ?? 0) > 0 ? "Continue learning" : "Start learning"}</button></div>}
+          {/* Optional hosted decoration: ACADEMY_HERO_IMAGE sets --academy-hero-image.
+              No image is requested when absent; this is never lesson or video evidence. */}
+          <div className="ca-continue-art" aria-hidden="true" />
         </section>}
       </>}
-      {displayCollection === "lessons" && !selectedModule && <AcademyWalkthroughSpotlight variant="academy" onOpen={openVideo} onBrowse={() => browse("tools")} />}
       {data && <>
         {!selectedModule && <nav className="ca-collections" aria-label="Academy collections"><button type="button" className={`ca-button ${displayCollection === "lessons" ? "ca-primary" : ""}`} aria-pressed={displayCollection === "lessons"} onClick={() => browse("lessons")}><BookOpen size={16} aria-hidden="true" />Lessons · 36 modules</button><button type="button" className={`ca-button ${displayCollection === "tools" ? "ca-primary" : ""}`} aria-pressed={displayCollection === "tools"} onClick={() => browse("tools")}><Video size={16} aria-hidden="true" />Video walkthroughs · Tools</button></nav>}
         {navigation.videoRequested && !selectedTool && <p className="ca-source-note" role="status">This video walkthrough is unavailable. Choose approved media from the Tools collection; no playback or watched progress has been assumed.</p>}
+      </>}
+      <div className={showingLibrary ? "ca-learning-layout" : "ca-collection-content"}>
+        {data && <section className="ca-module-library" aria-label={displayCollection === "tools" ? "Tools collection" : selectedModule ? "Selected lesson" : "Module library"}>
         {displayCollection === "tools" ? (!selectedTool || floating) && <ClaimsAcademyTools tools={data.tools} preview={preview} canWrite={canWrite} unknown={unknown} onSaved={saved} selectedId={null} onSelect={id => openVideo(id)} onBack={() => changeCollection("tools")} /> : selectedModule ? <ClaimsAcademyPlayer key={`${selectedModule.id}:${run}:${previewHandlerId ?? "self"}`} module={selectedModule} modules={modules} preview={preview} canWrite={canWrite} onNavigate={navigate} onSaved={saved} /> : <>
-          <div className="ca-library-heading"><div><h2>Your module library</h2><p className="ca-muted ca-small">Start with Orientation, then expand the track that fits your role.</p></div><div className="ca-track-controls"><button type="button" className="ca-button" onClick={() => expandTracks(true)}>Expand all</button><button type="button" className="ca-button" onClick={() => expandTracks(false)}>Collapse all</button></div></div>
+          <div className="ca-library-heading"><div><h2>Module library</h2><p className="ca-muted ca-small">Start with Orientation, then choose the track that fits your role.</p></div><div className="ca-track-controls"><button type="button" className="ca-button" onClick={() => expandTracks(true)}>Expand all</button><button type="button" className="ca-button" onClick={() => expandTracks(false)}>Collapse all</button></div></div>
           <div className="ca-filters ca-surface"><label className="ca-search"><Search size={17} aria-hidden="true" /><span className="sr-only">Search academy modules</span><input type="search" value={search} onChange={event => { setSearch(event.target.value); filterChanged(); }} placeholder="Search modules or tracks…" /></label>
             <label><span>Track</span><select value={track} onChange={event => { setTrack(event.target.value); filterChanged(); }} aria-label="Filter by track"><option value="all">All tracks ({modules.length})</option>{tracks.map(name => <option key={name} value={name}>{name} ({modules.filter(module => module.track === name).length})</option>)}</select></label>
             <label><span>Status</span><select value={status} onChange={event => { setStatus(event.target.value); filterChanged(); }} aria-label="Filter by status" disabled={unknown}><option value="all">All statuses</option><option value="new">Not started</option><option value="progress">In progress</option><option value="finished">Finished, not passed</option><option value="passed">Passed</option></select></label>
@@ -144,16 +159,20 @@ export default function ClaimsAcademy({ previewHandlerId, preview, previewName, 
           {tracks.filter(name => filtered.some(module => module.track === name)).map((name, trackIndex) => <details key={name} className={`ca-track ca-track-${tracks.indexOf(name)} ca-surface`} open={trackOpen[name] ?? (name === "Orientation" || track === name || !!needle || status !== "all")} onToggle={event => { const expanded = event.currentTarget.open; setTrackOpen(current => current[name] === expanded ? current : { ...current, [name]: expanded }); }}>
             <summary className="ca-track-heading"><span className="ca-track-identity" aria-hidden="true">{(() => { const Icon = trackIcons[name] ?? BookOpen; return <Icon size={22} strokeWidth={1.7} />; })()}</span><div><h3 id={`academy-track-${trackIndex}`}>{name}<span>{modules.filter(module => module.track === name).length} modules</span></h3><p>{trackNotes[name] ?? "Interactive claims learning."}</p></div><span className="ca-track-stat">{unknown ? "Progress unknown" : `${modules.filter(module => module.track === name && module.passed).length} passed`}</span><ChevronDown className="ca-track-chevron" size={18} aria-hidden="true" /></summary>
             <div className="ca-module-list">{filtered.filter(module => module.track === name).map(module => <article className={`ca-module ca-module-row ${module.passed && !unknown ? "ca-module-passed" : ""}`} key={module.id} aria-labelledby={`academy-module-${module.id}`}>
-              <span className="ca-row-state" aria-hidden="true">{module.passed && !unknown ? <CheckCircle2 size={20} /> : (module.slide ?? 0) > 0 && !unknown ? <Play size={19} /> : <Circle size={19} />}</span>
-              <div className="ca-row-copy"><h4 id={`academy-module-${module.id}`}>{module.title}</h4>{!unknown && module.finished && module.correct !== null && module.total !== null && <p className="ca-row-detail">Knowledge check: {module.correct}/{module.total}{module.passed ? " · passed" : " · below 70%"}</p>}{!unknown && !module.finished && (module.slide ?? 0) > 0 && <p className="ca-row-detail">Last run: slide {module.slide}/{module.slides} · restarts on opening</p>}</div>
-              <span className={`ca-status ${!unknown && module.passed ? "ca-status-passed" : ""}`}>{unknown ? "Unknown · no linked account" : academyStatus(module)}</span>
+              <span className="ca-row-state" aria-hidden="true" title={unknown ? "Unknown · no linked account" : academyStatus(module)}>{module.passed && !unknown ? <CheckCircle2 size={20} /> : module.finished && !unknown ? <CircleAlert size={19} /> : (module.slide ?? 0) > 0 && !unknown ? <Play size={19} /> : <Circle size={19} />}</span>
+              <div className="ca-row-copy"><h4 id={`academy-module-${module.id}`} title={module.title}>{module.title}</h4>{!unknown && module.finished && module.correct !== null && module.total !== null && <p className="ca-row-detail sr-only">Knowledge check: {module.correct}/{module.total}{module.passed ? " · passed" : " · below 70%"}</p>}{!unknown && !module.finished && (module.slide ?? 0) > 0 && <p className="ca-row-detail sr-only">Last run: slide {module.slide}/{module.slides} · restarts on opening</p>}</div>
+              <span className={`ca-status sr-only ${!unknown && module.passed ? "ca-status-passed" : ""}`}>{unknown ? "Unknown · no linked account" : academyStatus(module)}</span>
               <span className="ca-row-time"><Clock3 size={12} aria-hidden="true" />{module.minutes} min</span>
-              <button className="ca-row-action" type="button" aria-label={`${preview ? "View" : module.passed ? "Review" : module.finished ? "Retry" : "Open"}: ${module.title}`} onClick={() => open(module.id)}><ArrowRight size={17} aria-hidden="true" /><span className="sr-only">{preview ? "View module" : module.passed ? "Review module" : module.finished ? "Retry knowledge check" : (module.slide ?? 0) > 0 ? "Reopen module" : "Start module"}</span></button>
+              <button className="ca-row-action" type="button" aria-label={`${preview ? "View" : module.passed ? "Review" : module.finished ? "Retry" : "Open"}: ${module.title}`} onClick={() => open(module.id)}><Play size={15} aria-hidden="true" /><span className="sr-only">{preview ? "View module" : module.passed ? "Review module" : module.finished ? "Retry knowledge check" : (module.slide ?? 0) > 0 ? "Reopen module" : "Start module"}</span></button>
               {canPresent && isPresenterModule(module.id) && <Link className="ca-row-present" href={`/training/presenter#${module.id}!present`} aria-label={`Present: ${module.title}`}>Present</Link>}
             </article>)}</div>
           </details>)}
           <details className="ca-learning-disclosure"><summary><ShieldCheck size={15} aria-hidden="true" /> How progress is saved</summary><p className="ca-learning-note">Slide progress is recorded for visibility; reopening restarts the module. Finish every slide and question to save an attempt. A score of 70% passes the knowledge check; this is not proof of learning or certification.</p></details>
         </>}
+        </section>}
+        {showingLibrary && <aside className="ca-walkthrough-rail" aria-label="Video walkthroughs"><AcademyWalkthroughSpotlight variant="academy" onOpen={openVideo} onBrowse={() => browse("tools")} /></aside>}
+      </div>
+      {data && <>
         {nativeAdmin && data.canViewTeam && !selectedModule && <details className="ca-admin-disclosure ca-surface"><summary><BookOpen size={16} aria-hidden="true" /> Team learning progress</summary><ClaimsAcademyTeam /></details>}
       </>}
       {!selectedModule && <details className="ca-legacy ca-surface" open={legacyOpen} onToggle={event => setLegacyOpen(event.currentTarget.open)}><summary><span><BookOpen size={17} aria-hidden="true" /><strong>Legacy training</strong><span className="ca-pill">3 self-reported items</span></span><small>Original controls & history · separate from the 36 academy modules</small></summary>{legacyOpen && <ClaimsAcademyLegacy />}</details>}

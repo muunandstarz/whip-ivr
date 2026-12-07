@@ -15,6 +15,7 @@ import {
   KLUTCH_DOCUMENT_LABELS,
   TNC_PERIODS,
   calculateKlutchPremium,
+  canonicalizeSnapSheetClaim,
   type KlutchDocumentType,
   type KlutchState,
 } from "@shared/klutchPolicy";
@@ -176,6 +177,7 @@ export default function KlutchPolicyDocumentsWorkspace({ initialState = "MD" }: 
   const cancellationMutation = trpc.klutchPolicies.cancelAndRecord.useMutation({ onSuccess: () => utils.klutchPolicies.list.invalidate() });
   const [documentType, setDocumentType] = useState<KlutchDocumentType>("declarations");
   const [selectedPolicyId, setSelectedPolicyId] = useState<number | null>(null);
+  const [selectedDeclarationTermId, setSelectedDeclarationTermId] = useState<number | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewFilename, setPreviewFilename] = useState("Klutch_Document");
   const [issueKey] = useState(() => crypto.randomUUID());
@@ -216,6 +218,9 @@ export default function KlutchPolicyDocumentsWorkspace({ initialState = "MD" }: 
     handlerTitle: signoff?.title ?? "",
   });
   const activePolicy = useMemo(() => (policiesQuery.data ?? []).find((policy) => policy.id === selectedPolicyId) as PolicyRecord | undefined, [policiesQuery.data, selectedPolicyId]);
+  const declarationTerms = policyDetailQuery.data?.termsHistory ?? [];
+  const declarationTerm = declarationTerms.find((term) => term.id === selectedDeclarationTermId) ?? declarationTerms[0];
+  const declarationPolicy = activePolicy && declarationTerm ? { ...activePolicy, effectiveOn: declarationTerm.effectiveOn, expiresOn: declarationTerm.expiresOn, terms: declarationTerm.terms as PolicyTerms } : activePolicy;
   const expiresOn = addYear(issueForm.effectiveOn);
   const weeklyMembershipFee = DEFAULT_KLUTCH_WEEKLY_MEMBERSHIP_FEE;
   const premiumCalculation = calculateKlutchPremium({
@@ -233,7 +238,7 @@ export default function KlutchPolicyDocumentsWorkspace({ initialState = "MD" }: 
       if (current) URL.revokeObjectURL(current);
       return null;
     });
-  }, [documentType]);
+  }, [documentType, selectedPolicyId, selectedDeclarationTermId]);
   useEffect(() => {
     setDocForm((current) => normalizeKlutchDocumentSignoff(current, signoff));
   }, [signoff?.name, signoff?.title, signoff?.revision, approvedSignoff.identityKey, signoffReady]);
@@ -542,8 +547,8 @@ export default function KlutchPolicyDocumentsWorkspace({ initialState = "MD" }: 
     try {
       const approved = await approvedSignoff.requireApprovedSignoff();
       const sourceClaimNumber = docForm.claimNumber || activePolicy.leaseId;
-      const matchingClaim = policyDetailQuery.data?.claims?.find((claim) => claim.snapsheetClaimNumber === sourceClaimNumber.trim().toUpperCase());
-      const document = await buildPdf(documentType, activePolicy, approved, matchingClaim?.klutchClaimNumber);
+      const matchingClaim = documentType === "declarations" ? undefined : policyDetailQuery.data?.claims?.find((claim) => canonicalizeSnapSheetClaim(claim.snapsheetClaimNumber) === canonicalizeSnapSheetClaim(sourceClaimNumber));
+      const document = await buildPdf(documentType, documentType === "declarations" ? declarationPolicy! : activePolicy, approved, matchingClaim?.klutchClaimNumber);
       const filename = cleanFilename(`Klutch_${KLUTCH_DOCUMENT_LABELS[documentType]}_${activePolicy.policyNumber}_${matchingClaim?.klutchClaimNumber || "Preview"}`);
       setPreviewFilename(filename);
       openPdf(document, filename, "preview", setPreviewUrl);
@@ -559,18 +564,20 @@ export default function KlutchPolicyDocumentsWorkspace({ initialState = "MD" }: 
     if (documentType === "cancellation_notice" && !docForm.cancellationDate) { toast.error("Enter the lease-termination effective date."); return; }
     try {
       const approved = await approvedSignoff.requireApprovedSignoff();
-      let result: { klutchClaimNumber?: string | null; deliveryStatus: string } | undefined;
-      const snapshot = { ...normalizeKlutchDocumentSignoff(docForm, approved), sourceClaimNumber, policyNumber: activePolicy.policyNumber, whipClaimNumber: activePolicy.leaseId, signer: approved.name, signerTitle: approved.title };
+      let result: { klutchClaimNumber?: string | null; deliveryStatus: string; declaration?: { effectiveOn: string; expiresOn: string; terms: PolicyTerms } } | undefined;
+      const snapshot = { ...normalizeKlutchDocumentSignoff(docForm, approved), sourceClaimNumber, policyNumber: activePolicy.policyNumber, whipClaimNumber: activePolicy.leaseId, signer: approved.name, signerTitle: approved.title,
+        ...(documentType === "declarations" && declarationPolicy ? { leaseId: declarationPolicy.terms.leaseId, memberName: declarationPolicy.terms.memberName, memberNumber: declarationPolicy.terms.memberNumber, vin: declarationPolicy.terms.vin, state: declarationPolicy.state, effectiveOn: declarationPolicy.effectiveOn, expiresOn: declarationPolicy.expiresOn } : {}) };
       if (documentType === "cancellation_notice") {
         result = await cancellationMutation.mutateAsync({ policyId: activePolicy.id, cancelledOn: docForm.cancellationDate, claimNumber: sourceClaimNumber || undefined, documentSnapshot: snapshot });
         activePolicy.status = "cancelled";
-      } else result = await documentMutation.mutateAsync({ policyId: activePolicy.id, documentType, claimNumber: sourceClaimNumber || undefined, snapshot });
-      const document = await buildPdf(documentType, activePolicy, approved, result?.klutchClaimNumber);
+      } else result = await documentMutation.mutateAsync({ policyId: activePolicy.id, documentType, termId: documentType === "declarations" ? declarationTerm?.id : undefined, claimNumber: sourceClaimNumber || undefined, snapshot });
+      const outputPolicy = documentType === "declarations" ? result?.declaration ? { ...activePolicy, ...result.declaration } : declarationPolicy! : activePolicy;
+      const document = await buildPdf(documentType, outputPolicy, approved, result?.klutchClaimNumber);
       const filename = cleanFilename(`Klutch_${KLUTCH_DOCUMENT_LABELS[documentType]}_${activePolicy.policyNumber}_${result?.klutchClaimNumber || sourceClaimNumber || "Policy"}`);
       setPreviewFilename(filename);
       openPdf(document, filename, mode, setPreviewUrl);
       await utils.klutchPolicies.get.invalidate({ policyId: activePolicy.id });
-      toast.success(`${KLUTCH_DOCUMENT_LABELS[documentType]} saved to the Klutch claim-file audit as created, not sent.`);
+      toast.success(`${KLUTCH_DOCUMENT_LABELS[documentType]} saved to the Klutch ${documentType === "declarations" ? "policy" : "claim-file"} audit as created, not sent.`);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Unable to create the Klutch document.");
     }
@@ -625,11 +632,14 @@ export default function KlutchPolicyDocumentsWorkspace({ initialState = "MD" }: 
       </section>
 
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="mb-4"><p className="text-xs font-semibold uppercase tracking-wide text-[#0B5458]">Step 2</p><h3 className="text-lg font-semibold text-slate-900">Choose a Klutch document</h3><p className="mt-1 text-sm text-slate-600">All five documents are saved as created-not-sent claim-file audit records with the policy and Klutch claim identifiers.</p></div>
+        <div className="mb-4"><p className="text-xs font-semibold uppercase tracking-wide text-[#0B5458]">Step 2</p><h3 className="text-lg font-semibold text-slate-900">Choose a Klutch document</h3><p className="mt-1 text-sm text-slate-600">Documents are saved as created-not-sent audit records. DEC copies belong to the issued policy term; claim-specific documents retain their claim association.</p></div>
         <p role="status" className="mb-4 text-xs text-slate-600">{signoffReady ? "This approved sign-off is shared across Klutch documents and cannot be changed per document." : approvedSignoff.error ? "Unable to load the approved shared sign-off. Document actions are blocked." : "Loading the approved shared sign-off. Document actions are blocked."}{approvedSignoff.canEdit && <> <a className="underline" href="/kb/klutch-policy-documents">Use Save approved sign-off in Klutch Policy Documents to change the shared setting.</a></>}</p>
         <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">{(Object.keys(KLUTCH_DOCUMENT_LABELS) as KlutchDocumentType[]).map((kind) => <button type="button" key={kind} onClick={() => setDocumentType(kind)} className={`rounded-lg border p-3 text-left transition ${documentType === kind ? "border-[#0B5458] bg-[#EDF7F3] ring-1 ring-[#0B5458]" : "border-slate-200 bg-white hover:border-[#0B5458]/50"}`}><span className="mb-2 flex h-7 w-7 items-center justify-center rounded bg-[#003B40] text-[#CBEA4B]">{kind === "declarations" ? <FileText className="h-4 w-4" /> : kind === "tnc_denial" ? <ShieldAlert className="h-4 w-4" /> : kind === "carrier_position" ? <Building2 className="h-4 w-4" /> : kind === "cancellation_notice" ? <Landmark className="h-4 w-4" /> : <BadgeCheck className="h-4 w-4" />}</span><span className="text-sm font-semibold text-slate-900">{KLUTCH_DOCUMENT_LABELS[kind]}</span></button>)}</div>
         {!activePolicy ? <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><AlertTriangle className="mr-2 inline h-4 w-4" />Issue or select a policy before preparing a document.</div> : <div className="mt-5 space-y-4 rounded-lg border border-slate-200 bg-slate-50 p-4">
-          <div className="grid gap-4 md:grid-cols-4"><div><Label htmlFor="klutch-claim-number">Whip / SnapSheet claim number</Label><Input id="klutch-claim-number" value={docForm.claimNumber || activePolicy.leaseId} onChange={(event) => setDocument("claimNumber", event.target.value)} placeholder="GB-0000-000000-000000" /><p className="mt-1 text-xs text-slate-500">When entered, the server maps this source claim to a separate Klutch claim number.</p></div><div><Label htmlFor="klutch-loss-date">Date of loss</Label><Input id="klutch-loss-date" type="date" value={docForm.dateOfLoss} onChange={(event) => setDocument("dateOfLoss", event.target.value)} /></div><div><Label htmlFor="klutch-handler-name">Handler name</Label><Input id="klutch-handler-name" value={docForm.handlerName} readOnly placeholder="Approved shared sign-off" /></div><div><Label htmlFor="klutch-handler-title">Handler title</Label><Input id="klutch-handler-title" value={docForm.handlerTitle} readOnly placeholder="Approved shared sign-off" /></div></div>
+          {documentType === "declarations" && <div className="rounded-md border border-[#0B5458]/20 bg-white p-3 text-sm text-slate-700"><strong>DEC copy — existing issued policy only.</strong> Confirm the named insured, rental, VIN and term match your file. A different source claim does not change coverage or move a claim association. If they do not match, open the correct policy or ask your team to review the record; do not issue a duplicate policy to get a copy.
+            {declarationTerms.length > 0 && <div className="mt-3"><Label htmlFor="klutch-declaration-term">Issued policy term / revision</Label><Select value={String(declarationTerm?.id)} onValueChange={(value) => setSelectedDeclarationTermId(Number(value))}><SelectTrigger id="klutch-declaration-term"><SelectValue /></SelectTrigger><SelectContent>{declarationTerms.map((term) => <SelectItem key={term.id} value={String(term.id)}>{term.effectiveOn} – {term.expiresOn} · revision {term.revisionNumber}</SelectItem>)}</SelectContent></Select></div>}
+          </div>}
+          <div className="grid gap-4 md:grid-cols-4"><div><Label htmlFor="klutch-claim-number">Whip / SnapSheet claim number</Label><Input id="klutch-claim-number" value={docForm.claimNumber || activePolicy.leaseId} onChange={(event) => setDocument("claimNumber", event.target.value)} placeholder="GB-0000-000000-000000" /><p className="mt-1 text-xs text-slate-500">{documentType === "declarations" ? "File reference only for this DEC copy; no claim mapping is created or changed." : "When entered, the server maps this source claim to a separate Klutch claim number."}</p></div><div><Label htmlFor="klutch-loss-date">Date of loss</Label><Input id="klutch-loss-date" type="date" value={docForm.dateOfLoss} onChange={(event) => setDocument("dateOfLoss", event.target.value)} /></div><div><Label htmlFor="klutch-handler-name">Handler name</Label><Input id="klutch-handler-name" value={docForm.handlerName} readOnly placeholder="Approved shared sign-off" /></div><div><Label htmlFor="klutch-handler-title">Handler title</Label><Input id="klutch-handler-title" value={docForm.handlerTitle} readOnly placeholder="Approved shared sign-off" /></div></div>
           {(["tnc_denial", "carrier_position"] as KlutchDocumentType[]).includes(documentType) && <>
             <div className="grid gap-4 md:grid-cols-2">
               <div><Label htmlFor="klutch-tnc-name">TNC platform</Label><Input id="klutch-tnc-name" value={docForm.tncName} onChange={(event) => setDocument("tncName", event.target.value)} placeholder="Uber, Lyft, or other platform" /></div>

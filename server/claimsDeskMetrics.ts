@@ -26,6 +26,8 @@ import {
   type ClaimsDeskSnapshot,
   type ClaimsDeskSnapshotInput,
 } from "../shared/claimsDeskMetrics";
+import { canonicalClaimsDeskName } from "../shared/claimsDeskIdentity";
+export { canonicalClaimsDeskName } from "../shared/claimsDeskIdentity";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -401,16 +403,6 @@ export type ClaimsDeskEvidence = {
   intakes: MetricIntake[];
   callbacks: MetricCallback[];
 };
-export function canonicalClaimsDeskName(name: string | null | undefined) {
-  const value = (name ?? "").trim().replace(/\s+/g, " ");
-  // These exact aliases are already established in the retained Claims roster.
-  // Keep canonical drilldowns aligned with its attributed call volumes.
-  if (/^(mj|mary joy) badua$/i.test(value)) return "Mary Joy Badua";
-  if (/^carlito legarde(?: jr)?$/i.test(value)) return "Carlito Legarde Jr";
-  return /^(geovanni|giovanni) cabrera$/i.test(value)
-    ? "Giovanni Cabrera"
-    : value;
-}
 function nameKey(name: string | null | undefined) {
   return canonicalClaimsDeskName(name).toLowerCase();
 }

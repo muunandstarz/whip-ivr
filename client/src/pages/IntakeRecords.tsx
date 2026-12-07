@@ -306,7 +306,8 @@ function IntakeRecordView({
             r,
             effectiveHandlerId,
             effectiveHandlerName,
-            nativeAdmin
+            nativeAdmin,
+            scope.handlers
           )
         )
         .map(r => ({ ...r, key: `intake:${r.id}` }));

@@ -584,6 +584,14 @@ describe("route and scope helpers", () => {
     expect(href).toContain("return=1");
     expect(href).toContain("#keep");
   });
+  it("uses exact recognized current owner before stale IDs and never fuzzy or shared-agent matches", () => {
+    const roster = [{ id: 10, name: "Morgan Handler" }, { id: 11, name: "Alex Processor" }, { id: 12, name: "Mary Joy Badua" }, { id: 13, name: "MJ Badua" }, { id: 14, name: "D'emily" }, { id: 15, name: "Demily Flores" }];
+    expect(intakeRecordIsOwn({ handlerId: 11, handlerName: "Morgan Handler" }, 10, "Morgan Handler", false, roster)).toBe(true);
+    expect(intakeRecordIsOwn({ handlerId: 10, handlerName: "Alex Processor" }, 10, "Morgan Handler", false, roster)).toBe(false);
+    expect(intakeRecordIsOwn({ handlerId: 10, handlerName: "MJ Badua" }, 12, "Mary Joy Badua", false, roster)).toBe(true);
+    expect(intakeRecordIsOwn({ handlerId: null, handlerName: "Mary" }, 12, "Mary Joy Badua", false, roster)).toBe(false);
+    expect(intakeRecordIsOwn({ handlerId: 14, handlerName: "Demily Flores" }, 14, "D'emily", false, roster)).toBe(false);
+  });
   it("never treats absent or foreign identity as own scope", () => {
     expect(intakeScopeMatches(undefined, 10, false)).toBe(false);
     expect(

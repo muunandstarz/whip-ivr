@@ -3,6 +3,7 @@ import { useAuth } from "@/_core/hooks/useAuth";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
 import { trpc } from "@/lib/trpc";
 import type { ClaimsDeskScope } from "@shared/claimsDeskMetrics";
+import { canonicalClaimsDeskName } from "@shared/claimsDeskIdentity";
 
 export function useIntakeHandlerScope() {
   const { user: authUser } = useAuth();
@@ -69,12 +70,17 @@ export function intakeRecordIsOwn(
   record: { handlerId?: number | null; handlerName?: string | null },
   handlerId: number | undefined,
   handlerName: string | null,
-  nativeAdmin: boolean
+  nativeAdmin: boolean,
+  roster: readonly { id: number; name: string }[] = []
 ): boolean {
   if (nativeAdmin) return true;
   if (!handlerId) return false;
+  const nameKey = (value: string | null | undefined) => canonicalClaimsDeskName(value).toLowerCase();
+  const recognizedOwner = roster.find(handler => nameKey(handler.name) === nameKey(record.handlerName));
+  if (recognizedOwner) return Boolean(handlerName && nameKey(recognizedOwner.name) === nameKey(handlerName));
+  const ownerById = roster.find(handler => handler.id === record.handlerId);
   return record.handlerId != null
-    ? record.handlerId === handlerId
+    ? record.handlerId === handlerId || Boolean(ownerById && handlerName && nameKey(ownerById.name) === nameKey(handlerName))
     : Boolean(
         handlerName &&
           record.handlerName?.trim().toLowerCase() ===

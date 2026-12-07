@@ -6,6 +6,8 @@ import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
+import { intakeRecordIsOwn } from "@/pages/IntakeScope";
+import { canonicalClaimsDeskName } from "@shared/claimsDeskIdentity";
 
 type Props = {
   intakeId: number;
@@ -13,14 +15,26 @@ type Props = {
   handlerName?: string | null;
   voicemail?: boolean;
   disabled?: boolean;
+  onHandedOff?: (handlerName: string) => void;
 };
 
-/** Restore the shortcut without broadening the existing assignment permission. */
+/** Handlers can hand off their own intake; source ownership is enforced again under a server lock. */
 export default function ReassignIntakeButton(props: Props) {
   const { user } = useAuth();
   const { isImpersonating, impersonating } = useImpersonation();
-  if (!user || user.role !== "admin" || isImpersonating || impersonating || !Number.isSafeInteger(props.intakeId) || props.intakeId <= 0) return null;
-  return <ScopedReassignButton key={`${user.id}:${user.handlerProfileId ?? "native"}:${props.intakeId}`} {...props} />;
+  if (!user || isImpersonating !== Boolean(impersonating) || !Number.isSafeInteger(props.intakeId) || props.intakeId <= 0) return null;
+  const nativeAdmin = user.role === "admin" && !isImpersonating;
+  const viewerId = isImpersonating ? impersonating?.id : user.handlerProfileId;
+  const viewerKey = `${user.id}:${user.role}:${isImpersonating ? "preview" : "native"}:${viewerId ?? "unlinked"}:${props.intakeId}`;
+  return nativeAdmin ? <ScopedReassignButton key={viewerKey} {...props} />
+    : viewerId ? <OwnedReassignButton key={viewerKey} {...props} viewerId={viewerId} /> : null;
+}
+
+function OwnedReassignButton({ viewerId, ...props }: Props & { viewerId: number }) {
+  const roster = trpc.handlers.list.useQuery(undefined, { staleTime: 0 });
+  const viewer = roster.data?.find(handler => handler.id === viewerId && handler.active !== false);
+  if (roster.error || !viewer || !intakeRecordIsOwn(props, viewerId, viewer.name, false, roster.data)) return null;
+  return <ScopedReassignButton {...props} />;
 }
 
 function ScopedReassignButton(props: Props) {
@@ -34,7 +48,7 @@ function ScopedReassignButton(props: Props) {
   </span>;
 }
 
-function AssignmentDialog({ intakeId, handlerId, handlerName, voicemail, disabled, onClose, onRestoreFocus }: Props & { onClose: () => void; onRestoreFocus: () => void }) {
+function AssignmentDialog({ intakeId, handlerId, handlerName, voicemail, disabled, onHandedOff, onClose, onRestoreFocus }: Props & { onClose: () => void; onRestoreFocus: () => void }) {
   const selectId = useId();
   const [selectedId, setSelectedId] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -48,11 +62,17 @@ function AssignmentDialog({ intakeId, handlerId, handlerName, voicemail, disable
   const handlers = (roster.data ?? []).filter(handler => handler.active !== false);
   const selected = handlers.find(handler => String(handler.id) === selectedId);
   const sameOwner = !!selected && (handlerName?.trim()
-    ? selected.name.trim().toLowerCase() === handlerName.trim().toLowerCase()
+    ? canonicalClaimsDeskName(selected.name).toLowerCase() === canonicalClaimsDeskName(handlerName).toLowerCase()
     : selected.id === handlerId);
-  const mutation = trpc.intake.update.useMutation({
-    onSuccess: async () => {
+  const mutation = trpc.intake.reassign.useMutation({
+    onSuccess: async result => {
       if (!active.current) return;
+      // A successful handoff immediately revokes the former owner's detail access.
+      // Acknowledge before invalidation can remove this row/dialog from that scope.
+      if (!result.remainsInScope) {
+        toast.success(`Assigned to ${result.handlerName}.`);
+        onHandedOff?.(result.handlerName);
+      }
       const refreshed = await Promise.allSettled([
         utils.intake.list.invalidate(),
         utils.intake.get.invalidate({ id: intakeId }),
@@ -63,7 +83,7 @@ function AssignmentDialog({ intakeId, handlerId, handlerName, voicemail, disable
       ]);
       if (!active.current) return;
       submitting.current = false;
-      toast.success(`Assigned to ${selected?.name ?? "the selected handler"}.`);
+      if (result.remainsInScope) toast.success(`Assigned to ${result.handlerName}.`);
       if (refreshed.some(result => result.status === "rejected")) toast.error("Assignment saved, but a view could not refresh. Reload to see the latest assignment.");
       onClose();
     },
