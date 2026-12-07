@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ArrowRight,
   BookOpen,
@@ -15,11 +15,13 @@ import ClaimsAcademyLegacy from "./ClaimsAcademyLegacy";
 import ClaimsAcademyPlayer from "./ClaimsAcademyPlayer";
 import ClaimsAcademyTeam from "./ClaimsAcademyTeam";
 import ClaimsAcademyTools from "./ClaimsAcademyTools";
+import AcademyWalkthroughSpotlight from "./AcademyWalkthroughSpotlight";
+import { academyCollectionHref, availableAcademyTool, readAcademyToolsNavigation, type AcademyCollection } from "@shared/academyToolsNavigation";
 import { academyStatus, type AcademyModule } from "./ClaimsAcademyProtocol";
 import "./claimsAcademy.css";
 import { useAcademyPresenter } from "@/hooks/useAcademyPresenter";
 import { isPresenterModule } from "@shared/academyPresenter";
-import { Link } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 
 const trackNotes: Record<string, string> = {
   Orientation: "Get to know Whip, our members and the way we work.",
@@ -56,13 +58,22 @@ export default function ClaimsAcademy({
   const [selected, setSelected] = useState<string | null>(null);
   const [run, setRun] = useState(0);
   const [legacyOpen, setLegacyOpen] = useState(false);
-  const [collection, setCollection] = useState<"lessons" | "tools">("lessons");
+  const query = useSearch();
+  const [, navigateLocation] = useLocation();
+  const navigation = readAcademyToolsNavigation(query);
+  const collection = navigation.collection;
+  // Browser history can change the collection without clicking either tab.
+  useEffect(() => { setSelected(null); }, [collection]);
+  const changeCollection = (target: AcademyCollection, videoId?: string | null) => {
+    setSelected(null);
+    navigateLocation(academyCollectionHref(target, query, videoId));
+  };
   // Never display stale native-account progress as the previewed teammate.
   const matchesViewer =
     summary.data?.viewer.isPreview === preview &&
     (!preview || !previewName || summary.data.viewer.name === previewName);
   const data =
-    signedIn && !summary.error && matchesViewer ? summary.data : undefined;
+    signedIn && !summary.error && !summary.isLoading && !summary.isPending && matchesViewer ? summary.data : undefined;
   const modules: AcademyModule[] = data?.modules ?? [];
   const tracks = Array.from(new Set(modules.map(module => module.track)));
   const needle = search.trim().toLocaleLowerCase();
@@ -84,7 +95,8 @@ export default function ClaimsAcademy({
   );
   const unknown = !!data && preview && !data.viewer.accountLinked;
   const canWrite = !preview && data?.viewer.canWrite === true;
-  const selectedModule = modules.find(module => module.id === selected);
+  const selectedModule = collection === "lessons" ? modules.find(module => module.id === selected) : undefined;
+  const selectedTool = availableAcademyTool(navigation.videoId, data?.tools?.modules);
   const inScope = modules.filter(
     module => track === "all" || module.track === track
   );
@@ -159,6 +171,13 @@ export default function ClaimsAcademy({
           </span>
         </div>
       )}
+      {collection === "lessons" && !selected && (
+        <AcademyWalkthroughSpotlight
+          variant="academy"
+          onOpen={id => changeCollection("tools", id)}
+          onBrowse={() => changeCollection("tools")}
+        />
+      )}
       {!data && !summary.error && (
         <section className="ca-surface ca-state" role="status">
           {signedIn
@@ -185,10 +204,13 @@ export default function ClaimsAcademy({
       {data && (
         <>
           {!selectedModule && <nav className="ca-collections" aria-label="Academy collections">
-            <button type="button" className={`ca-button ${collection === "lessons" ? "ca-primary" : ""}`} aria-pressed={collection === "lessons"} onClick={() => setCollection("lessons")}>Lessons · 36 modules</button>
-            <button type="button" className={`ca-button ${collection === "tools" ? "ca-primary" : ""}`} aria-pressed={collection === "tools"} onClick={() => setCollection("tools")}>Tools · walkthroughs</button>
+            <button type="button" className={`ca-button ${collection === "lessons" ? "ca-primary" : ""}`} aria-pressed={collection === "lessons"} onClick={() => changeCollection("lessons")}>Lessons · 36 modules</button>
+            <button type="button" className={`ca-button ${collection === "tools" ? "ca-primary" : ""}`} aria-pressed={collection === "tools"} onClick={() => changeCollection("tools")}>Video walkthroughs · Tools</button>
           </nav>}
-          {collection === "tools" ? <ClaimsAcademyTools tools={data.tools} preview={preview} canWrite={canWrite} unknown={unknown} onSaved={saved} /> : <>
+          {collection === "tools" ? <>
+            {navigation.videoRequested && !selectedTool && <p className="ca-source-note" role="status">This video walkthrough is unavailable. Choose approved media from the Tools collection; no playback or watched progress has been assumed.</p>}
+            <ClaimsAcademyTools tools={data.tools} preview={preview} canWrite={canWrite} unknown={unknown} onSaved={saved} selectedId={selectedTool?.id ?? null} onSelect={id => changeCollection("tools", id)} onBack={() => changeCollection("tools")} />
+          </> : <>
           <section
             className="ca-progress ca-surface"
             aria-label={

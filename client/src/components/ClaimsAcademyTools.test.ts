@@ -193,3 +193,81 @@ describe("Tools native player", () => {
     expect(container.textContent).toContain("0 / 9 available modules watched"); expect(mocks.start).not.toHaveBeenCalled();
   });
 });
+
+const collectionTools = () => ({
+  total: 9, planned: 9, watched: 0,
+  modules: ACADEMY_TOOLS.map(module => ({
+    ...module, available: toolMediaReady(module), watched: false,
+    coveredSeconds: 0, position: 0, ended: false, completedAt: null,
+  })),
+});
+async function renderCollection(props = {}) {
+  await act(async () => root.render(React.createElement(Collection, {
+    tools: collectionTools(), preview: false, canWrite: true,
+    unknown: false, onSaved: saved, ...props,
+  })));
+}
+
+describe("Tools collection routed and independent selection", () => {
+  it("retains independent local selection and Back behavior without routing props", async () => {
+    await renderCollection();
+    expect(mocks.start).not.toHaveBeenCalled();
+    await act(async () => button("Open walkthrough").click());
+    expect(video()?.getAttribute("src")).toBe(`/api/academy-tools/${tool.id}/video`);
+    expect(mocks.start).toHaveBeenCalledTimes(1);
+    await act(async () => button("Back to Tools").click());
+    expect(video()).toBeNull();
+    expect(container.querySelectorAll(".ca-tool-card")).toHaveLength(9);
+    expect(mocks.ack).not.toHaveBeenCalled();
+  });
+  it("controlled selection only opens when the routing owner changes selectedId", async () => {
+    const select = vi.fn();
+    await renderCollection({ selectedId: null, onSelect: select, onBack: back });
+    await act(async () => button("Open walkthrough").click());
+    expect(select).toHaveBeenCalledWith(tool.id);
+    expect(video()).toBeNull();
+    expect(mocks.start).not.toHaveBeenCalled();
+    await renderCollection({ selectedId: tool.id, onSelect: select, onBack: back });
+    expect(video()).toBeTruthy();
+    await act(async () => button("Back to Tools").click());
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(video()).toBeTruthy();
+    await renderCollection({ selectedId: null, onSelect: select, onBack: back });
+    expect(video()).toBeNull();
+  });
+  it.each(["unlisted", "unavailable", "no media", "old revision"])("rejects %s controlled selections before mounting the player", async reason => {
+    const tools = collectionTools();
+    let selectedId = tool.id;
+    if (reason === "unlisted") selectedId = "tools-unlisted";
+    if (reason === "unavailable") tools.modules[0].available = false;
+    if (reason === "no media") tools.modules[0].media = null;
+    if (reason === "old revision") tools.modules[0].version = "retired";
+    await renderCollection({ tools, selectedId });
+    expect(container.querySelector(".ca-tool-player")).toBeNull();
+    expect(video()).toBeNull();
+    expect(mocks.start).not.toHaveBeenCalled();
+    expect(mocks.report).not.toHaveBeenCalled();
+    expect(mocks.ack).not.toHaveBeenCalled();
+  });
+  it("resolves local selection afresh when current summary media becomes unavailable", async () => {
+    const tools = collectionTools();
+    await renderCollection({ tools });
+    await act(async () => button("Open walkthrough").click());
+    expect(video()).toBeTruthy();
+    await renderCollection({ tools: { ...tools, modules: tools.modules.map(module => ({ ...module, available: false, media: null })) } });
+    expect(video()).toBeNull();
+    expect(container.querySelector(".ca-tool-player")).toBeNull();
+    expect(container.querySelectorAll("article button:disabled")).toHaveLength(9);
+    expect(mocks.start).toHaveBeenCalledTimes(1);
+    expect(mocks.ack).not.toHaveBeenCalled();
+  });
+  it("controlled preview selection opens approved native media without learning writes", async () => {
+    await renderCollection({ selectedId: tool.id, preview: true, canWrite: false, unknown: true });
+    expect(video()?.getAttribute("src")).toBe(`/api/academy-tools/${tool.id}/video`);
+    expect(video()?.hasAttribute("autoplay")).toBe(false);
+    await event("ended", tool.media!.duration);
+    expect(mocks.start).not.toHaveBeenCalled();
+    expect(mocks.report).not.toHaveBeenCalled();
+    expect(mocks.ack).not.toHaveBeenCalled();
+  });
+});

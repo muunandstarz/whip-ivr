@@ -7,6 +7,12 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-academy-visible-walkthroughs-20261207', publishedAt: Date.parse('2026-12-07T16:08:00Z'), source: 'release',
+    title: 'Find video walkthroughs on the Academy homepage',
+    message: 'The Academy training homepage now lists all nine video walkthroughs with durations and direct links. Open any video from the list; the original lessons and saved viewing progress remain unchanged.',
+    actionLabel: 'Explore video walkthroughs', actionHref: '/training?collection=tools',
+  },
+  {
     id: 'release-academy-tools-pulse-downloads-members-20261206', publishedAt: Date.parse('2026-12-06T05:40:00Z'), source: 'release',
     title: 'Tools: Pulse downloads and Members',
     message: 'Claims Pulse now opens with Snapsheet-wide productivity, covers direct section CSV downloads and introduces Members risk and lifetime value. Captions and saved viewing progress remain available.',

@@ -360,3 +360,19 @@ it("announces the revised Pulse opening, direct CSV downloads and Members with s
   expect(buildTeamUpdates([note], [], new Date(cutoff)).latest).toEqual(note);
   expect(buildTeamUpdates([note], [], new Date(cutoff + 1)).latest).toBeNull();
 });
+
+it("announces prominent Academy-only video discovery with direct collection links and unchanged progress", () => {
+  const note = TEAM_RELEASE_NOTES.find(item => item.id === "release-academy-visible-walkthroughs-20261207")!;
+  expect(note).toMatchObject({ source: "release", publishedAt: Date.parse("2026-12-07T16:08:00Z"), actionHref: "/training?collection=tools", actionLabel: "Explore video walkthroughs" });
+  expect(note.message.length).toBeLessThanOrEqual(240);
+  expect(note.message).toContain("Academy training homepage");
+  expect(note.message).toContain("all nine video walkthroughs");
+  expect(note.message).toContain("durations and direct links");
+  expect(note.message).toContain("original lessons and saved viewing progress remain unchanged");
+  expect(note.message).not.toMatch(/Claims Desk Home|published|deployed|new video|completed automatically/i);
+  expect(buildTeamUpdates([note], [], new Date(note.publishedAt - 1)).latest).toBeNull();
+  expect(buildTeamUpdates([note], [], new Date(note.publishedAt)).latest).toEqual(note);
+  const cutoff = companyBusinessDaysAfter(new Date(note.publishedAt), 2).getTime();
+  expect(buildTeamUpdates([note], [], new Date(cutoff)).latest).toEqual(note);
+  expect(buildTeamUpdates([note], [], new Date(cutoff + 1)).latest).toBeNull();
+});

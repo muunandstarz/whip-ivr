@@ -4,6 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ACADEMY_MODULES } from "@shared/trainingAcademy";
+import { ACADEMY_TOOLS, toolMediaReady } from "@shared/academyToolsCatalog";
 const mocks = vi.hoisted(() => ({
   user: { id: 41, role: "user" } as { id: number; role: string } | null,
   preview: false,
@@ -26,6 +27,9 @@ const mocks = vi.hoisted(() => ({
   start: vi.fn(),
   progress: vi.fn(),
   complete: vi.fn(),
+  startTool: vi.fn(),
+  reportTool: vi.fn(),
+  ackTool: vi.fn(),
   fetch: vi.fn(),
   invalidate: vi.fn(),
   invalidateTeam: vi.fn(),
@@ -81,6 +85,9 @@ vi.mock("@/lib/trpc", () => ({
       completeAcademyModule: {
         useMutation: () => ({ mutateAsync: mocks.complete }),
       },
+      startToolModule: { useMutation: () => ({ mutateAsync: mocks.startTool }) },
+      reportToolPlayback: { useMutation: () => ({ mutateAsync: mocks.reportTool }) },
+      acknowledgeToolModule: { useMutation: () => ({ mutateAsync: mocks.ackTool }) },
     },
   },
 }));
@@ -193,6 +200,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.stubGlobal("React", React);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  window.history.replaceState(null, "", "/training");
   vi.stubGlobal("fetch", mocks.fetch);
   mocks.fetch.mockReset();
   mocks.fetch.mockImplementation(async (url: string) =>
@@ -248,6 +256,16 @@ beforeEach(() => {
   }));
   mocks.invalidate.mockResolvedValue(undefined);
   mocks.invalidateTeam.mockResolvedValue(undefined);
+  mocks.startTool.mockImplementation(async ({ moduleId }) => ({
+    attemptId: `tool-${moduleId}`, moduleId,
+    version: ACADEMY_TOOLS.find(module => module.id === moduleId)!.version,
+    ranges: [], position: 0, ended: false, coveredSeconds: 0, watched: false, completedAt: null,
+  }));
+  mocks.reportTool.mockImplementation(async ({ attemptId, position }) => ({
+    attemptId, moduleId: attemptId.slice(5),
+    version: ACADEMY_TOOLS.find(module => module.id === attemptId.slice(5))!.version,
+    ranges: [], position, ended: false, coveredSeconds: 0, watched: false, completedAt: null,
+  }));
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -833,5 +851,296 @@ describe("Claims Academy actual iframe lifecycle", () => {
     expect(container.textContent).toContain(
       "original text and activities are unchanged"
     );
+  });
+});
+
+const withToolsSummary = () => ({
+  ...ownSummary(),
+  tools: {
+    total: ACADEMY_TOOLS.filter(toolMediaReady).length,
+    planned: ACADEMY_TOOLS.length,
+    watched: 0,
+    modules: ACADEMY_TOOLS.map(module => ({
+      ...module, available: toolMediaReady(module), watched: false,
+      coveredSeconds: 0, position: 0, ended: false, completedAt: null,
+    })),
+  },
+});
+const toolVideo = () => container.querySelector<HTMLVideoElement>("video");
+async function visitQuery(query: string, eventName: "pushState" | "replaceState" | "popstate" = "pushState") {
+  await act(async () => {
+    window.history[eventName === "popstate" ? "replaceState" : eventName](null, "", `/training${query}`);
+    if (eventName === "popstate") window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+}
+
+describe("Academy walkthrough discovery and safe deep links", () => {
+  it("shows the prominent ready-video list before lesson progress and retains all 36 original lessons", async () => {
+    mocks.summary.data = withToolsSummary();
+    await render();
+    const ready = ACADEMY_TOOLS.filter(toolMediaReady);
+    const spotlight = container.querySelector(".aw-spotlight")!;
+    expect(spotlight).toBeTruthy();
+    expect(spotlight.textContent).toContain("Video walkthroughs");
+    for (const module of ready) {
+      const link = spotlight.querySelector<HTMLButtonElement>(`[data-walkthrough-id="${module.id}"] button`)!;
+      expect(link?.textContent).toContain(module.title);
+      expect(link?.textContent).toContain(`${Math.ceil(module.media.duration / 60)} min`);
+    }
+    expect(spotlight.querySelector(".aw-browse")).toBeTruthy();
+    expect(spotlight.compareDocumentPosition(container.querySelector(".ca-progress")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(container.querySelectorAll(".ca-module")).toHaveLength(36);
+    expect(container.textContent).toContain("0 / 36 passed");
+    expect(toolVideo()).toBeNull();
+    expect(mocks.startTool).not.toHaveBeenCalled();
+    expect(mocks.reportTool).not.toHaveBeenCalled();
+    expect(mocks.ackTool).not.toHaveBeenCalled();
+    expect(mocks.fetch).not.toHaveBeenCalled();
+    await click(openButton());
+    expect(container.querySelector(".aw-spotlight")).toBeNull();
+  });
+
+  it("keeps stateless landing discovery visible while progress is pending or unavailable without opening media", async () => {
+    mocks.summary.data = undefined;
+    mocks.summary.isLoading = true;
+    await render();
+    expect(container.querySelectorAll(".aw-video-list li")).toHaveLength(ACADEMY_TOOLS.filter(toolMediaReady).length);
+    expect(container.textContent).toContain("Loading saved academy progress");
+    mocks.summary.error = new Error("offline");
+    await render();
+    expect(container.querySelector(".aw-spotlight")).toBeTruthy();
+    expect(container.textContent).toContain("Academy progress unavailable");
+    expect(mocks.startTool).not.toHaveBeenCalled();
+    expect(mocks.reportTool).not.toHaveBeenCalled();
+    expect(mocks.ackTool).not.toHaveBeenCalled();
+    expect(toolVideo()).toBeNull();
+  });
+
+  it("routes Academy spotlight clicks and browse actions, preserving unrelated query values", async () => {
+    mocks.summary.data = withToolsSummary();
+    await visitQuery("?source=academy&tag=one&tag=two");
+    await render();
+    const id = "tools-snapsheet-notes";
+    await click(container.querySelector<HTMLButtonElement>(`[data-walkthrough-id="${id}"] button`)!);
+    expect(new URLSearchParams(window.location.search).get("video")).toBe(id);
+    expect(new URLSearchParams(window.location.search).getAll("tag")).toEqual(["one", "two"]);
+    expect(toolVideo()?.getAttribute("src")).toBe(`/api/academy-tools/${id}/video`);
+    expect(container.querySelector(".aw-spotlight")).toBeNull();
+    await click(findButton("Back to Tools"));
+    await click(findButton("Lessons · 36"));
+    await click(container.querySelector<HTMLButtonElement>(".aw-browse")!);
+    expect(new URLSearchParams(window.location.search).get("collection")).toBe("tools");
+    expect(new URLSearchParams(window.location.search).has("video")).toBe(false);
+    expect(new URLSearchParams(window.location.search).get("source")).toBe("academy");
+    expect(toolVideo()).toBeNull();
+    expect(mocks.startTool).toHaveBeenCalledTimes(1);
+    expect(mocks.ackTool).not.toHaveBeenCalled();
+  });
+
+  it("opens an exact Home deep link once after its matching summary arrives, with no autoplay or credit", async () => {
+    const id = "tools-claims-desk";
+    mocks.summary.data = undefined;
+    mocks.summary.isLoading = true;
+    await visitQuery(`?collection=tools&video=${id}&source=home`);
+    await render();
+    expect(container.querySelector(".ca-tool-player")).toBeNull();
+    expect(mocks.startTool).not.toHaveBeenCalled();
+    mocks.summary.data = withToolsSummary();
+    mocks.summary.isLoading = false;
+    await render();
+    expect(mocks.startTool).toHaveBeenCalledTimes(1);
+    expect(mocks.startTool).toHaveBeenCalledWith({ moduleId: id, previewHandlerId: null });
+    expect(toolVideo()?.getAttribute("src")).toBe(`/api/academy-tools/${id}/video`);
+    expect(toolVideo()?.hasAttribute("autoplay")).toBe(false);
+    expect(container.querySelectorAll(".ca-tool-player")).toHaveLength(1);
+    expect(container.querySelectorAll(".ca-module")).toHaveLength(0);
+    expect(container.querySelector('a[href="/training?collection=tools"]')).toBeNull();
+    await render();
+    expect(mocks.startTool).toHaveBeenCalledTimes(1);
+    expect(mocks.reportTool).not.toHaveBeenCalled();
+    expect(mocks.ackTool).not.toHaveBeenCalled();
+    expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+
+  it.each(["unknown", "https://example.com/video", "", "tools-driveplus/../video", "duplicate"])("never mounts a player for invalid query %s", async invalid => {
+    mocks.summary.data = withToolsSummary();
+    const query = invalid === "duplicate" ? "video=tools-driveplus&video=tools-slack" : `video=${encodeURIComponent(invalid)}`;
+    await visitQuery(`?collection=tools&${query}`);
+    await render();
+    expect(container.querySelector(".ca-tool-player")).toBeNull();
+    expect(toolVideo()).toBeNull();
+    expect(container.textContent).toContain("This video walkthrough is unavailable");
+    expect(container.querySelectorAll(".ca-tool-card")).toHaveLength(9);
+    expect(mocks.startTool).not.toHaveBeenCalled();
+    expect(mocks.reportTool).not.toHaveBeenCalled();
+    expect(mocks.ackTool).not.toHaveBeenCalled();
+    expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+
+  it.each(["missing tools", "not listed", "unavailable", "missing media", "old revision"])("fails closed for a valid id with %s in loaded summary", async reason => {
+    mocks.summary.data = withToolsSummary();
+    const id = "tools-driveplus";
+    if (reason === "missing tools") delete mocks.summary.data.tools;
+    else if (reason === "not listed") mocks.summary.data.tools.modules = [];
+    else {
+      const module = mocks.summary.data.tools.modules[0];
+      if (reason === "unavailable") module.available = false;
+      if (reason === "missing media") module.media = null;
+      if (reason === "old revision") module.version = "retired";
+    }
+    await visitQuery(`?collection=tools&video=${id}`);
+    await render();
+    expect(container.querySelector(".ca-tool-player")).toBeNull();
+    expect(toolVideo()).toBeNull();
+    expect(mocks.startTool).not.toHaveBeenCalled();
+    expect(mocks.reportTool).not.toHaveBeenCalled();
+    expect(mocks.ackTool).not.toHaveBeenCalled();
+    expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+
+  it.each(["loading", "pending", "failed", "mismatched preview", "mismatched name", "signed out"])("does not use cached Tools while the viewer summary is %s", async reason => {
+    mocks.summary.data = withToolsSummary();
+    if (reason === "loading") mocks.summary.isLoading = true;
+    if (reason === "pending") (mocks.summary as any).isPending = true;
+    if (reason === "failed") mocks.summary.error = new Error("offline");
+    if (reason === "signed out") mocks.user = null;
+    if (reason.startsWith("mismatched")) {
+      mocks.user!.role = "admin";
+      mocks.preview = true;
+      mocks.handler = { id: 7, name: "Teammate" };
+      if (reason === "mismatched name") mocks.summary.data.viewer.isPreview = true;
+    }
+    await visitQuery("?collection=tools&video=tools-driveplus");
+    await render();
+    expect(container.querySelector(".ca-tool-player")).toBeNull();
+    expect(toolVideo()).toBeNull();
+    expect(container.querySelectorAll(".ca-tool-card")).toHaveLength(0);
+    expect(container.textContent).not.toContain("Own account");
+    expect(mocks.startTool).not.toHaveBeenCalled();
+    expect(mocks.reportTool).not.toHaveBeenCalled();
+    expect(mocks.ackTool).not.toHaveBeenCalled();
+  });
+
+  it("keeps Tools on Back, clears only video, and switches Lessons without losing unrelated query params", async () => {
+    mocks.summary.data = withToolsSummary();
+    await visitQuery("?collection=tools&video=tools-driveplus&source=home&tag=one&tag=two");
+    await render();
+    await click(findButton("Back to Tools"));
+    const params = new URLSearchParams(window.location.search);
+    expect(params.get("collection")).toBe("tools");
+    expect(params.has("video")).toBe(false);
+    expect(params.get("source")).toBe("home");
+    expect(params.getAll("tag")).toEqual(["one", "two"]);
+    expect(toolVideo()).toBeNull();
+    expect(container.querySelectorAll(".ca-tool-card")).toHaveLength(9);
+    expect(mocks.ackTool).not.toHaveBeenCalled();
+    await click(findButton("Lessons · 36"));
+    const lessons = new URLSearchParams(window.location.search);
+    expect(lessons.has("collection")).toBe(false);
+    expect(lessons.has("video")).toBe(false);
+    expect(lessons.getAll("tag")).toEqual(["one", "two"]);
+    expect(container.querySelectorAll(".ca-module")).toHaveLength(36);
+    await click(findButton("Video walkthroughs · Tools"));
+    expect(new URLSearchParams(window.location.search).get("collection")).toBe("tools");
+    expect(container.querySelectorAll(".ca-tool-card")).toHaveLength(9);
+  });
+
+  it("updates selection for browser popstate and query-only push/replace without retaining the previous player", async () => {
+    mocks.summary.data = withToolsSummary();
+    await visitQuery("?collection=tools&video=tools-driveplus&source=home");
+    await render();
+    const firstVideo = toolVideo();
+    await visitQuery("?collection=tools&video=tools-slack&source=home", "replaceState");
+    expect(toolVideo()?.getAttribute("src")).toBe("/api/academy-tools/tools-slack/video");
+    expect(toolVideo()).not.toBe(firstVideo);
+    await visitQuery("?collection=tools&video=tools-driveplus&source=home", "popstate");
+    expect(toolVideo()?.getAttribute("src")).toBe("/api/academy-tools/tools-driveplus/video");
+    await visitQuery("?collection=tools&source=home", "popstate");
+    expect(toolVideo()).toBeNull();
+    expect(container.querySelectorAll(".ca-tool-card")).toHaveLength(9);
+    await visitQuery("?source=home", "popstate");
+    expect(container.querySelectorAll(".ca-module")).toHaveLength(36);
+    await click(openButton());
+    expect(frame()).toBeTruthy();
+    await visitQuery("?collection=tools&source=home", "popstate");
+    await visitQuery("?source=home", "popstate");
+    expect(frame()).toBeNull();
+    expect(container.querySelectorAll(".ca-module")).toHaveLength(36);
+    expect(mocks.ackTool).not.toHaveBeenCalled();
+  });
+
+  it("follows actual history back and forward between the list and the selected walkthrough", async () => {
+    mocks.summary.data = withToolsSummary();
+    await visitQuery("?collection=tools&source=academy");
+    await render();
+    await click(container.querySelector<HTMLButtonElement>('[aria-labelledby="tool-card-tools-driveplus"] button')!);
+    expect(toolVideo()?.getAttribute("src")).toBe("/api/academy-tools/tools-driveplus/video");
+    await act(async () => {
+      window.history.back();
+      await new Promise(resolve => setTimeout(resolve, 10));
+    });
+    expect(toolVideo()).toBeNull();
+    expect(container.querySelectorAll(".ca-tool-card")).toHaveLength(9);
+    await act(async () => {
+      window.history.forward();
+      await new Promise(resolve => setTimeout(resolve, 10));
+    });
+    expect(toolVideo()?.getAttribute("src")).toBe("/api/academy-tools/tools-driveplus/video");
+    expect(toolVideo()?.hasAttribute("autoplay")).toBe(false);
+    expect(new URLSearchParams(window.location.search).get("source")).toBe("academy");
+    expect(mocks.startTool).toHaveBeenCalledTimes(2);
+    expect(mocks.ackTool).not.toHaveBeenCalled();
+  });
+
+  it("does not open the retired video URL when a pending summary arrives after navigation to Lessons", async () => {
+    mocks.summary.data = undefined;
+    mocks.summary.isLoading = true;
+    await visitQuery("?collection=tools&video=tools-driveplus");
+    await render();
+    await visitQuery("?source=academy");
+    mocks.summary.data = withToolsSummary();
+    mocks.summary.isLoading = false;
+    await render();
+    expect(container.querySelectorAll(".ca-module")).toHaveLength(36);
+    expect(container.querySelector(".ca-tool-player")).toBeNull();
+    expect(mocks.startTool).not.toHaveBeenCalled();
+    expect(mocks.reportTool).not.toHaveBeenCalled();
+    expect(mocks.ackTool).not.toHaveBeenCalled();
+  });
+
+  it("discards a late selected-video start when a newer URL selects another module", async () => {
+    mocks.summary.data = withToolsSummary();
+    let release!: (value: unknown) => void;
+    mocks.startTool.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+    await visitQuery("?collection=tools&video=tools-driveplus");
+    await render();
+    expect(toolVideo()).toBeNull();
+    await visitQuery("?collection=tools&video=tools-slack");
+    const currentVideo = toolVideo();
+    await act(async () => release({ attemptId: "late", moduleId: ACADEMY_TOOLS[0].id, version: ACADEMY_TOOLS[0].version, ranges: [], position: 0, ended: false, coveredSeconds: 0, watched: false, completedAt: null }));
+    expect(toolVideo()).toBe(currentVideo);
+    expect(toolVideo()?.getAttribute("src")).toBe("/api/academy-tools/tools-slack/video");
+    expect(mocks.startTool).toHaveBeenCalledTimes(2);
+    expect(mocks.ackTool).not.toHaveBeenCalled();
+  });
+
+  it("preview direct links wait for the actual teammate summary and remain read-only", async () => {
+    mocks.summary.data = withToolsSummary();
+    mocks.user!.role = "admin";
+    mocks.preview = true;
+    mocks.handler = { id: 7, name: "Teammate" };
+    await visitQuery("?collection=tools&video=tools-driveplus");
+    await render();
+    expect(toolVideo()).toBeNull();
+    mocks.summary.data.viewer = { name: "Teammate", isPreview: true, accountLinked: true, canWrite: false };
+    await render();
+    expect(toolVideo()?.getAttribute("src")).toBe("/api/academy-tools/tools-driveplus/video");
+    expect(toolVideo()?.hasAttribute("autoplay")).toBe(false);
+    expect(container.textContent).toContain("View only · nothing is recorded");
+    await act(async () => toolVideo()!.dispatchEvent(new Event("ended")));
+    expect(mocks.startTool).not.toHaveBeenCalled();
+    expect(mocks.reportTool).not.toHaveBeenCalled();
+    expect(mocks.ackTool).not.toHaveBeenCalled();
+    expect(mocks.teamHook).not.toHaveBeenCalled();
   });
 });
