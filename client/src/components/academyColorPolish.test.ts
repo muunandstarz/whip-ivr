@@ -25,20 +25,21 @@ const contrast = (a: string, b: string) => {
   return (values[0] + .05) / (values[1] + .05);
 };
 
-describe("Academy shell color polish boundaries", () => {
+describe("Academy editorial shell boundaries", () => {
   it("scopes every selector to the Academy root, never shared controls or another route", () => {
     root.walkRules(rule => {
       for (const selector of rule.selectors) expect(selector.trim()).toMatch(/^\.claims-academy\.academy-color-polish(?:\b|\[)/);
     });
   });
 
-  it("does not change player styles, legacy controls, geometry, animation or shared Academy tokens", () => {
+  it("does not change player styles, legacy controls, interaction behavior or shared Academy tokens", () => {
     root.walkRules(rule => {
       expect(rule.selector).not.toMatch(/\.ca-(?:player|tool-player|tool-video|video-workspace|video-surface|legacy|team|module-frame)\b/);
+      expect(rule.selector).not.toMatch(/::(?:before|after)/);
     });
     root.walkDecls(decl => {
       expect(decl.prop).not.toMatch(/^--ca-/);
-      expect(decl.prop).not.toMatch(/^(?:display|position|inset|top|right|bottom|left|width|height|min-width|min-height|max-width|max-height|padding|margin|gap|grid|flex|overflow|transform|animation|transition|pointer-events|visibility)/);
+      expect(decl.prop).not.toMatch(/^(?:position|inset|top|left|z-index|overflow|transform|animation|transition|pointer-events|visibility|content)$/);
     });
   });
 
@@ -57,13 +58,26 @@ describe("Academy shell color polish boundaries", () => {
     }
   });
 
-  it("provides warm white, distinct white cards, all four track accents, visible focus and forced colors", () => {
+  it("uses a crisp white canvas, cool neutral borders and colorful accents without a beige page background", () => {
     const colors = palette(".claims-academy.academy-color-polish");
-    expect(colors["--academy-canvas"]).toBe("#fffcf7");
+    expect(colors["--academy-canvas"]).toBe("#ffffff");
     expect(colors["--academy-card"]).toBe("#ffffff");
+    expect(colors["--academy-line"]).toBe("#e2e8f0");
+    expect(css).not.toMatch(/#(?:fffcf7|e5ded5|573a1b)/i);
     expect(new Set(["teal", "violet", "blue", "orange"].map(accent => colors[`--academy-${accent}`])).size).toBe(4);
     expect(css).toContain(".ca-track > summary:focus-visible");
     expect(css).toContain("@media (forced-colors: active)");
     expect(css).toContain("--academy-canvas: Canvas");
+  });
+
+  it("delivers material hierarchy, continuation and discovery refinement without hiding catalog content", () => {
+    expect(css).toContain(".ca-hero-compact h1");
+    expect(css).toContain("font-size: clamp(29px, 2.8vw, 39px)");
+    expect(css).toContain("grid-template-columns: minmax(0, .9fr) minmax(0, 1.6fr)");
+    expect(css).toContain(".ca-continue-icon");
+    expect(css).toContain(".ca-track-heading .ca-track-identity");
+    expect(css).toContain(".aw-view-options");
+    expect(css).toContain("@media (max-width: 600px)");
+    root.walkDecls("display", decl => expect(decl.value).not.toBe("none"));
   });
 });

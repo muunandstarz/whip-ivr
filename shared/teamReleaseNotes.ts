@@ -7,6 +7,18 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-snapsheet-action-walkthroughs-20261207', publishedAt: Date.parse('2026-12-07T19:33:00Z'), source: 'release',
+    title: 'Snapsheet walkthroughs show the actual steps',
+    message: 'Walkthroughs now demonstrate creating contacts and exposures, a reserve and a notification-only payment. They also cover Payments Dev support, cleanup and saving a financial File Note.',
+    actionLabel: 'Watch the Snapsheet walkthrough', actionHref: '/training?collection=tools&video=tools-snapsheet-financials',
+  },
+  {
+    id: 'release-academy-editorial-design-20261207', publishedAt: Date.parse('2026-12-07T19:18:00Z'), source: 'release',
+    title: 'A more polished Claims Academy',
+    message: 'Academy has a crisp white light-mode background, stronger typography, unified progress and clearer video tiles. All 36 lessons, collapsible tracks, saved history and four video viewing options are preserved.',
+    actionLabel: 'Explore Claims Academy', actionHref: '/training',
+  },
+  {
     id: 'release-pulse-lesson-images-20261207', publishedAt: Date.parse('2026-12-07T18:46:00Z'), source: 'release',
     title: 'Claims Pulse lesson screenshots are in place',
     message: 'The Claims Pulse lesson now includes genuine exposure-aging and Claims Quality screenshots, with zoom and recorded-date labels. Existing lesson progress and knowledge checks are unchanged.',

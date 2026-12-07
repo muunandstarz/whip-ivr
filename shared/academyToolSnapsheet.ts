@@ -23,24 +23,30 @@ export const SNAPSHEET_QUEUES_DETAILS_MEDIA: ToolMedia = {
 
 // Approved exposures narration and measured final output chapter timing; no media bytes.
 export const SNAPSHEET_EXPOSURES_MEDIA: ToolMedia = {
-  videoUrl: "/api/academy-tools/tools-snapsheet-exposures/video",
-  captionsUrl: "/api/academy-tools/tools-snapsheet-exposures/captions",
-  transcriptUrl: "/api/academy-tools/tools-snapsheet-exposures/transcript",
-  duration: 120.28,
-  chapters: [
-    { title: "Vehicle exposures", start: 0 },
-    { title: "Injury exposures and ownership", start: 60.4 },
-  ],
-  transcript: [
+  "videoUrl": "/api/academy-tools/tools-snapsheet-exposures/video",
+  "captionsUrl": "/api/academy-tools/tools-snapsheet-exposures/captions",
+  "transcriptUrl": "/api/academy-tools/tools-snapsheet-exposures/transcript",
+  "duration": 114.12,
+  "chapters": [
     {
-      title: "Vehicle exposures",
-      text: "An exposure is the part of the claim for a particular vehicle, person, or other claimed loss. A single accident can have several exposures with different owners, adjusters, and statuses. From Claim Summary, choose the vehicle row you actually need. On the vehicle exposure, read the claimant, loss party, assigned adjuster, and current status before working. In Details, look here for the full VIN, vehicle affiliation, vehicle description, damage information, and vehicle location. Use the matching vehicle record. A model name alone is not enough. The tabs separate negotiation, vendor assignments, dispatch services, total loss, estimates, photos and docs, and history. Open the appropriate section rather than treating the claim-level attachment list as the only place evidence can live. Don't create a second exposure just because you haven't checked the existing ones.",
+      "title": "Contact",
+      "start": 0
     },
     {
-      title: "Injury exposures and ownership",
-      text: "For an injury item, open the injured person's exposure, not the damaged vehicle's exposure. Check the person and assigned adjuster again. One claimant may appear in both a vehicle exposure and an injury exposure. The injury details page separates the injured person, claimant, attorney, and recorded injury information. Its tabs include injury evaluation, negotiation, vendor assignments, photos and docs, and history. These are exposure-specific views. A blank treatment or injury field is missing information, not a medical finding. Likewise, a blank coverage field does not establish that benefits are unavailable. Use the actual demand, medical evidence, and applicable coverage record when doing the review. Keep your note, attachments, and next action tied to the right person and exposure. Return to Claim Summary when you need to check the whole accident, the other exposures, or who owns the next step",
-    },
+      "title": "Exposure",
+      "start": 64.8
+    }
   ],
+  "transcript": [
+    {
+      "title": "Create a contact",
+      "text": "Start in Contacts by reviewing the existing names to avoid duplicates. On this claim, the list includes Mauricio Hernandez and MetroCars Leasing Corporation. Choose Add Contact, then Person. We'll use Alex TrainingContact, our clearly labeled training person. Enter Alex in First Name and TrainingContact in Last Name. Review Relation to Insured and choose a value only when the person's actual relationship is known. Record attorney representation, contact restrictions, and minor status from confirmed information. Keep unknown optional details blank, or use an explicit unknown choice when available. Add a contact method and address when supported information is available. Mark a preferred method when that preference is known. For this contact, we'll leave optional details blank. Review the completed fields, select Save, then verify Alex TrainingContact appears in Contacts with the details you entered."
+    },
+    {
+      "title": "Create an exposure",
+      "text": "From Claim Details, find Injured Person Exposures and choose Add New. Select Bodily Injury as the exposure type. Choose Third Party for this example, then select Alex TrainingContact from the existing injured-person list. Reusing the contact keeps the person linked correctly instead of creating a duplicate. Coverage links the exposure to applicable policy coverage. Review the policy, vehicle, and date of loss before making that selection. This test policy lists a different vehicle, so we'll leave Coverage unselected rather than attach an unsupported coverage. Review the exposure type, loss party, and injured person, then choose Create Exposure. Wait for the save to finish and verify the new Bodily Injury exposure is linked to Alex TrainingContact."
+    }
+  ]
 };
 
 // Approved unsaved Notes demonstration and measured final output timing; no media bytes.
@@ -65,25 +71,49 @@ export const SNAPSHEET_FINANCIALS_MEDIA: ToolMedia = {
   "videoUrl": "/api/academy-tools/tools-snapsheet-financials/video",
   "captionsUrl": "/api/academy-tools/tools-snapsheet-financials/captions",
   "transcriptUrl": "/api/academy-tools/tools-snapsheet-financials/transcript",
-  "duration": 127.84,
+  "duration": 324.12,
   "chapters": [
     {
-      "title": "Read the financial overview",
+      "title": "Create and verify a training reserve",
       "start": 0.0
     },
     {
-      "title": "Trace transactions and status",
-      "start": 61.32
+      "title": "Prepare and discard a Payments Dev practice request",
+      "start": 53.04
+    },
+    {
+      "title": "Record a notification-only training payment",
+      "start": 188.64
+    },
+    {
+      "title": "Clarify Date Issued and confirm financial cleanup",
+      "start": 262.68
+    },
+    {
+      "title": "Save the financial File Note and verify History",
+      "start": 278.36
     }
   ],
   "transcript": [
     {
-      "title": "Read the financial overview",
-      "text": "Open financials from the claim sidebar and start with overview. The summary is grouped by person and exposure with separate claim cost, adjusting cost, and defense and containment cost rows. Read across the column headings, reserves, available reserves, payments, pending payments, recovery reserves, recoveries, and net incurred. A reserve is not a payment, and a pending payment is not the same as an issued or cleared payment. Compare the exposure totals with the claim total so you know whether an amount belongs to one vehicle, an injury exposure, or the entire claim. Use the views filter when you need a narrower review. The table is financial activity, not a replacement for the applicable policy limits or settlement authority. Before changing any financial entry in your own work, identify the correct exposure, cost category, and supporting documentation. Here we are reading the existing file, not creating a reserve or issuing money"
+      "title": "Create and verify a training reserve",
+      "text": "A reserve is an estimate of the claim's expected cost based on the information available. Keep it current as the file develops. In financials, use the plus beside reserves. Choose add reserve, then select the Toyota Corolla exposure. Check the vehicle and claimant before entering an amount. For this vehicle damage example, choose claim as cost type and insured vehicle damage as category. Current shows zero. Enter five dollars in new. New is the target reserve, not an additional five dollars. Change shows the difference. Add a clear comment. Test for training purposes, five dollar reserve, reverse after recording. Review the exposure, coding, new amount, and change, then save. Verify the saved reserve in financials. This is a real ledger entry even on a test claim. I'll reverse the training financial entries off camera when the recording is complete."
     },
     {
-      "title": "Trace transactions and status",
-      "text": "Next, open Transactions. The filters let you narrow by originator, status, date, exposure, cost category, and transaction type. Each row has a transaction identifier, amount, change, remaining reserve, and status. Open an existing row to trace what that entry actually represents. In a payment's details, look at the payment method, notification only setting, issue information, payment items, exposure, payee, and reserve change. The activity log gives the recorded creation and status transitions. Submitted is a workflow status. It does not by itself prove that a check cleared. The recorded transaction date and its creation date can differ, and an older payment item can describe the exposure as it stood then. Use the current exposure page for its current status. Keep the exact transaction identifier in your review note when you need someone else to find the same entry. We do not use action or submit a financial change in this walkthrough."
+      "title": "Prepare and discard a Payments Dev practice request",
+      "text": "In Slack, open Payments Dev and choose Payment Request Form. We're preparing a five dollar practice request, and we'll close it without submitting. Enter the payee's correct name. This example is labeled Test for Training Do Not Pay. Select Whip under Paid From. Enter five dollars and choose Check. Choose Standard Priority. Urgent is only for a payment needed before the next scheduled Tuesday or Friday. Set Mail for the actual delivery method. This exercise uses N/A. Property is only for property-related expenses. Use Claim Type only for Assurant requests. Choose Market and Accounting Class for the actual expense. Rockville and Vehicles are practice selections here. Copy the claim number and full VIN from Snapsheet and add the direct claim link. Use the verified driver name when available. This test exposure has no driver linked, so we'll leave that field blank. To add support, choose Upload File, then Upload File again in Slack's file picker. Select the correct document and confirm it appears on the request. Our process requires supporting documentation even though Slack labels this field optional. This clearly labeled training file has zero dollars due. For a real request, attach the approved invoice, release, or other support for the actual expense. Use additional information for delivery details and concise payment instructions. Review the payee, amount, funding source, method, delivery, claim information, and attachment before submitting a real approved request. We are closing this practice form and confirming leave. It has not been submitted for payment. For a real completed payment, Sandra adds the paid reaction and posts the check images. Match the actual date, payee, amount, and payment reference to that completion evidence. Then record the payment in Snapsheet Financials as notification only, and add a claim note linking the request, payment entry, and support"
+    },
+    {
+      "title": "Record a notification-only training payment",
+      "text": "In financials, use the plus beside payments. Select the payee from the claims contacts. Here I'm selecting Metro Cars Leasing Corporation. Choose the method that matches the completed payment. This five dollar training entry uses EFT. Set notification only to yes. Snapsheet records the payment for claim accounting. The funds originate outside Snapsheet. On a real payment, use the actual issue date and supporting payment evidence. This training entry has no issue date because no funds were sent. Next, add the Toyota Corolla exposure. Choose claim, insured vehicle damage, then partial for this example. Choose partial or final to match the actual transaction. Available reserve is five dollars. Enter five dollars as payment amount. Remaining reserve becomes zero. Add a comment stating, \"Test for training purposes, notification only, no funds issued,\" and reverse after recording. Continue to review. Check the payee, exposure, coding, five dollar total, method, and notification only yes. Save once, then verify the saved payment transaction. These are real financial records, so I'll reverse the training entries off camera."
+    },
+    {
+      "title": "Clarify Date Issued and confirm financial cleanup",
+      "text": "SnapSheet automatically filled date issued on the saved training record even though we left the input blank. That date is not proof that money was sent. This notification was canceled and the training reserve was returned to zero off-camera"
+    },
+    {
+      "title": "Save the financial File Note and verify History",
+      "text": "Finish by adding a claim note to the correct exposure. Choose the note type and category for a financial file review, not an unrelated phone call default. Use four clear headings: file summary, claim summary, pending tasks, and next steps. Include the actual payee, amount, payment date and reference, links to the request and support, and the matching notification entry. This training note records the canceled notification, the reserve reversal, the unsent Slack practice request, and that no funds were issued. Review it, choose the appropriate follow-up, then save. Verify the saved note in history."
     }
   ]
 };

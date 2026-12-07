@@ -83,21 +83,36 @@ async function play(client: ReturnType<typeof caller>, attemptId: string, from: 
 const NEW_APPROVED_TOOLS = [
   {
     "id": "tools-snapsheet-financials",
-    "version": "snapsheet-financials-20261205-v1",
-    "duration": 127.84,
+    "version": "snapsheet-financials-20261207-v2",
+    "duration": 324.12,
     "chapters": [
       {
-        "title": "Read the financial overview",
+        "title": "Create and verify a training reserve",
         "start": 0.0
       },
       {
-        "title": "Trace transactions and status",
-        "start": 61.32
+        "title": "Prepare and discard a Payments Dev practice request",
+        "start": 53.04
+      },
+      {
+        "title": "Record a notification-only training payment",
+        "start": 188.64
+      },
+      {
+        "title": "Clarify Date Issued and confirm financial cleanup",
+        "start": 262.68
+      },
+      {
+        "title": "Save the financial File Note and verify History",
+        "start": 278.36
       }
     ],
     "transcriptHashes": [
-      "ba976256a0e0b228e5870d0c32fda86d3383bb810f01c28306c61fec7529da67",
-      "db65f8c0bc91d0939cc7fbecf0e186d7df1bf2ecbee79625c21a9786c1aab555"
+      "74b32d4f53c4bd5263ebf0710cb1878c3a7e82619809092c5840770a724d6b60",
+      "63bc998bb4354165f2e176afd1230e903a6aa971a7f53ac3dfb1336290f24efa",
+      "3a34b1bea0bc804651a47ad4a1989fc4445e39f9d2b3bc70cdcda9c237524834",
+      "f11deaf8babd6479310d3661c19c833a3241fc1c6fac2afeba68c10207d997a5",
+      "a15fc001a976be5c0ad88dacb7b2179c7ae017b096c94bc992d3f392e737ed0d"
     ]
   },
   {
@@ -336,10 +351,10 @@ describe("Tools protected video progress", () => {
   it("requires current own 95percent coverage plus end and acknowledgment for approved exposures without altering history", async () => {
     const exposures = ACADEMY_TOOLS.find(m => m.id === "tools-snapsheet-exposures")!;
     expect(toolMediaReady(exposures)).toBe(true);
-    expect(exposures.version).toBe("snapsheet-exposures-20261205-v1");
-    expect(exposures.media!.duration).toBe(120.28);
+    expect(exposures.version).toBe("snapsheet-exposures-20261207-v2");
+    expect(exposures.media!.duration).toBe(114.12);
     expect(exposures.media!.chapters).toEqual([
-      { title: "Vehicle exposures", start: 0 }, { title: "Injury exposures and ownership", start: 60.4 },
+      { title: "Contact", start: 0 }, { title: "Exposure", start: 64.8 },
     ]);
     const oldRun = run({ moduleId: exposures.id, version: "pending-v1", slides: 0, quizTotal: 0 });
     const oldSnapshot = structuredClone(oldRun);
@@ -353,6 +368,8 @@ describe("Tools protected video progress", () => {
     const duration = exposures.media!.duration;
     const belowThreshold = duration * 0.94;
     for (let from = 0; from < belowThreshold; from += 8) await play(client, started.attemptId, from, Math.min(from + 8, belowThreshold));
+    await play(client, started.attemptId, 0, 8);
+    expect((await client.academySummary()).tools.modules.find(m => m.id === exposures.id)!.coveredSeconds).toBeCloseTo(belowThreshold);
     await expect(client.reportToolPlayback({ attemptId: started.attemptId, segment: null, position: duration, ended: true })).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
     await expect(client.acknowledgeToolModule({ attemptId: started.attemptId, acknowledged: true })).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
     await play(client, started.attemptId, belowThreshold, duration);
@@ -471,6 +488,55 @@ describe("Tools protected video progress", () => {
     expect(tables.training_academy_runs[0]).toEqual(oldSnapshot);
     expect(tables.training_completions).toEqual([]);
   });
+  it.each([
+    { id: "tools-snapsheet-exposures", priorVersion: "snapsheet-exposures-20261205-v1", priorDuration: 120.28, version: "snapsheet-exposures-20261207-v2" },
+    { id: "tools-snapsheet-financials", priorVersion: "snapsheet-financials-20261205-v1", priorDuration: 127.84, version: "snapsheet-financials-20261207-v2" },
+  ])("rejects completed v1 credit for $id while preserving immutable history and all v2 completion guards", async ({ id, priorVersion, priorDuration, version }) => {
+    const oldRun = run({ moduleId: id, version: priorVersion, slides: 0, quizTotal: 0, passed: true,
+      completedAt: Date.now() - 1000, videoProgress: { ranges: [[0, priorDuration]], position: priorDuration, ended: true },
+    });
+    const oldSnapshot = structuredClone(oldRun);
+    tables.training_academy_runs = [oldRun];
+    const client = caller();
+    const summary = await client.academySummary();
+    expect(summary).toMatchObject({ total: 36, completed: 0, tools: { total: 9, watched: 0 } });
+    expect(summary.tools.modules.find(m => m.id === id)).toMatchObject({ version, watched: false, coveredSeconds: 0, position: 0 });
+    const started = await client.startToolModule({ moduleId: id });
+    expect(started).toMatchObject({ moduleId: id, version, watched: false, coveredSeconds: 0, position: 0 });
+    expect(started.attemptId).not.toBe(oldRun.attemptId);
+    await expect(client.reportToolPlayback({ attemptId: oldRun.attemptId, segment: null, position: priorDuration, ended: true })).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    await expect(client.acknowledgeToolModule({ attemptId: oldRun.attemptId, acknowledged: true })).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    await expect(caller(person(92)).reportToolPlayback({ attemptId: started.attemptId, segment: null, position: 0, ended: false })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(caller(person(92)).acknowledgeToolModule({ attemptId: started.attemptId, acknowledged: true })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    const preview = caller(person(41, 7, "admin"), { "x-impersonate-handler-id": "7" });
+    const beforePreview = writes.length;
+    await expect(preview.startToolModule({ moduleId: id })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(preview.reportToolPlayback({ attemptId: started.attemptId, segment: null, position: 0, ended: false })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(preview.acknowledgeToolModule({ attemptId: started.attemptId, acknowledged: true })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(writes).toHaveLength(beforePreview);
+    const duration = ACADEMY_TOOLS.find(m => m.id === id)!.media!.duration;
+    const below = duration * 0.94;
+    for (let from = 0; from < below; from += 8) await play(client, started.attemptId, from, Math.min(from + 8, below));
+    await play(client, started.attemptId, 0, 8);
+    expect((await client.academySummary()).tools.modules.find(m => m.id === id)!.coveredSeconds).toBeCloseTo(below);
+    await expect(client.reportToolPlayback({ attemptId: started.attemptId, segment: null, position: duration, ended: true })).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    await expect(client.acknowledgeToolModule({ attemptId: started.attemptId, acknowledged: true })).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    for (let from = below; from < duration; from += 8) await play(client, started.attemptId, from, Math.min(from + 8, duration));
+    await expect(client.acknowledgeToolModule({ attemptId: started.attemptId, acknowledged: true })).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    await client.reportToolPlayback({ attemptId: started.attemptId, segment: null, position: duration, ended: true });
+    expect((await client.academySummary()).tools.watched).toBe(0);
+    await expect(client.acknowledgeToolModule({ attemptId: started.attemptId, acknowledged: false })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    const completed = await client.acknowledgeToolModule({ attemptId: started.attemptId, acknowledged: true });
+    expect(completed).toMatchObject({ watched: true, completedAt: expect.any(Number) });
+    const completedWrites = writes.length;
+    expect(await client.acknowledgeToolModule({ attemptId: started.attemptId, acknowledged: true })).toEqual(completed);
+    expect(writes).toHaveLength(completedWrites);
+    expect(await client.academySummary()).toMatchObject({ total: 36, completed: 0, tools: { total: 9, watched: 1 } });
+    expect(tables.training_academy_runs).toHaveLength(2);
+    expect(tables.training_academy_runs[0]).toEqual(oldSnapshot);
+    expect(tables.training_completions).toEqual([]);
+    expect(JSON.stringify(summary)).not.toMatch(/private\/|Signature=|X-Amz-/);
+  });
   it("foreign, guessed, expired, revised and original slide attempts cannot enter Tools", async () => {
     const started = await startTool();
     const row = tables.training_academy_runs[0];
@@ -496,14 +562,15 @@ describe("Tools protected video progress", () => {
   });
 });
 
-it("preserves prior queues/details, exposures and Notes native metadata byte exactly", () => {
+it("pins current approved queues/details, contacts/exposures and Notes native metadata byte exactly", () => {
   const source = readFileSync(new URL("../shared/academyToolSnapsheet.ts", import.meta.url));
-  expect(createHash("sha256").update(source.subarray(0, 6806)).digest("hex")).toBe("615543c768ba99fc6b9cfa423fad3e2c1750877602b43df3bb2f9e4c38bb5faf");
+  const prefix = source.toString("utf8").split("\n// Parent-approved financials narration")[0];
+  expect(createHash("sha256").update(prefix).digest("hex")).toBe("db2182e39b959b0ea737198fcdcc7221422168afb65feea781bce2a5c872bd0d");
 });
 
-it("preserves complete DrivePlus and all five Snapsheet metadata files byte exactly after Slack activation", () => {
+it("pins complete DrivePlus and all five current approved Snapsheet metadata files byte exactly", () => {
   expect(createHash("sha256").update(readFileSync(new URL("../shared/academyToolDrivePlus.ts", import.meta.url))).digest("hex")).toBe("b4513c5dbcd84cf48fc527370c81cf97c24c053691a00fd12ef7107e173d1ee0");
-  expect(createHash("sha256").update(readFileSync(new URL("../shared/academyToolSnapsheet.ts", import.meta.url))).digest("hex")).toBe("a58b6a6599c40263ecd7f60af4a327e1d7f2c52812358f930c089a76fb4d7134");
+  expect(createHash("sha256").update(readFileSync(new URL("../shared/academyToolSnapsheet.ts", import.meta.url))).digest("hex")).toBe("30601ff7ad6cbc56409529497fbd769907095ca1744b00f7534a1db36e3fc643");
 });
 
 it("pins all four Slack canonical sections and the full 508-word narration without abbreviated notes", () => {

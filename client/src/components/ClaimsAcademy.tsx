@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, BookOpen, CheckCircle2, ChevronDown, Circle, Clock3, GraduationCap, Play, Search, ShieldCheck } from "lucide-react";
+import { ArrowRight, BookOpen, CheckCircle2, ChevronDown, Circle, Clock3, Compass, FileCheck2, GraduationCap, HeartPulse, Play, Search, ShieldCheck, Video, Car } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import ClaimsAcademyLegacy from "./ClaimsAcademyLegacy";
 import ClaimsAcademyPlayer from "./ClaimsAcademyPlayer";
@@ -20,6 +20,12 @@ const trackNotes: Record<string, string> = {
   "Injury Track": "Coverage, injury claims and settlement.",
   "Property Damage Track": "Coverage, estimates, repairs and total loss.",
   "First Party Track": "First Party workflows, packets and boards.",
+};
+const trackIcons: Record<string, typeof Compass> = {
+  Orientation: Compass,
+  "Injury Track": HeartPulse,
+  "Property Damage Track": Car,
+  "First Party Track": FileCheck2,
 };
 export default function ClaimsAcademy({ previewHandlerId, preview, previewName, signedIn, nativeAdmin }: {
   previewHandlerId: number | null; preview: boolean; previewName?: string; signedIn: boolean; nativeAdmin: boolean;
@@ -109,7 +115,7 @@ export default function ClaimsAcademy({ previewHandlerId, preview, previewName, 
     <div className={`ca-page-content ${floating && videoView === "side" ? "ca-content-with-side" : ""}`} inert={!!selectedTool && videoView === "overlay"}>
       <header className="ca-hero ca-hero-compact">
         <div className="ca-heading-mark" aria-hidden="true"><GraduationCap size={29} strokeWidth={1.6} /></div>
-        <div className="ca-hero-copy"><h1>Claims Academy</h1><p>36 modules · 4 tracks <span>Practical learning for your everyday work.</span></p></div>
+        <div className="ca-hero-copy"><h1>Claims <span className="ca-title-accent">Academy</span></h1><p><span className="ca-catalog-meta">36 modules · 4 tracks</span><span>Practical learning for your everyday work.</span></p></div>
         {canPresent && <Link href="/training/presenter#home" className="ca-button ca-presenter-link">Presenter hub <ArrowRight size={14} aria-hidden="true" /></Link>}
       </header>
       {preview && <div className="ca-banner" role="status"><ShieldCheck size={19} aria-hidden="true" /><span><strong>View only · {previewName ?? "Handler"}’s training</strong><br />Handler Preview is read-only. No attempts or progress can be saved, and your own admin progress is never used here.</span></div>}
@@ -120,12 +126,12 @@ export default function ClaimsAcademy({ previewHandlerId, preview, previewName, 
           <div className="ca-progress-text"><span className="ca-kicker">{preview ? `${data.viewer.name} · saved progress` : "Your academy progress"}</span><h2>{unknown ? "Progress unknown" : <><strong>{data.completed}</strong> / {data.total} passed</>}</h2><p>{unknown ? "No linked account. No saved progress can be attributed to this member." : `${data.finished} finished · ${data.completed} passed · 70% knowledge-check threshold`}</p>
             {!unknown && <progress aria-label={`${data.completed} of ${data.total} academy modules passed`} max={data.total || 1} value={data.completed} />}
           </div>
-          {continueModule && !selectedModule && <div className="ca-progress-continue"><div><span className="ca-kicker">Continue learning</span><strong>{continueModule.title}</strong><small>{track === "all" ? "Across all tracks" : `Within ${track}`} · {Math.round((data.completed / (data.total || 1)) * 100)}% passed</small></div><button className="ca-button ca-primary" type="button" onClick={() => open(continueModule.id)}><Play size={14} aria-hidden="true" />{preview ? "Explore modules" : (continueModule.slide ?? 0) > 0 ? "Continue learning" : "Start learning"}</button></div>}
+          {continueModule && !selectedModule && <div className="ca-progress-continue"><span className="ca-continue-icon" aria-hidden="true"><BookOpen size={24} strokeWidth={1.7} /></span><div><span className="ca-kicker">Continue learning</span><strong>{continueModule.title}</strong><small>{track === "all" ? "Across all tracks" : `Within ${track}`} · {unknown ? "Progress unknown" : `${Math.round((data.completed / (data.total || 1)) * 100)}% passed`}</small></div><button className="ca-button ca-primary" type="button" onClick={() => open(continueModule.id)}><Play size={14} aria-hidden="true" />{preview ? "Explore modules" : (continueModule.slide ?? 0) > 0 ? "Continue learning" : "Start learning"}</button></div>}
         </section>}
       </>}
       {displayCollection === "lessons" && !selectedModule && <AcademyWalkthroughSpotlight variant="academy" onOpen={openVideo} onBrowse={() => browse("tools")} />}
       {data && <>
-        {!selectedModule && <nav className="ca-collections" aria-label="Academy collections"><button type="button" className={`ca-button ${displayCollection === "lessons" ? "ca-primary" : ""}`} aria-pressed={displayCollection === "lessons"} onClick={() => browse("lessons")}>Lessons · 36 modules</button><button type="button" className={`ca-button ${displayCollection === "tools" ? "ca-primary" : ""}`} aria-pressed={displayCollection === "tools"} onClick={() => browse("tools")}>Video walkthroughs · Tools</button></nav>}
+        {!selectedModule && <nav className="ca-collections" aria-label="Academy collections"><button type="button" className={`ca-button ${displayCollection === "lessons" ? "ca-primary" : ""}`} aria-pressed={displayCollection === "lessons"} onClick={() => browse("lessons")}><BookOpen size={16} aria-hidden="true" />Lessons · 36 modules</button><button type="button" className={`ca-button ${displayCollection === "tools" ? "ca-primary" : ""}`} aria-pressed={displayCollection === "tools"} onClick={() => browse("tools")}><Video size={16} aria-hidden="true" />Video walkthroughs · Tools</button></nav>}
         {navigation.videoRequested && !selectedTool && <p className="ca-source-note" role="status">This video walkthrough is unavailable. Choose approved media from the Tools collection; no playback or watched progress has been assumed.</p>}
         {displayCollection === "tools" ? (!selectedTool || floating) && <ClaimsAcademyTools tools={data.tools} preview={preview} canWrite={canWrite} unknown={unknown} onSaved={saved} selectedId={null} onSelect={id => openVideo(id)} onBack={() => changeCollection("tools")} /> : selectedModule ? <ClaimsAcademyPlayer key={`${selectedModule.id}:${run}:${previewHandlerId ?? "self"}`} module={selectedModule} modules={modules} preview={preview} canWrite={canWrite} onNavigate={navigate} onSaved={saved} /> : <>
           <div className="ca-library-heading"><div><h2>Your module library</h2><p className="ca-muted ca-small">Start with Orientation, then expand the track that fits your role.</p></div><div className="ca-track-controls"><button type="button" className="ca-button" onClick={() => expandTracks(true)}>Expand all</button><button type="button" className="ca-button" onClick={() => expandTracks(false)}>Collapse all</button></div></div>
@@ -136,7 +142,7 @@ export default function ClaimsAcademy({ previewHandlerId, preview, previewName, 
           <p className="ca-result-count" role="status">{filtered.length} of {modules.length} modules shown{track !== "all" ? ` · ${track} only` : " · all tracks"}</p>
           {filtered.length === 0 && <div className="ca-surface ca-state"><h3>No modules match these filters</h3><p>Try another title, track or status.</p><button className="ca-button" type="button" onClick={() => { setSearch(""); setTrack("all"); setStatus("all"); filterChanged(); }}>Clear filters</button></div>}
           {tracks.filter(name => filtered.some(module => module.track === name)).map((name, trackIndex) => <details key={name} className={`ca-track ca-track-${tracks.indexOf(name)} ca-surface`} open={trackOpen[name] ?? (name === "Orientation" || track === name || !!needle || status !== "all")} onToggle={event => { const expanded = event.currentTarget.open; setTrackOpen(current => current[name] === expanded ? current : { ...current, [name]: expanded }); }}>
-            <summary className="ca-track-heading"><ChevronDown className="ca-track-chevron" size={18} aria-hidden="true" /><div><h3 id={`academy-track-${trackIndex}`}>{name}<span>{modules.filter(module => module.track === name).length} modules</span></h3><p>{trackNotes[name] ?? "Interactive claims learning."}</p></div><span className="ca-track-stat">{unknown ? "Progress unknown" : `${modules.filter(module => module.track === name && module.passed).length} passed`}</span></summary>
+            <summary className="ca-track-heading"><span className="ca-track-identity" aria-hidden="true">{(() => { const Icon = trackIcons[name] ?? BookOpen; return <Icon size={22} strokeWidth={1.7} />; })()}</span><div><h3 id={`academy-track-${trackIndex}`}>{name}<span>{modules.filter(module => module.track === name).length} modules</span></h3><p>{trackNotes[name] ?? "Interactive claims learning."}</p></div><span className="ca-track-stat">{unknown ? "Progress unknown" : `${modules.filter(module => module.track === name && module.passed).length} passed`}</span><ChevronDown className="ca-track-chevron" size={18} aria-hidden="true" /></summary>
             <div className="ca-module-list">{filtered.filter(module => module.track === name).map(module => <article className={`ca-module ca-module-row ${module.passed && !unknown ? "ca-module-passed" : ""}`} key={module.id} aria-labelledby={`academy-module-${module.id}`}>
               <span className="ca-row-state" aria-hidden="true">{module.passed && !unknown ? <CheckCircle2 size={20} /> : (module.slide ?? 0) > 0 && !unknown ? <Play size={19} /> : <Circle size={19} />}</span>
               <div className="ca-row-copy"><h4 id={`academy-module-${module.id}`}>{module.title}</h4>{!unknown && module.finished && module.correct !== null && module.total !== null && <p className="ca-row-detail">Knowledge check: {module.correct}/{module.total}{module.passed ? " · passed" : " · below 70%"}</p>}{!unknown && !module.finished && (module.slide ?? 0) > 0 && <p className="ca-row-detail">Last run: slide {module.slide}/{module.slides} · restarts on opening</p>}</div>

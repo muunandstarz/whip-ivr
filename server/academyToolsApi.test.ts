@@ -119,22 +119,43 @@ it("pins the approved Notes version, exact hashes, sizes and MIME without privat
 
 it.each([
   {
-    "id": "tools-snapsheet-financials",
+    "id": "tools-snapsheet-exposures",
     "expected": {
-      "version": "snapsheet-financials-20261205-v1",
+      "version": "snapsheet-exposures-20261207-v2",
       "video": {
-        "sha256": "c6aa3980871a707bddfbf321ac0213f64aa5c985ad76cf7d4a83603801b5299b",
-        "bytes": 5090139,
+        "sha256": "fbf8d2ee0a0c3fa9b8c69ff9d21fe5349fa59851b062c0c400bacb382133e404",
+        "bytes": 2797599,
         "mime": "video/mp4"
       },
       "captions": {
-        "sha256": "c2030700d2ca63ea2394375e92de020cbdb277a0292e5b8935d649bab3d193fc",
-        "bytes": 3187,
+        "sha256": "b5a0f639ff064bc1d907125c106e4124cb6c2c2cfa7ff59f3ca5a09ca41309db",
+        "bytes": 2723,
         "mime": "text/vtt"
       },
       "transcript": {
-        "sha256": "4ebe9d9d27511db6162ec43d2c859f2cb3c73613656c3665c75d1b01b5c9744c",
-        "bytes": 2190,
+        "sha256": "764ad6eb5c52d4c289f071631350fa415f8027c34730d9da128af0b39a006d6d",
+        "bytes": 2524,
+        "mime": "text/markdown"
+      }
+    }
+  },
+  {
+    "id": "tools-snapsheet-financials",
+    "expected": {
+      "version": "snapsheet-financials-20261207-v2",
+      "video": {
+        "sha256": "5eedce2c1099cadd1a5e3ec22546772ef4c9fc6e18664c57b0f0542ccc5aad33",
+        "bytes": 11119535,
+        "mime": "video/mp4"
+      },
+      "captions": {
+        "sha256": "55165dd90435384470705cd45948e379d8b29e779914dd6d1e5eb28133e0b0cb",
+        "bytes": 8740,
+        "mime": "text/vtt"
+      },
+      "transcript": {
+        "sha256": "728f6bc5741cd74cd47972f8e9e61b5655a92b4291f8021f97d3c240e3a1c42e",
+        "bytes": 6356,
         "mime": "text/markdown"
       }
     }
@@ -178,13 +199,13 @@ it.each([
   },
   {
     "id": "tools-snapsheet-exposures",
-    "sha256": "4caf86150f9e9f13b86bddc853af818f43113d198f2bdf8ab96670ec3bb7dace"
+    "sha256": "f1c850febf6481a146c08fbbd32d856e36e436e04482ce2a0d49c0239c2ca56f"
   },
   {
     "id": "tools-snapsheet-notes",
     "sha256": "71314f33583cdf6bd380d6b2b22b3ceca74d38810cc1bd6cc874ddf1c021c8f4"
   }
-])("preserves previous $id registration byte exactly", ({ id, sha256 }) => {
+])("pins current approved $id registration byte exactly", ({ id, sha256 }) => {
   const source = readFileSync(new URL("./academyToolsAssets.ts", import.meta.url), "utf8");
   const block = source.split(`  "${id}": {\n`)[1].split("\n  },")[0];
   expect(createHash("sha256").update(block).digest("hex")).toBe(sha256);
@@ -217,13 +238,13 @@ it("pins accepted Slack video, VTT and full Markdown hashes, exact sizes and MIM
 it.each([
   {
     "id": "tools-snapsheet-financials",
-    "sha256": "49dd1400ced177feef75e902faff8650da79621d4e71a8f78b968dd4b7079bca"
+    "sha256": "0ba5b8049632aaccb6f2f1bf5bba6e5270e594e57ffb3801fe127ee148193698"
   },
   {
     "id": "tools-snapsheet-email",
     "sha256": "05649435c2b37c81dcbd3eba141fb20247fae6ec66a2eb30ace212fb354ff490"
   }
-])("preserves previous $id registration byte exactly after Slack append", ({ id, sha256 }) => {
+])("pins current approved $id registration byte exactly alongside Slack", ({ id, sha256 }) => {
   const source = readFileSync(new URL("./academyToolsAssets.ts", import.meta.url), "utf8");
   const block = source.split(`  "${id}": {\n`)[1].split("\n  },")[0];
   expect(createHash("sha256").update(block).digest("hex")).toBe(sha256);

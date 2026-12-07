@@ -17,10 +17,25 @@ export const TOOL_ASSETS: Record<string, ToolAssetSet> = {
     transcript: { key: "private/tools-snapsheet-queues-details_ec4320c5.md", sha256: "dd2d5f98f2a7889b9314383bce04b01ff7d0250154f2dd9dc441f6796a1a6f40", bytes: 1998, mime: "text/markdown" },
   },
   "tools-snapsheet-exposures": {
-    version: "snapsheet-exposures-20261205-v1",
-    video: { key: "private/tools-snapsheet-exposures_c41f9d89.mp4", sha256: "59550c8bf1335665cf6f7e00aeb81a90a7fbb156d488626d6223ca6ec5357d06", bytes: 5567920, mime: "video/mp4" },
-    captions: { key: "private/tools-snapsheet-exposures_8e3d86f2.vtt", sha256: "aba2a295d2d1a1a074ccbd46484a44ffa0e747478a511712e4c07e8561534ded", bytes: 3077, mime: "text/vtt" },
-    transcript: { key: "private/tools-snapsheet-exposures_1153bcb9.md", sha256: "09b30dad194cf389c27f4fcb601147e024ed07f76bebf5658c5bae5797627955", bytes: 2064, mime: "text/markdown" },
+    "version": "snapsheet-exposures-20261207-v2",
+    "video": {
+      "key": "private/academy-revisions/snapsheet-exposures-20261207-v2/tools-snapsheet-exposures_be18b585.mp4",
+      "sha256": "fbf8d2ee0a0c3fa9b8c69ff9d21fe5349fa59851b062c0c400bacb382133e404",
+      "bytes": 2797599,
+      "mime": "video/mp4"
+    },
+    "captions": {
+      "key": "private/academy-revisions/snapsheet-exposures-20261207-v2/tools-snapsheet-exposures_13d8587b.vtt",
+      "sha256": "b5a0f639ff064bc1d907125c106e4124cb6c2c2cfa7ff59f3ca5a09ca41309db",
+      "bytes": 2723,
+      "mime": "text/vtt"
+    },
+    "transcript": {
+      "key": "private/academy-revisions/snapsheet-exposures-20261207-v2/tools-snapsheet-exposures_46d5c1de.md",
+      "sha256": "764ad6eb5c52d4c289f071631350fa415f8027c34730d9da128af0b39a006d6d",
+      "bytes": 2524,
+      "mime": "text/markdown"
+    }
   },
   "tools-snapsheet-notes": {
     version: "snapsheet-notes-20261205-v1",
@@ -29,10 +44,25 @@ export const TOOL_ASSETS: Record<string, ToolAssetSet> = {
     transcript: { key: "private/tools-snapsheet-notes_a7b7327e.md", sha256: "d44c3255d00cc62443e38585c7c8710ff615d5ba6ce84fb117c684cf6e0d7827", bytes: 1595, mime: "text/markdown" },
   },
   "tools-snapsheet-financials": {
-    version: "snapsheet-financials-20261205-v1",
-    video: { key: "private/tools-snapsheet-financials_55126d29.mp4", sha256: "c6aa3980871a707bddfbf321ac0213f64aa5c985ad76cf7d4a83603801b5299b", bytes: 5090139, mime: "video/mp4" },
-    captions: { key: "private/tools-snapsheet-financials_4c1086fd.vtt", sha256: "c2030700d2ca63ea2394375e92de020cbdb277a0292e5b8935d649bab3d193fc", bytes: 3187, mime: "text/vtt" },
-    transcript: { key: "private/tools-snapsheet-financials_85b4b2ff.md", sha256: "4ebe9d9d27511db6162ec43d2c859f2cb3c73613656c3665c75d1b01b5c9744c", bytes: 2190, mime: "text/markdown" },
+    "version": "snapsheet-financials-20261207-v2",
+    "video": {
+      "key": "private/academy-revisions/snapsheet-financials-20261207-v2/tools-snapsheet-financials_adb811b5.mp4",
+      "sha256": "5eedce2c1099cadd1a5e3ec22546772ef4c9fc6e18664c57b0f0542ccc5aad33",
+      "bytes": 11119535,
+      "mime": "video/mp4"
+    },
+    "captions": {
+      "key": "private/academy-revisions/snapsheet-financials-20261207-v2/tools-snapsheet-financials_476f73b2.vtt",
+      "sha256": "55165dd90435384470705cd45948e379d8b29e779914dd6d1e5eb28133e0b0cb",
+      "bytes": 8740,
+      "mime": "text/vtt"
+    },
+    "transcript": {
+      "key": "private/academy-revisions/snapsheet-financials-20261207-v2/tools-snapsheet-financials_a805e1ae.md",
+      "sha256": "728f6bc5741cd74cd47972f8e9e61b5655a92b4291f8021f97d3c240e3a1c42e",
+      "bytes": 6356,
+      "mime": "text/markdown"
+    }
   },
   "tools-snapsheet-email": {
     version: "snapsheet-email-20261205-v1",

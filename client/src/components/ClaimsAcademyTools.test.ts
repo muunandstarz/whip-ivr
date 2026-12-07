@@ -75,10 +75,11 @@ describe("Tools native player", () => {
     expect(video().getAttribute("src")).toBe("/api/academy-tools/tools-snapsheet-exposures/video");
     expect(container.querySelector("track")?.getAttribute("src")).toBe("/api/academy-tools/tools-snapsheet-exposures/captions");
     expect(container.querySelectorAll(".ca-tool-chapters li")).toHaveLength(2);
-    expect(container.querySelector("details")?.textContent).toContain("full VIN");
-    expect(container.querySelector("details")?.textContent).toContain("a blank coverage field does not establish that benefits are unavailable");
-    await act(async () => button("Injury exposures and ownership").click());
-    expect(video().currentTime).toBe(60.4);
+    for (const section of exposures.media!.transcript) expect(container.querySelector("details")?.textContent).toContain(section.text);
+    expect(container.querySelector("details")?.textContent).toContain("reviewing the existing names to avoid duplicates");
+    expect(container.querySelector("details")?.textContent).toContain("leave Coverage unselected rather than attach an unsupported coverage");
+    await act(async () => button("Exposure").click());
+    expect(video().currentTime).toBe(64.8);
     await event("ended", exposures.media!.duration);
     expect(mocks.start).not.toHaveBeenCalled(); expect(mocks.report).not.toHaveBeenCalled(); expect(mocks.ack).not.toHaveBeenCalled();
   });
