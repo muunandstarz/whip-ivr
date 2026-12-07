@@ -1,3 +1,4 @@
+import DocgenPdfPreview from "@/components/DocgenPdfPreview";
 import { useEffect, useRef, useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
@@ -108,7 +109,7 @@ export default function TotalReconReceiptForm({ initialDraft, onDraftChange }: {
       </div>
       {error && <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/5 text-destructive p-3 text-sm">{error}</div>}
       {issuedNumber && <p className="text-xs text-muted-foreground">Receipt {issuedNumber} was generated. If the browser did not save it, use <button className="underline" onClick={() => previewUrl && downloadReceipt(previewUrl, `Total_Recon_Payment_Receipt_${issuedNumber}.pdf`)}>Re-download this receipt</button> without creating another number. Generating again creates a different receipt number.</p>}
-      {previewUrl ? <iframe title="Total Recon Payment Receipt PDF preview" src={previewUrl} className="w-full h-[75vh] min-h-[480px] rounded-lg border bg-white" /> : <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">Fill the template fields, then preview the one-page receipt. The PDF preserves the supplied Total Recon logo, contact block, tables and footer.</div>}
+      {previewUrl ? <DocgenPdfPreview title="Total Recon Payment Receipt PDF preview" src={previewUrl} className="w-full h-[75vh] min-h-[480px] rounded-lg border bg-white" /> : <div className="rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">Fill the template fields, then preview the one-page receipt. The PDF preserves the supplied Total Recon logo, contact block, tables and footer.</div>}
     </div>
   </div>;
 }

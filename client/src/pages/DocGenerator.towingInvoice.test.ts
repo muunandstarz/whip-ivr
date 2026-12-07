@@ -20,6 +20,7 @@ describe("Towing invoice payment status", () => {
     expect(towingInvoice).toContain('doc.text(`Original due: ${net30DueDate}`, 14, 31)');
     expect(towingInvoice).toContain("without inventing a payment-reference number.");
     expect(towingInvoice).toContain("const nextPreviewUrl = getPDFDataUrl(doc);");
-    expect(towingInvoice).toContain("setPreviewPdfUrl(previous => {");
+    expect(towingInvoice).toContain("const [previewPdfUrl, setPreviewPdfUrl] = useDocgenPdfUrl();");
+    expect(towingInvoice).toContain("setPreviewPdfUrl(nextPreviewUrl);");
   });
 });

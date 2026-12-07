@@ -1,0 +1,356 @@
+/* Academy shell only. Keep lesson HTML, legacy controls, presenter, and the
+   persistent native video workspace on their existing styles and DOM. */
+.claims-academy.academy-color-polish {
+  --academy-canvas: #fffcf7;
+  --academy-card: #ffffff;
+  --academy-ink: #202a3b;
+  --academy-muted: #566174;
+  --academy-line: #e5ded5;
+  --academy-teal: #087c75;
+  --academy-teal-soft: #e7f7f2;
+  --academy-violet: #7040c2;
+  --academy-violet-soft: #f2ebff;
+  --academy-blue: #245fcb;
+  --academy-blue-soft: #ecf3ff;
+  --academy-orange: #ad4d09;
+  --academy-orange-soft: #fff1e3;
+  --academy-on-accent: #ffffff;
+  --academy-shadow: 0 3px 14px #573a1b07, 0 1px 3px #573a1b05;
+  background: var(--academy-canvas);
+}
+
+.claims-academy.academy-color-polish[data-theme="dark"] {
+  --academy-canvas: #111522;
+  --academy-card: #1b2031;
+  --academy-ink: #f0eef7;
+  --academy-muted: #bbc0d2;
+  --academy-line: #444a63;
+  --academy-teal: #9bdbca;
+  --academy-teal-soft: #203d38;
+  --academy-violet: #c5b4f3;
+  --academy-violet-soft: #302944;
+  --academy-blue: #b2cdec;
+  --academy-blue-soft: #28394e;
+  --academy-orange: #e5ba88;
+  --academy-orange-soft: #3a3027;
+  --academy-on-accent: #111522;
+  --academy-shadow: none;
+}
+
+.claims-academy.academy-color-polish[data-theme="high-contrast"] {
+  --academy-canvas: #ffffff;
+  --academy-card: #ffffff;
+  --academy-ink: #000000;
+  --academy-muted: #000000;
+  --academy-line: #000000;
+  --academy-teal: #000000;
+  --academy-teal-soft: #ffffff;
+  --academy-violet: #000000;
+  --academy-violet-soft: #ffffff;
+  --academy-blue: #000000;
+  --academy-blue-soft: #ffffff;
+  --academy-orange: #000000;
+  --academy-orange-soft: #ffffff;
+  --academy-on-accent: #ffffff;
+  --academy-shadow: none;
+}
+
+/* Compact title, saved progress and existing continue action. */
+.claims-academy.academy-color-polish .ca-page-content > .ca-hero-compact {
+  color: var(--academy-ink);
+}
+.claims-academy.academy-color-polish .ca-hero-compact .ca-heading-mark {
+  background: var(--academy-violet);
+  color: var(--academy-on-accent);
+  box-shadow: 0 4px 0 var(--academy-violet-soft);
+}
+.claims-academy.academy-color-polish .ca-hero-compact .ca-hero-copy > p {
+  color: var(--academy-muted);
+}
+.claims-academy.academy-color-polish .ca-page-content > :is(.ca-progress, .ca-filters, .ca-track) {
+  background: var(--academy-card);
+  color: var(--academy-ink);
+  border-color: var(--academy-line);
+  box-shadow: var(--academy-shadow);
+}
+.claims-academy.academy-color-polish .ca-page-content > .ca-progress {
+  border-color: color-mix(in srgb, var(--academy-teal) 32%, var(--academy-line));
+  box-shadow: inset 4px 0 var(--academy-teal), var(--academy-shadow);
+}
+.claims-academy.academy-color-polish .ca-progress :is(.ca-kicker, h2 strong) {
+  color: var(--academy-teal);
+}
+.claims-academy.academy-color-polish .ca-progress :is(.ca-progress-text p, .ca-progress-continue small) {
+  color: var(--academy-muted);
+}
+.claims-academy.academy-color-polish .ca-progress-continue {
+  border-color: color-mix(in srgb, var(--academy-teal) 20%, var(--academy-line));
+}
+.claims-academy.academy-color-polish .ca-progress-continue strong {
+  color: var(--academy-ink);
+}
+.claims-academy.academy-color-polish .ca-progress-continue > .ca-primary {
+  color: var(--academy-on-accent);
+  background: var(--academy-teal);
+  border-color: var(--academy-teal);
+  box-shadow: 0 3px 0 var(--academy-teal-soft);
+}
+.claims-academy.academy-color-polish .ca-progress-continue > .ca-primary:hover {
+  filter: brightness(.94);
+}
+.claims-academy.academy-color-polish .ca-progress progress {
+  accent-color: var(--academy-teal);
+  background: var(--academy-teal-soft);
+}
+.claims-academy.academy-color-polish .ca-progress progress::-webkit-progress-bar {
+  background: var(--academy-teal-soft);
+}
+.claims-academy.academy-color-polish .ca-progress progress::-webkit-progress-value {
+  background: linear-gradient(90deg, var(--academy-teal), var(--academy-blue));
+}
+.claims-academy.academy-color-polish .ca-progress progress::-moz-progress-bar {
+  background: linear-gradient(90deg, var(--academy-teal), var(--academy-blue));
+}
+
+/* Discovery remains nine compact entries; the color is not extra content. */
+.claims-academy.academy-color-polish .ca-page-content > .aw-spotlight {
+  --aw-text: var(--academy-ink);
+  --aw-muted: var(--academy-muted);
+  --aw-card: var(--academy-card);
+  --aw-border: color-mix(in srgb, var(--academy-violet) 24%, var(--academy-line));
+  --aw-accent: var(--academy-violet);
+  --aw-tint: var(--academy-violet-soft);
+  --aw-play-bg: var(--academy-violet-soft);
+  box-shadow: inset 0 3px var(--academy-violet), var(--academy-shadow);
+}
+.claims-academy.academy-color-polish .aw-spotlight .aw-heading-icon {
+  background: var(--academy-violet);
+  color: var(--academy-on-accent);
+}
+.claims-academy.academy-color-polish .aw-video-list > li {
+  --academy-video-color: var(--academy-violet);
+  --academy-video-soft: var(--academy-violet-soft);
+  border-color: color-mix(in srgb, var(--academy-video-color) 23%, var(--academy-line));
+}
+.claims-academy.academy-color-polish .aw-video-list > li:nth-child(4n + 2) {
+  --academy-video-color: var(--academy-teal);
+  --academy-video-soft: var(--academy-teal-soft);
+}
+.claims-academy.academy-color-polish .aw-video-list > li:nth-child(4n + 3) {
+  --academy-video-color: var(--academy-blue);
+  --academy-video-soft: var(--academy-blue-soft);
+}
+.claims-academy.academy-color-polish .aw-video-list > li:nth-child(4n + 4) {
+  --academy-video-color: var(--academy-orange);
+  --academy-video-soft: var(--academy-orange-soft);
+}
+.claims-academy.academy-color-polish .aw-video-list > li:hover {
+  border-color: var(--academy-video-color);
+  background: color-mix(in srgb, var(--academy-video-soft) 40%, var(--academy-card));
+}
+.claims-academy.academy-color-polish .aw-video-list .aw-play {
+  background: var(--academy-video-color);
+  color: var(--academy-on-accent);
+}
+.claims-academy.academy-color-polish .aw-video-list .aw-play svg {
+  fill: currentColor;
+}
+.claims-academy.academy-color-polish .aw-view-options button {
+  color: var(--academy-video-color);
+}
+.claims-academy.academy-color-polish .aw-view-options button:hover {
+  background: var(--academy-video-soft);
+}
+
+/* Native collection navigation and the existing filter controls. */
+.claims-academy.academy-color-polish .ca-page-content > .ca-collections {
+  border-color: var(--academy-line);
+}
+.claims-academy.academy-color-polish .ca-collections .ca-button {
+  color: var(--academy-muted);
+}
+.claims-academy.academy-color-polish .ca-collections .ca-primary {
+  color: var(--academy-teal);
+  border-color: var(--academy-teal);
+  font-weight: 700;
+}
+.claims-academy.academy-color-polish .ca-collections .ca-primary:nth-child(2) {
+  color: var(--academy-violet);
+  border-color: var(--academy-violet);
+}
+.claims-academy.academy-color-polish .ca-page-content > .ca-library-heading h2 {
+  color: var(--academy-ink);
+}
+.claims-academy.academy-color-polish .ca-track-controls .ca-button {
+  background: var(--academy-card);
+  color: var(--academy-blue);
+  border-color: color-mix(in srgb, var(--academy-blue) 28%, var(--academy-line));
+}
+.claims-academy.academy-color-polish .ca-track-controls .ca-button:hover {
+  background: var(--academy-blue-soft);
+}
+.claims-academy.academy-color-polish .ca-filters :is(.ca-search, label > span:not(.sr-only)) {
+  color: var(--academy-muted);
+}
+.claims-academy.academy-color-polish .ca-filters .ca-search > svg {
+  color: var(--academy-teal);
+}
+.claims-academy.academy-color-polish .ca-filters :is(input, select) {
+  color: var(--academy-ink);
+  background: var(--academy-card);
+}
+.claims-academy.academy-color-polish .ca-filters select {
+  border-color: var(--academy-line);
+}
+.claims-academy.academy-color-polish .ca-filters input::placeholder {
+  color: var(--academy-muted);
+}
+
+/* Four native disclosures, same rows and same open/closed behavior. */
+.claims-academy.academy-color-polish .ca-page-content > .ca-track {
+  --track-color: var(--academy-teal);
+  --track-bg: var(--academy-teal-soft);
+}
+.claims-academy.academy-color-polish .ca-page-content > .ca-track-1 {
+  --track-color: var(--academy-violet);
+  --track-bg: var(--academy-violet-soft);
+}
+.claims-academy.academy-color-polish .ca-page-content > .ca-track-2 {
+  --track-color: var(--academy-orange);
+  --track-bg: var(--academy-orange-soft);
+}
+.claims-academy.academy-color-polish .ca-page-content > .ca-track-3 {
+  --track-color: var(--academy-blue);
+  --track-bg: var(--academy-blue-soft);
+}
+.claims-academy.academy-color-polish .ca-track > .ca-track-heading {
+  background: var(--track-bg);
+  box-shadow: inset 4px 0 var(--track-color);
+}
+.claims-academy.academy-color-polish .ca-track-heading h3 {
+  color: var(--track-color);
+}
+.claims-academy.academy-color-polish .ca-track-heading :is(p, h3 span) {
+  color: var(--academy-muted);
+}
+.claims-academy.academy-color-polish .ca-track-heading .ca-track-stat {
+  color: var(--track-color);
+  font-weight: 650;
+}
+.claims-academy.academy-color-polish .ca-track .ca-module-row {
+  border-color: var(--academy-line);
+}
+.claims-academy.academy-color-polish .ca-track .ca-row-state {
+  color: var(--track-color);
+}
+.claims-academy.academy-color-polish .ca-track .ca-module-row .ca-status {
+  color: var(--academy-muted);
+  background: var(--academy-canvas);
+}
+.claims-academy.academy-color-polish .ca-track .ca-module-row .ca-status-passed {
+  color: var(--academy-teal);
+  background: var(--academy-teal-soft);
+}
+.claims-academy.academy-color-polish .ca-track .ca-row-action {
+  background: var(--track-bg);
+  color: var(--track-color);
+  border-color: color-mix(in srgb, var(--track-color) 20%, var(--academy-line));
+}
+.claims-academy.academy-color-polish .ca-track .ca-row-action:hover {
+  background: var(--track-color);
+  color: var(--academy-on-accent);
+}
+
+/* Tools collection only: no .ca-tool-player / workspace / video selectors. */
+.claims-academy.academy-color-polish .ca-tools > .ca-library-heading h2 {
+  color: var(--academy-ink);
+}
+.claims-academy.academy-color-polish .ca-tools .ca-kicker {
+  color: var(--academy-violet);
+}
+.claims-academy.academy-color-polish .ca-tools > .ca-library-heading > .ca-pill {
+  background: var(--academy-violet-soft);
+  color: var(--academy-violet);
+  border-color: color-mix(in srgb, var(--academy-violet) 25%, var(--academy-line));
+  white-space: normal;
+}
+.claims-academy.academy-color-polish .ca-tools .ca-tool-card {
+  --academy-tool-color: var(--academy-violet);
+  --academy-tool-soft: var(--academy-violet-soft);
+  color: var(--academy-ink);
+  background: var(--academy-card);
+  border-color: var(--academy-line);
+  box-shadow: inset 0 3px var(--academy-tool-color), var(--academy-shadow);
+}
+.claims-academy.academy-color-polish .ca-tools .ca-tool-card:nth-child(4n + 2) {
+  --academy-tool-color: var(--academy-teal);
+  --academy-tool-soft: var(--academy-teal-soft);
+}
+.claims-academy.academy-color-polish .ca-tools .ca-tool-card:nth-child(4n + 3) {
+  --academy-tool-color: var(--academy-blue);
+  --academy-tool-soft: var(--academy-blue-soft);
+}
+.claims-academy.academy-color-polish .ca-tools .ca-tool-card:nth-child(4n + 4) {
+  --academy-tool-color: var(--academy-orange);
+  --academy-tool-soft: var(--academy-orange-soft);
+}
+.claims-academy.academy-color-polish .ca-tools .ca-tool-card .ca-pill {
+  color: var(--academy-tool-color);
+  background: var(--academy-tool-soft);
+  border-color: color-mix(in srgb, var(--academy-tool-color) 25%, var(--academy-line));
+}
+.claims-academy.academy-color-polish .ca-tools .ca-tool-card > .ca-button {
+  background: var(--academy-tool-soft);
+  color: var(--academy-tool-color);
+  border-color: color-mix(in srgb, var(--academy-tool-color) 30%, var(--academy-line));
+  font-weight: 650;
+}
+.claims-academy.academy-color-polish .ca-tools .ca-tool-card > .ca-button:hover:not(:disabled) {
+  color: var(--academy-on-accent);
+  background: var(--academy-tool-color);
+}
+
+/* Keep focus visible without changing native keyboard or overlay behavior. */
+.claims-academy.academy-color-polish :is(.ca-collections, .ca-track-controls, .ca-filters, .ca-track, .ca-tools, .ca-progress-continue)
+  :is(button, input, select, summary):focus-visible {
+  outline-color: var(--academy-blue);
+}
+.claims-academy.academy-color-polish .ca-track > summary:focus-visible {
+  outline: 3px solid var(--academy-blue);
+  outline-offset: -4px;
+}
+
+@media (forced-colors: active) {
+  .claims-academy.academy-color-polish {
+    --academy-canvas: Canvas;
+    --academy-card: Canvas;
+    --academy-ink: CanvasText;
+    --academy-muted: CanvasText;
+    --academy-line: CanvasText;
+    --academy-teal: LinkText;
+    --academy-violet: LinkText;
+    --academy-blue: LinkText;
+    --academy-orange: LinkText;
+    --academy-teal-soft: Canvas;
+    --academy-violet-soft: Canvas;
+    --academy-blue-soft: Canvas;
+    --academy-orange-soft: Canvas;
+    --academy-on-accent: Canvas;
+    --academy-shadow: none;
+  }
+  .claims-academy.academy-color-polish :is(.ca-page-content > .ca-progress, .ca-page-content > .aw-spotlight, .ca-tools .ca-tool-card, .ca-track > .ca-track-heading, .ca-hero-compact .ca-heading-mark) {
+    box-shadow: none;
+  }
+  .claims-academy.academy-color-polish .ca-page-content > .aw-spotlight {
+    background: Canvas;
+  }
+  .claims-academy.academy-color-polish :is(.aw-play, .aw-heading-icon, .ca-heading-mark, .ca-progress-continue > .ca-primary, .ca-tools .ca-tool-card > .ca-button, .ca-track .ca-row-action) {
+    background: ButtonFace;
+    color: ButtonText;
+    border: 1px solid ButtonText;
+  }
+  .claims-academy.academy-color-polish .ca-collections .ca-primary {
+    color: LinkText;
+    border-color: LinkText;
+  }
+}

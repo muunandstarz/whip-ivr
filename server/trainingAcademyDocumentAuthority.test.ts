@@ -1,3 +1,4 @@
+import { restoreBeforePulseLessonImages, restoreBeforePulseImageAudit } from "./trainingAcademy/owner-pulse-images.mjs";
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -23,6 +24,7 @@ const lesson = (id: string) => records(html(id)).find((m: any) => m.id === id);
 const taught = (id: string) => JSON.stringify(lesson(id));
 
 function beforeAudit(row: any) {
+  row = restoreBeforePulseImageAudit(row);
  const review = reviewFor(row.id);
  if (!review) return row;
  const { documentAuthorityPreviousVersion, documentAuthorityBaseSourceSha256, documentAuthorityBaseRenderedSha256, documentAuthorityVersionPolicy, documentAuthorityReviewedOn, documentAuthorityChangeCount, ...rest } = row;
@@ -59,7 +61,7 @@ describe('bounded December 4 Whip-produced DrivePlus record authority', () => {
   const priorCatalog = ACADEMY_MODULES.map(m => reviewFor(m.id) ? { ...m, version: reviewFor(m.id).previousVersion } : m);
   expect(objectHash(priorCatalog)).toBe('a5e9e307a64c70b91c653485feb3a62d5d120595ba765bff7f9cedfc74f5d284');
   expect(objectHash(audit.map(beforeAudit))).toBe('70846dd58eb57aa78e865f8514c71e5a58f21c63ad52de6adfdb03c4e2dd0073');
-  expect(objectHash(ACADEMY_MODULES.map(m => [m.id, hash(restoreBeforeDocumentAuthorityHtml(html(m.id), reviewFor(m.id)))]))).toBe('a23aafe099db66702da3f3fbce11d62346b23fbb1c552cd2d76b0e6f990be38a');
+  expect(objectHash(ACADEMY_MODULES.map(m => [m.id, hash(restoreBeforeDocumentAuthorityHtml(restoreBeforePulseLessonImages(html(m.id), m.id), reviewFor(m.id)))]))).toBe('a23aafe099db66702da3f3fbce11d62346b23fbb1c552cd2d76b0e6f990be38a');
   expect(ACADEMY_MODULES.reduce((sum, m) => sum + m.slides, 0)).toBe(330);
   expect(ACADEMY_MODULES.reduce((sum, m) => sum + m.quizTotal, 0)).toBe(60);
  });

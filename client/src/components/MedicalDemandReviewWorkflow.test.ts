@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+vi.mock("@/components/DocgenPdfPreview", () => ({ default: (props: any) => React.createElement("section", { "data-docgen-pdf-preview": "", "aria-label": props.title }) }));
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -94,11 +95,11 @@ describe("medical response draft preserved in safe new workflow", () => {
     expect(button("Draft response with Claude").disabled).toBe(true);
     await fill("SYNTHETIC verified handler response");
     await act(async () => button("Preview PDF").click());
-    expect(container.querySelector("iframe")?.title).toBe("Medical response letter PDF preview");
+    expect(container.querySelector("[data-docgen-pdf-preview]")?.getAttribute("aria-label")).toBe("Medical response letter PDF preview");
     await act(async () => button("Download PDF").click());
     expect(mocks.saved).toHaveBeenCalledWith("Whip_MedicalResponse_Draft.pdf");
     await fill("SYNTHETIC changed response");
-    expect(container.querySelector("iframe")).toBeNull(); expect(URL.revokeObjectURL).toHaveBeenCalled();
+    expect(container.querySelector("[data-docgen-pdf-preview]")).toBeNull(); expect(URL.revokeObjectURL).toHaveBeenCalled();
     expect(mocks.mutate).not.toHaveBeenCalled();
   });
 
@@ -148,13 +149,13 @@ describe("medical response draft preserved in safe new workflow", () => {
     await act(async () => button("Drafting response with Claude…").click());
     expect(mocks.mutate).toHaveBeenCalledOnce();
     expect(letter().value).toBe("SYNTHETIC existing manual draft");
-    expect(container.querySelector("iframe")).not.toBeNull();
+    expect(container.querySelector("[data-docgen-pdf-preview]")).not.toBeNull();
     expect(button("Download PDF").disabled).toBe(false);
     await act(async () => request.reject(new Error("Synthetic provider unavailable")));
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("Synthetic provider unavailable");
     expect(container.textContent).toContain("manual editing, preview and download remain available");
     expect(letter().value).toBe("SYNTHETIC existing manual draft");
-    expect(container.querySelector("iframe")).not.toBeNull();
+    expect(container.querySelector("[data-docgen-pdf-preview]")).not.toBeNull();
     await act(async () => button("Download PDF").click());
     expect(mocks.saved).toHaveBeenCalledOnce();
     await fill("SYNTHETIC usable manual correction"); expect(letter().value).toContain("usable manual correction");
@@ -174,9 +175,9 @@ describe("medical response draft preserved in safe new workflow", () => {
     const request = pending(); await act(async () => button("Draft response with Claude").click());
     if (kind === "source/claim/handler") await act(async () => mocks.invalidated?.());
     else await advise(kind === "changed review" ? { ...review, summary: "SYNTHETIC changed current review" } : null);
-    expect(letter().value).toBe(""); expect(container.querySelector("iframe")).toBeNull();
+    expect(letter().value).toBe(""); expect(container.querySelector("[data-docgen-pdf-preview]")).toBeNull();
     await act(async () => request.resolve(drafted));
-    expect(letter().value).toBe(""); expect(container.querySelector("iframe")).toBeNull();
+    expect(letter().value).toBe(""); expect(container.querySelector("[data-docgen-pdf-preview]")).toBeNull();
     expect(button("Draft response with Claude").disabled).toBe(kind !== "changed review");
   });
 

@@ -327,12 +327,15 @@
     "quizTotal": 1,
     "sourceSha256": "0959eaca7118d791f432e39ebd279f1e38a298a3076ac803f5a6b270901e9825",
     "reviewedSourceSha256": "6970fc674f5c22b216e4e249344a09ef292ca320cda5d1d33d0ce8a89a3dd761",
-    "renderedSha256": "8f3071f798d3ef12269ab5ca6649be19fa152c78cdebd6fa889d532bf84c3956",
+    "renderedSha256": "d05a2205d77c61f6936fb1efdf23abea5ddf0dab2ee68ed0af39d0a5dda6e5ce",
     "version": "0959eaca7118d791f432e39ebd279f1e38a298a3076ac803f5a6b270901e9825",
     "versionPolicy": "compatible",
     "reviewedOn": "2026-12-03",
     "lessonChangeCount": 1,
-    "rewrites": 1
+    "rewrites": 1,
+    "pulseImageBaseRenderedSha256": "8f3071f798d3ef12269ab5ca6649be19fa152c78cdebd6fa889d532bf84c3956",
+    "pulseImageReviewedOn": "2026-12-07",
+    "pulseImageCount": 2
   },
   {
     "id": "o-desk",

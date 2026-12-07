@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+vi.mock("@/components/DocgenPdfPreview", () => ({ default: (props: any) => React.createElement("section", { "data-docgen-pdf-preview": "", "aria-label": props.title }) }));
 import React, { act } from "react";
 import JSZip from "jszip";
 import { createRoot, type Root } from "react-dom/client";
@@ -176,12 +177,12 @@ describe("PIP actual workflow with synthetic source responses", () => {
     await input("pip-letter-handlerTitle", "Senior Medical Resolution Coordinator");
     expect(container.querySelector('[aria-label="PIP document attribution"]')?.textContent).toContain("Fictional Avery Sample · Senior Medical Resolution Coordinator");
     await addSource(); fetchMock.mockResolvedValueOnce(payload(syntheticLines)); await click(button("Extract uploaded bills"));
-    expect(container.querySelectorAll("iframe")).toHaveLength(3);
+    expect(container.querySelectorAll("[data-docgen-pdf-preview]")).toHaveLength(3);
     expect(mocks.pdfText.filter(text => text.includes("Fictional Avery Sample"))).toHaveLength(3);
     expect(mocks.pdfText.filter(text => text.includes("Senior Medical Resolution Coordinator"))).toHaveLength(3);
     const amounts = container.querySelector('[aria-label="PIP calculation details; scroll horizontally on small screens"]')?.textContent;
     await input("pip-letter-handlerTitle", "Actual Handler's Chosen Title");
-    expect(container.querySelectorAll("iframe")).toHaveLength(0);
+    expect(container.querySelectorAll("[data-docgen-pdf-preview]")).toHaveLength(0);
     expect(container.querySelector('[aria-label="PIP calculation details; scroll horizontally on small screens"]')?.textContent).toBe(amounts);
     mocks.pdfText.length = 0; await click(button("Preview all 3"));
     expect(mocks.pdfText.filter(text => text.includes("Actual Handler's Chosen Title"))).toHaveLength(3);
@@ -235,10 +236,10 @@ describe("PIP actual workflow with synthetic source responses", () => {
     await click(button("Download all 3 (ZIP)"));
     await input(`pip-letter-${field}`, "Fictional New Attribution");
     await act(async () => pending.resolve(new Blob(["Synthetic stale ZIP"])));
-    expect(anchorClick).not.toHaveBeenCalled(); expect(container.querySelectorAll("iframe")).toHaveLength(0);
+    expect(anchorClick).not.toHaveBeenCalled(); expect(container.querySelectorAll("[data-docgen-pdf-preview]")).toHaveLength(0);
     vi.mocked(JSZip.prototype.generateAsync).mockResolvedValueOnce(new Blob(["Synthetic fresh ZIP"]));
     mocks.pdfText.length = 0; await click(button("Download all 3 (ZIP)"));
-    expect(anchorClick).toHaveBeenCalledOnce(); expect(container.querySelectorAll("iframe")).toHaveLength(3);
+    expect(anchorClick).toHaveBeenCalledOnce(); expect(container.querySelectorAll("[data-docgen-pdf-preview]")).toHaveLength(3);
     expect(mocks.pdfText.filter(text => text.includes("Fictional New Attribution"))).toHaveLength(3);
   });
   it("blocks duplicate extraction and Clear prevents a late response restoring lines/results", async () => {
@@ -290,8 +291,8 @@ describe("PIP actual workflow with synthetic source responses", () => {
     await input("pip-member", "Synthetic Member");
     await addSource(); fetchMock.mockResolvedValueOnce(payload(syntheticLines));
     await click(button("Extract uploaded bills"));
-    expect(container.querySelectorAll("iframe")).toHaveLength(3);
-    expect(Array.from(container.querySelectorAll("iframe")).map(node => node.title)).toEqual(["PIP Payment Letter", "PIP Payment Log", "Explanation of Review (EOR)"]);
+    expect(container.querySelectorAll("[data-docgen-pdf-preview]")).toHaveLength(3);
+    expect(Array.from(container.querySelectorAll("[data-docgen-pdf-preview]")).map(node => node.getAttribute("aria-label"))).toEqual(["PIP Payment Letter", "PIP Payment Log", "Explanation of Review (EOR)"]);
     expect(mocks.pdfText.join(" ")).toContain("Synthetic Care A");
     expect(mocks.pdfText.join(" ")).toContain("Synthetic Care B");
     expect(mocks.pdfText.join(" ")).toContain("Enclosures: Explanation of Review (EOR); PIP Payment Log.");
@@ -300,36 +301,36 @@ describe("PIP actual workflow with synthetic source responses", () => {
     await click(Array.from(card.querySelectorAll("button")).find(node => node.textContent?.trim() === "Download PDF")!);
     expect(mocks.saves).toEqual(["PIP_Payment_Letter_SYNTHETIC_PIP_001.pdf"]);
     await input("pip-used", "5000");
-    expect(container.querySelector("iframe")).toBeNull();
+    expect(container.querySelector("[data-docgen-pdf-preview]")).toBeNull();
     expect(container.textContent).not.toContain("Bill review results");
     expect(URL.revokeObjectURL).toHaveBeenCalled();
     await click(button("Run PIP bill review"));
-    expect(container.querySelectorAll("iframe")).toHaveLength(3);
+    expect(container.querySelectorAll("[data-docgen-pdf-preview]")).toHaveLength(3);
     expect(mocks.pdfText.join(" ")).toContain("would exhaust the remaining PIP benefit");
     const exhaustion = Array.from(container.querySelectorAll("h4")).find(node => node.textContent === "PIP exhaustion letter")!.parentElement!;
     const preview = Array.from(exhaustion.querySelectorAll("button")).find(node => node.textContent?.trim() === "Preview")!;
     expect(preview.disabled).toBe(false); await click(preview);
-    expect(container.querySelectorAll("iframe")).toHaveLength(4);
+    expect(container.querySelectorAll("[data-docgen-pdf-preview]")).toHaveLength(4);
     expect(mocks.pdfText.join(" ")).toContain("Re: PIP benefits exhaustion");
     expect(mocks.pdfText.join(" ")).toContain("Remaining after this review: $0.00");
   });
   it("invalidates all previews on letter edits while retaining reviewed amounts and refreshes all three together", async () => {
     await addSource(); fetchMock.mockResolvedValueOnce(payload(syntheticLines)); await click(button("Extract uploaded bills"));
-    expect(container.querySelectorAll("iframe")).toHaveLength(3);
+    expect(container.querySelectorAll("[data-docgen-pdf-preview]")).toHaveLength(3);
     await input("pip-letter-recipient", "Synthetic Legal Group");
-    expect(container.querySelectorAll("iframe")).toHaveLength(0);
+    expect(container.querySelectorAll("[data-docgen-pdf-preview]")).toHaveLength(0);
     expect(container.textContent).toContain("Bill review results");
     await click(button("Preview all 3"));
-    expect(container.querySelectorAll("iframe")).toHaveLength(3);
+    expect(container.querySelectorAll("[data-docgen-pdf-preview]")).toHaveLength(3);
     expect(mocks.pdfText.join(" ")).toContain("Synthetic Legal Group");
   });
   it("does not expose an incomplete package when one required renderer fails, and supports retry", async () => {
     mocks.failEor = true;
     await addSource(); fetchMock.mockResolvedValueOnce(payload(syntheticLines)); await click(button("Extract uploaded bills"));
-    expect(container.querySelectorAll("iframe")).toHaveLength(0);
+    expect(container.querySelectorAll("[data-docgen-pdf-preview]")).toHaveLength(0);
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("Synthetic EOR render failure");
     mocks.failEor = false; await click(button("Preview all 3"));
-    expect(container.querySelectorAll("iframe")).toHaveLength(3);
+    expect(container.querySelectorAll("[data-docgen-pdf-preview]")).toHaveLength(3);
   });
   it.each(["clear", "unmount"])("discards a pending ZIP after %s without downloading stale documents", async action => {
     await addSource(); fetchMock.mockResolvedValueOnce(payload(syntheticLines)); await click(button("Extract uploaded bills"));
@@ -340,7 +341,7 @@ describe("PIP actual workflow with synthetic source responses", () => {
     if (action === "clear") await click(button("Clear packet and results"));
     else await act(async () => root.unmount());
     await act(async () => pending.resolve(new Blob(["Synthetic ZIP"])));
-    expect(anchorClick).not.toHaveBeenCalled(); expect(container.querySelectorAll("iframe")).toHaveLength(0);
+    expect(anchorClick).not.toHaveBeenCalled(); expect(container.querySelectorAll("[data-docgen-pdf-preview]")).toHaveLength(0);
   });
   it("clears old outputs and payment confirmation and resets sign-off to the effective preview handler with their canonical extension", async () => {
     await addSource(); fetchMock.mockResolvedValueOnce(payload(syntheticLines)); await click(button("Extract uploaded bills"));
@@ -348,7 +349,7 @@ describe("PIP actual workflow with synthetic source responses", () => {
     await click(container.querySelector('#pip-letter-issued')!);
     mocks.impersonating = { id: 3, name: "Mary Joy Badua", email: "synthetic-mj@example.invalid" };
     await act(async () => root.render(React.createElement(PipBillReviewWorkflow, { addLetterhead: () => 80, addFooter: () => {} })));
-    expect(container.querySelectorAll("iframe")).toHaveLength(0);
+    expect(container.querySelectorAll("[data-docgen-pdf-preview]")).toHaveLength(0);
     expect(container.querySelector<HTMLInputElement>('#pip-letter-handlerName')?.value).toBe("Mary Joy Badua");
     expect(container.querySelector<HTMLInputElement>('#pip-letter-handlerPhone')?.value).toContain("ext. 041");
     expect(container.querySelector<HTMLInputElement>('#pip-letter-issued')?.checked).toBe(false);
@@ -362,7 +363,7 @@ describe("PIP actual workflow with synthetic source responses", () => {
     await input(source.id, "300");
     expect(container.querySelector<HTMLInputElement>('#pip-letter-issued')?.checked).toBe(false);
     await click(button("Run PIP bill review"));
-    expect(container.querySelectorAll("iframe")).toHaveLength(3);
+    expect(container.querySelectorAll("[data-docgen-pdf-preview]")).toHaveLength(3);
     expect(container.querySelector<HTMLInputElement>('#pip-letter-issued')?.checked).toBe(false);
   });
   it("carries provider context into a new blank charge and every editable control has a label", async () => {

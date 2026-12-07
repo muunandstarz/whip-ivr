@@ -1,0 +1,18 @@
+{
+  "pulse-home": {
+    "key": "private/academy-native/o-pulse/20261207/pulse-home_1b991a29.png",
+    "bytes": 455561,
+    "sha256": "9e6bc97353936b787d45db3c097cf4350a0ab5580a609b651fae2e282c0a107a",
+    "mime": "image/png",
+    "width": 1280,
+    "height": 942
+  },
+  "pulse-quality": {
+    "key": "private/academy-native/o-pulse/20261207/pulse-quality_3343a406.png",
+    "bytes": 500468,
+    "sha256": "07ffc6747d677a896328065ec02a7cfadc8ec4a32c748281b0ffc33b9e31cee9",
+    "mime": "image/png",
+    "width": 1280,
+    "height": 942
+  }
+}

@@ -51,5 +51,5 @@ export async function fetchAcademyDocument(
     !html.includes("emit('ready',{slides:beatsEl().length})")
   )
     throw new Error("Protected academy lesson identity mismatch");
-  return academyEmbeddedDocument(html, origin);
+  return academyEmbeddedDocument(html, origin, module.id);
 }

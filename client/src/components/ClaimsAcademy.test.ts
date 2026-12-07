@@ -842,14 +842,14 @@ describe("Claims Academy actual iframe lifecycle", () => {
     await send({ type: "navigate", target: "next" }, { moduleId: "o-success" });
     expect(frame().srcdoc).toContain("Protected lesson o-success");
   });
-  it("shows source gap only for the supplied Claims Pulse module", async () => {
+  it("shows recorded screenshot provenance only for Claims Pulse", async () => {
     await render();
     await click(openButton("o-pulse"));
     expect(container.textContent).toContain(
-      "pulse-home.png and pulse-quality.png"
+      "two Claims Pulse screenshots are approved"
     );
     expect(container.textContent).toContain(
-      "original text and activities are unchanged"
+      "Original activities are unchanged"
     );
   });
 });

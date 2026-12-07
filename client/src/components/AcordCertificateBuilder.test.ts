@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 // @vitest-environment-options {"happyDOM":{"settings":{"disableIframePageLoading":true}}}
+vi.mock("@/components/DocgenPdfPreview", () => ({ default: (props: any) => React.createElement("section", { "data-docgen-pdf-preview": "", "aria-label": props.title }) }));
 import * as React from "react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -259,7 +260,7 @@ describe("ACORD certificate builder", () => {
     await draftPreview();
     expect(mocks.fresh).toHaveBeenCalledOnce();
     expect(mocks.pdf).toHaveBeenCalledWith(expect.objectContaining({ representativeName: "Approved Representative", representativeTitle: "Approved Title", naic: "17966" }), expect.objectContaining({ draft: true, missingDetails: expect.arrayContaining([expect.stringContaining("Confirm")]) }));
-    expect(container.querySelector("iframe")?.getAttribute("title")).toBe("Klutch ACORD 25 PDF preview");
+    expect(container.querySelector("[data-docgen-pdf-preview]")?.getAttribute("aria-label")).toBe("Klutch ACORD 25 PDF preview");
   });
   it("offers a missing-list watermarked draft when final is incomplete, without a manager gate", async () => {
     await mount();
@@ -277,13 +278,13 @@ describe("ACORD certificate builder", () => {
     await confirmAll();
     await click(button("Download final PDF"));
     expect(mocks.pdf.mock.calls[0][1].draft).toBe(false);
-    expect(container.querySelector("iframe")).not.toBeNull();
+    expect(container.querySelector("[data-docgen-pdf-preview]")).not.toBeNull();
     await change("plate", "EDITED");
     expect(checkbox("source").checked).toBe(false);
     expect(checkbox("scope").checked).toBe(false);
     expect(checkbox("inForce").checked).toBe(false);
     expect(checkbox("authority").checked).toBe(false);
-    expect(container.querySelector("iframe")).toBeNull();
+    expect(container.querySelector("[data-docgen-pdf-preview]")).toBeNull();
     expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:certificate-test");
     await click(button("Download final PDF"));
     expect(mocks.pdf).toHaveBeenCalledOnce();
@@ -365,7 +366,7 @@ describe("ACORD certificate builder", () => {
     await change("certificateNumber", "REPLACED");
     await act(async () => { finish({ bytes: new Uint8Array([1]), warnings: [], filename: "old.pdf", pageCount: 1 }); });
     expect(URL.createObjectURL).not.toHaveBeenCalled();
-    expect(container.querySelector("iframe")).toBeNull();
+    expect(container.querySelector("[data-docgen-pdf-preview]")).toBeNull();
     expect(HTMLAnchorElement.prototype.click).not.toHaveBeenCalled();
   });
   it("ignores a late fresh signoff response after a field edit", async () => {
@@ -376,7 +377,7 @@ describe("ACORD certificate builder", () => {
     await change("phone", "EDITED");
     await act(async () => { finish({ name: "Approved Representative", title: "Approved Title", revision: 7 }); });
     expect(mocks.pdf).not.toHaveBeenCalled();
-    expect(container.querySelector("iframe")).toBeNull();
+    expect(container.querySelector("[data-docgen-pdf-preview]")).toBeNull();
   });
   it("revokes consent and PDF on signoff revisions and blocks a changed fresh signoff", async () => {
     const draft = complete();
@@ -384,7 +385,7 @@ describe("ACORD certificate builder", () => {
     mocks.revision = 8;
     await mount(draft);
     expect(checkbox("authority").checked).toBe(false);
-    expect(container.querySelector("iframe")).toBeNull();
+    expect(container.querySelector("[data-docgen-pdf-preview]")).toBeNull();
     await confirmAll();
     mocks.fresh.mockResolvedValueOnce({ name: "NEW AUTHORITY", title: "NEW TITLE", revision: 9 });
     await click(button("Download final PDF"));
@@ -400,7 +401,7 @@ describe("ACORD certificate builder", () => {
     await mount({ ...draft, certificateNumber: "RESTORED" });
     expect(input("certificateNumber").value).toBe("RESTORED");
     expect(checkbox("source").checked).toBe(false);
-    expect(container.querySelector("iframe")).toBeNull();
+    expect(container.querySelector("[data-docgen-pdf-preview]")).toBeNull();
     await click(button("Clear certificate"));
     expect(input("namedOperator").value).toBe("");
     expect(input("producerName").value).toBe("Whip Claims Management");
@@ -423,10 +424,10 @@ describe("ACORD certificate builder", () => {
     await mount(complete()); await confirmAll();
     await click(button("Download final PDF"));
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("Unable to load blank ACORD template");
-    expect(container.querySelector("iframe")).toBeNull();
+    expect(container.querySelector("[data-docgen-pdf-preview]")).toBeNull();
     expect(button("Download final PDF").disabled).toBe(false);
     await click(button("Download final PDF"));
-    expect(container.querySelector("iframe")).not.toBeNull();
+    expect(container.querySelector("[data-docgen-pdf-preview]")).not.toBeNull();
   });
   it("requires ready Klutch signoff even for incomplete drafts", async () => {
     mocks.ready = false;
@@ -523,7 +524,7 @@ describe("handler-safe ACORD defaults and MetroCars required details", () => {
     expect(input("biPerson").value).toBe("30000");
     expect(input("contactName").value).toBe("TEST PRODUCER CONTACT");
     expect(checkbox("source").checked).toBe(false);
-    expect(container.querySelector("iframe")).toBeNull();
+    expect(container.querySelector("[data-docgen-pdf-preview]")).toBeNull();
     mocks.isImpersonating = false;
     await mount(draft);
     expect(input("producerName").readOnly).toBe(false);
@@ -614,6 +615,6 @@ describe("handler-safe ACORD defaults and MetroCars required details", () => {
     await act(async () => { finish({ bytes: new Uint8Array([1]), warnings: [], filename: "old.pdf", pageCount: 1 }); });
     expect(URL.createObjectURL).not.toHaveBeenCalled();
     expect(HTMLAnchorElement.prototype.click).not.toHaveBeenCalled();
-    expect(container.querySelector("iframe")).toBeNull();
+    expect(container.querySelector("[data-docgen-pdf-preview]")).toBeNull();
   });
 });

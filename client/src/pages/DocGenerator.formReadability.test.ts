@@ -44,7 +44,13 @@ describe("Document Generator screen-only form readability", () => {
   it("preserves the complete Storage Mitigation field contract, preview wording and PDF-generation implementation", () => {
     const start = source.indexOf("function StorageMitigationTab()");
     const end = source.indexOf("// ─── Tab: Certificate of Coverage", start);
-    expect(createHash("sha256").update(source.slice(start, end)).digest("hex")).toBe("0bc2055e7674f13c4201624f1185e82f091da366eebc2d41ac2bca557d02927a");
+    const section = source.slice(start, end);
+    const ownedUrlBinding = "const [previewPdfUrl, setPreviewPdfUrl] = useDocgenPdfUrl();";
+    expect(section.split(ownedUrlBinding)).toHaveLength(2);
+    // Only the preview URL lifecycle changed for the Chrome-plugin repair.
+    // Normalize that one exact binding; retain the original whole-section hash.
+    const generationContract = section.replace(ownedUrlBinding, "const [previewPdfUrl, setPreviewPdfUrl] = useState<string | null>(null);");
+    expect(createHash("sha256").update(generationContract).digest("hex")).toBe("0bc2055e7674f13c4201624f1185e82f091da366eebc2d41ac2bca557d02927a");
     expect(source).toContain('className="docgen-section-icon hidden" aria-hidden="true"');
   });
 

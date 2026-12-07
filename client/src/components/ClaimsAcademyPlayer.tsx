@@ -321,9 +321,9 @@ export default function ClaimsAcademyPlayer({
       )}
       {module.id === "o-pulse" && (
         <p className="ca-source-note">
-          Source content gap: two screenshots (pulse-home.png and
-          pulse-quality.png) were not included in the supplied module files. The
-          original text and activities are unchanged.
+          Recorded examples: the two Claims Pulse screenshots are approved
+          December 6, 2026 snapshots, not live figures. Check current Claims Pulse
+          and the claim in Snapsheet before acting. Original activities are unchanged.
         </p>
       )}
       <div className="ca-savebar" aria-live="polite" role="status">

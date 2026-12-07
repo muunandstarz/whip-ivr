@@ -7,6 +7,24 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-pulse-lesson-images-20261207', publishedAt: Date.parse('2026-12-07T18:46:00Z'), source: 'release',
+    title: 'Claims Pulse lesson screenshots are in place',
+    message: 'The Claims Pulse lesson now includes genuine exposure-aging and Claims Quality screenshots, with zoom and recorded-date labels. Existing lesson progress and knowledge checks are unchanged.',
+    actionLabel: 'Open Claims Academy', actionHref: '/training',
+  },
+  {
+    id: 'release-academy-color-polish-20261207', publishedAt: Date.parse('2026-12-07T18:36:00Z'), source: 'release',
+    title: 'More color, the same Academy layout',
+    message: 'Claims Academy adds brighter progress, colorful video controls and distinct track accents. The module layout, collapsible sections, video viewing options and saved learning history are unchanged.',
+    actionLabel: 'Open Claims Academy', actionHref: '/training',
+  },
+  {
+    id: 'release-docgen-local-pdf-preview-20261207', publishedAt: Date.parse('2026-12-07T18:27:00Z'), source: 'release',
+    title: 'Document previews work inside the app',
+    message: 'Document Generator now displays PDFs directly in the app, including full-screen and saved previews, with scrolling, zoom and retry. Original PDF downloads, document content and access rules are unchanged.',
+    actionLabel: 'Open Document Generator', actionHref: '/doc-generator?tab=storage-mitigation',
+  },
+  {
     id: 'release-brighter-form-fields-20261207', publishedAt: Date.parse('2026-12-07T17:53:00Z'), source: 'release',
     title: 'Brighter forms, clearer editable fields',
     message: 'Forms now have brighter editable fields, clearer borders and focus, and distinct read-only and disabled states. Document Generator adds gentle section colors; document content and PDF output are unchanged.',

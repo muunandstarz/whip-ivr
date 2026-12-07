@@ -1,3 +1,5 @@
+import { useDocgenPdfUrl } from "@/hooks/useDocgenPdfUrl";
+import DocgenPdfPreview from "@/components/DocgenPdfPreview";
 import TotalReconReceiptForm from "@/components/TotalReconReceiptForm";
 import PendingClosureForm from "@/components/PendingClosureForm";
 import InsuranceDirectRepairUpload from "@/components/InsuranceDirectRepairUpload";
@@ -1246,12 +1248,7 @@ function PreviewPanel({
           formattedPreview ? (
             formattedPreview
           ) : pdfUrl ? (
-            <iframe
-              src={pdfUrl}
-              className="w-full bg-white"
-              style={{ height: "600px", border: "none" }}
-              title="PDF Preview"
-            />
+            <DocgenPdfPreview src={pdfUrl} title="PDF Preview" filename={filename} allowDownload={allowPreviewDownload} className="w-full h-[600px]" />
           ) : (
             <div className="flex flex-col items-center justify-center bg-white" style={{ height: "600px" }}>
               <div className="text-center space-y-3 px-6">
@@ -1277,13 +1274,13 @@ function PreviewPanel({
               {allowPreviewDownload && <a href={pdfUrl} download={filename} className="text-white/70 hover:text-white text-xs flex items-center gap-1">
                 <Download className="w-3.5 h-3.5" /> Download
               </a>}
-              <button onClick={() => setFullScreen(false)} className="text-white/70 hover:text-white">
+              <button aria-label="Close full screen preview" onClick={() => setFullScreen(false)} className="text-white/70 hover:text-white">
                 <X className="w-5 h-5" />
               </button>
             </div>
           </div>
           <div className="flex-1 overflow-hidden">
-            <iframe src={pdfUrl} className="w-full h-full" title="Full Screen PDF Preview" />
+            <DocgenPdfPreview src={pdfUrl} className="w-full h-full" title="Full Screen PDF Preview" filename={filename} allowDownload={allowPreviewDownload} />
           </div>
         </div>
       )}
@@ -1336,7 +1333,7 @@ function BlankLetterheadTab() {
   });
   const [customSections, setCustomSections] = useState<CustomSection[]>([]);
   const [sectionOrder, setSectionOrder] = useState<string[]>(coreSections.map(section => section.id));
-  const [previewPdfUrl, setPreviewPdfUrl] = useState<string | null>(null);
+  const [previewPdfUrl, setPreviewPdfUrl] = useDocgenPdfUrl();
   const [aiLoading, setAiLoading] = useState(false);
   const improveMutation = trpc.docgen.improveWithAI.useMutation();
 
@@ -1411,17 +1408,10 @@ function BlankLetterheadTab() {
   useEffect(() => {
     const timer = window.setTimeout(() => {
       const nextUrl = getPDFDataUrl(buildDocument());
-      setPreviewPdfUrl(previous => {
-        if (previous) URL.revokeObjectURL(previous);
-        return nextUrl;
-      });
+      setPreviewPdfUrl(nextUrl);
     }, 160);
     return () => window.clearTimeout(timer);
   }, [buildDocument]);
-
-  useEffect(() => () => {
-    if (previewPdfUrl) URL.revokeObjectURL(previewPdfUrl);
-  }, [previewPdfUrl]);
 
   const toggleCore = (id: CoreSectionId) => setEnabledSections(previous => ({ ...previous, [id]: !previous[id] }));
   const moveSection = (id: string, direction: -1 | 1) => setSectionOrder(previous => {
@@ -1542,7 +1532,7 @@ function ClaimantContactTab() {
     contactType: "initial",
     additionalNotes: "",
   });
-  const [previewPdfUrl, setPreviewPdfUrl] = useState<string | null>(null);
+  const [previewPdfUrl, setPreviewPdfUrl] = useDocgenPdfUrl();
 
   const set = (k: keyof typeof form) => (v: string) =>
     setForm((p) => ({ ...p, [k]: v }));
@@ -1670,7 +1660,7 @@ function FailedContactTab() {
     lastAttemptDate: "",
     deadline: "10",
   });
-  const [previewPdfUrl, setPreviewPdfUrl] = useState<string | null>(null);
+  const [previewPdfUrl, setPreviewPdfUrl] = useDocgenPdfUrl();
 
   const set = (k: keyof typeof form) => (v: string) =>
     setForm((p) => ({ ...p, [k]: v }));
@@ -1812,7 +1802,7 @@ function StorageMitigationTab() {
     adjusterEmail: "",
     deadline: "5",
   });
-  const [previewPdfUrl, setPreviewPdfUrl] = useState<string | null>(null);
+  const [previewPdfUrl, setPreviewPdfUrl] = useDocgenPdfUrl();
 
   const set = (k: keyof typeof form) => (v: string) =>
     setForm((p) => ({ ...p, [k]: v }));
@@ -1960,7 +1950,7 @@ function CertOfCoverageTab({ initialState = "MD" }: { initialState?: string }) {
     requestedBy: "",
     adjusterName: "",
   });
-  const [previewPdfUrl, setPreviewPdfUrl] = useState<string | null>(null);
+  const [previewPdfUrl, setPreviewPdfUrl] = useDocgenPdfUrl();
   const [lookupClaim, setLookupClaim] = useState("");
   const [lookupEnabled, setLookupEnabled] = useState(false);
   const set = (k: keyof typeof form) => (v: string | boolean) => setForm(p => ({ ...p, [k]: v }));
@@ -2392,7 +2382,7 @@ function CoverageTNCTab() {
     adjusterPhone: "",
     adjusterEmail: "",
   });
-  const [previewPdfUrl, setPreviewPdfUrl] = useState<string | null>(null);
+  const [previewPdfUrl, setPreviewPdfUrl] = useDocgenPdfUrl();
 
   const set = (k: keyof typeof form) => (v: string) =>
     setForm((p) => ({ ...p, [k]: v }));
@@ -2787,7 +2777,7 @@ function DamageDenialTab() {
     adjusterPhone: "",
     adjusterEmail: "",
   });
-  const [previewPdfUrl, setPreviewPdfUrl] = useState<string | null>(null);
+  const [previewPdfUrl, setPreviewPdfUrl] = useDocgenPdfUrl();
 
   const set = (k: keyof typeof form) => (v: string) =>
     setForm((p) => ({ ...p, [k]: v }));
@@ -2920,7 +2910,7 @@ function RORTab() {
     handlerEmail: "",
     violationDetail: "",
   });
-  const [previewPdfUrl, setPreviewPdfUrl] = useState<string | null>(null);
+  const [previewPdfUrl, setPreviewPdfUrl] = useDocgenPdfUrl();
   const [reasons, setReasons] = useState<Record<string, boolean>>({
     tnc: false,
     unauth: false,
@@ -3088,7 +3078,7 @@ function ReleaseBITab() {
     isCarrierPayee: false,
     carrierName: "",
   });
-  const [previewPdfUrl, setPreviewPdfUrl] = useState<string | null>(null);
+  const [previewPdfUrl, setPreviewPdfUrl] = useDocgenPdfUrl();
   const [emailDraft, setEmailDraft] = useState("");
   const [emailLoading, setEmailLoading] = useState(false);
   const [aiValidating, setAiValidating] = useState(false);
@@ -3280,7 +3270,7 @@ function ReleasePDTab() {
     isCarrierPayee: false,
     carrierName: "",
   });
-  const [previewPdfUrl, setPreviewPdfUrl] = useState<string | null>(null);
+  const [previewPdfUrl, setPreviewPdfUrl] = useDocgenPdfUrl();
   const [emailDraft, setEmailDraft] = useState("");
   const [emailLoading, setEmailLoading] = useState(false);
   const [aiValidating, setAiValidating] = useState(false);
@@ -3477,7 +3467,7 @@ function TLSettlementTab() {
     settlementOpening: "",
     settlementClosing: "",
   });
-  const [previewPdfUrl, setPreviewPdfUrl] = useState<string | null>(null);
+  const [previewPdfUrl, setPreviewPdfUrl] = useDocgenPdfUrl();
   const [releasePreviewPdfUrl, setReleasePreviewPdfUrl] = useState<string | null>(null);
   const [activeOutput, setActiveOutput] = useState<"settlement" | "release">("settlement");
   const [otherDeductions, setOtherDeductions] = useState<{label: string; amount: string}[]>([]);
@@ -4055,7 +4045,7 @@ function SubroDemandTab({ onNavigate, louHandoff, onLouHandoffConsumed }: { onNa
     valuation: "",
     openingParagraph: "",
   });
-  const [previewPdfUrl, setPreviewPdfUrl] = useState<string | null>(null);
+  const [previewPdfUrl, setPreviewPdfUrl] = useDocgenPdfUrl();
   const [handlerName, setHandlerName] = useState("");
   const [handlerExtension, setHandlerExtension] = useState("");
   const [claimEmail, setClaimEmail] = useState("");
@@ -4878,7 +4868,7 @@ function CarrierRebuttalTab() {
   const [analysisLoading, setAnalysisLoading] = useState(false);
   const [analysisWarnings, setAnalysisWarnings] = useState<string[]>([]);
   const [analysisReady, setAnalysisReady] = useState(false);
-  const [previewPdfUrl, setPreviewPdfUrl] = useState<string | null>(null);
+  const [previewPdfUrl, setPreviewPdfUrl] = useDocgenPdfUrl();
   const [generationBusy, setGenerationBusy] = useState(false);
   const [reviewBusy, setReviewBusy] = useState(false);
   const [sourceSections, setSourceSections] = useState<Record<string, { title: string; sourceUrl: string; retrievedAt: string; status: string; warning: string }>>({});
@@ -5441,7 +5431,7 @@ const TOWING_PROVIDERS = [
 
 function UrgentlyInvoiceTab() {
   const [provider, setProvider] = useState("urgently");
-  const [previewPdfUrl, setPreviewPdfUrl] = useState<string | null>(null);
+  const [previewPdfUrl, setPreviewPdfUrl] = useDocgenPdfUrl();
   const [form, setForm] = useState({
     invoiceNumber: "",
     invoiceDate: "",
@@ -5668,10 +5658,7 @@ Whip Claims Management`;
     addSOLNotice(doc);
     addLetterFooter(doc);
     const nextPreviewUrl = getPDFDataUrl(doc);
-    setPreviewPdfUrl(previous => {
-      if (previous) URL.revokeObjectURL(previous);
-      return nextPreviewUrl;
-    });
+    setPreviewPdfUrl(nextPreviewUrl);
     if (shouldDownload) downloadPDF(doc, `${selectedProvider.id === "local" || selectedProvider.id === "other" ? (form.customProviderName || "Towing") : selectedProvider.name}_Invoice_${form.claimNumber || "Draft"}.pdf`);
   };
   const handlePreviewOnly = () => { handleDownload(false); };
@@ -5858,7 +5845,7 @@ function PIPExhaustionTab() {
     contactInfo: "",
     benefitType: "medical expenses",
   });
-  const [previewPdfUrl, setPreviewPdfUrl] = useState<string | null>(null);
+  const [previewPdfUrl, setPreviewPdfUrl] = useDocgenPdfUrl();
   const set = (k: keyof typeof form) => (v: string) => setForm((p) => ({ ...p, [k]: v }));
   const [pipDoc, setPipDoc] = useState<File | null>(null);
   const [docUploading, setDocUploading] = useState(false);
@@ -6134,7 +6121,7 @@ function LimitedLiabilityBITab() {
     minorGuardianName: "",
     state: "Georgia",
   });
-  const [previewPdfUrl, setPreviewPdfUrl] = useState<string | null>(null);
+  const [previewPdfUrl, setPreviewPdfUrl] = useDocgenPdfUrl();
   const [emailDraft, setEmailDraft] = useState("");
   const [emailLoading, setEmailLoading] = useState(false);
   const emailMutation = trpc.docgen.generateSettlementEmail.useMutation();
@@ -6467,7 +6454,7 @@ export function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft
   };
 
   useEffect(() => { document.getElementById("lou-workflow-start")?.scrollIntoView({ block: "start" }); }, [workflowStage]);
-  const [previewPdfUrl, setPreviewPdfUrl] = useState<string | null>(null);
+  const [previewPdfUrl, setPreviewPdfUrl] = useDocgenPdfUrl();
   const [vinDecoding, setVinDecoding] = useState(false);
 
   // ── tRPC market pricing ──
@@ -6613,7 +6600,6 @@ export function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft
   }, [claimNumber, adverseClaimNo, dateOfLoss, adverseCarrier, adjuster, ymm, vin, memberDriver, registeredOwner, vehicleStatus, vehicleClass, marketCode, repairFacility, roNumber, dropOffDate, pickUpDate, dailyRate, customRate, louHandlerName, handlerTitle, directDraft, workflowStage, restored]);
   // A preview belongs only to the exact current inputs, never a stale prior claim.
   useEffect(() => { packetRevision.current += 1; setPreviewPdfUrl(null); }, [dvReportFile, claimNumber, adverseClaimNo, dateOfLoss, adverseCarrier, adjuster, ymm, vin, memberDriver, registeredOwner, vehicleStatus, vehicleClass, marketCode, repairFacility, roNumber, dropOffDate, pickUpDate, dailyRate, customRate, louHandlerName, handlerTitle, directDraft, showDemand, utilRowsData]);
-  useEffect(() => () => { if (previewPdfUrl) URL.revokeObjectURL(previewPdfUrl); }, [previewPdfUrl]);
   // Resolve only this market's published rate; never carry an unavailable model's old price.
   useEffect(() => {
     if (!allMarkets || !vehicleClass) return;
@@ -7094,7 +7080,7 @@ export function UnifiedCOITab({
   carrierMode?: "auto" | "metrocars";
 }) {
   const [state, setState] = React.useState(initialState || "MD");
-  const [previewPdfUrl, setPreviewPdfUrl] = React.useState<string | null>(null);
+  const [previewPdfUrl, setPreviewPdfUrl] = useDocgenPdfUrl();
   const [umRejected, setUmRejected] = React.useState(false);
   const [pipWaived, setPipWaived] = React.useState(false);
   const [stillInRentalCOI, setStillInRentalCOI] = React.useState(false);
@@ -7642,7 +7628,7 @@ function KlutchDecPageTab({ initialState = "MD" }: { initialState?: string }) {
     setUmRejected(isAutomaticUmRejection);
     if (isFloridaPipMandatory) setPipWaived(false);
   }, [isAutomaticUmRejection, isFloridaPipMandatory]);
-  const [previewPdfUrl, setPreviewPdfUrl] = React.useState<string | null>(null);
+  const [previewPdfUrl, setPreviewPdfUrl] = useDocgenPdfUrl();
   React.useEffect(() => { setPreviewPdfUrl(null); }, [approvedSignoff.identityKey, approvedSignoff.revision]);
   const [form, setForm] = React.useState({
     policyNumber: "",
@@ -8417,7 +8403,7 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
   const [currentFormData, setCurrentFormData] = useState<Record<string, unknown>>({});
   const [currentDraftId, setCurrentDraftId] = useState<number | undefined>(undefined);
   const [fullScreenPreview, setFullScreenPreview] = useState(false);
-  const [previewPdfUrl, setPreviewPdfUrl] = useState<string | null>(null);
+  const [previewPdfUrl, setPreviewPdfUrl] = useDocgenPdfUrl();
 
   const favoritesQ = trpc.docgen.getFavorites.useQuery();
   const recentDocsQ = trpc.docgen.getRecentDocs.useQuery();
@@ -8828,11 +8814,11 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
             <span className="text-white text-sm font-medium">Document Preview</span>
             <div className="flex items-center gap-2">
               <a href={previewPdfUrl} download className="text-white/70 hover:text-white text-xs flex items-center gap-1"><Download className="w-3.5 h-3.5" /> Download</a>
-              <button onClick={() => { setFullScreenPreview(false); setPreviewPdfUrl(null); }} className="text-white/70 hover:text-white ml-2"><X className="w-5 h-5" /></button>
+              <button aria-label="Close PDF preview" onClick={() => { setFullScreenPreview(false); setPreviewPdfUrl(null); }} className="text-white/70 hover:text-white ml-2"><X className="w-5 h-5" /></button>
             </div>
           </div>
           <div className="flex-1 overflow-hidden">
-            <iframe src={previewPdfUrl} className="w-full h-full" title="PDF Preview" />
+            <DocgenPdfPreview src={previewPdfUrl} className="w-full h-full" title="PDF Preview" />
           </div>
         </div>
       )}

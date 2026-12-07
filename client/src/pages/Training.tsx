@@ -3,6 +3,7 @@ import ClaimsAcademy from "@/components/ClaimsAcademy";
 import WhipLayout from "@/components/WhipLayout";
 import { useImpersonation } from "@/contexts/ImpersonationContext";
 import { useTheme } from "@/contexts/ThemeContext";
+import "@/components/academyColorPolish.css";
 
 export default function Training() {
   const { user } = useAuth();
@@ -13,7 +14,7 @@ export default function Training() {
   const viewerKey = `${user?.id ?? "anonymous"}:${isImpersonating ? `preview-${impersonating?.id ?? "unknown"}` : "self"}`;
   return (
     <WhipLayout>
-      <main className="claims-academy" data-theme={theme}>
+      <main className="claims-academy academy-color-polish" data-theme={theme}>
         <ClaimsAcademy
           key={viewerKey}
           previewHandlerId={

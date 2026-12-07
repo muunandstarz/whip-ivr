@@ -1,3 +1,4 @@
+import DocgenPdfPreview from "@/components/DocgenPdfPreview";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -146,7 +147,7 @@ export default function PendingClosureForm({ initialDraft, onDraftChange, logoBa
           <Button type="button" size="sm" className="gap-1.5" onClick={() => renderPdf(true)}><Download className="h-3.5 w-3.5" />Download PDF</Button>
           <Button type="button" variant="outline" size="sm" className="gap-1.5" onClick={() => copy(text, "Letter")}><Copy className="h-3.5 w-3.5" />Copy letter</Button>
         </div>
-        {pdfUrl ? <><div className="px-3 py-2 text-xs"><a href={pdfUrl} target="_blank" rel="noopener noreferrer" className="underline">Open PDF in a new tab</a></div><iframe title="Pending Closure Letter PDF preview" src={pdfUrl} className="w-full border-0 bg-white" style={{ height: "640px" }} /></>
+        {pdfUrl ? <><div className="px-3 py-2 text-xs"><a href={pdfUrl} target="_blank" rel="noopener noreferrer" className="underline">Open PDF in a new tab</a></div><DocgenPdfPreview title="Pending Closure Letter PDF preview" src={pdfUrl} className="w-full border-0 bg-white" style={{ height: "640px" }} /></>
           : <pre className="max-h-[680px] overflow-auto whitespace-pre-wrap break-words bg-background p-4 text-xs leading-5 text-foreground/80">{text}</pre>}
         <p className="p-3 text-xs leading-5 text-muted-foreground">Preview accepts partial drafts with visible placeholders. Final download requires the marked fields. No completed PDF is stored.</p>
       </section> : <section className="rounded-lg border border-border bg-background p-4 space-y-3">

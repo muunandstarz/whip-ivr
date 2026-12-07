@@ -1,3 +1,4 @@
+import DocgenPdfPreview from "@/components/DocgenPdfPreview";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { jsPDF } from "jspdf";
 import { trpc } from "@/lib/trpc";
@@ -132,7 +133,7 @@ export default function MedicalDemandReviewWorkflow({ addLetterhead, addFooter }
       <textarea ref={letterInput} id="mbr-letter-draft" rows={12} className="w-full rounded border border-input bg-background p-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" value={letter} onChange={event => { invalidateDraftRequest(); clearPreview(); setLetter(event.target.value); }} />
       <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={!letter.trim()} onClick={() => build(false)}>Preview PDF</Button><Button disabled={!letter.trim()} onClick={() => build(true)}>Download PDF</Button><Button variant="ghost" onClick={() => { clearResponse(); letterInput.current?.focus(); }}>Clear response draft</Button></div>
       {error && <p role="alert" className="text-sm">{error}</p>}
-      {preview && <div><iframe title="Medical response letter PDF preview" src={preview} className="h-[420px] w-full rounded border" /><a href={preview} target="_blank" rel="noreferrer" className="text-sm underline">Open current formatted PDF</a></div>}
+      {preview && <div><DocgenPdfPreview title="Medical response letter PDF preview" src={preview} className="h-[420px] w-full rounded border" /><a href={preview} target="_blank" rel="noreferrer" className="text-sm underline">Open current formatted PDF</a></div>}
     </section>
   </div>;
 }

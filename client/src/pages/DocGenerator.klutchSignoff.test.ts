@@ -12,6 +12,9 @@ vi.mock("@/hooks/useKlutchSignoff", () => ({ useKlutchSignoff: (enabled = true) 
   h.hook(enabled);
   return { ready: enabled && h.ready, signoff: h.ready ? { name: h.name, title: h.title, revision: h.revision } : undefined, revision: h.revision, identityKey: "test", requireApprovedSignoff: h.requireApproved };
 } }));
+vi.mock("@/components/DocgenPdfPreview", () => ({
+  default: ({ src, title }: { src: string; title: string }) => React.createElement("section", { "data-docgen-pdf-preview": true, "data-source": src, "aria-label": title }),
+}));
 vi.mock("jspdf", () => ({ jsPDF: class {
   internal = { pageSize: { getWidth: () => 216, getHeight: () => 279 } };
   constructor() { h.pdf(); }
@@ -58,7 +61,7 @@ describe("COI canonical Klutch-only attribution", () => {
 
   it("blocks preview and download before constructing a PDF if the canonical sign-off has not loaded", async () => {
     h.ready = false; await render(); await setIssueDate("2026-07-01"); await click("Preview"); await click("Download");
-    expect(h.pdf).not.toHaveBeenCalled(); expect(h.save).not.toHaveBeenCalled(); expect(host.querySelector("iframe")).toBeNull();
+    expect(h.pdf).not.toHaveBeenCalled(); expect(h.save).not.toHaveBeenCalled(); expect(host.querySelector("[data-docgen-pdf-preview]")).toBeNull();
   });
 
   it("blocks last-moment canonical query failure even with previously loaded approval", async () => {
@@ -76,7 +79,7 @@ describe("COI canonical Klutch-only attribution", () => {
 
   it("preserves pre-cutoff automatic MetroCars issuance and removes old Klutch previews on approved revision changes", async () => {
     await render(); await setIssueDate("2026-06-30"); await click("Download"); expect(h.requireApproved).not.toHaveBeenCalled();
-    await setIssueDate("2026-07-01"); await click("Preview"); expect(host.querySelector("iframe")).not.toBeNull();
-    h.revision = 5; await render(); expect(host.querySelector("iframe")).toBeNull();
+    await setIssueDate("2026-07-01"); await click("Preview"); expect(host.querySelector("[data-docgen-pdf-preview]")).not.toBeNull();
+    h.revision = 5; await render(); expect(host.querySelector("[data-docgen-pdf-preview]")).toBeNull();
   });
 });

@@ -26,7 +26,8 @@ describe("Blank Letterhead modular composer", () => {
   it("builds a browser-safe formatted preview automatically as the draft changes", () => {
     expect(blankLetterhead).toContain("const buildDocument = useCallback");
     expect(blankLetterhead).toContain("setPreviewPdfUrl");
-    expect(blankLetterhead).toContain("URL.revokeObjectURL");
+    expect(blankLetterhead).toContain("useDocgenPdfUrl()");
+    expect(fs.readFileSync("client/src/hooks/useDocgenPdfUrl.ts", "utf8")).toContain("URL.revokeObjectURL");
     expect(blankLetterhead).toContain("Updates as you type");
   });
 });

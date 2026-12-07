@@ -6,6 +6,7 @@ import {
   ACADEMY_CONTENT_SECURITY_POLICY,
   ACADEMY_IMAGE_CDN_ORIGIN,
   academyEmbeddedDocument,
+  academyModuleContentSecurityPolicy,
 } from "@shared/trainingAcademySecurity";
 import { fetchAcademyDocument } from "./ClaimsAcademyDocument";
 
@@ -264,5 +265,31 @@ describe("protected academy document loader", () => {
         `<meta name="whip-academy-host-origin" content="${origin}">`
       );
     }
+  });
+});
+
+
+describe("Pulse-only inline PNG permission", () => {
+  const pulse = html.replace('"o-welcome"', '"o-pulse"');
+  it("permits data only for the verified catalog-selected native Pulse identity; every other directive stays exact", () => {
+    const prior = academyEmbeddedDocument(pulse, origin);
+    const selected = academyEmbeddedDocument(pulse, origin, "o-pulse");
+    expect(selected.replace(`${ACADEMY_IMAGE_CDN_ORIGIN} data:`, ACADEMY_IMAGE_CDN_ORIGIN)).toBe(prior);
+    expect(selected).toContain(`img-src ${origin} ${ACADEMY_IMAGE_CDN_ORIGIN} data:`);
+    expect(academyModuleContentSecurityPolicy("o-pulse").replace(`${ACADEMY_IMAGE_CDN_ORIGIN} data:`, ACADEMY_IMAGE_CDN_ORIGIN)).toBe(ACADEMY_CONTENT_SECURITY_POLICY);
+  });
+  it("denies data by default, for non-Pulse selections, and for spoofed/malformed/duplicate native identities", () => {
+    for (const id of [undefined, "o-welcome", "o-pulse?x=1", "__proto__", "unknown"]) {
+      expect(academyEmbeddedDocument(pulse, origin, id)).not.toContain(" data:");
+      expect(academyModuleContentSecurityPolicy(id)).toBe(ACADEMY_CONTENT_SECURITY_POLICY);
+    }
+    for (const body of [html, pulse.replace("const SINGLE=", "const OTHER="), pulse.replace('"id":"o-pulse"', '"id":invalid'), pulse + '<script>const SINGLE={"id":"o-pulse"};</script>', pulse.replace("whip-claims-academy", "spoof")])
+      expect(academyEmbeddedDocument(body, origin, "o-pulse")).not.toContain(" data:");
+  });
+  it("the loader passes selected identity only after the existing response/catalog/native checks", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response(pulse)));
+    expect(await fetchAcademyDocument("o-pulse", origin, new AbortController().signal)).toContain(" data:");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response(html)));
+    await expect(fetchAcademyDocument("o-pulse", origin, new AbortController().signal)).rejects.toThrow("identity mismatch");
   });
 });

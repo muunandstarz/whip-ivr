@@ -1,3 +1,4 @@
+import { restoreBeforePulseLessonImages, restoreBeforePulseImageAudit } from "./trainingAcademy/owner-pulse-images.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -25,6 +26,7 @@ const authorityReviews = JSON.parse(read("owner-document-authority.json"));
 const authorityReview = (id: string) => authorityReviews.modules.find((m: any) => m.id === id);
 const historicalCatalog = (module: any) => authorityReview(module.id) ? { ...module, version: authorityReview(module.id).previousVersion } : module;
 function historicalAudit(row: any) {
+  row = restoreBeforePulseImageAudit(row);
   const review = authorityReview(row.id);
   if (!review) return row;
   const { documentAuthorityPreviousVersion, documentAuthorityBaseSourceSha256, documentAuthorityBaseRenderedSha256, documentAuthorityVersionPolicy, documentAuthorityReviewedOn, documentAuthorityChangeCount, ...rest } = row;
@@ -32,7 +34,7 @@ function historicalAudit(row: any) {
 }
 function selected(id: string, historical = false) {
   const raw = read("modules/" + id + ".html");
-  const html = historical ? restoreBeforeDocumentAuthorityHtml(raw, authorityReview(id)) : raw;
+  const html = historical ? restoreBeforeDocumentAuthorityHtml(restoreBeforePulseLessonImages(raw, id), authorityReview(id)) : raw;
   const match = html.match(/const M=(.*);\n/)!;
   const records = JSON.parse(match[1]);
   const lesson = records.find((m: any) => m.id === id);

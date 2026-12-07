@@ -5,7 +5,8 @@ import { ACADEMY_MODULES, getAcademyModule } from "../shared/trainingAcademy";
 import { sdk } from "./_core/sdk";
 import { registerAcademyToolsApi } from "./academyToolsApi";
 
-import { ACADEMY_CONTENT_SECURITY_POLICY } from "../shared/trainingAcademySecurity";
+import { hydratePulseLessonImages } from "./trainingAcademyPulseImages";
+import { academyModuleContentSecurityPolicy } from "../shared/trainingAcademySecurity";
 export { ACADEMY_CONTENT_SECURITY_POLICY, ACADEMY_IMAGE_CDN_ORIGIN } from "../shared/trainingAcademySecurity";
 
 // Never join request parameters into a filesystem path, even after validation.
@@ -29,12 +30,22 @@ export const academyModuleHandler: RequestHandler = async (req, res) => {
     res.status(404).type("text/plain").send("Training module not found.");
     return;
   }
+  if (id === "o-pulse" && Object.keys(req.query).length) {
+    res.status(404).type("text/plain").send("Training module not found.");
+    return;
+  }
+  const controller = new AbortController();
+  const stop = () => { if (!res.writableEnded) controller.abort(); };
+  if (id === "o-pulse") res.once("close", stop);
   try {
-    const html = await readFile(file, "utf8");
-    res.set("Content-Security-Policy", ACADEMY_CONTENT_SECURITY_POLICY);
+    let html = await readFile(file, "utf8");
+    if (id === "o-pulse") html = await hydratePulseLessonImages(html, controller.signal);
+    res.set("Content-Security-Policy", academyModuleContentSecurityPolicy(id));
     res.status(200).type("html").send(html);
   } catch {
     res.status(503).type("text/plain").send("This training module is temporarily unavailable.");
+  } finally {
+    res.off("close", stop);
   }
 };
 

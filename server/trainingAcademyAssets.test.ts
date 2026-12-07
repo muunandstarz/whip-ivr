@@ -65,7 +65,13 @@ describe("provided catalog and source integrity", () => {
       expect(window.document.querySelectorAll(".qz").length, module.id).toBe(module.quizTotal);
       // Local browser-storage accesses already catch opaque-origin SecurityErrors.
       expect(html).toContain("try{const v=localStorage.getItem");
-      if (module.id === "o-pulse") expect(window.document.querySelectorAll(".miss").length).toBe(2);
+      if (module.id === "o-pulse") {
+        expect(window.document.querySelectorAll(".miss").length).toBe(0);
+        expect(window.document.querySelectorAll("[data-academy-pulse-image] img").length).toBe(2);
+        expect(window.document.querySelector("[data-academy-pulse-image] img")?.getAttribute("alt")).toContain("Actual Claims Pulse");
+        expect(html.split("__ACADEMY_PRIVATE_PULSE_HOME_PNG__")).toHaveLength(2);
+        expect(html.split("__ACADEMY_PRIVATE_PULSE_QUALITY_PNG__")).toHaveLength(2);
+      }
       await window.happyDOM.abort();
     }
   }, 30000);

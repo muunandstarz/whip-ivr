@@ -1,3 +1,4 @@
+import DocgenPdfPreview from "@/components/DocgenPdfPreview";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import JSZip from "jszip";
 import type { jsPDF } from "jspdf";
@@ -39,7 +40,7 @@ const asNumber = (value: string) => Number(value.replace(/[^0-9.-]/g, "")) || 0;
 
 function PdfOutput({ value, emptyText }: { value?: PdfPreview; emptyText: string }) {
   if (!value) return <p className="text-xs text-muted-foreground">{emptyText}</p>;
-  return <div className="space-y-2"><div className="flex flex-wrap items-center justify-between gap-2"><span className="min-w-0 break-words text-sm font-medium">{value.title}</span><div className="flex shrink-0 gap-3 text-xs"><a href={value.url} target="_blank" rel="noreferrer" className="underline underline-offset-2">Open</a><a href={value.url} download={value.filename} className="underline underline-offset-2">Download</a></div></div><iframe key={value.url} title={value.title} src={value.url} className="h-[360px] w-full rounded border border-border bg-background sm:h-[520px]" /></div>;
+  return <div className="space-y-2"><div className="flex flex-wrap items-center justify-between gap-2"><span className="min-w-0 break-words text-sm font-medium">{value.title}</span><div className="flex shrink-0 gap-3 text-xs"><a href={value.url} target="_blank" rel="noreferrer" className="underline underline-offset-2">Open</a><a href={value.url} download={value.filename} className="underline underline-offset-2">Download</a></div></div><DocgenPdfPreview key={value.url} title={value.title} src={value.url} filename={value.filename} className="h-[360px] w-full rounded border border-border bg-background sm:h-[520px]" /></div>;
 }
 
 export default function PipBillReviewWorkflow({ addLetterhead, addFooter, advisoryOnly = false, onEvidenceInvalidated, onAdviceChange }: Props) {

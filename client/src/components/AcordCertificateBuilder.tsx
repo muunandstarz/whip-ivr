@@ -1,3 +1,4 @@
+import DocgenPdfPreview from "@/components/DocgenPdfPreview";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -349,7 +350,7 @@ export default function AcordCertificateBuilder({ initialDraft, initialPreset, i
     {pdf && <section className="overflow-hidden rounded-lg border border-border" aria-label="Certificate PDF preview">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-muted/40 p-3"><div><h3 className="text-sm font-semibold">{pdf.draft ? "DRAFT — NOT VALID FOR PROOF OF INSURANCE" : "Prepared certificate — not sent"}</h3><p className="mt-1 break-all text-xs text-muted-foreground">{pdf.filename}{sampleMode ? " · SAMPLE — NOT VALID FOR PROOF OF INSURANCE" : ""}</p></div><div className="flex flex-wrap gap-3 text-xs"><a href={pdf.url} target="_blank" rel="noopener noreferrer" className="underline">Open PDF in a new tab</a><a href={pdf.url} download={pdf.filename} className="underline">Download this {pdf.draft ? "draft" : "PDF"}</a></div></div>
       {pdf.warnings.length > 0 && <ul role="status" className="list-disc px-6 py-3 text-xs">{pdf.warnings.map(warning => <li key={warning}>{warning}</li>)}</ul>}
-      <iframe title={`${draft.preset === "metrocars-minimum" ? "MetroCars" : "Klutch"} ACORD 25 PDF preview`} src={pdf.url} className="h-[680px] w-full border-0 bg-white" />
+      <DocgenPdfPreview title={`${draft.preset === "metrocars-minimum" ? "MetroCars" : "Klutch"} ACORD 25 PDF preview`} src={pdf.url} className="h-[680px] w-full border-0 bg-white" />
     </section>}
     <p className="text-[11px] leading-5 text-muted-foreground">ACORD forms and marks are subject to ACORD licensing requirements; use only with the appropriate authorization. This certificate is information only, confers no rights, and does not affirmatively or negatively amend, extend or alter coverage. It is not a policy, coverage determination, endorsement, binder or delivery confirmation.</p>
   </div>;

@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 // @vitest-environment-options {"happyDOM":{"settings":{"disableIframePageLoading":true}}}
+vi.mock("@/components/DocgenPdfPreview", () => ({ default: (props: any) => React.createElement("section", { "data-docgen-pdf-preview": "", "aria-label": props.title }) }));
 import * as React from "react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -48,7 +49,7 @@ describe("Total Recon receipt generation controls", () => {
   it("previews without issuing and explains that PREVIEW is not a numbered receipt", async () => {
     await click(button("Preview receipt"));
     expect(mocks.pdf).toHaveBeenCalledWith(expect.any(ArrayBuffer), expect.any(Object), "PREVIEW");
-    expect(container.querySelector("iframe")).not.toBeNull();
+    expect(container.querySelector("[data-docgen-pdf-preview]")).not.toBeNull();
     expect(mocks.issue).not.toHaveBeenCalled();
     expect(mocks.key).not.toHaveBeenCalled();
     expect(button("Generate new receipt").disabled).toBe(true);
@@ -72,7 +73,7 @@ describe("Total Recon receipt generation controls", () => {
     });
     expect(confirm().getAttribute("data-state")).toBe("unchecked");
     expect(button("Generate new receipt").disabled).toBe(true);
-    expect(container.querySelector("iframe")).toBeNull();
+    expect(container.querySelector("[data-docgen-pdf-preview]")).toBeNull();
     expect(container.querySelector("#tr-generation-status")?.textContent).toContain("To enable Generate");
   });
   it("retains the same request key after server response failure", async () => {
@@ -95,7 +96,7 @@ describe("Total Recon receipt generation controls", () => {
     mocks.download.mockImplementationOnce(() => { throw Error("Browser blocked"); });
     await click(confirm()); await click(button("Generate new receipt"));
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("do not generate another receipt");
-    expect(container.querySelector("iframe")).not.toBeNull();
+    expect(container.querySelector("[data-docgen-pdf-preview]")).not.toBeNull();
     await click(button("Re-download this receipt"));
     expect(mocks.issue).toHaveBeenCalledOnce();
   });

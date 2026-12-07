@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 // @vitest-environment-options {"happyDOM":{"settings":{"disableIframePageLoading":true}}}
+vi.mock("@/components/DocgenPdfPreview", () => ({ default: (props: any) => React.createElement("section", { "data-docgen-pdf-preview": "", "aria-label": props.title }) }));
 import * as React from "react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -48,7 +49,7 @@ describe("Pending Closure Letter workflow", () => {
   it("allows placeholder preview but does not download an incomplete final letter", async () => {
     await mount({}); await click(button("Preview letter"));
     expect(mocks.pdf).toHaveBeenCalledWith(expect.objectContaining({ claimant_name: "" }), { logoBase64: "test-logo", draft: true });
-    expect(container.querySelector("iframe")).not.toBeNull();
+    expect(container.querySelector("[data-docgen-pdf-preview]")).not.toBeNull();
     await click(button("Download PDF")); expect(mocks.download).not.toHaveBeenCalled();
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("Claimant");
   });
@@ -59,7 +60,7 @@ describe("Pending Closure Letter workflow", () => {
   });
   it("clears a stale PDF on a field edit and revokes the owned Blob", async () => {
     await mount(); await click(button("Preview letter")); await change("pc-claimant_name", "Updated Claimant");
-    expect(container.querySelector("iframe")).toBeNull(); expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:pending-closure-test");
+    expect(container.querySelector("[data-docgen-pdf-preview]")).toBeNull(); expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:pending-closure-test");
   });
   it("never replaces time-limits language or calculates expiry on a state selection", async () => {
     await mount(); await change("pc-sol-state", "AL");
@@ -90,6 +91,6 @@ describe("Pending Closure Letter workflow", () => {
     await mount(); await click(button("Preview letter")); await change("pc-sol-state", "FL"); await click(button("Clear this form"));
     expect(container.querySelector<HTMLInputElement>("#pc-claimant_name")!.value).toBe("");
     expect(container.querySelector<HTMLSelectElement>("#pc-sol-state")!.value).toBe("");
-    expect(container.querySelector("iframe")).toBeNull(); expect(mocks.draft.mock.calls.at(-1)![0].pendingClosureFields).toEqual(emptyPendingClosureFields());
+    expect(container.querySelector("[data-docgen-pdf-preview]")).toBeNull(); expect(mocks.draft.mock.calls.at(-1)![0].pendingClosureFields).toEqual(emptyPendingClosureFields());
   });
 });

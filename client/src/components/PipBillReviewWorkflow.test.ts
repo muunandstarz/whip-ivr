@@ -20,7 +20,7 @@ describe("PIP Bill Review three-document contract", () => {
     expect(source).toContain('role="status"'); expect(source).toContain("reviewPipBills({ state, locality");
   });
   it("keeps blob previews live and moves real layout into reusable complete renderers", () => {
-    expect(source).toContain("previewUrls.current.forEach"); expect(source).toContain("<iframe key={value.url}");
+    expect(source).toContain("previewUrls.current.forEach"); expect(source).toContain("<DocgenPdfPreview key={value.url}");
     expect(source).toContain("renderPipEor(input"); expect(source).toContain("renderPipLog(input)");
     expect(tables).toContain("INTERNAL REVIEW"); expect(tables).toContain("not for external distribution");
     expect(letter).toContain("no payment has been issued or transmitted by this workspace");
