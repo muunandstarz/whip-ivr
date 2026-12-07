@@ -70,6 +70,7 @@ function rebuildFeed() {
 }
 beforeEach(() => {
   vi.clearAllMocks(); vi.stubGlobal('React', React); vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.useFakeTimers(); vi.setSystemTime(now);
   mocks.user = { id: 41, role: 'admin' }; mocks.preview = null; mocks.listError = mocks.feedError = null; mocks.savePending = mocks.archivePending = false;
   list = [announcement(1), announcement(2, { title: 'Expired recap manual entry', startsAt: new Date('2026-12-01T18:00:00Z'), endsAt: new Date('2026-12-03T18:00:00Z') }), announcement(3, { title: 'Archived fixture entry', isActive: false }), announcement(4, { title: 'Automated fixture entry', isAutomated: true, kind: 'message', category: 'daily' })];
   releases = [{ id: 'release:fixture', source: 'release', title: 'Code-owned fixture release', message: 'Read-only deployment evidence', publishedAt: Date.parse('2026-12-08T16:00:00Z'), actionHref: '/training', actionLabel: 'Open Training' }];
@@ -79,7 +80,7 @@ beforeEach(() => {
   mocks.prefs.mockImplementation(() => ({ data: { preference }, error: null }));
   container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
 });
-afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals(); });
+afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 describe('Claims Desk announcements actual rendered native integration', () => {
   it('renders compact sections with only active two-business-day highlights and read-only releases', async () => {
     await render();
@@ -149,7 +150,7 @@ describe('Claims Desk announcements actual rendered native integration', () => {
   });
   it('preserves genuine opt-in birthdays and month/day-only preferences without a birth year', async () => {
     mocks.user = { id: 42, role: 'user' }; feed.birthdayNames = ['Queried birthday teammate']; feed.upcomingBirthdays = [{ name: 'Queried upcoming teammate', dateLabel: 'Dec 9', daysAway: 1 }];
-    await render(); expect(groupToggle('Birthdays').getAttribute('aria-expanded')).toBe('false'); await click(groupToggle('Birthdays')); expect(container.textContent).toContain('Remember to wish Queried birthday teammate happy birthday · today'); expect(container.textContent).toContain('Remember to wish Queried upcoming teammate happy birthday · Dec 9 · tomorrow');
+    await render(); expect(groupToggle('Birthdays').getAttribute('aria-expanded')).toBe('false'); expect(visibleText(container)).toContain('Happy birthday, Queried birthday teammate!'); await click(groupToggle('Birthdays')); expect(container.textContent).toContain('Today’s celebrations are shown above.'); expect(container.textContent).toContain('Remember to wish Queried upcoming teammate happy birthday · Dec 9 · tomorrow');
     await click(button('Share your birthday (optional)'));
     expect(container.querySelector('[role="dialog"]')?.textContent).toContain('no birth year is collected');
     await click(container.querySelector<HTMLInputElement>('input[type="checkbox"]')!); await fill('Month', '12'); await fill('Day', '8'); await submit();
@@ -242,6 +243,10 @@ describe('Claims Desk announcements actual rendered native integration', () => {
   it('renders supplied new-hire welcomes without fabricated IDs, birthdays or edit controls', async () => {
     await render();
     const welcomes = container.querySelector('[aria-label="New hire welcomes"]')!;
+    expect(welcomes.classList.contains('cd-welcome-section')).toBe(true);
+    expect(welcomes.querySelectorAll('.cd-welcome-chip')).toHaveLength(2);
+    expect(welcomes.querySelectorAll('.cd-welcome-star')).toHaveLength(2);
+    expect(welcomes.querySelector('.cd-welcome-chip .cd-announcement-item, .cd-welcome-chip img')).toBeNull();
     expect(welcomes.textContent).toContain('Welcome, Tanasia Hall!');
     expect(welcomes.textContent).toContain('Injury (PIP, UMBI, BI) · Started Dec 7, 2026');
     expect(welcomes.textContent).toContain('Welcome, Monique Scott!');
@@ -360,5 +365,37 @@ describe('Claims Desk announcements actual rendered native integration', () => {
     expect(mocks.list).not.toHaveBeenCalled();
     mocks.feedError = new Error('Feed unavailable'); await render();
     expect(container.querySelector('[data-mvp-name]')).toBeNull();
+  });
+});
+
+
+describe('always-visible genuine celebrations and native expiry', () => {
+  it('shows the existing one-day birthday notice outside every collapsed group with no insert or consent change', async () => {
+    vi.setSystemTime(new Date('2026-12-07T17:00:00Z'));
+    feed.activeAnnouncements = [announcement(9120001, { category: 'birthday', kind: 'message', title: 'Happy birthday, Fixture Teammate!', message: 'Wishing Fixture Teammate a wonderful birthday.', startsAt: new Date('2026-12-07T05:00:00Z'), endsAt: new Date('2026-12-08T04:59:59Z') })];
+    feed.birthdayNames = []; feed.upcomingBirthdays = [{ name: 'Future Birthday', dateLabel: 'Dec 9', daysAway: 2 }];
+    await render();
+    for (const toggle of container.querySelectorAll<HTMLButtonElement>('.cd-announcement-section > header .cd-announcement-toggle')) if (toggle.getAttribute('aria-expanded') === 'true') await click(toggle);
+    const strip = container.querySelector('[aria-label="Today’s birthdays"]')!;
+    expect(strip).not.toBeNull(); expect(strip.closest('.cd-announcement-group-content')).toBeNull();
+    expect(visibleText(container)).toContain('Happy birthday, Fixture Teammate!');
+    expect(container.querySelectorAll('.cd-today-birthdays article')).toHaveLength(1);
+    expect(container.textContent?.match(/Happy birthday, Fixture Teammate!/g)).toHaveLength(1);
+    expect(visibleText(container)).not.toContain('Future Birthday');
+    expect(groupToggle('Birthdays').getAttribute('aria-expanded')).toBe('false');
+    expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.birthday).not.toHaveBeenCalled();
+    await act(async () => { vi.advanceTimersByTime(new Date('2026-12-08T05:00:00Z').getTime() - Date.now()); });
+    expect(container.querySelector('[aria-label="Today’s birthdays"]')).toBeNull();
+  });
+  it('removes current MVP rows and count at the exact native cutoff with the cached feed unchanged', async () => {
+    vi.setSystemTime(new Date('2026-12-08T19:59:59.999Z'));
+    feed.activeAnnouncements = [announcement(8700005, { category: 'mvp', kind: 'message', message: 'First Party: Fictional Winner.', startsAt: new Date('2026-12-02T22:37:21Z'), endsAt: new Date('2026-12-09T22:37:21Z') })];
+    await render(); expect(container.querySelector('[data-mvp-name="Fictional Winner"]')).not.toBeNull();
+    await act(async () => { vi.advanceTimersByTime(1); });
+    expect(container.querySelector('[data-mvp-name]')).toBeNull();
+    expect(groupToggle('Team MVP').textContent).toContain('0');
+    expect(container.textContent).not.toContain('Fictional Winner');
+    expect(feed.activeAnnouncements).toHaveLength(1); expect(feed.activeAnnouncements[0].isActive).toBe(true);
+    expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.archive).not.toHaveBeenCalled();
   });
 });

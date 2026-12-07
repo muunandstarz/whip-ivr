@@ -12,12 +12,29 @@ const teams = ['First Party', 'Liability', 'Subro'] as const;
 const normalizeName = (value: string) => value.trim().replace(/\s+/g, ' ').toLocaleLowerCase('en-US');
 const winnerLine = new RegExp(String.raw`^(First Party|Liability|Subro)(?: team)?\s*:\s*([\p{L}\p{M}][\p{L}\p{M}\s.'’\-]{1,79}?)\.?$`, 'iu');
 
+/** Owner's one-off close for the current award, not a policy for future awards.
+ * December 8, 2026 at 15:00 America/New_York is 20:00 UTC (EST).
+ * Historical storage remains unchanged; later starts/new award IDs are untouched.
+ */
+const currentRecognitionCutoff = Date.parse('2026-12-08T20:00:00.000Z');
+export function teamMvpEffectiveEnd(item: TeamMvpAnnouncement): number {
+  const start = new Date(item.startsAt ?? item.createdAt).getTime();
+  const sourceEnd = item.endsAt ? new Date(item.endsAt).getTime() : start + 7 * 24 * 60 * 60 * 1000;
+  return item.id === 8700005 && start < currentRecognitionCutoff
+    ? Math.min(sourceEnd, currentRecognitionCutoff)
+    : sourceEnd;
+}
+
+export function isTeamMvpCurrent(item: TeamMvpAnnouncement, now: Date = new Date()): boolean {
+  const start = new Date(item.startsAt ?? item.createdAt).getTime();
+  const end = teamMvpEffectiveEnd(item);
+  return item.category === 'mvp' && item.isActive && Number.isFinite(now.getTime())
+    && Number.isFinite(start) && Number.isFinite(end) && start <= now.getTime() && now.getTime() < end;
+}
+
 /** Presentation only: no awards are generated from scores, and no source data is changed. */
 export function teamMvpWinners(item: TeamMvpAnnouncement, now: Date = new Date()): TeamMvpWinner[] {
-  if (item.category !== 'mvp' || !item.isActive || !Number.isFinite(now.getTime())) return [];
-  const start = new Date(item.startsAt ?? item.createdAt).getTime();
-  const end = item.endsAt ? new Date(item.endsAt).getTime() : start + 7 * 24 * 60 * 60 * 1000;
-  if (!Number.isFinite(start) || !Number.isFinite(end) || start > now.getTime() || end < now.getTime()) return [];
+  if (!isTeamMvpCurrent(item, now)) return [];
   const winners: TeamMvpWinner[] = [];
   for (const line of item.message.split(/\r?\n/)) {
     const match = line.trim().match(winnerLine);

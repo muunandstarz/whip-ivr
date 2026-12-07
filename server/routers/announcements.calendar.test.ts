@@ -196,3 +196,21 @@ describe('announcement birthday identity and calendar API (mocked storage)', () 
     expect(mocks.getDb).not.toHaveBeenCalled();
   });
 });
+
+
+describe('current MVP owner cutoff is read-only and source-bounded', () => {
+  it('filters only the known current batch at the exact cutoff and preserves historical storage', async () => {
+    const award = { id: 8700005, category: 'mvp', kind: 'message', title: 'Current MVP', message: 'First Party: Fictional Winner.', isActive: true, isAutomated: false, startsAt: new Date('2026-12-02T22:37:21Z'), createdAt: new Date('2026-12-02T22:37:21Z'), endsAt: new Date('2026-12-09T22:37:21Z'), updatedAt: NOW };
+    announcementRows = [award, { ...award, id: 8700006, title: 'Another recognition' }];
+    const original = JSON.stringify(announcementRows);
+    vi.setSystemTime(new Date('2026-12-08T19:59:59.999Z'));
+    expect((await caller().getDashboardMessage()).activeAnnouncements.map(a => a.id)).toEqual([8700005, 8700006]);
+    for (const at of ['2026-12-08T20:00:00Z', '2026-12-08T20:00:00.001Z']) {
+      vi.setSystemTime(new Date(at));
+      const response = await caller().getDashboardMessage();
+      expect(response.activeAnnouncements.map(a => a.id)).toEqual([8700006]);
+      expect(response.announcement?.id).toBe(8700006);
+    }
+    expect(JSON.stringify(announcementRows)).toBe(original); expect(writes).toEqual([]);
+  });
+});

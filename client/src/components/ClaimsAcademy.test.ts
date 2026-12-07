@@ -875,7 +875,7 @@ async function visitQuery(query: string, eventName: "pushState" | "replaceState"
 }
 
 describe("Academy walkthrough discovery and safe deep links", () => {
-  it("shows the prominent ready-video list before lesson progress and retains all 36 original lessons", async () => {
+  it("shows compact saved progress then the prominent ready-video list and retains all 36 original lessons", async () => {
     mocks.summary.data = withToolsSummary();
     await render();
     const ready = ACADEMY_TOOLS.filter(toolMediaReady);
@@ -888,7 +888,7 @@ describe("Academy walkthrough discovery and safe deep links", () => {
       expect(link?.textContent).toContain(`${Math.ceil(module.media.duration / 60)} min`);
     }
     expect(spotlight.querySelector(".aw-browse")).toBeTruthy();
-    expect(spotlight.compareDocumentPosition(container.querySelector(".ca-progress")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(spotlight.compareDocumentPosition(container.querySelector(".ca-progress")!) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
     expect(container.querySelectorAll(".ca-module")).toHaveLength(36);
     expect(container.textContent).toContain("0 / 36 passed");
     expect(toolVideo()).toBeNull();
@@ -925,9 +925,11 @@ describe("Academy walkthrough discovery and safe deep links", () => {
     expect(new URLSearchParams(window.location.search).get("video")).toBe(id);
     expect(new URLSearchParams(window.location.search).getAll("tag")).toEqual(["one", "two"]);
     expect(toolVideo()?.getAttribute("src")).toBe(`/api/academy-tools/${id}/video`);
-    expect(container.querySelector(".aw-spotlight")).toBeNull();
-    await click(findButton("Back to Tools"));
-    await click(findButton("Lessons · 36"));
+    expect(new URLSearchParams(window.location.search).get("view")).toBe("overlay");
+    expect(container.querySelector(".aw-spotlight")).toBeTruthy();
+    expect(container.querySelector(".ca-page-content")?.hasAttribute("inert")).toBe(true);
+    await click(container.querySelector<HTMLButtonElement>('[aria-label="Close video"]')!);
+    expect(container.querySelector(".ca-page-content")?.hasAttribute("inert")).toBe(false);
     await click(container.querySelector<HTMLButtonElement>(".aw-browse")!);
     expect(new URLSearchParams(window.location.search).get("collection")).toBe("tools");
     expect(new URLSearchParams(window.location.search).has("video")).toBe(false);
@@ -1142,5 +1144,124 @@ describe("Academy walkthrough discovery and safe deep links", () => {
     expect(mocks.reportTool).not.toHaveBeenCalled();
     expect(mocks.ackTool).not.toHaveBeenCalled();
     expect(mocks.teamHook).not.toHaveBeenCalled();
+  });
+});
+
+
+describe("Compact Academy tracks and persistent video presentation", () => {
+  it("keeps four compact track disclosures and expands/collapses without learning writes", async () => {
+    await render();
+    const tracks = Array.from(container.querySelectorAll<HTMLDetailsElement>("details.ca-track"));
+    expect(tracks).toHaveLength(4);
+    expect(tracks.map(track => track.open)).toEqual([true, false, false, false]);
+    expect(tracks.map(track => track.querySelectorAll(".ca-module").length)).toEqual([19, 10, 4, 3]);
+    await click(findButton("Expand all"));
+    expect(tracks.every(track => track.open)).toBe(true);
+    await click(findButton("Collapse all"));
+    expect(tracks.every(track => !track.open)).toBe(true);
+    expect(container.querySelectorAll(".ca-module")).toHaveLength(36);
+    expect(mocks.start).not.toHaveBeenCalled();
+    expect(mocks.progress).not.toHaveBeenCalled();
+    expect(mocks.complete).not.toHaveBeenCalled();
+    expect(mocks.startTool).not.toHaveBeenCalled();
+  });
+  it("reveals matching tracks for search and selected-track filters, retaining native module opening", async () => {
+    await render();
+    await click(findButton("Collapse all"));
+    const input = container.querySelector<HTMLInputElement>('input[type="search"]')!;
+    const target = ACADEMY_MODULES.find(module => module.track === "Injury Track")!;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+      setter.call(input, target.title);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(container.querySelectorAll(".ca-module")).toHaveLength(1);
+    expect(container.querySelector<HTMLDetailsElement>("details.ca-track")?.open).toBe(true);
+    await click(openButton(target.id));
+    expect(frame()).toBeTruthy();
+    expect(mocks.start).toHaveBeenCalledWith({ moduleId: target.id, previewHandlerId: null });
+    expect(mocks.startTool).not.toHaveBeenCalled();
+  });
+  it("keeps one native video and one attempt across overlay, side, corner and full-page modes", async () => {
+    mocks.summary.data = withToolsSummary();
+    await render();
+    await click(container.querySelector<HTMLButtonElement>('[data-walkthrough-id="tools-claims-pulse"] .aw-video-link')!);
+    const video = toolVideo()!;
+    video.currentTime = 23;
+    expect(container.querySelector('[role="dialog"][aria-modal="true"]')).toBeTruthy();
+    expect(container.querySelector(".ca-page-content")?.hasAttribute("inert")).toBe(true);
+    for (const [label, view] of [["Side panel", "side"], ["Corner player", "corner"], ["Full training page", "page"], ["Overlay", "overlay"]]) {
+      await click(container.querySelector<HTMLButtonElement>(`.ca-video-modes [aria-label="${label}"]`)!);
+      expect(toolVideo()).toBe(video);
+      expect(video.currentTime).toBe(23);
+      expect(container.querySelectorAll("video")).toHaveLength(1);
+      expect(container.querySelector(".ca-video-workspace")?.getAttribute("data-video-view")).toBe(view);
+      expect(new URLSearchParams(window.location.search).get("view") ?? "page").toBe(view);
+      expect(container.querySelector(".ca-page-content")?.hasAttribute("inert")).toBe(view === "overlay");
+    }
+    expect(video.hasAttribute("autoplay")).toBe(false);
+    expect(mocks.startTool).toHaveBeenCalledTimes(1);
+    expect(mocks.reportTool).not.toHaveBeenCalled();
+    expect(mocks.ackTool).not.toHaveBeenCalled();
+  });
+  it("retains the overlay until its zero-credit position flush is saved, and never marks closing as watched", async () => {
+    mocks.summary.data = withToolsSummary();
+    await render();
+    await click(container.querySelector<HTMLButtonElement>('[data-walkthrough-id="tools-driveplus"] .aw-video-link')!);
+    let resolve!: (value: unknown) => void;
+    mocks.reportTool.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+    await click(container.querySelector<HTMLButtonElement>('[aria-label="Close video"]')!);
+    expect(toolVideo()).toBeTruthy();
+    expect(container.textContent).toContain("Waiting for saved playback");
+    expect(mocks.reportTool).toHaveBeenCalledWith({ attemptId: "tool-tools-driveplus", segment: null, position: 0, ended: false, previewHandlerId: null });
+    const module = ACADEMY_TOOLS[0];
+    await act(async () => resolve({ attemptId: "tool-tools-driveplus", moduleId: module.id, version: module.version, ranges: [], position: 0, ended: false, coveredSeconds: 0, watched: false, completedAt: null }));
+    expect(toolVideo()).toBeNull();
+    expect(container.querySelector(".ca-page-content")?.hasAttribute("inert")).toBe(false);
+    expect(container.querySelectorAll(".ca-module")).toHaveLength(36);
+    expect(mocks.ackTool).not.toHaveBeenCalled();
+  });
+  it("mode changes and discovery collapse remain write-free in preview", async () => {
+    mocks.user!.role = "admin";
+    mocks.preview = true;
+    mocks.handler = { id: 7, name: "Teammate" };
+    mocks.summary.data = withToolsSummary();
+    mocks.summary.data.viewer = { name: "Teammate", isPreview: true, accountLinked: true, canWrite: false };
+    await render();
+    await click(container.querySelector<HTMLButtonElement>(".aw-collapse")!);
+    await click(container.querySelector<HTMLButtonElement>(".aw-collapse")!);
+    await click(container.querySelector<HTMLButtonElement>('[data-walkthrough-id="tools-driveplus"] .aw-video-link')!);
+    const video = toolVideo();
+    for (const label of ["Side panel", "Corner player", "Full training page", "Overlay"]) await click(container.querySelector<HTMLButtonElement>(`.ca-video-modes [aria-label="${label}"]`)!);
+    expect(toolVideo()).toBe(video);
+    await click(container.querySelector<HTMLButtonElement>('[aria-label="Close video"]')!);
+    expect(mocks.startTool).not.toHaveBeenCalled();
+    expect(mocks.reportTool).not.toHaveBeenCalled();
+    expect(mocks.ackTool).not.toHaveBeenCalled();
+    expect(mocks.teamHook).not.toHaveBeenCalled();
+  });
+});
+
+
+describe("Academy semantic focus restoration", () => {
+  it("returns focus to the recreated original video action after full-page mode and overlay close", async () => {
+    mocks.summary.data = withToolsSummary();
+    await render();
+    const selector = '[data-walkthrough-id="tools-claims-pulse"] .aw-video-link';
+    const opener = container.querySelector<HTMLButtonElement>(selector)!;
+    opener.focus();
+    await click(opener);
+    const video = toolVideo();
+    await click(container.querySelector<HTMLButtonElement>('.ca-video-modes [aria-label="Full training page"]')!);
+    expect(opener.isConnected).toBe(false);
+    await click(container.querySelector<HTMLButtonElement>('.ca-video-modes [aria-label="Overlay"]')!);
+    expect(toolVideo()).toBe(video);
+    await click(container.querySelector<HTMLButtonElement>('[aria-label="Close video"]')!);
+    await act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)); });
+    const recreated = container.querySelector<HTMLButtonElement>(selector)!;
+    expect(recreated).not.toBe(opener);
+    expect(document.activeElement).toBe(recreated);
+    expect(mocks.startTool).toHaveBeenCalledTimes(1);
+    expect(mocks.ackTool).not.toHaveBeenCalled();
   });
 });

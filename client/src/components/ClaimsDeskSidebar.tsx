@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from "react";
-import { Link } from "wouter";
+import { useId, useState, type FormEvent } from "react";
+import { Link, useSearch } from "wouter";
 import {
   BarChart3,
   BookOpen,
@@ -56,6 +56,9 @@ export default function ClaimsDeskSidebar({
   const [search, setSearch] = useState("");
   // Make certificates discoverable from Home, not only after opening a COI route.
   const [documentsOpen, setDocumentsOpen] = useState(true);
+  const [academyOpen, setAcademyOpen] = useState(true);
+  const academyChildrenId = useId();
+  const routeSearch = useSearch();
   const { sdkReady, sdkError, callState } = useSoftphone();
   const status = softphoneStatus({ sdkReady, sdkError, callState });
   const submitSearch = (event: FormEvent) => {
@@ -152,6 +155,44 @@ export default function ClaimsDeskSidebar({
               {group.items.map(item => {
                 const Icon = icons[item.icon];
                 const active = navItemActive(location, item.href);
+                if (item.children) {
+                  return (
+                    <div key={item.href}>
+                      <button
+                        type="button"
+                        aria-expanded={academyOpen}
+                        aria-controls={academyChildrenId}
+                        onClick={() => setAcademyOpen(open => !open)}
+                        className={`flex min-h-10 w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium text-slate-200 hover:bg-white/10 hover:text-white ${focusClass}`}
+                      >
+                        <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <span className="flex-1">{item.label}</span>
+                        <ChevronDown className={`h-4 w-4 shrink-0 ${academyOpen ? "rotate-180" : ""}`} aria-hidden="true" />
+                      </button>
+                      <ul
+                        id={academyChildrenId}
+                        hidden={!academyOpen}
+                        className="ml-5 space-y-1 border-l border-white/15 pl-3 pt-1"
+                      >
+                        {item.children.map(child => {
+                          const childActive = navItemActive(location, child.href, routeSearch);
+                          return (
+                            <li key={child.href}>
+                              <Link
+                                href={child.href}
+                                onClick={onNavigate}
+                                aria-current={childActive ? "page" : undefined}
+                                className={`flex min-h-10 items-center rounded-lg px-3 py-2 text-sm ${focusClass} ${childActive ? "bg-white/15 font-medium text-white" : "text-slate-200 hover:bg-white/10 hover:text-white"}`}
+                              >
+                                {child.label}
+                              </Link>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </div>
+                  );
+                }
                 return (
                   <div key={item.href}>
                   <div className="flex items-center gap-1">

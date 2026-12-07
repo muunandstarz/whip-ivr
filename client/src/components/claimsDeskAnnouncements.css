@@ -64,3 +64,31 @@
   .cd-compact-announcements .cd-announcement-section, .cd-time-off, .cd-announcement-count, .cd-compact-announcements .cd-announcement-source { background: Canvas; color: CanvasText; border-color: CanvasText; --announcement-line: CanvasText; }
   .cd-compact-announcements :is(button, a, summary):focus-visible, .cd-time-off :is(button, a, summary):focus-visible { outline: 3px solid Highlight; }
 }
+
+/* Small, warm recognition chips: celebration without another dashboard panel. */
+.claims-desk .cd-welcome-section { background: radial-gradient(ellipse at 95% 0%, #f5d78d38, transparent 65%), linear-gradient(135deg, #fffdf5, #f0faf5); border-color: #c6dccc; --announcement-line: #78a68b; }
+.cd-welcome-list { display: grid; gap: 6px; margin-top: 6px; }
+.cd-welcome-chip { display: flex; gap: 8px; align-items: center; padding: 8px; border: 1px solid #d7dfc5; border-radius: 8px; background: #ffffffb8; min-width: 0; }
+.cd-welcome-star { flex: 0 0 19px; color: #91671b; fill: #f6dfa0; }
+.cd-welcome-chip > div { min-width: 0; }
+.cd-compact-announcements .cd-welcome-chip h3 { margin: 0; color: #285646; font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+.cd-compact-announcements .cd-welcome-chip p { margin: 3px 0 0; color: #536353; font-size: 10px; line-height: 1.5; overflow-wrap: anywhere; }
+.cd-today-birthdays { border: 1px solid #e5c5a5; border-inline-start: 3px solid #bf8d41; border-radius: 10px; background: linear-gradient(120deg, #fff8e7, #fff2f5); padding: 10px 12px; min-width: 0; color: #613b36; }
+.cd-celebration-label { display: flex; gap: 7px; align-items: center; font-size: 11px; color: #80551f; }
+.cd-celebration-label > svg { flex-shrink: 0; }
+.cd-birthday-chip { margin: 7px 0 0; font-size: 12px; font-weight: 650; overflow-wrap: anywhere; }
+.cd-compact-announcements .cd-today-birthdays .cd-announcement-item { border-top: 0; margin-top: 3px; padding-top: 3px; }
+.cd-today-birthdays .cd-announcement-item > time { display: none; }
+.dark .cd-welcome-section { background: linear-gradient(135deg, #2c2b29, #243732); border-color: #527261; }
+.dark .cd-welcome-chip { background: #ffffff06; border-color: #567264; }
+.dark .cd-compact-announcements .cd-welcome-chip h3 { color: #d2f0df; }
+.dark .cd-compact-announcements .cd-welcome-chip p { color: #b8cdbf; }
+.dark .cd-today-birthdays { background: linear-gradient(120deg, #392e26, #372836); border-color: #977349; color: #ffe5da; }
+.dark .cd-celebration-label { color: #f4d69f; }
+.high-contrast :is(.cd-welcome-chip, .cd-today-birthdays) { background: #000; border-color: #fff; color: #fff; box-shadow: none; }
+.high-contrast .cd-compact-announcements .cd-welcome-chip :is(h3, p), .high-contrast .cd-celebration-label { color: #fff; }
+.high-contrast .cd-welcome-star { color: #fff; fill: none; }
+@media (forced-colors: active) {
+  :is(.cd-welcome-chip, .cd-today-birthdays) { background: Canvas; border-color: CanvasText; color: CanvasText; }
+  .cd-compact-announcements .cd-welcome-chip :is(h3, p), .cd-celebration-label, .cd-welcome-star { color: CanvasText; fill: none; }
+}

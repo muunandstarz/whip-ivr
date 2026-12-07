@@ -7,6 +7,18 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-home-celebrations-cutoff-20261207', publishedAt: Date.parse('2026-12-07T17:08:30Z'), source: 'release',
+    title: 'Home celebrates new teammates and birthdays',
+    message: 'New-hire welcomes have a brighter look, and today’s birthdays stay visible without opening announcements. The current Team MVP recognition clears Tuesday, December 8 at 3pm Eastern; award history is retained.',
+    actionLabel: 'Open Home', actionHref: '/',
+  },
+  {
+    id: 'release-academy-compact-flexible-video-20261207', publishedAt: Date.parse('2026-12-07T16:56:00Z'), source: 'release',
+    title: 'A cleaner Academy, with flexible video viewing',
+    message: 'Claims Academy now has Training and Tools in the sidebar, compact collapsible tracks and video walkthroughs. Watch in an overlay, side panel, corner player or full training page without restarting playback.',
+    actionLabel: 'Open Claims Academy', actionHref: '/training',
+  },
+  {
     id: 'release-academy-visible-walkthroughs-20261207', publishedAt: Date.parse('2026-12-07T16:08:00Z'), source: 'release',
     title: 'Find video walkthroughs on the Academy homepage',
     message: 'The Academy training homepage now lists all nine video walkthroughs with durations and direct links. Open any video from the list; the original lessons and saved viewing progress remain unchanged.',

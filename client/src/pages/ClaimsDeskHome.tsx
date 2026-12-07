@@ -11,7 +11,7 @@ import ClaimsDeskHomeFilters from '@/components/ClaimsDeskHomeFilters';
 import ClaimsDeskHomeCharts from '@/components/ClaimsDeskHomeCharts';
 import ClaimsDeskFocus, { type FocusSelection } from '@/components/ClaimsDeskFocus';
 import { HomeInboundBreakdown } from '@/components/ClaimsDeskHomeDetails';
-import { TeamMvpHeaderBadge } from '@/components/ClaimsDeskMvp';
+import { TeamMvpHeaderBadge, useAnnouncementClock } from '@/components/ClaimsDeskMvp';
 import { viewerTeamMvp } from '@shared/teamMvp';
 import { CLAIMS_PULSE_URL, softphoneStatus } from '@shared/claimsDeskNavigation';
 import type { ClaimsDeskCard, ClaimsDeskCardKey, ClaimsDeskScope, ClaimsDeskSnapshotInput } from '@shared/claimsDeskMetrics';
@@ -127,8 +127,9 @@ export default function ClaimsDeskHome() {
   const firstName = (isImpersonating ? impersonating?.name : announcements.data?.viewer.name || user?.name)?.split(' ')[0] || 'team';
   // Recognition follows the viewer, never the admin's selected metrics filter.
   // Failed or mismatched preview feed data cannot leak a previous viewer badge.
+  const recognitionNow = useAnnouncementClock(announcements.error ? [] : announcements.data?.activeAnnouncements ?? []);
   const mvpWinner = user && !announcements.error && announcements.data?.viewer.isHandlerPreview === isImpersonating
-    ? viewerTeamMvp(announcements.data.activeAnnouncements ?? [], isImpersonating ? impersonating?.name : user.name)
+    ? viewerTeamMvp(announcements.data.activeAnnouncements ?? [], isImpersonating ? impersonating?.name : user.name, recognitionNow)
     : null;
   const status = softphoneStatus({ sdkReady, sdkError, callState });
   const select = (next: typeof selection, overridePeriod?: ClaimsDeskSnapshotInput['period'], oldest = false) => {

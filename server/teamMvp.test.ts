@@ -158,3 +158,35 @@ describe('viewerTeamMvp', () => {
     expect(viewerTeamMvp(items, 'Taylor Morgan', now)).toBeNull();
   });
 });
+
+
+describe('current recognition one-off Tuesday cutoff', () => {
+  const cutoff = new Date('2026-12-08T20:00:00.000Z');
+  const current = (changes: Partial<TeamMvpAnnouncement> = {}) => announcement({ id: 8700005, startsAt: new Date('2026-12-02T22:37:21Z'), createdAt: new Date('2026-12-02T22:37:21Z'), endsAt: new Date('2026-12-09T22:37:21Z'), ...changes });
+  it('closes the known batch exactly at December 8 at 3pm New York, without source mutation', () => {
+    expect(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit', hour12: false }).format(cutoff)).toBe('15:00');
+    const award = current(); const before = JSON.stringify(award);
+    expect(teamMvpWinners(award, new Date(cutoff.getTime() - 1))).toHaveLength(1);
+    for (const offset of [0, 1, 86_400_000]) {
+      const at = new Date(cutoff.getTime() + offset);
+      expect(teamMvpWinners(award, at)).toEqual([]);
+      expect(viewerTeamMvp([award], 'Alice Example', at)).toBeNull();
+    }
+    expect(JSON.stringify(award)).toBe(before);
+  });
+  it('never extends an earlier stored expiry and honors the createdAt fallback', () => {
+    const earlier = new Date('2026-12-08T19:00:00Z');
+    expect(teamMvpWinners(current({ endsAt: earlier }), new Date(earlier.getTime() - 1))).toHaveLength(1);
+    expect(teamMvpWinners(current({ endsAt: earlier }), earlier)).toEqual([]);
+    expect(teamMvpWinners(current({ startsAt: null }), cutoff)).toEqual([]);
+    expect(teamMvpWinners(current({ endsAt: new Date('invalid') }), new Date(cutoff.getTime() - 1))).toEqual([]);
+  });
+  it('does not apply this one-off cutoff to other IDs or future recognition starts', () => {
+    const after = new Date('2026-12-08T20:00:00.001Z');
+    expect(teamMvpWinners(current({ id: 8700006 }), after)).toHaveLength(1);
+    expect(teamMvpWinners(current({ startsAt: new Date('2026-12-09T15:00:00Z'), endsAt: new Date('2026-12-16T15:00:00Z') }), new Date('2026-12-10T15:00:00Z'))).toHaveLength(1);
+    expect(teamMvpWinners(current(), new Date('2026-12-02T22:37:20Z'))).toEqual([]);
+    expect(viewerTeamMvp([current()], 'Alice', new Date(cutoff.getTime() - 1))).toBeNull();
+    expect(teamMvpWinners(current({ isActive: false }), new Date(cutoff.getTime() - 1))).toEqual([]);
+  });
+});

@@ -1,5 +1,5 @@
 import { Fragment, useId, useState, type ReactNode } from 'react';
-import { CalendarDays, Cake, ChevronDown, Megaphone, Pencil, Plus, Trophy, UserPlus, X } from 'lucide-react';
+import { CalendarDays, Cake, ChevronDown, Megaphone, Pencil, Plus, Star, Trophy, UserPlus, X } from 'lucide-react';
 import { trpc } from '@/lib/trpc';
 import { useAuth } from '@/_core/hooks/useAuth';
 import { useImpersonation } from '@/contexts/ImpersonationContext';
@@ -7,8 +7,8 @@ import { safeDashboardUpdateHref } from '@shared/teamUpdates';
 import { companyDateKey, companyDateLabel } from '@shared/companyCalendar';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import ClaimsDeskTimeOff from './ClaimsDeskTimeOff';
-import { TeamMvpList } from './ClaimsDeskMvp';
-import { teamMvpWinners } from '@shared/teamMvp';
+import { TeamMvpList, useAnnouncementClock } from './ClaimsDeskMvp';
+import { isTeamMvpCurrent, teamMvpWinners } from '@shared/teamMvp';
 import { toast } from 'sonner';
 import type { DashboardAnnouncement } from '../../../drizzle/schema';
 import './claimsDeskAnnouncements.css';
@@ -46,7 +46,7 @@ function AnnouncementGroup({ section, count, defaultOpen, actions, children, hig
   const [open, setOpen] = useState(defaultOpen);
   const contentId = useId();
   const Icon = section.icon;
-  return <section className={`cd-card cd-announcement-section cd-announcement-${section.key}${highlighted ? ' cd-mvp-section' : ''}`} aria-label={section.label}>
+  return <section className={`cd-card cd-announcement-section cd-announcement-${section.key}${highlighted ? ' cd-mvp-section' : ''}${section.key === 'new_hire' && count > 0 ? ' cd-welcome-section' : ''}`} aria-label={section.label}>
     <header><span className={`cd-icon-tile cd-${section.color}`}><Icon size={17} aria-hidden="true" /></span>
       <h3><button type="button" className="cd-announcement-toggle" aria-expanded={open} aria-controls={contentId} onClick={() => setOpen(value => !value)}><span>{section.label}</span><span className="cd-announcement-count">{count}<span className="sr-only"> items</span></span><ChevronDown size={14} aria-hidden="true" /></button></h3>{actions}
     </header>
@@ -95,11 +95,14 @@ function AnnouncementsFeed({ adminList, listUnavailable = false }: { adminList?:
   const save = trpc.announcements.save.useMutation({ onSuccess: () => { refresh(); setEditor(false); toast.success('Announcement saved'); }, onError: e => toast.error(e.message) });
   const archive = trpc.announcements.archive.useMutation({ onSuccess: () => { refresh(); toast.success('Announcement removed from the feed'); }, onError: e => toast.error(e.message) });
   const birthdaySave = trpc.announcements.setBirthdayPreference.useMutation({ onSuccess: () => { void utils.announcements.getBirthdayPreference.invalidate(); refresh(); setBirthdayEditor(false); }, onError: e => toast.error(e.message) });
-  const data = query.error ? undefined : query.data;
-  const active = data?.activeAnnouncements ?? [];
+  const data = query.error || !user ? undefined : query.data;
+  const now = useAnnouncementClock(data?.activeAnnouncements ?? []);
+  const active = (data?.activeAnnouncements ?? []).filter(item => item.category === 'mvp'
+    ? isTeamMvpCurrent(item, now)
+    : item.category !== 'birthday' || item.isActive && new Date(item.startsAt ?? item.createdAt) <= now && (!item.endsAt || new Date(item.endsAt) >= now));
   // The feed owns the two-business-day eligibility window; there is no old recap.
   const updates = data?.teamUpdates?.items ?? [];
-  const hasMvp = active.some(item => teamMvpWinners(item).length > 0);
+  const hasMvp = active.some(item => teamMvpWinners(item, now).length > 0);
   const priorityWelcome = data?.newHireWelcomes.some(item => item.priority === true) ?? false;
   const orderedSections = [
     ...(priorityWelcome ? sections.filter(section => section.key === 'new_hire') : []),
@@ -120,15 +123,19 @@ function AnnouncementsFeed({ adminList, listUnavailable = false }: { adminList?:
   const futureHolidays = holidays?.all.filter(item => item.date >= today) ?? [];
   const upcomingHolidays = holidays?.upcoming.filter(item => item.date >= today) ?? [];
   const birthdayPreferences = !isImpersonating && prefs.data && <button type="button" className="cd-text-button cd-birthday-preferences" onClick={() => { setMonth(String(preference?.birthMonth ?? 1)); setDay(String(preference?.birthDay ?? 1)); setOptedIn(Boolean(preference?.isOptedIn)); setBirthdayEditor(true); }}>{preference?.isOptedIn ? 'Birthday preferences' : 'Share your birthday (optional)'}</button>;
+  // Reuse genuine one-day notices and opted-in names; no inserts or inferred consent.
+  const todayBirthdayNotices = active.filter(item => item.category === 'birthday' && companyDateKey(new Date(item.startsAt ?? item.createdAt)) === companyDateKey(now));
+  const todayBirthdayIds = new Set(todayBirthdayNotices.map(item => item.id));
   return <aside className="cd-announcements cd-compact-announcements" aria-label="Announcements">
     <div className="cd-section-header"><h2>Announcements</h2>{canManage && <button type="button" className="cd-icon-button" aria-label="Add announcement" onClick={() => openEditor('whats_new')}><Plus size={18} /></button>}</div>
+    {(todayBirthdayNotices.length > 0 || !!data?.birthdayNames.length) && <section className="cd-today-birthdays" aria-label="Today’s birthdays"><div className="cd-celebration-label"><Cake size={16} aria-hidden="true" /><strong>Celebrating today</strong><Star size={12} aria-hidden="true" /></div>{data?.birthdayNames.map((name, index) => <p className="cd-birthday-chip" key={`${name}-${index}`}>Happy birthday, {name}!</p>)}{todayBirthdayNotices.map(itemContent)}</section>}
     {query.error && <div className="cd-card cd-notice" role="status">Announcements could not load. <button onClick={() => query.refetch()}>Try again</button></div>}
     {listUnavailable && <p className="cd-small" role="status">Update editing is unavailable until the admin announcement list loads.</p>}
     {orderedSections.map(section => {
       const { key, label } = section;
       const items = active.filter(a => (a.category ?? 'whats_new') === key && (key !== 'whats_new' || a.kind !== 'feature'));
       const birthdayCount = (data?.birthdayNames.length ?? 0) + (data?.upcomingBirthdays.length ?? 0);
-      const count = items.reduce((total, item) => total + (key === 'mvp' ? teamMvpWinners(item).length || 1 : 1), 0) + (key === 'whats_new' ? updates.length : key === 'birthday' ? birthdayCount : key === 'holiday' ? futureHolidays.length : key === 'new_hire' ? data?.newHireWelcomes.length ?? 0 : 0);
+      const count = items.reduce((total, item) => total + (key === 'mvp' ? teamMvpWinners(item, now).length || 1 : 1), 0) + (key === 'whats_new' ? updates.length : key === 'birthday' ? birthdayCount : key === 'holiday' ? futureHolidays.length : key === 'new_hire' ? data?.newHireWelcomes.length ?? 0 : 0);
       return <Fragment key={key}><AnnouncementGroup section={section} count={count} defaultOpen={key !== 'birthday'} highlighted={key === 'mvp' && hasMvp} footer={key === 'birthday' ? birthdayPreferences : undefined} actions={canManage && <button type="button" className="cd-icon-button" aria-label={`Add ${label} announcement`} onClick={() => openEditor(key)}><Plus size={15} /></button>}>
         {key === 'whats_new' && <>
           <p className="cd-small">Feature highlights · 2 business days</p>
@@ -138,7 +145,7 @@ function AnnouncementsFeed({ adminList, listUnavailable = false }: { adminList?:
           </div>
           {updates.length + items.length > 2 && <button type="button" className="cd-text-button" aria-expanded={expanded} aria-controls={updatesId} onClick={() => setExpanded(value => !value)}>{expanded ? 'Show fewer updates' : `More updates (${updates.length + items.length - 2})`}</button>}
         </>}
-        {key === 'birthday' && <>{data?.birthdayNames.map((name, index) => <p className="cd-small" key={`${name}-${index}`}>Remember to wish {name} happy birthday · today</p>)}{data?.upcomingBirthdays.map((p, index) => <p className="cd-small" key={`${p.name}-${p.dateLabel}-${index}`}>Remember to wish {p.name} happy birthday · {p.dateLabel}{p.daysAway === 1 ? ' · tomorrow' : ''}</p>)}</>}
+        {key === 'birthday' && <>{(todayBirthdayNotices.length > 0 || !!data?.birthdayNames.length) && <p className="cd-small">Today’s celebrations are shown above.</p>}{data?.upcomingBirthdays.map((p, index) => <p className="cd-small" key={`${p.name}-${p.dateLabel}-${index}`}>Remember to wish {p.name} happy birthday · {p.dateLabel}{p.daysAway === 1 ? ' · tomorrow' : ''}</p>)}</>}
         {key === 'holiday' && holidays && <>
           <div aria-label="Featured company dates in the next 14 days">
             <p className="cd-small">Today + next 14 days · company dates</p>
@@ -152,9 +159,9 @@ function AnnouncementsFeed({ adminList, listUnavailable = false }: { adminList?:
           </details>
           <details className="cd-announcement-details"><summary>Schedule scope &amp; hours</summary><p className="cd-small">{holidays.earlyClosureNote}</p><p className="cd-small">{holidays.sourceNote}</p></details>
         </>}
-        {key === 'new_hire' && data?.newHireWelcomes.map(item => <article className="cd-announcement-item" key={item.name}><h3>{item.phase === 'upcoming' ? `Joining soon: ${item.name}` : `Welcome, ${item.name}!`}</h3><p>{item.role} · {item.phase === 'upcoming' ? 'Starts' : 'Started'} <time dateTime={item.startDate}>{companyDateLabel(item.startDate)}, {item.startDate.slice(0, 4)}</time></p></article>)}
-        {key !== 'whats_new' && items.map(item => {
-          const winners = key === 'mvp' ? teamMvpWinners(item) : [];
+        {key === 'new_hire' && <div className="cd-welcome-list">{data?.newHireWelcomes.map(item => <article className="cd-welcome-chip" key={item.name}><Star className="cd-welcome-star" size={19} aria-hidden="true" /><div><h3>{item.phase === 'upcoming' ? `Joining soon: ${item.name}` : `Welcome, ${item.name}!`}</h3><p>{item.role} · {item.phase === 'upcoming' ? 'Starts' : 'Started'} <time dateTime={item.startDate}>{companyDateLabel(item.startDate)}, {item.startDate.slice(0, 4)}</time></p></div></article>)}</div>}
+        {key !== 'whats_new' && items.filter(item => !todayBirthdayIds.has(item.id)).map(item => {
+          const winners = key === 'mvp' ? teamMvpWinners(item, now) : [];
           return winners.length ? <TeamMvpList key={item.id} winners={winners} actions={editActions(item)} /> : itemContent(item);
         })}
         {!query.isLoading && !count && <p className="cd-small">{key === 'birthday' ? 'No birthdays announced today.' : key === 'holiday' && holidays ? null : 'No announcements posted.'}</p>}

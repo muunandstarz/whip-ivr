@@ -33,6 +33,7 @@ vi.mock("@/contexts/ImpersonationContext", () => ({
 vi.mock("@/lib/trpc", () => ({ trpc: { kb: { certificateAccess: { useQuery: fixture.certificateQuery } } } }));
 vi.mock("wouter", () => ({
   useLocation: () => [fixture.location, vi.fn()],
+  useSearch: () => fixture.location.split("?")[1] ?? "",
   Link: ({ href, children, ...props }: any) =>
     React.createElement("a", { href, ...props }, children),
 }));
@@ -102,7 +103,11 @@ describe("Claims Desk sidebar navigation", () => {
         "Document Generator",
         "Pro Rata Calculator",
         "Reference Hub",
-        "Training",
+        "Claims Academy",
+      ]);
+      expect(groups[2].items[0].children).toEqual([
+        { href: "/training", label: "Training" },
+        { href: "/training?collection=tools", label: "Tools" },
       ]);
       expect(groups[0].items[0].href).toBe(home);
       expect(
@@ -122,6 +127,7 @@ describe("Claims Desk sidebar navigation", () => {
         "/pro-rata",
         "/reference-hub",
         "/training",
+        "/training?collection=tools",
       ]);
     }
   );

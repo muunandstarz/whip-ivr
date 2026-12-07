@@ -1,3 +1,5 @@
+import { readAcademyToolsNavigation } from "./academyToolsNavigation";
+
 /** Claims Desk navigation only. Authorization stays in the existing pages/server. */
 export const CLAIMS_PULSE_URL =
   "https://claude.ai/artifact/D4cSrZQwaMKCtiooyq8EQg";
@@ -14,6 +16,8 @@ export type ClaimsDeskNavItem = {
     | "reference"
     | "training"
     | "calculator";
+  /** An expandable route family; the parent is a disclosure, not a link. */
+  children?: { href: string; label: string }[];
 };
 
 export function claimsDeskGroups(admin: boolean, isImpersonating: boolean) {
@@ -52,7 +56,15 @@ export function claimsDeskGroups(admin: boolean, isImpersonating: boolean) {
     },
     {
       label: "LEARN",
-      items: [{ href: "/training", label: "Training", icon: "training" }],
+      items: [{
+        href: "/training",
+        label: "Claims Academy",
+        icon: "training",
+        children: [
+          { href: "/training", label: "Training" },
+          { href: "/training?collection=tools", label: "Tools" },
+        ],
+      }],
     },
   ] as { label: string; items: ClaimsDeskNavItem[] }[];
 }
@@ -62,12 +74,20 @@ export function intakeSearchPath(query: string) {
   return trimmed ? `/intake?q=${encodeURIComponent(trimmed)}` : "/intake";
 }
 
-export function navItemActive(location: string, href: string) {
+export function navItemActive(
+  location: string,
+  href: string,
+  search = location.split("?")[1] ?? ""
+) {
   const path = location.split("?")[0];
   const target = href.split("?")[0];
-  return target === "/"
+  const pathActive = target === "/"
     ? path === "/"
     : path === target || path.startsWith(`${target}/`);
+  if (!pathActive || target !== "/training") return pathActive;
+  // Match the Academy's strict collection parser, including ambiguous queries.
+  return readAcademyToolsNavigation(search).collection ===
+    readAcademyToolsNavigation(href.split("?")[1] ?? "").collection;
 }
 
 export function userInitials(name: string) {

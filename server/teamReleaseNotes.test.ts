@@ -376,3 +376,32 @@ it("announces prominent Academy-only video discovery with direct collection link
   expect(buildTeamUpdates([note], [], new Date(cutoff)).latest).toEqual(note);
   expect(buildTeamUpdates([note], [], new Date(cutoff + 1)).latest).toBeNull();
 });
+
+
+it("announces compact Academy tracks, exact sidebar children and flexible viewing without deployment claims", () => {
+  const note = TEAM_RELEASE_NOTES.find(item => item.id === "release-academy-compact-flexible-video-20261207")!;
+  expect(note).toMatchObject({ source: "release", publishedAt: Date.parse("2026-12-07T16:56:00Z"), actionHref: "/training", actionLabel: "Open Claims Academy" });
+  expect(note.message.length).toBeLessThanOrEqual(240);
+  expect(note.message.split(/[.!?]+/).filter(sentence => sentence.trim())).toHaveLength(2);
+  for (const phrase of ["Training and Tools", "collapsible tracks", "overlay", "side panel", "corner player", "full training page", "without restarting playback"]) expect(note.message).toContain(phrase);
+  expect(note.message).not.toMatch(/published|deployed|certified|completed automatically|new videos/i);
+  expect(buildTeamUpdates([note], [], new Date(note.publishedAt - 1)).latest).toBeNull();
+  expect(buildTeamUpdates([note], [], new Date(note.publishedAt)).latest).toEqual(note);
+  const cutoff = companyBusinessDaysAfter(new Date(note.publishedAt), 2).getTime();
+  expect(buildTeamUpdates([note], [], new Date(cutoff)).latest).toEqual(note);
+  expect(buildTeamUpdates([note], [], new Date(cutoff + 1)).latest).toBeNull();
+});
+
+it('announces the dated Home celebrations update without changing recognition history or claiming deployment', () => {
+  const note = TEAM_RELEASE_NOTES.find(item => item.id === 'release-home-celebrations-cutoff-20261207')!;
+  expect(note).toMatchObject({ source: 'release', publishedAt: Date.parse('2026-12-07T17:08:30Z'), actionHref: '/', actionLabel: 'Open Home' });
+  expect(note.message.length).toBeLessThanOrEqual(240);
+  expect(note.message.split(/[.!?]+/).filter(sentence => sentence.trim())).toHaveLength(2);
+  for (const phrase of ['New-hire welcomes', 'birthdays stay visible', 'Tuesday, December 8 at 3pm Eastern', 'award history is retained']) expect(note.message).toContain(phrase);
+  expect(note.message).not.toMatch(/published|deployed|deleted|recurring|new videos/i);
+  expect(buildTeamUpdates([note], [], new Date(note.publishedAt - 1)).latest).toBeNull();
+  expect(buildTeamUpdates([note], [], new Date(note.publishedAt)).latest).toEqual(note);
+  const cutoff = companyBusinessDaysAfter(new Date(note.publishedAt), 2).getTime();
+  expect(buildTeamUpdates([note], [], new Date(cutoff)).latest).toEqual(note);
+  expect(buildTeamUpdates([note], [], new Date(cutoff + 1)).latest).toBeNull();
+});

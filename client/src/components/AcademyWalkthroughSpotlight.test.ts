@@ -37,8 +37,33 @@ describe("Academy walkthrough discovery", () => {
     const buttons = container.querySelectorAll<HTMLButtonElement>(".aw-video-link");
     await act(async () => buttons[8].click());
     expect(onOpen).toHaveBeenCalledTimes(1);
-    expect(onOpen).toHaveBeenCalledWith("tools-claims-pulse");
+    expect(onOpen).toHaveBeenCalledWith("tools-claims-pulse", "overlay");
     await act(async () => container.querySelector<HTMLButtonElement>(".aw-browse")!.click());
     expect(onBrowse).toHaveBeenCalledOnce(); expect(container.querySelector("a, video, audio, iframe")).toBeNull();
+  });
+  it("collapses and expands all nine videos without opening media or requesting credit", async () => {
+    const onOpen = vi.fn();
+    await act(async () => root.render(React.createElement(AcademyWalkthroughSpotlight, { onOpen })));
+    const toggle = container.querySelector<HTMLButtonElement>(".aw-collapse")!;
+    const list = document.getElementById(toggle.getAttribute("aria-controls")!)!;
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(list.hidden).toBe(false);
+    await act(async () => toggle.click());
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(list.hidden).toBe(true);
+    expect(container.querySelectorAll(".aw-video-link")).toHaveLength(9);
+    await act(async () => toggle.click());
+    expect(list.hidden).toBe(false);
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(container.querySelector("video, audio, iframe")).toBeNull();
+  });
+  it.each([["Side panel", "side"], ["Corner player", "corner"], ["Open training page", "page"]])("opens the explicit %s action without competing links", async (label, mode) => {
+    const onOpen = vi.fn();
+    await act(async () => root.render(React.createElement(AcademyWalkthroughSpotlight, { onOpen })));
+    const button = container.querySelector<HTMLButtonElement>(`[data-walkthrough-id="tools-driveplus"] [aria-label^="${label}:"]`)!;
+    await act(async () => button.click());
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(onOpen).toHaveBeenCalledWith("tools-driveplus", mode);
+    expect(container.querySelector("a button, button button, video, audio, iframe")).toBeNull();
   });
 });

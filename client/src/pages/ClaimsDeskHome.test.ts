@@ -465,3 +465,21 @@ describe('Claims Desk home actual rendered integration', () => {
     expect(recordsInput().handlerId).toBe(7); expect(recordsInput()).not.toHaveProperty('receivedWithinHours'); expect(container.querySelector('#desk-handler')).toBeNull();
   });
 });
+
+
+describe('native current MVP cutoff in the mounted Home header', () => {
+  it('removes the badge exactly at Tuesday 3pm Eastern without refetch, reload or birthday changes', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(new Date('2026-12-08T19:59:59.999Z'));
+    try {
+      mocks.user = { id: 42, role: 'user', name: 'Fictional Winner', handlerProfileId: 7 };
+      const award = { id: 8700005, category: 'mvp', message: 'First Party: Fictional Winner.', isActive: true, startsAt: new Date('2026-12-02T22:37:21Z'), createdAt: new Date('2026-12-02T22:37:21Z'), endsAt: new Date('2026-12-09T22:37:21Z') };
+      mocks.announcement.mockReturnValue({ data: { viewer: { name: 'Fictional Winner', isHandlerPreview: false, isBirthday: true }, activeAnnouncements: [award] }, refetch: mocks.announcementRefetch });
+      await render(false);
+      expect(container.querySelector('[aria-label="Your weekly MVP recognition"]')).not.toBeNull();
+      await act(async () => { vi.advanceTimersByTime(1); });
+      expect(container.querySelector('[aria-label="Your weekly MVP recognition"]')).toBeNull();
+      expect(container.querySelector('h1')?.textContent).toBe('Happy birthday, Fictional');
+      expect(mocks.announcementRefetch).not.toHaveBeenCalled(); expect(award.isActive).toBe(true);
+    } finally { vi.useRealTimers(); }
+  });
+});

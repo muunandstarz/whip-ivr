@@ -1,6 +1,22 @@
 import { getToolModule, toolMediaReady, type ToolModule } from "./academyToolsCatalog";
 
 export type AcademyCollection = "lessons" | "tools";
+export type AcademyVideoView = "page" | "overlay" | "side" | "corner";
+
+/** Presentation is not an asset selector or a progress signal. */
+export function readAcademyVideoView(search: string): AcademyVideoView {
+  const values = new URLSearchParams(search).getAll("view");
+  return values.length === 1 && ["overlay", "side", "corner"].includes(values[0])
+    ? values[0] as AcademyVideoView : "page";
+}
+
+export function academyVideoHref(id: string, view: AcademyVideoView, search = "") {
+  const href = academyCollectionHref("tools", search, id);
+  const [path, query] = href.split("?");
+  const params = new URLSearchParams(query);
+  if (params.has("video") && view !== "page") params.set("view", view);
+  return `${path}${params.size ? `?${params}` : ""}`;
+}
 
 /** Query values are identifiers, never media URLs. Ambiguous values fail closed. */
 export function readAcademyToolsNavigation(search: string) {
@@ -42,6 +58,7 @@ export function academyCollectionHref(
   const params = new URLSearchParams(search);
   params.delete("collection");
   params.delete("video");
+  params.delete("view");
   if (collection === "tools") {
     params.set("collection", "tools");
     const module = videoId ? getToolModule(videoId) : undefined;

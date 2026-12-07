@@ -3,12 +3,15 @@ import { ArrowLeft, CheckCircle2 } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { toolMediaReady, TOOL_COVERAGE_REQUIRED, type ToolModule } from "@shared/academyToolsCatalog";
 import { ToolPlaybackTracker } from "./AcademyToolPlayback";
+import AcademyVideoWorkspace from "./AcademyVideoWorkspace";
+import type { AcademyVideoView } from "@shared/academyToolsNavigation";
 
 type Run = { attemptId: string; moduleId: string; version: string; ranges: [number, number][]; position: number; ended: boolean; coveredSeconds: number; watched: boolean; completedAt: number | null };
 type Report = { segment: [number, number] | null; position: number; ended: boolean };
 const time = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
-export default function ClaimsAcademyToolPlayer({ module, preview, canWrite, onBack, onSaved }: {
+export default function ClaimsAcademyToolPlayer({ module, preview, canWrite, onBack, onSaved, presentation }: {
   module: ToolModule; preview: boolean; canWrite: boolean; onBack: () => void; onSaved: () => void;
+  presentation?: { view: AcademyVideoView; onViewChange: (view: AcademyVideoView) => void; backLabel?: string };
 }) {
   const start = trpc.training.startToolModule.useMutation();
   const report = trpc.training.reportToolPlayback.useMutation();
@@ -148,8 +151,8 @@ export default function ClaimsAcademyToolPlayer({ module, preview, canWrite, onB
     finally { if (live.current && currentRun.current === identityRun) setBusy(false); }
   };
   const eligible = ready && !!run && run.ended && run.coveredSeconds >= module.media.duration * TOOL_COVERAGE_REQUIRED && !run.watched && !mediaError && !captionsError && !saveFailed && !busy && reports.current.length === 0;
-  return <section className="ca-player ca-surface ca-tool-player" aria-labelledby="academy-tool-title">
-    <div className="ca-player-toolbar"><button type="button" className="ca-button" onClick={back}><ArrowLeft size={16} aria-hidden="true" /> Back to Tools</button><span className="ca-kicker">Tools · video module</span></div>
+  const player = <section className="ca-player ca-surface ca-tool-player" aria-labelledby="academy-tool-title">
+    <div className="ca-player-toolbar"><button type="button" className="ca-button" onClick={back}><ArrowLeft size={16} aria-hidden="true" /> {presentation?.backLabel ?? "Back to Tools"}</button><span className="ca-kicker">Tools · video module</span></div>
     <h2 id="academy-tool-title" ref={title} tabIndex={-1}>{module.title}</h2>
     <p className="ca-muted ca-small">Use the native Play, pause, volume, captions and full-screen controls. Nothing plays automatically. Chapter jumps and seeking do not count as watched.</p>
     <div className="ca-savebar" role="status" aria-live="polite">{state}
@@ -178,4 +181,5 @@ export default function ClaimsAcademyToolPlayer({ module, preview, canWrite, onB
     </>}
     {!ready && <p className="ca-source-note" role="status">{module.unavailableReason} No playable media or completion has been assumed.</p>}
   </section>;
+  return presentation ? <AcademyVideoWorkspace view={presentation.view} onViewChange={presentation.onViewChange} onClose={back}>{player}</AcademyVideoWorkspace> : player;
 }

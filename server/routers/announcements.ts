@@ -10,6 +10,7 @@ import { buildTeamUpdates, isTeamUpdatePublicationCurrent, safeDashboardUpdateHr
 import { companyDateAtTime, companyDateKey, companyHolidaySummary, newHireWelcomes } from '../../shared/companyCalendar.js';
 import { previousCompanyBusinessDate } from '../../shared/companyBusinessTime.js';
 import { dashboardTimeOffCalendar } from '../timeOffCalendarSnapshot.js';
+import { isTeamMvpCurrent } from '../../shared/teamMvp.js';
 
 const dashboardViewerInput = z.object({
   /** Keeps React Query's cache separate when an admin changes Handler View. */
@@ -104,7 +105,8 @@ export const announcementsRouter = router({
       ),
     )).orderBy(desc(dashboardAnnouncements.updatedAt), desc(dashboardAnnouncements.id));
     const active = activeRows.filter(item => item.isActive && (item.kind !== 'feature'
-      || isTeamUpdatePublicationCurrent((item.startsAt ?? item.createdAt).getTime(), now)))
+      || isTeamUpdatePublicationCurrent((item.startsAt ?? item.createdAt).getTime(), now))
+      && (item.category !== 'mvp' || isTeamMvpCurrent(item, now)))
       .map(item => {
         const actionHref = safeDashboardUpdateHref(item.actionHref);
         return {
