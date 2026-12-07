@@ -371,7 +371,7 @@ describe("consolidated intake workspace", () => {
       await click(
         btn("Close", document.querySelector('[data-slot="sheet-content"]')!)
       );
-      expect(document.activeElement).toBe(row);
+      await vi.waitFor(() => expect(document.activeElement).toBe(row));
     }
   );
   it("keeps in-row real links without nested button/link controls or accidental preview", async () => {

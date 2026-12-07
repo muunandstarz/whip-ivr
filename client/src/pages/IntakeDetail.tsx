@@ -10,6 +10,7 @@ import {
 import { useParams, useLocation } from "wouter";
 import { trpc } from "@/lib/trpc";
 import EmbeddedPageLayout from "@/components/EmbeddedPageLayout";
+import ReassignIntakeButton from "@/components/ReassignIntakeButton";
 import { intakeRecordIsOwn, useIntakeHandlerScope } from "./IntakeScope";
 import "./intakeWorkspace.css";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -624,6 +625,7 @@ function IntakeDetailContent({
                   <Button variant="outline" size="sm" onClick={startEdit}>
                     Edit
                   </Button>
+                  <ReassignIntakeButton intakeId={id} handlerId={record.handlerId} handlerName={record.handlerName} voicemail={record.source === "voicemail"} />
                 </>
               )}
             </div>

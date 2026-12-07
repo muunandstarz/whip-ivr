@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import type { ClaimsDeskSnapshot } from '@shared/claimsDeskMetrics';
 import { userInitials } from '@shared/claimsDeskNavigation';
+import ReassignIntakeButton from './ReassignIntakeButton';
 
 export const deskDate = (value: Date | string) => new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(value));
 export function deskWait(value: number | null) {
@@ -35,7 +36,7 @@ export default function ClaimsDeskRecordsTable({ records, title, onPage, loading
         <td><span className={`cd-tag cd-category-${row.category}`}>{row.category.replace(/_/g, ' ')}</span></td>
         <td className="cd-summary">{row.summary || 'No stored summary available.'}{records?.selection === 'no_note' && <small>Local intake note missing · Snapsheet notes unverified</small>}</td>
         <td><span className={`cd-tag ${!row.callbackAt && (row.waitingBusinessMinutes ?? 0) >= 240 ? 'cd-danger' : 'cd-neutral'}`}>{row.callbackAt ? 'Returned · ' : ''}{row.waitingBusinessMinutes === null ? 'Not applicable' : `${deskWait(row.waitingBusinessMinutes)} business wait`}</span>{row.slaState !== 'not_applicable' && <small>{row.slaState.replace(/_/g, ' ')}</small>}</td>
-        <td><span className="cd-handler"><span className="cd-initials" aria-hidden="true">{userInitials(row.handlerName || 'Unassigned')}</span><span>{row.handlerName || 'Unassigned'}</span></span></td>
+        <td><div className="flex flex-col items-start gap-2"><span className="cd-handler"><span className="cd-initials" aria-hidden="true">{userInitials(row.handlerName || 'Unassigned')}</span><span>{row.handlerName || 'Unassigned'}</span></span>{row.intakeId && <ReassignIntakeButton intakeId={row.intakeId} handlerId={row.handlerId} handlerName={row.handlerName} voicemail={row.source === 'voicemail' || row.callStatus === 'voicemail'} disabled={loading} />}</div></td>
       </tr>)}
       {!rows.length && <tr><td colSpan={6} className="cd-empty">{loading ? 'Loading the exact records…' : 'No records match this metric and scope.'}</td></tr>}
     </tbody></table></div>

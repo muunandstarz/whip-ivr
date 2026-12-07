@@ -7,6 +7,12 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-voicemail-reassignment-20261207', publishedAt: Date.parse('2026-12-07T23:20:00Z'), source: 'release',
+    title: 'Voicemail reassignment is easy to find again',
+    message: 'Admins can reassign voicemails directly from Home records or intake details. Active handler choices, callback history and the original SLA are preserved.',
+    actionLabel: 'Open voicemail callbacks', actionHref: '/intake?return=1',
+  },
+  {
     id: 'release-snapsheet-action-walkthroughs-20261207', publishedAt: Date.parse('2026-12-07T19:33:00Z'), source: 'release',
     title: 'Snapsheet walkthroughs show the actual steps',
     message: 'Walkthroughs now demonstrate creating contacts and exposures, a reserve and a notification-only payment. They also cover Payments Dev support, cleanup and saving a financial File Note.',

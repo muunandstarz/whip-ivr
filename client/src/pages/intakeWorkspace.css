@@ -399,6 +399,9 @@
   border-bottom: 1px solid var(--border);
   padding: 18px 48px 18px 20px;
 }
+.intake-drawer > button {
+  z-index: 4;
+}
 .intake-drawer > .intake-detail-drawer {
   flex: 1 1 auto;
   min-height: 0;
