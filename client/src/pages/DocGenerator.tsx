@@ -1147,17 +1147,20 @@ function Panel({
   tag?: string;
   children: React.ReactNode;
 }) {
+  const sectionTone = /handler|signature|contact/i.test(title) ? "teal" : /storage|vehicle|payment|settlement|damages|invoice/i.test(title) ? "amber" : "blue";
+  const SectionIcon = sectionTone === "teal" ? Users : sectionTone === "amber" ? Building2 : FileText;
   return (
-    <div className="border border-border rounded-lg overflow-hidden mb-4">
-      <div className="flex flex-wrap items-center gap-2 px-4 py-2.5 bg-muted/40 border-b border-border">
+    <div className="docgen-section border border-border rounded-lg overflow-hidden mb-4" data-section-tone={sectionTone}>
+      <div className="docgen-section-heading flex flex-wrap items-center gap-2 px-4 py-2.5 bg-muted/40 border-b border-border">
+        <span className="docgen-section-icon hidden" aria-hidden="true"><SectionIcon className="h-3.5 w-3.5" /></span>
         <h3 className="text-sm font-semibold text-foreground">{title}</h3>
         {tag && (
-          <span className="text-[10px] font-mono font-bold text-[#ff6221] bg-[#ff6221]/10 px-1.5 py-0.5 rounded">
+          <span className="docgen-section-tag text-[10px] font-mono font-bold text-[#ff6221] bg-[#ff6221]/10 px-1.5 py-0.5 rounded">
             {tag}
           </span>
         )}
       </div>
-      <div className="p-4">{children}</div>
+      <div className="docgen-section-body p-4">{children}</div>
     </div>
   );
 }
@@ -1198,8 +1201,8 @@ function PreviewPanel({
   useEffect(() => { if (pdfUrl) setShowPdf(true); }, [pdfUrl]);
   return (
     <>
-      <div className="border border-border rounded-lg overflow-hidden">
-        <div className="flex items-center gap-2 px-4 py-2.5 bg-muted/40 border-b border-border">
+      <div className="docgen-preview border border-border rounded-lg overflow-hidden">
+        <div className="docgen-preview-toolbar flex items-center gap-2 px-4 py-2.5 bg-muted/40 border-b border-border">
           <FileText className="w-3.5 h-3.5 text-[#ff6221]" />
           <h3 className="text-sm font-semibold text-foreground flex-1">Preview</h3>
           <div className="flex items-center gap-1 mr-1">
@@ -8536,7 +8539,7 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
 
   return (
     <WhipLayout>
-      <div className="document-neutral flex h-full min-h-0">
+      <div className="document-neutral docgen-workspace flex h-full min-h-0">
         {/* Sidebar Nav */}
         <aside className="hidden md:flex w-56 shrink-0 border-r border-border bg-muted/20 overflow-y-auto flex-col">
           <div className="p-3 border-b border-border">
@@ -8757,7 +8760,7 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
 
           {/* Tab Content */}
           <div className="flex-1 overflow-y-auto">
-            <div className="p-3 sm:p-6">
+            <div className="docgen-form-canvas p-3 sm:p-6">
               {directInitialTab === "pip-bill-review" && activeTab === "pip-bill-review" ? (
                 <div className="space-y-4">
                   <header className="rounded-2xl border border-border bg-card p-4 text-card-foreground shadow-sm sm:p-5">

@@ -7,6 +7,12 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-brighter-form-fields-20261207', publishedAt: Date.parse('2026-12-07T17:53:00Z'), source: 'release',
+    title: 'Brighter forms, clearer editable fields',
+    message: 'Forms now have brighter editable fields, clearer borders and focus, and distinct read-only and disabled states. Document Generator adds gentle section colors; document content and PDF output are unchanged.',
+    actionLabel: 'Open Storage Mitigation', actionHref: '/doc-generator?tab=storage-mitigation',
+  },
+  {
     id: 'release-home-celebrations-cutoff-20261207', publishedAt: Date.parse('2026-12-07T17:08:30Z'), source: 'release',
     title: 'Home celebrates new teammates and birthdays',
     message: 'New-hire welcomes have a brighter look, and today’s birthdays stay visible without opening announcements. The current Team MVP recognition clears Tuesday, December 8 at 3pm Eastern; award history is retained.',

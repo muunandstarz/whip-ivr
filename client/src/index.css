@@ -225,9 +225,226 @@
 }
 
 
-/* Document generation is intentionally printer-neutral: retain the colored Whip
-   logo, but reduce saturated orange/navy controls and panels to black, white,
-   and gray. This scope leaves the operational dashboard brand untouched. */
+/* Form surfaces are screen-only. Keep existing utility overrides (including
+   dark toolbar controls and transparent input-group children) and print output. */
+@media screen {
+  @layer components {
+    :root {
+      --form-surface: #ffffff;
+      --form-text: #253247;
+      --form-placeholder: #59697d;
+      --form-border: #8192a8;
+      --form-focus: #2563eb;
+      --form-readonly: #edf2f7;
+      --form-disabled: #e4eaf0;
+      --form-inactive-text: #526175;
+    }
+    .dark {
+      --form-surface: #263244;
+      --form-text: #f1f5f9;
+      --form-placeholder: #becbdd;
+      --form-border: #778ba5;
+      --form-focus: #8bbaff;
+      --form-readonly: #192435;
+      --form-disabled: #141e2d;
+      --form-inactive-text: #bac7d8;
+    }
+    .high-contrast {
+      --form-surface: #ffffff;
+      --form-text: #000000;
+      --form-placeholder: #333333;
+      --form-border: #000000;
+      --form-focus: #000000;
+      --form-readonly: #f1f1f1;
+      --form-disabled: #dedede;
+      --form-inactive-text: #222222;
+    }
+    .claimsdesk-control {
+      background-color: var(--form-surface);
+      color: var(--form-text);
+      border-color: var(--form-border);
+    }
+    .claimsdesk-control::placeholder,
+    .claimsdesk-control[data-placeholder] {
+      color: var(--form-placeholder);
+      opacity: 1;
+    }
+    .claimsdesk-control:focus-visible {
+      border-color: var(--form-focus);
+      outline: 2px solid var(--form-focus);
+      outline-offset: 2px;
+    }
+    .claimsdesk-control[readonly],
+    .claimsdesk-control:has(> [readonly]) {
+      background-color: var(--form-readonly);
+      border-style: dashed;
+    }
+    .claimsdesk-control:disabled,
+    .claimsdesk-control[aria-disabled="true"],
+    .claimsdesk-control:has(> :disabled) {
+      background-color: var(--form-disabled);
+      color: var(--form-inactive-text);
+      border-color: var(--form-border);
+      cursor: not-allowed;
+      opacity: 1;
+      box-shadow: none;
+    }
+  }
+
+  .claimsdesk-control[readonly],
+  .claimsdesk-control:has(> [readonly]) {
+    border-style: dashed;
+  }
+  .claimsdesk-control:focus-visible,
+  .docgen-form-canvas select:focus-visible {
+    outline: 2px solid var(--form-focus);
+    outline-offset: 2px;
+  }
+  .docgen-form-canvas select:disabled {
+    background-color: var(--form-disabled);
+    color: var(--form-inactive-text);
+    opacity: 1;
+  }
+
+  .docgen-workspace {
+    --section-bg: #eff6ff;
+    --section-ink: #235a95;
+    --section-line: #d5e4f5;
+    --section-badge: #dcecff;
+  }
+  .docgen-form-canvas {
+    min-height: 100%;
+    background: #f7fafc;
+  }
+  .docgen-section,
+  .docgen-preview {
+    background: var(--form-surface);
+    border-color: #d1dce8;
+    box-shadow: 0 2px 5px #243b5306;
+  }
+  .docgen-section[data-section-tone="amber"] {
+    --section-bg: #fffaed;
+    --section-ink: #805a13;
+    --section-line: #f0e2c2;
+    --section-badge: #fbefcd;
+  }
+  .docgen-section[data-section-tone="teal"] {
+    --section-bg: #effaf6;
+    --section-ink: #236855;
+    --section-line: #cde9de;
+    --section-badge: #d7f0e5;
+  }
+  .docgen-section-heading {
+    min-height: 50px;
+    background: var(--section-bg);
+    border-color: var(--section-line);
+  }
+  .docgen-section-heading h3 {
+    color: var(--section-ink);
+  }
+  .docgen-section-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 26px;
+    height: 26px;
+    border-radius: 7px;
+    background: var(--section-badge);
+    color: var(--section-ink);
+  }
+  .docgen-workspace .docgen-section-tag {
+    margin-left: auto;
+    background: var(--section-badge);
+    color: var(--section-ink);
+  }
+  .docgen-section-body [data-slot="label"] {
+    color: var(--form-text);
+    line-height: 1.4;
+  }
+  .docgen-section-body > div + .grid {
+    margin-top: 0.75rem;
+  }
+  .docgen-section :is([data-slot="select-trigger"], select) {
+    width: 100%;
+    min-width: 0;
+  }
+  .docgen-form-canvas select {
+    background-color: var(--form-surface);
+    color: var(--form-text);
+    border-color: var(--form-border);
+  }
+  .docgen-preview-toolbar {
+    flex-wrap: wrap;
+    min-height: 50px;
+    background: #f1f6fb;
+    border-color: #d5e4f5;
+  }
+  .docgen-workspace [class~="bg-[#ff6221]"] {
+    background-color: #c2410c;
+  }
+  .docgen-workspace [class~="text-[#ff6221]"] {
+    color: #b84413;
+  }
+  .docgen-workspace [class~="bg-[#ff6221]"]:hover {
+    background-color: #9a3412;
+  }
+  .docgen-workspace [class~="bg-[#171b31]"] {
+    background-color: #315e8d;
+  }
+  .dark .docgen-form-canvas { background: var(--background); }
+  .dark :is(.docgen-section, .docgen-preview) { border-color: #485b73; }
+  .dark .docgen-workspace {
+    --section-bg: #243c55;
+    --section-ink: #c0dcff;
+    --section-line: #3d5977;
+    --section-badge: #314d6b;
+  }
+  .dark .docgen-section[data-section-tone="amber"] {
+    --section-bg: #3a3326;
+    --section-ink: #f1d69e;
+    --section-line: #67583c;
+    --section-badge: #50442d;
+  }
+  .dark .docgen-section[data-section-tone="teal"] {
+    --section-bg: #203d39;
+    --section-ink: #b3e9d6;
+    --section-line: #3b6259;
+    --section-badge: #2b5148;
+  }
+  .dark .docgen-preview-toolbar { background: #243244; border-color: #485b73; }
+  .docgen-preview > .flex.bg-white { background: var(--form-surface); }
+  .docgen-preview > .flex.bg-white .text-foreground { color: var(--form-text); }
+  .docgen-preview > .flex.bg-white p.text-xs { color: var(--form-placeholder); }
+  .dark .docgen-workspace [class~="text-[#ff6221]"] { color: #ffb18c; }
+  .dark .claimsdesk-control { color-scheme: dark; }
+  .high-contrast :is(.docgen-section, .docgen-preview, .docgen-section-heading, .docgen-preview-toolbar) {
+    background: #ffffff;
+    border-color: #000000;
+  }
+  .high-contrast .docgen-section-heading h3,
+  .high-contrast .docgen-section-icon,
+  .high-contrast .docgen-workspace .docgen-section-tag { color: #000000; }
+  .high-contrast .docgen-section-icon,
+  .high-contrast .docgen-workspace .docgen-section-tag { background: #ededed; }
+  .high-contrast .docgen-workspace [class~="text-[#ff6221]"] { color: #8c2f0c; }
+  .high-contrast .claimsdesk-control:focus-visible { outline-width: 3px; }
+}
+
+@media screen and (forced-colors: active) {
+  .claimsdesk-control,
+  .docgen-form-canvas select {
+    forced-color-adjust: auto;
+    background: Field;
+    color: FieldText;
+    border-color: ButtonText;
+  }
+  .claimsdesk-control:disabled { color: GrayText; border-color: GrayText; }
+  .claimsdesk-control:focus-visible { outline: 2px solid Highlight; }
+  .docgen-section-heading h3 { color: CanvasText; }
+}
+
+/* Printed documents retain the original printer-neutral treatment. */
+@media print {
 .document-neutral [class*="bg-[#ff6221]"],
 .document-neutral [class*="bg-[#171b31]"] {
   background-color: #181818 !important;
@@ -247,4 +464,5 @@
 .document-neutral [class*="hover:bg-[#ff6221]"]:hover,
 .document-neutral [class*="hover:bg-[#171b31]"]:hover {
   background-color: #262626 !important;
+}
 }
