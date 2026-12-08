@@ -298,18 +298,9 @@ describe("TL controlled fields and variants", () => {
     expect(input("poaFormName")).toBeNull();
     expect(container.querySelector('[data-upload-slot="poa"]')).toBeNull();
     expect(container.querySelector('input[value="Samantha Stone"]')).toBeNull();
-    for (const name of [
-      "vehicleMake",
-      "modelYear",
-      "titleNumber",
-      "mileage",
-      "coOwnerName",
-      "coOwnerStreet",
-      "coOwnerCity",
-      "coOwnerState",
-      "coOwnerZip",
-    ])
+    for (const name of ["vehicleMake", "modelYear", "titleNumber", "mileage"])
       expect(input(name)).not.toBeNull();
+    expect(input("coOwnerName")).toBeNull();
     await click(input("notActualMileage"));
     expect(latestDraft.notActualMileage).toBe(true);
     await click(input("excessMileage"));
@@ -333,6 +324,171 @@ describe("TL controlled fields and variants", () => {
     await change(input("poaFormName"), "Synthetic Approved Form");
     await change(input("poaFormNumber"), "SYNTHETIC-123");
     expect(latestDraft.poaFormNumber).toBe("SYNTHETIC-123");
+  });
+});
+
+describe("TL co-owner information", () => {
+  const coOwner = {
+    coOwnerName: "Synthetic Co-owner",
+    coOwnerEmail: "coowner@example.invalid",
+    coOwnerStreet: "20 Other Example Street",
+    coOwnerCity: "Other City",
+    coOwnerState: "NJ",
+    coOwnerZip: "11111",
+  };
+  const keys = Object.keys(coOwner) as (keyof typeof coOwner)[];
+
+  it("shows a prominent opt-in after claimant mailing without adding draft defaults on render", async () => {
+    delete props.value.hasCoOwner;
+    delete props.value.coOwnerEmail;
+    await render();
+    const toggle = input("hasCoOwner");
+    expect(toggle.checked).toBe(false);
+    expect(toggle.closest("details")).toBeNull();
+    expect(toggle.closest("section")?.textContent).toContain(
+      "Claim & claimant"
+    );
+    expect(
+      toggle.closest("fieldset")?.previousElementSibling?.textContent
+    ).toContain("Claimant mailing");
+    expect(labelInput("Yes, this vehicle has a co-owner")).toBe(toggle);
+    expect(input("coOwnerName")).toBeNull();
+    expect(latestDraft.hasCoOwner).toBeUndefined();
+    expect(props.onChange).not.toHaveBeenCalled();
+    expect(labelInput("Claimant email").type).toBe("email");
+  });
+
+  it.each([
+    "coOwnerName",
+    "coOwnerStreet",
+    "coOwnerCity",
+    "coOwnerState",
+    "coOwnerZip",
+  ] as const)(
+    "infers legacy co-owner data from %s without replacing missing hasCoOwner",
+    async key => {
+      props.value = sample({ [key]: coOwner[key] });
+      delete props.value.hasCoOwner;
+      delete props.value.coOwnerEmail;
+      await render();
+      expect(input("hasCoOwner").checked).toBe(true);
+      expect(input("coOwnerEmail").value).toBe("");
+      expect(input(key).value).toBe(coOwner[key]);
+      expect(latestDraft.hasCoOwner).toBeUndefined();
+      expect(props.onChange).not.toHaveBeenCalled();
+      await change(input("coOwnerEmail"), coOwner.coOwnerEmail);
+      expect(latestDraft.hasCoOwner).toBeUndefined();
+      expect(latestDraft.coOwnerEmail).toBe(coOwner.coOwnerEmail);
+    }
+  );
+
+  it("requires one co-owner's legal name, email and full address only while selected", async () => {
+    await render();
+    await click(input("hasCoOwner"));
+    expect(latestDraft.hasCoOwner).toBe(true);
+    for (const key of keys) {
+      expect(container.querySelectorAll(`[name="${key}"]`)).toHaveLength(1);
+      expect(input(key).required).toBe(true);
+      expect(input(key).closest("details")).toBeNull();
+    }
+    expect(input("coOwnerEmail").type).toBe("email");
+    expect(input("coOwnerEmail").maxLength).toBe(320);
+    expect(container.textContent).toContain(
+      "Both owners must sign the settlement letter, general release and power of attorney."
+    );
+    const issues = container.querySelector(
+      '[aria-label="Packet validation issues"]'
+    )!;
+    expect(issues.textContent).toContain(
+      "Co-owner full legal name is required."
+    );
+    expect(issues.textContent).toContain("valid co-owner email");
+    await change(input("coOwnerEmail"), "invalid-email");
+    expect(issues.textContent).toContain("valid co-owner email");
+    await click(input("hasCoOwner"));
+    expect(input("coOwnerEmail")).toBeNull();
+    expect(issues.textContent).not.toContain("co-owner email");
+  });
+
+  it("honors explicit off, retaining all details through off/on and unrelated edits", async () => {
+    props.value = sample({
+      ...coOwner,
+      hasCoOwner: false,
+      edits: { opening: "Synthetic literal wording" },
+    });
+    const before = structuredClone(props.value);
+    await render();
+    expect(input("hasCoOwner").checked).toBe(false);
+    expect(input("coOwnerName")).toBeNull();
+    expect(container.textContent).toContain(
+      "Saved co-owner information is retained when unchecked"
+    );
+    await change(input("handlerName"), "Synthetic revised handler");
+    await click(input("hasCoOwner"));
+    for (const key of keys) expect(input(key).value).toBe(coOwner[key]);
+    await click(input("hasCoOwner"));
+    expect(latestDraft.hasCoOwner).toBe(false);
+    for (const key of keys) expect(latestDraft[key]).toBe(coOwner[key]);
+    await click(input("hasCoOwner"));
+    for (const key of keys) expect(input(key).value).toBe(coOwner[key]);
+    expect(latestDraft.edits).toEqual(before.edits);
+    expect(latestDraft.handlerName).toBe("Synthetic revised handler");
+    expect(props.value).toEqual(before);
+    expect(props.onAttachmentsChange).not.toHaveBeenCalled();
+    expect(props.onUpload).not.toHaveBeenCalled();
+  });
+
+  it("copies claimant mailing once without changing either owner's identity or other data", async () => {
+    props.value = sample({ ...coOwner, hasCoOwner: true });
+    await render();
+    await click(button("Use claimant mailing address"));
+    expect(latestDraft).toEqual({
+      ...props.value,
+      coOwnerStreet: props.value.street,
+      coOwnerCity: props.value.city,
+      coOwnerState: props.value.state,
+      coOwnerZip: props.value.zip,
+    });
+    await change(input("street"), "30 Revised Claimant Street");
+    expect(latestDraft.coOwnerStreet).toBe(props.value.street);
+    expect(latestDraft.coOwnerName).toBe(coOwner.coOwnerName);
+    expect(latestDraft.coOwnerEmail).toBe(coOwner.coOwnerEmail);
+  });
+
+  it("locks the co-owner toggle, details and address copy while externally disabled", async () => {
+    props.value = sample({ ...coOwner, hasCoOwner: true });
+    props.disabled = true;
+    await render();
+    for (const key of ["hasCoOwner", ...keys])
+      expect(input(key).disabled).toBe(true);
+    expect(button("Use claimant mailing address").disabled).toBe(true);
+    await click(input("hasCoOwner"));
+    await click(button("Use claimant mailing address"));
+    await change(input("coOwnerName"), "Ignored busy update");
+    expect(props.onChange).not.toHaveBeenCalled();
+  });
+
+  it("locks co-owner details during an attachment upload and preserves them on completion", async () => {
+    props.value = sample({ ...coOwner, hasCoOwner: true });
+    let finish!: () => void;
+    props.onUpload = vi.fn(
+      () =>
+        new Promise<void>(resolve => {
+          finish = resolve;
+        })
+    );
+    await render();
+    await drop("ccc", [
+      new File(["synthetic"], "source.pdf", { type: "application/pdf" }),
+    ]);
+    for (const key of ["hasCoOwner", ...keys])
+      expect(input(key).disabled).toBe(true);
+    expect(button("Use claimant mailing address").disabled).toBe(true);
+    await click(input("hasCoOwner"));
+    expect(latestDraft.hasCoOwner).toBe(true);
+    await act(async () => finish());
+    expect(input("hasCoOwner").disabled).toBe(false);
+    for (const key of keys) expect(latestDraft[key]).toBe(coOwner[key]);
   });
 });
 

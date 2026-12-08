@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const AVOWPRINT_BUILD = "2026-12-07-preview-v1";
+export const AVOWPRINT_BUILD = "2026-12-08-co-owner-v1";
 export const AVOWPRINT_PRODUCTION_ENABLED = false;
 export const attachmentSlots = ["ccc", "license", "registration", "title", "poa", "document"] as const;
 export type AttachmentSlot = typeof attachmentSlots[number];
@@ -17,6 +17,9 @@ export const tlDraftSchema = z.object({
   handlerName: text, operatorName: text, storageFacility: text,
   vehicleMake: text, modelYear: text, titleNumber: text, mileage: text,
   coOwnerName: text, coOwnerStreet: text, coOwnerCity: text, coOwnerState: text, coOwnerZip: text,
+  // Absent on legacy drafts: infer the old POA co-owner data, without injecting
+  // defaults into an immutable historical manifest during schema parsing.
+  hasCoOwner: z.boolean().optional(), coOwnerEmail: z.string().max(320).optional(),
   notActualMileage: z.boolean(), excessMileage: z.boolean(),
   poaFormName: text, poaFormNumber: text,
   unavailable: z.object({ ccc: text, license: text, registration: text, title: text }),
@@ -24,9 +27,9 @@ export const tlDraftSchema = z.object({
 }).strict();
 export type TLDraft = z.infer<typeof tlDraftSchema>;
 export function initialTLDraft(date = new Date().toISOString().slice(0, 10)): TLDraft {
-  return { variant: "1", letterDate: date, claimantName: "", street: "", city: "", state: "MD", zip: "", claimantEmail: "", salutation: "", claimNumber: "", dateOfLoss: "", vehicle: "", vin: "", claimState: "MD", adjustedValue: "", taxRate: "", dmvFee: "0.00", salvage: "", handlerName: "Giovanni Cabrera", operatorName: "", storageFacility: "", vehicleMake: "", modelYear: "", titleNumber: "", mileage: "", coOwnerName: "", coOwnerStreet: "", coOwnerCity: "", coOwnerState: "", coOwnerZip: "", notActualMileage: false, excessMileage: false, poaFormName: "Restricted Power of Attorney", poaFormNumber: "VR-470 (12-25)", unavailable: { ccc: "", license: "", registration: "", title: "" }, edits: {} };
+  return { variant: "1", letterDate: date, claimantName: "", street: "", city: "", state: "MD", zip: "", claimantEmail: "", salutation: "", claimNumber: "", dateOfLoss: "", vehicle: "", vin: "", claimState: "MD", adjustedValue: "", taxRate: "", dmvFee: "0.00", salvage: "", handlerName: "Giovanni Cabrera", operatorName: "", storageFacility: "", vehicleMake: "", modelYear: "", titleNumber: "", mileage: "", hasCoOwner: false, coOwnerEmail: "", coOwnerName: "", coOwnerStreet: "", coOwnerCity: "", coOwnerState: "", coOwnerZip: "", notActualMileage: false, excessMileage: false, poaFormName: "Restricted Power of Attorney", poaFormNumber: "VR-470 (12-25)", unavailable: { ccc: "", license: "", registration: "", title: "" }, edits: {} };
 }
-export const recipientSchema = z.object({ id: z.string().min(1).max(80), name: z.string().trim().min(1).max(256), email: z.string().trim().email().max(320), role: z.enum(["signer", "cc"]), order: z.number().int().min(1).max(100), authentication: z.literal("email") }).strict();
+export const recipientSchema = z.object({ id: z.string().min(1).max(80), name: z.string().trim().min(1).max(256), email: z.string().trim().email().max(320), role: z.enum(["signer", "cc"]), order: z.number().int().min(1).max(100), authentication: z.literal("email"), tlOwner: z.enum(["claimant", "co-owner"]).optional() }).strict();
 export type AvowRecipient = z.infer<typeof recipientSchema>;
 export const fieldSchema = z.object({ id: z.string().min(1).max(80), recipientId: z.string().min(1).max(80), type: z.enum(["signature", "initials", "name", "date", "text", "checkbox"]), page: z.number().int().min(1).max(250), x: z.number().min(0).max(100), y: z.number().min(0).max(100), width: z.number().min(1).max(100), height: z.number().min(1).max(100), required: z.boolean(), label: z.string().max(256) }).strict().refine(f => f.x + f.width <= 100.001 && f.y + f.height <= 100.001, "Field must fit on its page");
 export type AvowField = z.infer<typeof fieldSchema>;
@@ -70,6 +73,10 @@ export const tlMoney = (amount: number) => new Intl.NumberFormat("en-US", { styl
 export function validateTLDraft(draft: TLDraft): string[] {
   const errors: string[] = [];
   for (const [key, label] of [["claimantName", "Claimant name"], ["street", "Street address"], ["city", "City"], ["state", "Mailing state"], ["zip", "ZIP"], ["claimNumber", "Full claim number"], ["vehicle", "Vehicle"], ["claimState", "Claim state"], ["operatorName", "Named operator"], ["handlerName", "Handler"], ["salutation", "Salutation name"]] as const) if (!draft[key].trim()) errors.push(`${label} is required.`);
+  if (hasTLCoOwner(draft)) {
+    for (const [key, label] of [["coOwnerName", "Co-owner full legal name"], ["coOwnerStreet", "Co-owner street address"], ["coOwnerCity", "Co-owner city"], ["coOwnerState", "Co-owner state"], ["coOwnerZip", "Co-owner ZIP code"]] as const) if (!draft[key].trim()) errors.push(`${label} is required.`);
+    if (!z.string().email().safeParse(draft.coOwnerEmail?.trim() ?? "").success) errors.push("A valid co-owner email is required.");
+  }
   for (const [value, label] of [[draft.letterDate, "Letter date"], [draft.dateOfLoss, "Date of loss"]]) { const parsed = new Date(`${value}T12:00:00Z`); if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value) errors.push(`${label} must be a valid date.`); }
   if (!/^[A-HJ-NPR-Z0-9]{17}$/i.test(draft.vin)) errors.push("VIN must be 17 characters, without I, O or Q.");
   if (draft.variant === "4" && !draft.storageFacility.trim()) errors.push("Storage facility name and address are required for variant 4.");
@@ -84,5 +91,105 @@ export function validateSigningFields(recipients: AvowRecipient[], fields: AvowF
   const seen = new Set<string>();
   for (const field of fields) { const recipient = recipients.find(r => r.id === field.recipientId); if (!recipient || recipient.role !== "signer") errors.push("Every field must belong to a signing recipient, not a copy-only recipient."); if (field.page > pages) errors.push("A field is outside this PDF."); if (seen.has(field.id)) errors.push("Field IDs must be unique."); seen.add(field.id); }
   for (const signer of recipients.filter(r => r.role === "signer")) if (!fields.some(f => f.recipientId === signer.id && f.type === "signature" && f.required)) errors.push(`${signer.name} needs a required signature field.`);
+  return Array.from(new Set(errors));
+}
+
+const identity = (value: string) => value.trim().replace(/\s+/g, " ").toLowerCase();
+
+/** Preserve legacy co-owner drafts; an explicit No retains but excludes cached details. */
+export function hasTLCoOwner(draft: TLDraft): boolean {
+  return draft.hasCoOwner ?? [draft.coOwnerName, draft.coOwnerStreet, draft.coOwnerCity, draft.coOwnerState, draft.coOwnerZip, draft.coOwnerEmail ?? ""].some(value => !!value.trim());
+}
+
+type TLSuggestedField = Omit<AvowField, "id" | "recipientId">;
+function ownerRecipient(draft: AvowDraft, coOwner: boolean): AvowRecipient | undefined {
+  if (!draft.tl) return undefined;
+  const name = coOwner ? draft.tl.coOwnerName : draft.tl.claimantName;
+  const email = coOwner ? draft.tl.coOwnerEmail ?? "" : draft.tl.claimantEmail;
+  // Older solo drafts may have the email only in the recipient panel. Resolve a
+  // unique named claimant, without assigning to an arbitrary first signer.
+  const legacySolo = !coOwner && !hasTLCoOwner(draft.tl) && !email.trim();
+  const matches = draft.recipients.filter(r => r.role === "signer" && identity(r.name) === identity(name) && (legacySolo || identity(r.email) === identity(email)));
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+/** Explicit handler action: carry the owners, keeping custom signers, stages and copies. */
+export function syncTLOwnerRecipients(draft: AvowDraft): AvowDraft {
+  if (!draft.tl) return draft;
+  const tl = draft.tl;
+  let recipients = [...draft.recipients];
+  let fields = [...draft.fields];
+  if (!hasTLCoOwner(tl)) {
+    const managed = new Set(recipients.filter(r => r.id === "co-owner" || r.tlOwner === "co-owner").map(r => r.id));
+    recipients = recipients.filter(r => !managed.has(r.id));
+    fields = fields.filter(f => !managed.has(f.recipientId));
+  }
+  for (const coOwner of [false, ...(hasTLCoOwner(tl) ? [true] : [])]) {
+    const name = (coOwner ? tl.coOwnerName : tl.claimantName).trim();
+    const email = (coOwner ? tl.coOwnerEmail ?? "" : tl.claimantEmail).trim();
+    if (!name || !z.string().email().safeParse(email).success) continue;
+    const managedId = coOwner ? "co-owner" : "claimant";
+    const matches = recipients.filter(r => identity(r.name) === identity(name) && identity(r.email) === identity(email));
+    // Reuse an existing exact recipient, never assume the first signer is the owner.
+    // A retained binding also follows subsequent corrections to name or email.
+    const current = recipients.find(r => r.tlOwner === managedId) ?? recipients.find(r => r.id === managedId) ?? (matches.length === 1 ? matches[0] : undefined);
+    const next: AvowRecipient = { id: current?.id ?? managedId, name, email, role: "signer", order: current?.order ?? (coOwner ? 2 : 1), authentication: "email", tlOwner: managedId };
+    if (current) recipients = recipients.map(r => r.id === current.id ? next : r);
+    else recipients.push(next);
+  }
+  return { ...draft, recipients, fields };
+}
+
+/** Assign the frozen renderer's fields to the correct full name/email identity. */
+export function addSuggestedTLOwnerFields(draft: AvowDraft, suggestions: TLSuggestedField[]): AvowDraft {
+  if (!draft.tl) return draft;
+  const next = syncTLOwnerRecipients(draft);
+  const additions: AvowField[] = [];
+  for (const field of suggestions) {
+    const coOwner = /co-owner/i.test(field.label);
+    if (coOwner && !hasTLCoOwner(next.tl!)) continue;
+    const recipient = ownerRecipient(next, coOwner);
+    if (!recipient) continue;
+    const prior = next.fields.find(f => f.label === field.label && f.page === field.page);
+    additions.push({ ...field, id: prior?.id ?? crypto.randomUUID(), recipientId: recipient.id });
+  }
+  return { ...next, fields: [...next.fields.filter(f => !additions.some(a => a.label === f.label && a.page === f.page)), ...additions] };
+}
+
+/**
+ * New co-owner requests must cover BOTH owners on all three documents. This is
+ * checked again by the server against the immutable renderer manifest, not a
+ * browser label or an arbitrarily placed signature elsewhere in the packet.
+ * Existing sent requests/history and the single-owner flow are untouched.
+ */
+export function validateTLCoOwnerSigning(draft: AvowDraft, suggestions: TLSuggestedField[], pages: number): string[] {
+  if (!draft.tl || !hasTLCoOwner(draft.tl)) return [];
+  const errors = validateTLDraft(draft.tl);
+  if (!z.string().email().safeParse(draft.tl.claimantEmail.trim()).success) errors.push("A valid claimant email is required for both owners to sign.");
+  if (pages < 3) errors.push("Generate the full settlement letter, release and power of attorney before sending.");
+  const claimant = ownerRecipient(draft, false), coOwner = ownerRecipient(draft, true);
+  if (!claimant) errors.push("Add exactly one claimant signer matching the claimant’s full legal name and email.");
+  if (!coOwner) errors.push("Add exactly one co-owner signer matching the co-owner’s full legal name and email; copy-only is not signing.");
+  if (claimant && coOwner && claimant.id === coOwner.id) errors.push("Claimant and co-owner must be separate signing recipients.");
+  const maryland = /^(MD|Maryland)$/i.test(draft.tl.claimState.trim());
+  const documents = ["Settlement letter", "General Release", "Power of attorney"];
+  for (const [co, recipient] of [[false, claimant], [true, coOwner]] as const) {
+    if (!recipient) continue;
+    for (const page of [1, 2, 3]) {
+      const types: AvowField["type"][] = page < 3 ? ["signature", "date", "name"] : ["signature", "date"];
+      for (const type of types) {
+        const expected = suggestions.filter(s => s.page === page && s.type === type && /co-owner/i.test(s.label) === co);
+        // Other states keep their genuine uploaded form. The handler places the
+        // two owners' required signature/date fields on page 3 manually.
+        const manualPoa = page === 3 && !maryland;
+        if (!manualPoa && expected.length !== 1) {
+          errors.push("Generate a fresh co-owner packet with separate owner fields on all three documents.");
+          continue;
+        }
+        const present = draft.fields.some(f => f.recipientId === recipient.id && f.required && f.page === page && f.type === type && (manualPoa || ["x", "y", "width", "height"].every(key => Math.abs(f[key as "x"] - expected[0][key as "x"]) <= 0.02)));
+        if (!present) errors.push(`${co ? "Co-owner" : "Claimant"} needs a required ${type === "name" ? "printed name" : type} field on the ${documents[page - 1]}${manualPoa ? " (place it on the approved state form)" : " at its suggested signing line"}.`);
+      }
+    }
+  }
   return Array.from(new Set(errors));
 }

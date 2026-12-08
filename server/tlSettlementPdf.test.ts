@@ -23,9 +23,40 @@ const compact = (text: string) => text.replace(/\s+/g, " ").trim();
 function draft(variant: TLDraft["variant"] = "1"): TLDraft {
   return { ...initialTLDraft("2026-12-07"), variant, claimantName: "Taylor Example", street: "100 Example Street", city: "Rockville", state: "MD", zip: "20850", claimantEmail: "taylor@example.invalid", salutation: "Mx. Example", claimNumber: "SYNTHETIC-2026-000123-FULL", dateOfLoss: "2026-11-12", vehicle: "2019 Honda Civic LX", vin: "1HGCV1F14KA123456", adjustedValue: "2557.65", taxRate: "6.625", dmvFee: "35.00", salvage: "700.00", operatorName: "Jordan Sample", vehicleMake: "Honda", modelYear: "2019", titleNumber: "SYNTHETIC123", mileage: "123456", storageFacility: "Example Yard, 200 Fictional Road, Rockville MD 20850", unavailable: { ccc: "Synthetic fixture: no valuation supplied", license: "Synthetic fixture: no license supplied", registration: "Synthetic fixture: no registration supplied", title: "Synthetic fixture: no title supplied" } };
 }
+function jointDraft(variant: TLDraft["variant"] = "1"): TLDraft {
+  return { ...draft(variant), hasCoOwner: true, coOwnerName: "Casey Example", coOwnerEmail: "casey@example.invalid", coOwnerStreet: "202 Coowner Avenue", coOwnerCity: "Bethesda", coOwnerState: "MD", coOwnerZip: "20814" };
+}
 function extracted(bytes: Uint8Array) {
   const path = join(temp, `${++seq}.pdf`); writeFileSync(path, bytes);
   return execFileSync("pdftotext", ["-layout", path, "-"], { encoding: "utf8" }).split("\f").filter(p => p.trim());
+}
+type Rectangle = { x: number; y: number; width: number; height: number };
+const overlaps = (a: Rectangle, b: Rectangle) => a.x < b.x + b.width - 0.001 && b.x < a.x + a.width - 0.001 && a.y < b.y + b.height - 0.001 && b.y < a.y + a.height - 0.001;
+function assertSigningGeometry(result: Awaited<ReturnType<typeof renderTotalLossPacket>>) {
+  const points = result.suggestedFields.map(f => ({ ...f, x: f.x * 612 / 100, y: f.y * 792 / 100, width: f.width * 612 / 100, height: f.height * 792 / 100 }));
+  for (const [i, field] of points.entries()) {
+    expect(field.required).toBe(true);
+    expect(field.x).toBeGreaterThanOrEqual(0); expect(field.y).toBeGreaterThanOrEqual(0);
+    expect(field.x + field.width).toBeLessThanOrEqual(612.001); expect(field.y + field.height).toBeLessThanOrEqual(792.001);
+    if (field.type === "signature") { expect(field.width).toBeGreaterThanOrEqual(150); expect(field.height).toBeGreaterThanOrEqual(15.5); }
+    for (const other of points.slice(i + 1).filter(f => f.page === field.page)) expect(overlaps(field, other), `${field.label} overlaps ${other.label}`).toBe(false);
+    if (field.page === 1) expect(field.y + field.height).toBeLessThan(792 - 36); // source footer rule is at 29.85 pt
+  }
+  // Inspect only the newly generated synthetic packet. Signing appearances must not
+  // cover printed prose, legal names or labels; no source/upload image is rendered.
+  const path = join(temp, `${++seq}-geometry.pdf`); writeFileSync(path, result.bytes);
+  const bbox = execFileSync("pdftotext", ["-bbox", "-f", "1", "-l", "2", path, "-"], { encoding: "utf8" });
+  const pages = [...bbox.matchAll(/<page\b[^>]*>([\s\S]*?)<\/page>/g)];
+  expect(pages).toHaveLength(2);
+  pages.forEach((page, index) => {
+    for (const match of page[1].matchAll(/<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">([^<]*)<\/word>/g)) {
+      const word = { x: Number(match[1]), y: Number(match[2]), width: Number(match[3]) - Number(match[1]), height: Number(match[4]) - Number(match[2]) };
+      expect(word.x).toBeGreaterThanOrEqual(0); expect(word.y).toBeGreaterThanOrEqual(0);
+      expect(word.x + word.width).toBeLessThanOrEqual(612); expect(word.y + word.height).toBeLessThanOrEqual(792);
+      for (const field of points.filter(f => f.page === index + 1)) expect(overlaps(word, field), `${match[5]} overlaps ${field.label}`).toBe(false);
+      if (index === 0 && word.y < 792 - 29.85) expect(word.y + word.height).toBeLessThan(792 - 29.85);
+    }
+  });
 }
 async function pdf(labels: string[], rotate = false) {
   const doc = await PDFDocument.create(), font = await doc.embedFont(StandardFonts.Helvetica);
@@ -69,6 +100,28 @@ describe("approved total-loss content", () => {
       { label: "Settlement amount", amount: "$1,980.72", total: true },
     ]);
   });
+  it.each(["1", "2", "3", "4"] as const)("scopes both owners to one joint settlement and release in variant %s", variant => {
+    const d = jointDraft(variant), joint = buildTLContent(d), solo = buildTLContent(draft(variant));
+    expect(joint.acceptance).toContain("We jointly accept the total loss settlement");
+    expect(joint.acceptance).toContain("payable jointly to us");
+    expect(joint.acceptance).not.toMatch(/\bI\b|\bme\b|\bmy\b/);
+    expect(joint.amountRows).toEqual(solo.amountRows);
+    expect(joint.release1).toContain("Taylor Example and Casey Example (individually and collectively, “Claimant”)");
+    expect(joint.release3).toContain("Claimant is a titled owner");
+    expect(joint.release7).toContain("Each Claimant has signed");
+    d.hasCoOwner = false;
+    expect(buildTLContent(d)).toEqual(solo);
+  });
+  it("keeps joint literal overrides verbatim, without pronoun edits or claimant-name substitution", () => {
+    const d = jointDraft();
+    d.edits = { acceptance: "I accept this literal [AMOUNT] override.", release1: "Literal Claimant wording with [Name]", release3: "Claimant is the titled owner (literal).", release7: "" };
+    const c = buildTLContent(d);
+    for (const [key, value] of Object.entries(d.edits)) expect(c[key as keyof typeof c]).toBe(value);
+  });
+  it("preserves legal names literally when joint claimant names contain replacement-string characters", () => {
+    const d = jointDraft(); d.claimantName = "Taylor $& Example"; d.coOwnerName = "Casey $' Example";
+    expect(buildTLContent(d).release1).toContain(`${d.claimantName} and ${d.coOwnerName} (individually and collectively, “Claimant”)`);
+  });
   it.skipIf(!hasSources).each(["1", "2", "3", "4"] as const)("matches every full approved source paragraph in variant %s", variant => {
     const d = draft(variant), c = buildTLContent(d);
     // Independent source text was extracted from each uploaded PDF without rendering it.
@@ -101,11 +154,53 @@ describe.skipIf(!hasAssets)("source-faithful PDF renderer", () => {
     ["CCC valuation", "Driver’s license", "Registration", "Title"].forEach((label, i) => expect(compact(pages[i + 3])).toContain(`${label} — not available:`));
     for (const [i, field] of result.suggestedFields.entries()) expect(fieldSchema.safeParse({ ...field, id: `f${i}`, recipientId: "owner" }).success).toBe(true);
     expect(result.suggestedFields.filter(f => f.page === 3)).toHaveLength(2);
+    expect(result.suggestedFields).toHaveLength(8);
+    assertSigningGeometry(result);
+  });
+  it.each(["1", "2", "3", "4"] as const)("renders both named owners with 16 required non-overlapping fields in variant %s", async variant => {
+    const d = jointDraft(variant), result = await renderTotalLossPacket(d, {}), pages = extracted(result.bytes);
+    expect(result.pages).toBe(7); expect(pages).toHaveLength(7);
+    expect(compact(pages[0])).toContain("Owner: Taylor Example"); expect(compact(pages[0])).toContain("Co-owner: Casey Example");
+    expect(compact(pages[0])).toContain(compact(buildTLContent(d).acceptance));
+    expect(compact(pages[1])).toContain("Taylor Example and Casey Example");
+    expect(compact(pages[1])).toContain("individually and collectively");
+    expect(compact(pages[1])).toContain("Co-owner: Casey Example");
+    expect(pages[2]).toContain("Casey Example"); expect(pages[2]).toContain("202 Coowner Avenue");
+    expect(pages[2]).toContain("VR-470 (12-25)");
+    ["CCC valuation", "Driver’s license", "Registration", "Title"].forEach((label, i) => expect(compact(pages[i + 3])).toContain(`${label} — not available:`));
+    expect(result.suggestedFields).toHaveLength(16);
+    for (const coOwner of [false, true]) {
+      const fields = result.suggestedFields.filter(f => /co-owner/i.test(f.label) === coOwner);
+      expect(fields).toHaveLength(8);
+      for (const page of [1, 2, 3]) expect(fields.filter(f => f.page === page).map(f => f.type).sort()).toEqual((page === 3 ? ["date", "signature"] : ["date", "name", "signature"]).sort());
+    }
+    assertSigningGeometry(result);
+  });
+  it.each(["1", "2", "3", "4"] as const)("explicitly disabled cached co-owner data preserves exact solo text and geometry in variant %s", async variant => {
+    const d = jointDraft(variant); d.hasCoOwner = false;
+    const result = await renderTotalLossPacket(d, {}), solo = await renderTotalLossPacket(draft(variant), {});
+    expect(extracted(result.bytes)).toEqual(extracted(solo.bytes));
+    expect(result.suggestedFields).toEqual(solo.suggestedFields);
+    expect(result.suggestedFields).toHaveLength(8);
+    expect(result.suggestedFields.some(f => /co-owner/i.test(f.label))).toBe(false);
+    const form = (await PDFDocument.load(result.bytes)).getForm();
+    for (const name of ["Co-Owner's First Name", "co-Owner's Street Address", "Co-Owner's City", "Co-Owner's State", "Co-Owner's Zip Code"]) expect(form.getTextField(name).getText() ?? "").toBe("");
+    assertSigningGeometry(result);
+  });
+  it.each(["1", "2", "3", "4"] as const)("keeps legacy undefined-flag co-owner drafts jointly signable in variant %s", async variant => {
+    const d = jointDraft(variant); delete d.hasCoOwner;
+    const result = await renderTotalLossPacket(d, {}), pages = extracted(result.bytes);
+    expect(result.suggestedFields).toHaveLength(16);
+    for (const page of pages.slice(0, 3)) expect(page).toContain("Casey Example");
+    assertSigningGeometry(result);
   });
   it("preserves fixed POA values and all blank signature/title-clerk fields, fills co-owner and odometer flags", async () => {
-    const d = draft(); Object.assign(d, { coOwnerName: "Casey Example", coOwnerStreet: "100 Example Street", coOwnerCity: "Rockville", coOwnerState: "MD", coOwnerZip: "20850", notActualMileage: true, excessMileage: true });
+    const d = jointDraft(); Object.assign(d, { notActualMileage: true, excessMileage: true });
     const result = await renderTotalLossPacket(d, {}), doc = await PDFDocument.load(result.bytes), form = doc.getForm();
     for (const [name, value] of Object.entries({ "Legal First Name": "Whip Inc - Samantha Stone", "Business Name": "Whip Inc.", Representative: "Samantha Stone", Capacity: "Title Clerk", "Power of Attorney Street Address": "14670 Southlawn Lane", "Power of Attorney City": "Rockville", "Power of Attorney State": "MD", "Power of Attorney Zip Code": "20850", "Co-Owner's First Name": "Casey Example", "Vehicle Mileage": "123456", "Title Number": "SYNTHETIC123" })) {
+      expect(form.getTextField(name).getText()).toBe(value); expect(form.getTextField(name).isReadOnly()).toBe(true);
+    }
+    for (const [name, value] of Object.entries({ "co-Owner's Street Address": d.coOwnerStreet, "Co-Owner's City": d.coOwnerCity, "Co-Owner's State": d.coOwnerState, "Co-Owner's Zip Code": d.coOwnerZip })) {
       expect(form.getTextField(name).getText()).toBe(value); expect(form.getTextField(name).isReadOnly()).toBe(true);
     }
     for (const name of ["Owner's Signature Date", "co-Owner's Signature Date", "Capcaity 2", "Owner's Signature Date 5"]) { expect(form.getTextField(name).getText() ?? "").toBe(""); expect(form.getTextField(name).isReadOnly()).toBe(false); }
@@ -150,6 +245,34 @@ describe.skipIf(!hasAssets)("source-faithful PDF renderer", () => {
     const d = draft(); d.claimState = "VA"; d.poaFormName = "Approved Synthetic Power of Attorney"; d.poaFormNumber = "TEST-ONLY-01";
     const result = await renderTotalLossPacket(d, { poa: [await pdf(["APPROVED SYNTHETIC STATE FORM"])] });
     expect(extracted(result.bytes)[2]).toContain("APPROVED SYNTHETIC STATE FORM"); expect(result.suggestedFields.filter(f => f.page === 3)).toHaveLength(0);
+  });
+  it("leaves a non-MD POA untouched when both owners sign the generated letter and release", async () => {
+    const d = jointDraft(); d.claimState = "VA"; d.poaFormName = "Approved Synthetic Power of Attorney"; d.poaFormNumber = "TEST-ONLY-01";
+    const attachment = await pdf(["APPROVED SYNTHETIC TWO-OWNER STATE FORM"]);
+    const result = await renderTotalLossPacket(d, { poa: [attachment] });
+    expect(extracted(result.bytes)[2]).toBe(extracted(attachment.bytes)[0]);
+    expect(result.pages).toBe(7); expect(result.suggestedFields).toHaveLength(12);
+    expect(result.suggestedFields.filter(f => f.page === 3)).toHaveLength(0);
+    assertSigningGeometry(result);
+  });
+  it("fits native typed names and metadata stamps in all suggested owner/co-owner fields", async () => {
+    const { validateAvowFieldValues } = await import("./avowprintSeal");
+    const result = await renderTotalLossPacket(jointDraft("4"), {}), signedAt = Date.UTC(2026, 11, 8, 12);
+    // Native sealing accepts static originals, not an editable POA AcroForm. Test
+    // stamp fit on synthetic static pages with the actual suggested coordinates.
+    const staticOriginal = await pdf(Array.from({ length: result.pages }, () => "SYNTHETIC STATIC SIGNING GEOMETRY"));
+    for (const coOwner of [false, true]) {
+      const fields = result.suggestedFields.filter(f => /co-owner/i.test(f.label) === coOwner).map((f, i) => ({ ...f, id: `field-${i}`, recipientId: "synthetic-owner" }));
+      const name = coOwner ? "Casey Example" : "Taylor Example";
+      await expect(validateAvowFieldValues({ original: Buffer.from(staticOriginal.bytes), avowId: "AP______________________", signedAt,
+        recipient: { id: "synthetic-owner", name, email: "synthetic@example.invalid", role: "signer", authentication: "email-link", authenticatedAt: signedAt, consentedAt: signedAt, signedAt }, fields,
+        values: Object.fromEntries(fields.map(f => [f.id, f.type === "date" ? "2026-12-08" : name])),
+      })).resolves.toBeUndefined();
+    }
+  });
+  it.each(tlEditableKeys)("rejects joint-owner overflow for edited %s without clipping or extra legal pages", async key => {
+    const d = jointDraft("4"); d.edits[key] = "Long synthetic jointly edited paragraph requiring overflow detection. ".repeat(200);
+    await expect(renderTotalLossPacket(d, {})).rejects.toThrow(/cannot fit on one Letter page at the approved font size/);
   });
   it.each(tlEditableKeys)("rejects one-page overflow for edited %s rather than shrinking/clipping", async key => {
     const d = draft(); d.edits[key] = "Long synthetic edited paragraph requiring overflow detection. ".repeat(200);

@@ -7,6 +7,12 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-tl-co-owner-20261208', publishedAt: Date.parse('2026-12-08T15:00:00Z'), source: 'release',
+    title: 'Total Loss packets support a co-owner',
+    message: 'Select the co-owner option to enter their legal name, email and mailing address. Both owners must sign the settlement letter, release and power of attorney before AvowPrint completes the packet.',
+    actionLabel: 'Open Total Loss packets', actionHref: '/doc-generator?tab=tl-settlement',
+  },
+  {
     id: 'release-document-sidebar-parent-20261208', publishedAt: Date.parse('2026-12-08T14:20:00Z'), source: 'release',
     title: 'Policy and COI tools stay under Document Generator',
     message: 'Klutch Policy Documents and certificates of insurance appear only under Document Generator in the sidebar, with no duplicate submenu under AvowPrint by Whip.',

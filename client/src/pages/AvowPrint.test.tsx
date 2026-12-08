@@ -32,6 +32,7 @@ const mocks = vi.hoisted(() => ({
   tl: null as TLPacketFormProps | null,
   field: null as {
     fields: AvowField[];
+    recipients: AvowDraft["recipients"];
     onChange: (fields: AvowField[]) => void;
   } | null,
   pdf: null as {
@@ -286,6 +287,58 @@ function request(): AvowRequest {
     trust: "self-issued",
     nextRecipientIds: ["signer"],
   };
+}
+const coOwnerInformation = {
+  hasCoOwner: true,
+  coOwnerName: "Synthetic Co-owner",
+  coOwnerEmail: "coowner@example.invalid",
+  coOwnerStreet: "20 Other Example Street",
+  coOwnerCity: "Other City",
+  coOwnerState: "NJ",
+  coOwnerZip: "11111",
+};
+function ownerSuggestions(): NonNullable<
+  AvowDocument["currentVersion"]
+>["suggestedFields"] {
+  return [false, true].flatMap(coOwner =>
+    [1, 2, 3].flatMap(page =>
+      (page < 3
+        ? (["signature", "date", "name"] as const)
+        : (["signature", "date"] as const)
+      ).map((type, index) => ({
+        type,
+        page,
+        x: 10 + index * 25,
+        y: coOwner ? 82 : 67,
+        width: 20,
+        height: 4,
+        required: true,
+        label: `${coOwner ? "Co-owner" : "Claimant"} ${type} ${page}`,
+      }))
+    )
+  );
+}
+function coOwnedSample(): AvowDocument {
+  const file = sample(true);
+  Object.assign(file.draft.tl!, coOwnerInformation);
+  file.draft.recipients.push({
+    id: "co-owner",
+    name: coOwnerInformation.coOwnerName,
+    email: coOwnerInformation.coOwnerEmail,
+    role: "signer",
+    order: 2,
+    authentication: "email",
+  });
+  file.currentVersion!.pages = 7;
+  file.currentVersion!.suggestedFields = ownerSuggestions();
+  file.draft.fields = file.currentVersion!.suggestedFields!.map(
+    (field, index) => ({
+      ...field,
+      id: `owner-field-${index}`,
+      recipientId: field.label.startsWith("Co-owner") ? "co-owner" : "signer",
+    })
+  );
+  return file;
 }
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -593,6 +646,462 @@ describe("AvowPrint frozen source review", () => {
   });
 });
 
+describe("AvowPrint co-owner signing", () => {
+  it("uses legacy co-owner inference without mutating saved drafts and requires both owner emails for carry", async () => {
+    mocks.data = coOwnedSample();
+    delete mocks.data.draft.tl!.hasCoOwner;
+    delete mocks.data.draft.tl!.coOwnerEmail;
+    const before = structuredClone(mocks.data);
+    await render();
+    expect(button("Use owner names & emails").disabled).toBe(true);
+    expect(button("Use claimant name & email")).toBeUndefined();
+    expect(mocks.data).toEqual(before);
+    expect(mocks.tl!.value.hasCoOwner).toBeUndefined();
+    expect(mocks.save).not.toHaveBeenCalled();
+    await act(async () =>
+      mocks.tl!.onChange({
+        ...mocks.tl!.value,
+        coOwnerEmail: coOwnerInformation.coOwnerEmail,
+      })
+    );
+    expect(button("Use owner names & emails").disabled).toBe(false);
+    expect(mocks.tl!.value.hasCoOwner).toBeUndefined();
+    await act(async () =>
+      mocks.tl!.onChange({ ...mocks.tl!.value, claimantEmail: "   " })
+    );
+    expect(button("Use owner names & emails").disabled).toBe(true);
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+
+  it("carries both owner identities as signers, retaining custom recipients and routing/stages", async () => {
+    mocks.data = coOwnedSample();
+    const draft = mocks.data.draft;
+    draft.routing = "mixed";
+    draft.recipients = [
+      {
+        id: "custom-copy",
+        name: "Synthetic Reviewer",
+        email: "reviewer@example.invalid",
+        role: "cc",
+        order: 4,
+        authentication: "email",
+      },
+      {
+        id: "claimant",
+        name: "Stale claimant",
+        email: "stale-owner@example.invalid",
+        role: "cc",
+        order: 5,
+        authentication: "email",
+      },
+      {
+        id: "co-owner",
+        name: "Stale co-owner",
+        email: "stale-coowner@example.invalid",
+        role: "cc",
+        order: 6,
+        authentication: "email",
+      },
+    ];
+    draft.fields = [
+      {
+        ...draft.fields[0],
+        recipientId: "claimant",
+        id: "preserved-owner-field",
+      },
+    ];
+    await render();
+    await click(button("Use owner names & emails"));
+    await click(button("2 · Place fields"));
+    expect(mocks.field!.recipients).toEqual([
+      draft.recipients[0],
+      {
+        ...draft.recipients[1],
+        name: draft.tl!.claimantName,
+        email: draft.tl!.claimantEmail,
+        role: "signer",
+        tlOwner: "claimant",
+      },
+      {
+        ...draft.recipients[2],
+        name: coOwnerInformation.coOwnerName,
+        email: coOwnerInformation.coOwnerEmail,
+        role: "signer",
+        tlOwner: "co-owner",
+      },
+    ]);
+    expect(mocks.field!.fields).toEqual(draft.fields);
+    expect(
+      container.querySelector<HTMLSelectElement>(
+        '[aria-label="Recipients and routing"] select'
+      )!.value
+    ).toBe("mixed");
+    expect(container.textContent).toContain(
+      "Both owners must sign the settlement letter, general release and power of attorney."
+    );
+    expect(button("Send with AvowPrint").disabled).toBe(true);
+  });
+
+  it("assigns suggested fields by full identity instead of first signer or same name, repairs mistakes, and avoids duplicates", async () => {
+    mocks.data = coOwnedSample();
+    const draft = mocks.data.draft;
+    draft.routing = "parallel";
+    const claimant = { ...draft.recipients[0], role: "cc" as const };
+    const coOwner = {
+      ...draft.recipients[1],
+      id: "custom-exact-coowner",
+      role: "cc" as const,
+    };
+    const decoy = {
+      ...draft.recipients[0],
+      id: "first-unrelated",
+      email: "unrelated@example.invalid",
+    };
+    const customField = {
+      ...draft.fields[0],
+      id: "custom-field",
+      label: "Custom reviewer signature",
+      recipientId: decoy.id,
+      page: 4,
+    };
+    const incorrect = {
+      ...draft.fields.find(field => field.recipientId === "co-owner")!,
+      recipientId: decoy.id,
+    };
+    draft.recipients = [decoy, claimant, coOwner];
+    draft.fields = [customField, incorrect];
+    await render();
+    await click(button("2 · Place fields"));
+    await click(button("Add suggested TL signature fields"));
+    const fields = mocks.field!.fields;
+    expect(fields).toHaveLength(17);
+    expect(fields).toContainEqual(customField);
+    for (const field of fields.filter(field => field.id !== "custom-field"))
+      expect(field.recipientId).toBe(
+        field.label.startsWith("Co-owner") ? coOwner.id : claimant.id
+      );
+    expect(
+      fields.find(
+        field =>
+          field.label === incorrect.label && field.page === incorrect.page
+      )?.id
+    ).toBe(incorrect.id);
+    expect(
+      mocks.field!.recipients.find(recipient => recipient.id === coOwner.id)
+        ?.role
+    ).toBe("signer");
+    expect(
+      mocks.field!.recipients.find(recipient => recipient.id === claimant.id)
+        ?.role
+    ).toBe("signer");
+    await click(button("Add suggested TL signature fields"));
+    expect(mocks.field!.fields).toEqual(fields);
+    expect(mocks.field!.recipients).toHaveLength(3);
+    expect(
+      container.querySelector<HTMLSelectElement>(
+        '[aria-label="Recipients and routing"] select'
+      )!.value
+    ).toBe("parallel");
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+
+  it("does not assign co-owner suggestions to the claimant when a legacy co-owner email is missing", async () => {
+    mocks.data = coOwnedSample();
+    delete mocks.data.draft.tl!.hasCoOwner;
+    delete mocks.data.draft.tl!.coOwnerEmail;
+    mocks.data.draft.recipients = [mocks.data.draft.recipients[0]];
+    mocks.data.draft.fields = [];
+    await render();
+    await click(button("2 · Place fields"));
+    await click(button("Add suggested TL signature fields"));
+    expect(mocks.field!.fields).toHaveLength(8);
+    expect(
+      mocks.field!.fields.every(
+        field =>
+          !field.label.startsWith("Co-owner") && field.recipientId === "signer"
+      )
+    ).toBe(true);
+    expect(button("Send with AvowPrint").disabled).toBe(true);
+  });
+
+  it.each(["co-owner", "custom-exact-coowner"])(
+    "removes only the deliberately disabled co-owner %s and its fields, preserves details and restores on re-enable",
+    async coOwnerId => {
+      mocks.data = coOwnedSample();
+      const draft = mocks.data.draft;
+      draft.recipients[1].id = coOwnerId;
+      draft.fields = draft.fields.map(field =>
+        field.recipientId === "co-owner"
+          ? { ...field, recipientId: coOwnerId }
+          : field
+      );
+      const decoy = {
+        ...draft.recipients[1],
+        id: "unrelated-same-name",
+        email: "other-coowner@example.invalid",
+        order: 7,
+      };
+      const customField = {
+        ...draft.fields[0],
+        id: "unrelated-field",
+        recipientId: decoy.id,
+        label: "Custom other signing field",
+        page: 4,
+      };
+      draft.recipients.push(decoy);
+      draft.fields.push(customField);
+      draft.routing = "mixed";
+      await render();
+      await act(async () =>
+        mocks.tl!.onChange({ ...mocks.tl!.value, hasCoOwner: false })
+      );
+      expect(button("Use claimant name & email")).toBeTruthy();
+      await click(button("2 · Place fields"));
+      expect(mocks.field!.recipients.map(recipient => recipient.id)).toEqual([
+        "signer",
+        decoy.id,
+      ]);
+      expect(
+        mocks.field!.fields.some(field => field.recipientId === coOwnerId)
+      ).toBe(false);
+      expect(mocks.field!.fields).toContainEqual(customField);
+      await click(button("1 · Prepare"));
+      expect(mocks.tl!.value).toMatchObject({
+        ...coOwnerInformation,
+        hasCoOwner: false,
+      });
+      expect(
+        container.querySelector<HTMLSelectElement>(
+          '[aria-label="Recipients and routing"] select'
+        )!.value
+      ).toBe("mixed");
+      await act(async () =>
+        mocks.tl!.onChange({ ...mocks.tl!.value, hasCoOwner: true })
+      );
+      await click(button("2 · Place fields"));
+      expect(
+        mocks.field!.recipients.some(
+          recipient =>
+            recipient.email === coOwnerInformation.coOwnerEmail &&
+            recipient.role === "signer"
+        )
+      ).toBe(true);
+      expect(
+        mocks.field!.recipients.find(recipient => recipient.id === decoy.id)
+      ).toEqual(decoy);
+      expect(mocks.field!.fields).toContainEqual(customField);
+      expect(button("Send with AvowPrint").disabled).toBe(true);
+      expect(mocks.save).not.toHaveBeenCalled();
+      expect(mocks.send).not.toHaveBeenCalled();
+    }
+  );
+
+  it("does not remove custom co-owner-like recipients or fields on unrelated edits to an already-disabled draft", async () => {
+    mocks.data = coOwnedSample();
+    mocks.data.draft.tl!.hasCoOwner = false;
+    mocks.data.draft.recipients[1].id = "custom-exact-coowner";
+    mocks.data.draft.fields = mocks.data.draft.fields.map(field =>
+      field.recipientId === "co-owner"
+        ? { ...field, recipientId: "custom-exact-coowner" }
+        : field
+    );
+    const before = structuredClone(mocks.data.draft);
+    await render();
+    await act(async () =>
+      mocks.tl!.onChange({
+        ...mocks.tl!.value,
+        handlerName: "Synthetic edited handler",
+      })
+    );
+    await click(button("2 · Place fields"));
+    expect(mocks.field!.recipients).toEqual(before.recipients);
+    expect(mocks.field!.fields).toEqual(before.fields);
+  });
+
+  it.each([1, 2, 3])(
+    "blocks Send after exact preview review when the co-owner signature on document %s is missing",
+    async page => {
+      mocks.data = coOwnedSample();
+      mocks.data.draft.fields = mocks.data.draft.fields.filter(
+        field =>
+          !(
+            field.recipientId === "co-owner" &&
+            field.type === "signature" &&
+            field.page === page
+          )
+      );
+      await render();
+      await click(button("3 · Review PDF"));
+      await act(async () => mocks.pdf!.onFirstPageRendered());
+      await click(review());
+      expect(review().checked).toBe(true);
+      expect(button("Send with AvowPrint").disabled).toBe(true);
+      expect(container.textContent).toContain(
+        `Co-owner needs a required signature field on the ${["Settlement letter", "General Release", "Power of attorney"][page - 1]}`
+      );
+      expect(mocks.send).not.toHaveBeenCalled();
+    }
+  );
+
+  it("requires fresh generation for old previews without separate co-owner lines, even with arbitrary owner signatures", async () => {
+    mocks.data = coOwnedSample();
+    mocks.data.currentVersion!.suggestedFields =
+      mocks.data.currentVersion!.suggestedFields!.filter(
+        field => !field.label.startsWith("Co-owner")
+      );
+    await render();
+    await click(button("3 · Review PDF"));
+    await act(async () => mocks.pdf!.onFirstPageRendered());
+    await click(review());
+    expect(container.textContent).toContain(
+      "Generate a fresh co-owner packet with separate owner fields on all three documents."
+    );
+    expect(button("Send with AvowPrint").disabled).toBe(true);
+  });
+
+  it("allows a complete two-owner packet only through the unchanged exact version/hash and review gates", async () => {
+    mocks.data = coOwnedSample();
+    await render();
+    await readyToSend();
+    await click(button("Send with AvowPrint"));
+    expect(mocks.send).not.toHaveBeenCalled();
+    await click(button("Send signing request"));
+    expect(mocks.send).toHaveBeenCalledWith({
+      id: ID,
+      revision: 4,
+      versionId: mocks.data.currentVersion!.id,
+      sha256: mocks.data.currentVersion!.sha256,
+    });
+  });
+
+  it.each(["copy-only", "wrong-email", "wrong-name"])(
+    "rejects a %s co-owner recipient even after preview review",
+    async mismatch => {
+      mocks.data = coOwnedSample();
+      const recipient = mocks.data.draft.recipients[1];
+      if (mismatch === "copy-only") recipient.role = "cc";
+      if (mismatch === "wrong-email")
+        recipient.email = "different@example.invalid";
+      if (mismatch === "wrong-name") recipient.name = "Different Legal Owner";
+      await render();
+      await click(button("3 · Review PDF"));
+      await act(async () => mocks.pdf!.onFirstPageRendered());
+      await click(review());
+      expect(button("Send with AvowPrint").disabled).toBe(true);
+      expect(container.textContent).toContain(
+        "Add exactly one co-owner signer matching the co-owner’s full legal name and email"
+      );
+      expect(mocks.send).not.toHaveBeenCalled();
+    }
+  );
+
+  it("requires both owners' manual signature/date fields on an actual non-Maryland POA", async () => {
+    mocks.data = coOwnedSample();
+    const draft = mocks.data.draft;
+    Object.assign(draft.tl!, {
+      claimState: "NJ",
+      poaFormName: "Synthetic Approved State Form",
+      poaFormNumber: "SYNTHETIC-POA",
+    });
+    draft.attachments.poa = ["approved-state-form"];
+    mocks.data.currentVersion!.suggestedFields =
+      mocks.data.currentVersion!.suggestedFields!.filter(
+        field => field.page < 3
+      );
+    draft.fields = draft.fields.map(field =>
+      field.page === 3 ? { ...field, x: field.x + 2, y: field.y - 2 } : field
+    );
+    draft.fields = draft.fields.filter(
+      field =>
+        !(
+          field.recipientId === "co-owner" &&
+          field.page === 3 &&
+          field.type === "date"
+        )
+    );
+    await render();
+    await click(button("3 · Review PDF"));
+    await act(async () => mocks.pdf!.onFirstPageRendered());
+    await click(review());
+    expect(button("Send with AvowPrint").disabled).toBe(true);
+    expect(container.textContent).toContain(
+      "Co-owner needs a required date field on the Power of attorney (place it on the approved state form)."
+    );
+    await click(button("2 · Place fields"));
+    await act(async () =>
+      mocks.field!.onChange([
+        ...mocks.field!.fields,
+        {
+          ...mocks.field!.fields.find(
+            field => field.page === 3 && field.type === "date"
+          )!,
+          id: "manual-coowner-poa-date",
+          recipientId: "co-owner",
+        },
+      ])
+    );
+    expect(container.textContent).not.toContain(
+      "Co-owner needs a required date field on the Power of attorney"
+    );
+    expect(button("Send with AvowPrint").disabled).toBe(true);
+    expect(container.textContent).toContain("Unsaved changes");
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+
+  it("disables generation for enabled incomplete co-owner information but preserves it for editing", async () => {
+    mocks.data = coOwnedSample();
+    mocks.data.draft.tl!.coOwnerStreet = "";
+    mocks.data.draft.tl!.coOwnerEmail = "invalid-email";
+    await render();
+    expect(button("Generate & preview").disabled).toBe(true);
+    expect(container.textContent).toContain(
+      "Co-owner street address is required."
+    );
+    expect(container.textContent).toContain(
+      "A valid co-owner email is required."
+    );
+    expect(mocks.tl!.value.coOwnerName).toBe(coOwnerInformation.coOwnerName);
+    expect(mocks.generate).not.toHaveBeenCalled();
+    expect(mocks.save).not.toHaveBeenCalled();
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+
+  it("locks carry and TL changes while saving, and field changes still revoke two-owner review", async () => {
+    mocks.data = coOwnedSample();
+    await render();
+    await readyToSend();
+    await click(button("2 · Place fields"));
+    await act(async () =>
+      mocks.field!.onChange(
+        mocks.field!.fields.map((field, index) =>
+          index === 0 ? { ...field, x: field.x + 1 } : field
+        )
+      )
+    );
+    expect(button("Send with AvowPrint").disabled).toBe(true);
+    const gate = deferred<AvowDocument>();
+    mocks.save.mockReturnValueOnce(gate.promise);
+    await click(button("Save file"));
+    expect(button("Use owner names & emails").disabled).toBe(true);
+    expect(button("Add suggested TL signature fields").disabled).toBe(true);
+    await click(button("1 · Prepare"));
+    expect(mocks.tl!.disabled).toBe(true);
+    await act(async () =>
+      mocks.tl!.onChange({ ...mocks.tl!.value, hasCoOwner: false })
+    );
+    expect(mocks.tl!.value.hasCoOwner).toBe(true);
+    await act(async () =>
+      gate.resolve({
+        ...mocks.data!,
+        revision: 5,
+        currentVersion: null,
+        status: "draft",
+      })
+    );
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+});
+
 describe("AvowPrint native account boundary", () => {
   it("offers native seal setup only to an unlinked native admin, never a provider choice or a cross-role field", async () => {
     mocks.readiness = {
@@ -729,6 +1238,30 @@ describe("AvowPrint native account boundary", () => {
       await render(null);
     }
     expect(mocks.generate).not.toHaveBeenCalled();
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+});
+
+describe("co-owner identity corrections", () => {
+  it("binds legacy custom IDs before the first edit and retains their required fields and stages", async () => {
+    mocks.data = coOwnedSample();
+    const draft = mocks.data.draft;
+    const oldOwnerId = draft.recipients[0].id;
+    const oldCoOwnerId = draft.recipients[1].id;
+    draft.recipients[0] = { ...draft.recipients[0], id: "custom-owner-id", order: 4 };
+    draft.recipients[1] = { ...draft.recipients[1], id: "custom-coowner-id", order: 8 };
+    draft.fields = draft.fields.map(field => ({ ...field, recipientId: field.recipientId === oldOwnerId ? "custom-owner-id" : field.recipientId === oldCoOwnerId ? "custom-coowner-id" : field.recipientId }));
+    const originalFields = structuredClone(draft.fields);
+    await render();
+    await act(async () => mocks.tl!.onChange({ ...mocks.tl!.value, claimantName: "Corrected Owner", claimantEmail: "corrected-owner@example.invalid" }));
+    await act(async () => mocks.tl!.onChange({ ...mocks.tl!.value, coOwnerName: "Corrected Co-owner", coOwnerEmail: "corrected-coowner@example.invalid" }));
+    await click(button("2 · Place fields"));
+    expect(mocks.field!.recipients.map(r => r.id)).toEqual(["custom-owner-id", "custom-coowner-id"]);
+    expect(mocks.field!.recipients.map(r => r.email)).toEqual(["corrected-owner@example.invalid", "corrected-coowner@example.invalid"]);
+    expect(mocks.field!.recipients.map(r => r.order)).toEqual([4, 8]);
+    expect(mocks.field!.recipients.map(r => r.tlOwner)).toEqual(["claimant", "co-owner"]);
+    expect(mocks.field!.fields).toEqual(originalFields);
+    expect(button("Send with AvowPrint").disabled).toBe(true);
     expect(mocks.send).not.toHaveBeenCalled();
   });
 });

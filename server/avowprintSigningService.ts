@@ -7,6 +7,7 @@ import type { AvowNotificationInput } from "./avowprintNotifications";
 import { RENTAL_GMAIL_MAX_PDF_BYTES } from "./rentalHandoffGmail";
 import {
   validateSigningFields,
+  validateTLCoOwnerSigning,
   workspaceDraftSchema,
   type AvowField,
 } from "../shared/avowprint";
@@ -1341,6 +1342,7 @@ export function createAvowPrintSigningService(
           draft.fields,
           source.pages
         );
+        errors.push(...validateTLCoOwnerSigning(draft, source.manifest.suggestedFields ?? [], source.pages));
         if (errors.length) return fail("BAD_REQUEST", errors.join(" "));
         validateRectangles(draft.fields);
         // Resolve the authenticated requester from server storage, not a browser

@@ -5,6 +5,8 @@ import express from "express";
 import { createServer } from "node:http";
 import {
   emptyAttachments,
+  initialTLDraft,
+  addSuggestedTLOwnerFields,
   type AvowDraft,
   type AvowField,
   type AvowRecipient,
@@ -32,6 +34,7 @@ import {
   type AvowSigningDependencies,
 } from "./avowprintSigningService";
 import { registerAvowPrintSigningApi } from "./avowprintSigningApi";
+vi.mock("./storage", () => ({ storageGetSignedUrl: async (key: string) => `https://co-owner-assets.test/${key}` }));
 const copy = <T>(v: T): T => structuredClone(v);
 const owner = {
   user: { id: 7, name: "Owner", role: "user" },
@@ -1232,4 +1235,155 @@ it("fits full 24-character request ID in the narrow 160.6 × 15.84 point Marylan
       signedAt,
     })
   ).resolves.toBeUndefined();
+});
+
+/** Entirely synthetic three-document fixture, encrypted in memory; no DB/email. */
+async function coOwnerFixture(routing: AvowDraft["routing"] = "sequential", real = false) {
+  const crypto = real ? await import("./avowprintSeal") : null;
+  const f = await fixture({ noKey: real, dependencies: crypto ? { makeCertificate: crypto.makeSelfIssuedAvowCertificate, validatePdf: crypto.validateAvowSignablePdf, assemble: crypto.assembleAvowCompletion } : {} });
+  const tl = { ...initialTLDraft("2026-12-08"), hasCoOwner: true,
+    claimantName: "Taylor Example", claimantEmail: "taylor@example.test",
+    street: "100 Example Street", city: "Rockville", state: "MD", zip: "20850",
+    coOwnerName: "Casey Example", coOwnerEmail: "casey@example.test",
+    coOwnerStreet: "200 Example Road", coOwnerCity: "Rockville", coOwnerState: "MD", coOwnerZip: "20850",
+    salutation: "Taylor and Casey", claimNumber: "SYNTHETIC-JOINT-CLAIM", dateOfLoss: "2026-11-12",
+    vehicle: "2019 Honda Civic", vin: "1HGCV1F14KA123456", adjustedValue: "10000.00", taxRate: "6", operatorName: "Jordan Sample" };
+  let suggestions: Omit<AvowField, "id" | "recipientId">[] = [];
+  for (const page of [1, 2, 3]) for (const co of [false, true]) for (const type of (page < 3 ? ["signature", "date", "name"] : ["signature", "date"]) as AvowField["type"][]) {
+    suggestions.push({ type, page, x: type === "date" ? 65 : 10, y: (co ? 50 : 20) + (type === "name" ? 7 : 0), width: type === "date" ? 25 : 40, height: 3, required: true, label: `${page === 1 ? "Settlement letter" : page === 2 ? "General Release" : "Maryland POA"} — ${co ? "co-owner" : "owner"} ${type}` });
+  }
+  const pdf = await PDFDocument.create();
+  for (let i = 0; i < 3; i++) pdf.addPage([612, 792]);
+  let bytes = Buffer.from(await pdf.save()), pages = 3;
+  if (real) {
+    const { readFileSync } = await import("node:fs");
+    const { tlSettlementAssets } = await import("./tlSettlementAssets");
+    const { renderTotalLossPacket } = await import("./tlSettlementPdf");
+    const { freezeTLFormAppearances } = await import("./avowprintService");
+    const filenames = { stationery: "letter-stationery.pdf", marylandPoa: "maryland-vr470.pdf", regularFont: "LiberationSans-Regular.ttf", boldFont: "LiberationSans-Bold.ttf" };
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async input => {
+      const entry = Object.entries(tlSettlementAssets).find(([, value]) => String(input).endsWith(value.key));
+      if (!entry || !String(input).startsWith("https://co-owner-assets.test/")) throw new Error("Unexpected request in isolated co-owner render");
+      return new Response(readFileSync(`/home/ubuntu/webdev-static-assets/avowprint/${filenames[entry[0] as keyof typeof filenames]}`));
+    });
+    try {
+      tl.unavailable = { ccc: "Synthetic valuation unavailable", license: "Synthetic license unavailable", registration: "Synthetic registration unavailable", title: "Synthetic title unavailable" };
+      const rendered = await renderTotalLossPacket(tl, {});
+      bytes = Buffer.from(await freezeTLFormAppearances(rendered.bytes));
+      pages = rendered.pages; suggestions = rendered.suggestedFields;
+    } finally { fetch.mockRestore(); }
+  }
+  const draft = addSuggestedTLOwnerFields({ tl, recipients: [], fields: [], routing, attachments: emptyAttachments() }, suggestions);
+  const hash = sha256(bytes);
+  Object.assign(f.version, { pages, size: bytes.length, sha256: hash });
+  const manifest = { ...f.version.manifest, kind: "total_loss" as const, draft, suggestedFields: suggestions };
+  Object.assign(f.version, { manifest });
+  Object.assign(f.state().versions[0], copy(f.version));
+  Object.assign(f.state().documents[0], { kind: "total_loss", draft });
+  f.storage.set(f.version.storageKey, encryptAvowBytes(bytes, f.version.id, secret));
+  f.sendInput.sha256 = hash;
+  f.validatePdf.mockResolvedValue({ pages });
+  const input = (id: string) => ({ token: f.token(id), sourceSha256: hash, consent: true as const, timeZone: "America/New_York", values: Object.fromEntries(draft.fields.filter(field => field.recipientId === id).map(field => [field.id, field.type === "date" ? "2026-12-08" : draft.recipients.find(r => r.id === id)!.name])) });
+  return { ...f, draft, suggestions, bytes, input };
+}
+
+describe("mandatory native Total Loss co-owner signing", () => {
+  it.each(["missing-letter", "missing-release", "missing-poa", "optional", "wrong-assignee", "wrong-position", "copy-only", "different-email", "legacy-preview"])("blocks %s before any invitation or request", async mode => {
+    const f = await coOwnerFixture();
+    if (mode.startsWith("missing-")) {
+      const page = mode === "missing-letter" ? 1 : mode === "missing-release" ? 2 : 3;
+      f.draft.fields = f.draft.fields.filter(field => !(field.recipientId === "co-owner" && field.page === page && field.type === "signature"));
+    }
+    if (mode === "optional") f.draft.fields.find(field => field.recipientId === "co-owner" && field.type === "signature")!.required = false;
+    if (mode === "wrong-assignee") f.draft.fields.find(field => field.recipientId === "co-owner" && field.type === "signature")!.recipientId = "claimant";
+    if (mode === "wrong-position") f.draft.fields.find(field => field.recipientId === "co-owner" && field.type === "signature")!.x += 3;
+    if (mode === "copy-only") f.draft.recipients.find(r => r.id === "co-owner")!.role = "cc";
+    if (mode === "different-email") f.draft.recipients.find(r => r.id === "co-owner")!.email = "other@example.test";
+    if (mode === "legacy-preview") f.state().versions[0].manifest.suggestedFields = f.suggestions.filter(s => !(s.page === 1 && /co-owner/.test(s.label)));
+    f.state().versions[0].manifest.draft = copy(f.draft);
+    f.state().documents[0].draft = copy(f.draft);
+    await expect(f.service.send(owner, f.sendInput)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(f.state().requests).toHaveLength(0);
+    expect(f.notify).not.toHaveBeenCalled();
+  });
+  it.each(["sequential", "parallel"] as const)("requires both owners across all three documents with %s routing", async routing => {
+    const f = await coOwnerFixture(routing);
+    const request = await f.service.send(owner, f.sendInput);
+    expect(request.recipients.filter(r => r.role === "signer")).toHaveLength(2);
+    expect(f.state().requests[0].snapshot.fields).toHaveLength(16);
+    expect(f.notify).toHaveBeenCalledTimes(routing === "sequential" ? 1 : 2);
+    if (routing === "sequential") expect((await f.service.open(access, { token: f.token("co-owner") })).canSign).toBe(false);
+    const first = await f.service.submit(access, f.input("claimant"));
+    expect(first.status).toBe("active");
+    expect(f.assemble).not.toHaveBeenCalled();
+    const retained = copy(f.state().submissions[0]);
+    const second = await f.service.submit(access, f.input("co-owner"));
+    expect(second.status).toBe("completed");
+    expect(f.state().submissions).toHaveLength(2);
+    expect(f.state().submissions[0]).toEqual(retained);
+    const sealedInput = f.assemble.mock.calls[0][0];
+    expect(sealedInput.original).toEqual(f.bytes);
+    for (const id of ["claimant", "co-owner"]) {
+      expect(sealedInput.fields.filter(field => field.recipientId === id && field.type === "signature").map(field => field.page)).toEqual([1, 2, 3]);
+      expect(sealedInput.submissions.find(s => s.recipientId === id)!.values).toHaveProperty(sealedInput.fields.find(field => field.recipientId === id && field.page === 3 && field.type === "signature")!.id);
+    }
+    const stored = await f.service.ownerArtifact(owner, { id: request.id, kind: "completed" });
+    expect(stored.bytes).toEqual(f.sealed);
+    const completion = f.notify.mock.calls.filter(([call]) => call.pdfAttachment);
+    expect(completion.map(([message]) => message.to).sort()).toEqual(["casey@example.test", "owner@example.test", "taylor@example.test"]);
+    for (const [message] of completion) expect(message.pdfAttachment!.bytes).toEqual(stored.bytes);
+  });
+});
+
+describe("real co-owner packet completion", () => {
+  it("retains both owners on all three source documents and emails the exact certified final PDF", async () => {
+    const { execFileSync } = await import("node:child_process");
+    const { mkdtempSync, writeFileSync, rmSync, mkdirSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const f = await coOwnerFixture("sequential", true);
+    await f.service.initializeSeal(admin, { confirm: true });
+    const sent = await f.service.send(owner, f.sendInput);
+    expect(f.draft.fields).toHaveLength(16);
+    for (const id of ["claimant", "co-owner"]) {
+      const view = await f.service.open(access, { token: f.token(id) });
+      expect(view.fields.filter(field => field.type === "signature").map(field => field.page)).toEqual([1, 2, 3]);
+    }
+    await f.service.submit(access, f.input("claimant"));
+    const first = copy(f.state().submissions[0]);
+    expect(f.state().requests[0].completed).toBeNull();
+    expect((await f.service.submit(access, f.input("co-owner"))).status).toBe("completed");
+    expect(f.state().submissions[0]).toEqual(first);
+    const completed = await f.service.ownerArtifact(owner, { id: sent.id, kind: "completed" });
+    const doc = await PDFDocument.load(completed.bytes);
+    expect(doc.getPageCount()).toBeGreaterThan(7);
+    const seal = doc.catalog.lookup(PDFName.of("Perms"), PDFDict).lookup(PDFName.of("DocMDP"), PDFDict);
+    const reference = seal.lookup(PDFName.of("Reference"), PDFArray).lookup(0, PDFDict);
+    expect(reference.lookup(PDFName.of("TransformParams"), PDFDict).lookup(PDFName.of("P"), PDFNumber).asNumber()).toBe(1);
+    const match = /\/ByteRange\s*\[\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*\]/.exec(completed.bytes.toString("latin1"))!;
+    expect(Number(match[1])).toBe(0);
+    expect(Number(match[3]) + Number(match[4])).toBe(completed.bytes.length);
+    const copies = f.notify.mock.calls.filter(([message]) => message.pdfAttachment);
+    expect(copies.map(([message]) => message.to).sort()).toEqual(["casey@example.test", "owner@example.test", "taylor@example.test"]);
+    expect(copies.every(([message]) => message.pdfAttachment!.bytes.equals(completed.bytes))).toBe(true);
+    const temp = mkdtempSync(join(tmpdir(), "avow-coowner-"));
+    try {
+      const file = join(temp, "completed.pdf"); writeFileSync(file, completed.bytes);
+      const pdfsig = execFileSync("pdfsig", ["-nocert", file], { encoding: "utf8" });
+      expect(pdfsig).toContain("Signature is Valid"); expect(pdfsig).toContain("Total document signed");
+      const pages = execFileSync("pdftotext", ["-layout", file, "-"], { encoding: "utf8" }).split("\f");
+      for (const page of pages.slice(0, 3)) {
+        expect(page).toContain("Taylor Example"); expect(page).toContain("Casey Example");
+        expect(page.match(/Electronically signed via AvowPrint/g)).toHaveLength(2);
+      }
+      expect(pages.slice(7).join(" ")).toContain("AvowPrint Certificate of Completion");
+      if (process.env.AVOW_COOWNER_REVIEW_DIR) {
+        const out = process.env.AVOW_COOWNER_REVIEW_DIR; mkdirSync(out, { recursive: true });
+        writeFileSync(join(out, "co-owner-completed.pdf"), completed.bytes);
+        writeFileSync(join(out, "co-owner-frozen.pdf"), f.bytes);
+        writeFileSync(join(out, "co-owner-pdfsig.txt"), pdfsig);
+        writeFileSync(join(out, "co-owner-fields.json"), JSON.stringify({ draft: f.draft, suggestions: f.suggestions }, null, 2) + "\n");
+      }
+    } finally { rmSync(temp, { recursive: true, force: true }); }
+  }, 30000);
 });

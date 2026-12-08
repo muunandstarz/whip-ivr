@@ -1,6 +1,7 @@
 import React, { useId, useRef, useState } from "react";
 import {
   calculateTL,
+  hasTLCoOwner,
   packetSlots,
   slotLabels,
   tlMoney,
@@ -32,7 +33,7 @@ export type TLPacketFormProps = {
 type PacketSlot = (typeof packetSlots)[number];
 type UploadSlot = PacketSlot | "poa";
 type TextKey = {
-  [K in keyof TLDraft]: TLDraft[K] extends string ? K : never;
+  [K in keyof TLDraft]-?: NonNullable<TLDraft[K]> extends string ? K : never;
 }[keyof TLDraft];
 const MB = 1024 * 1024;
 const MD_FORM = {
@@ -463,6 +464,7 @@ export function TLPacketForm({
   >({});
   const busy = disabled || uploading !== null;
   const maryland = tlStateName(value.claimState) === "Maryland";
+  const hasCoOwner = hasTLCoOwner(value);
   const isUnavailable = (slot: PacketSlot) =>
     !!value.unavailable[slot] ||
     (!!emptyUnavailable[slot] && !attachments[slot].length);
@@ -609,10 +611,13 @@ export function TLPacketForm({
         name={key}
         type={options.type || "text"}
         inputMode={options.inputMode}
-        value={value[key]}
+        value={value[key] ?? ""}
         disabled={busy}
         required={options.required}
-        maxLength={options.maxLength || (key === "claimantEmail" ? 320 : 1000)}
+        maxLength={
+          options.maxLength ||
+          (key === "claimantEmail" || key === "coOwnerEmail" ? 320 : 1000)
+        }
         onChange={event => change({ [key]: event.target.value })}
         aria-describedby={options.help ? `${id}-${key}-help` : undefined}
         className={inputClass}
@@ -770,6 +775,75 @@ export function TLPacketForm({
             {field("state", "Mailing state", { required: true })}
             {field("zip", "ZIP code", { required: true })}
           </div>
+        </fieldset>
+        <fieldset className="mt-5 min-w-0 rounded-xl border-2 border-teal-200 bg-teal-50/40 p-4">
+          <legend className="px-1 text-sm font-semibold text-teal-900">
+            Vehicle co-owner
+          </legend>
+          <label
+            htmlFor={`${id}-hasCoOwner`}
+            className="flex items-start gap-3 text-sm font-semibold text-slate-800"
+          >
+            <input
+              id={`${id}-hasCoOwner`}
+              name="hasCoOwner"
+              type="checkbox"
+              checked={hasCoOwner}
+              disabled={busy}
+              onChange={event => change({ hasCoOwner: event.target.checked })}
+              aria-describedby={`${id}-coOwner-help`}
+              className="mt-0.5 size-5 shrink-0 accent-teal-600 focus-visible:ring-2 focus-visible:ring-teal-500"
+            />
+            Yes, this vehicle has a co-owner
+          </label>
+          <p
+            id={`${id}-coOwner-help`}
+            className="mt-2 text-xs leading-relaxed text-slate-600"
+          >
+            {hasCoOwner
+              ? "Enter the additional owner shown on the title. Both owners must sign the settlement letter, general release and power of attorney."
+              : "Saved co-owner information is retained when unchecked, but the co-owner is excluded from this packet and signing request."}{" "}
+            Only this draft changes; completed signing requests remain
+            unchanged.
+          </p>
+          {hasCoOwner && (
+            <div className="mt-4 space-y-4">
+              <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+                {field("coOwnerName", "Co-owner full legal name", {
+                  required: true,
+                })}
+                {field("coOwnerEmail", "Co-owner email", {
+                  type: "email",
+                  required: true,
+                })}
+              </div>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  change({
+                    coOwnerStreet: value.street,
+                    coOwnerCity: value.city,
+                    coOwnerState: value.state,
+                    coOwnerZip: value.zip,
+                  })
+                }
+                className={buttonClass}
+              >
+                Use claimant mailing address
+              </button>
+              <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+                {field("coOwnerStreet", "Co-owner street address", {
+                  required: true,
+                })}
+                {field("coOwnerCity", "Co-owner city", { required: true })}
+                {field("coOwnerState", "Co-owner mailing state", {
+                  required: true,
+                })}
+                {field("coOwnerZip", "Co-owner ZIP code", { required: true })}
+              </div>
+            </div>
+          )}
         </fieldset>
       </section>
 
@@ -1027,18 +1101,6 @@ export function TLPacketForm({
             </label>
           ))}
         </fieldset>
-        <details className="mt-5 border-t border-slate-200 pt-4">
-          <summary className="cursor-pointer rounded text-sm font-medium text-violet-800 focus-visible:ring-2 focus-visible:ring-violet-500">
-            Co-owner · only when shown on title
-          </summary>
-          <div className="mt-4 grid min-w-0 gap-4 sm:grid-cols-2">
-            {field("coOwnerName", "Co-owner full legal name")}
-            {field("coOwnerStreet", "Co-owner street address")}
-            {field("coOwnerCity", "Co-owner city")}
-            {field("coOwnerState", "Co-owner state")}
-            {field("coOwnerZip", "Co-owner ZIP code")}
-          </div>
-        </details>
         <p className="mt-4 text-xs leading-relaxed text-slate-500">
           VR-197 and state-specific salvage / branded-title disclosures are
           unresolved source gaps, not fabricated additions to this packet.

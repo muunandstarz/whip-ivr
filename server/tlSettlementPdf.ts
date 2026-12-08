@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import fontkit from "@pdf-lib/fontkit";
 import sharp from "sharp";
 import { PDFDict, PDFDocument, PDFFont, PDFName, PDFPage, PDFTextField, rgb } from "pdf-lib";
-import { packetSlots, slotLabels, validateTLDraft, type AttachmentSlot, type AvowField, type TLDraft } from "../shared/avowprint";
+import { hasTLCoOwner, packetSlots, slotLabels, validateTLDraft, type AttachmentSlot, type AvowField, type TLDraft } from "../shared/avowprint";
 import { buildTLContent, tlStateName, type TLContent } from "../shared/tlSettlementContent";
 import { tlSettlementAssets } from "./tlSettlementAssets";
 import { storageGetSignedUrl } from "./storage";
@@ -100,13 +100,33 @@ function suggested(type: SuggestedField["type"], page: number, x: number, y: num
   // PDF points have a bottom-left origin; the editor contract uses top-left percentages.
   return { type, page, x: x / W * 100, y: (H - y - height) / H * 100, width: width / W * 100, height: height / H * 100, required: true, label };
 }
-function signatureBlock(page: PDFPage, regular: PDFFont, y: number, pageNumber: number, label: string): SuggestedField[] {
+function signatureBlock(page: PDFPage, regular: PDFFont, y: number, pageNumber: number, label: string, coOwner = false): SuggestedField[] {
   if (y - 46 < 36) overflow(label);
   rule(page, y, 54, 386.3, false); rule(page, y, 402.9, 558, false); rule(page, y - 33.3, 54, 386.3, false);
-  line(page, regular, "Signature", 59.5, y - 11.2, 7.5, GRAY);
-  line(page, regular, "Date", 408.4, y - 11.2, 7.5, GRAY);
-  line(page, regular, "Printed name", 59.5, y - 44.5, 7.5, GRAY);
-  return [suggested("signature", pageNumber, 54, y + 1, 332.3, 19, `${label} — owner signature`), suggested("date", pageNumber, 402.9, y + 1, 155.1, 19, `${label} — owner date`), suggested("name", pageNumber, 54, y - 32.3, 332.3, 18, `${label} — owner printed name`)];
+  line(page, regular, coOwner ? "Co-owner signature" : "Signature", 59.5, y - 11.2, 7.5, GRAY);
+  line(page, regular, coOwner ? "Co-owner date" : "Date", 408.4, y - 11.2, 7.5, GRAY);
+  line(page, regular, coOwner ? "Co-owner printed name" : "Printed name", 59.5, y - 44.5, 7.5, GRAY);
+  const owner = coOwner ? "co-owner" : "owner";
+  return [suggested("signature", pageNumber, 54, y + 1, 332.3, 19, `${label} — ${owner} signature`), suggested("date", pageNumber, 402.9, y + 1, 155.1, 19, `${label} — ${owner} date`), suggested("name", pageNumber, 54, y - 32.3, 332.3, 18, `${label} — ${owner} printed name`)];
+}
+function jointLetterSignatures(page: PDFPage, draft: TLDraft, regular: PDFFont, y: number): SuggestedField[] {
+  // Two source-style columns reserve a 160 × 19 pt signature (including the native
+  // metadata stamp), a separate date and a printed-name field for each owner.
+  const signatureY = y - 25, columnWidth = 244, signatureWidth = 160, dateWidth = 76;
+  if (signatureY - 46 < 36) overflow("Settlement letter signatures");
+  const fields: SuggestedField[] = [];
+  for (const [coOwner, x, name] of [[false, 54, draft.claimantName], [true, 314, draft.coOwnerName]] as const) {
+    const owner = coOwner ? "co-owner" : "owner", dateX = x + signatureWidth + 8;
+    line(page, regular, `${coOwner ? "Co-owner" : "Owner"}: ${name}`, x, y, 8.5, rgb(0, 0, 0), columnWidth);
+    rule(page, signatureY, x, x + signatureWidth, false);
+    rule(page, signatureY, dateX, dateX + dateWidth, false);
+    rule(page, signatureY - 33.3, x, x + signatureWidth, false);
+    line(page, regular, coOwner ? "Co-owner signature" : "Signature", x + 5.5, signatureY - 11.2, 7.5, GRAY, signatureWidth - 5.5);
+    line(page, regular, coOwner ? "Co-owner date" : "Date", dateX + 5.5, signatureY - 11.2, 7.5, GRAY, dateWidth - 5.5);
+    line(page, regular, coOwner ? "Co-owner printed name" : "Printed name", x + 5.5, signatureY - 44.5, 7.5, GRAY, signatureWidth - 5.5);
+    fields.push(suggested("signature", 1, x, signatureY + 1, signatureWidth, 19, `Settlement letter — ${owner} signature`), suggested("date", 1, dateX, signatureY + 1, dateWidth, 19, `Settlement letter — ${owner} date`), suggested("name", 1, x, signatureY - 32.3, signatureWidth, 18, `Settlement letter — ${owner} printed name`));
+  }
+  return fields;
 }
 function renderLetter(page: PDFPage, draft: TLDraft, c: TLContent, regular: PDFFont, bold: PDFFont): SuggestedField[] {
   line(page, regular, c.letterDate, LEFT, 690.3);
@@ -138,15 +158,21 @@ function renderLetter(page: PDFPage, draft: TLDraft, c: TLContent, regular: PDFF
   line(page, bold, "SETTLEMENT ACCEPTANCE", LEFT, y, 9); y -= 16.8;
   y = paragraph(page, regular, c.acceptance, y, { size: 9, minY: 115, section: "Settlement letter acceptance" });
   // Keep a meaningful signing gap without moving the fixed source footer.
-  return signatureBlock(page, regular, y - 18, 1, "Settlement letter");
+  return hasTLCoOwner(draft) ? jointLetterSignatures(page, draft, regular, y) : signatureBlock(page, regular, y - 18, 1, "Settlement letter");
 }
 function renderRelease(page: PDFPage, draft: TLDraft, c: TLContent, regular: PDFFont, bold: PDFFont): SuggestedField[] {
   const title = "GENERAL RELEASE OF ALL CLAIMS – PROPERTY DAMAGE";
   line(page, bold, title, (W - bold.widthOfTextAtSize(title, 11)) / 2, 731.7, 11);
+  const coOwner = hasTLCoOwner(draft);
   let y = 708.35;
-  for (const key of ["release1", "release2", "release3", "release4", "release5", "release6", "release7"] as const) y = paragraph(page, regular, c[key], y, { justify: true, minY: draft.coOwnerName.trim() ? 205 : 145, section: "General Release" });
+  for (const key of ["release1", "release2", "release3", "release4", "release5", "release6", "release7"] as const) y = paragraph(page, regular, c[key], y, { justify: true, minY: coOwner ? 230 : 145, section: "General Release" });
+  if (coOwner) line(page, regular, `Owner: ${draft.claimantName}`, LEFT, y - 20, 8.5);
   const fields = signatureBlock(page, regular, y - 45, 2, "General Release");
-  if (draft.coOwnerName.trim()) fields.push(...signatureBlock(page, regular, y - 110, 2, "General Release — co-owner"));
+  if (coOwner) {
+    // Keep the second signature and its metadata below the first printed-name label.
+    line(page, regular, `Co-owner: ${draft.coOwnerName}`, LEFT, y - 105, 8.5);
+    fields.push(...signatureBlock(page, regular, y - 130, 2, "General Release", true));
+  }
   return fields;
 }
 
@@ -158,9 +184,10 @@ function populateMarylandPoa(doc: PDFDocument, draft: TLDraft, font: PDFFont): S
   const fonts = resources.lookupMaybe(PDFName.of("Font"), PDFDict) ?? doc.context.obj({});
   fonts.set(PDFName.of(font.name), font.ref); resources.set(PDFName.of("Font"), fonts);
   form.acroForm.dict.set(PDFName.of("DR"), resources);
+  const coOwner = hasTLCoOwner(draft);
   const values: Record<string, string> = {
     "Owner's First Name": draft.claimantName, "Owner's Street Address": draft.street, "Owner's City": draft.city, "Owner's State": draft.state, "Owner's Zip Code": draft.zip,
-    "Co-Owner's First Name": draft.coOwnerName, "co-Owner's Street Address": draft.coOwnerName.trim() ? draft.coOwnerStreet : "", "Co-Owner's City": draft.coOwnerName.trim() ? draft.coOwnerCity : "", "Co-Owner's State": draft.coOwnerName.trim() ? draft.coOwnerState : "", "Co-Owner's Zip Code": draft.coOwnerName.trim() ? draft.coOwnerZip : "",
+    "Co-Owner's First Name": coOwner ? draft.coOwnerName : "", "co-Owner's Street Address": coOwner ? draft.coOwnerStreet : "", "Co-Owner's City": coOwner ? draft.coOwnerCity : "", "Co-Owner's State": coOwner ? draft.coOwnerState : "", "Co-Owner's Zip Code": coOwner ? draft.coOwnerZip : "",
     "Vehicle Make": draft.vehicleMake, "Model Year": draft.modelYear, "Vehicle Identification Number": draft.vin, "Title Number": draft.titleNumber, "Vehicle Mileage": draft.mileage,
   };
   for (const [name, value] of Object.entries(values)) {
@@ -190,7 +217,7 @@ function populateMarylandPoa(doc: PDFDocument, draft: TLDraft, font: PDFFont): S
     } else field.enableReadOnly();
   }
   const result: SuggestedField[] = [];
-  for (const name of ["Owner's Signature", "Owner's Signature Date", ...(draft.coOwnerName.trim() ? ["Co-Owner's Signature", "co-Owner's Signature Date"] : [])]) {
+  for (const name of ["Owner's Signature", "Owner's Signature Date", ...(coOwner ? ["Co-Owner's Signature", "co-Owner's Signature Date"] : [])]) {
     const rect = form.getField(name).acroField.getWidgets()[0].getRectangle();
     result.push(suggested(name.includes("Date") ? "date" : "signature", 3, rect.x, rect.y, rect.width, rect.height, `Maryland POA — ${name}`));
   }

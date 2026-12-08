@@ -1,4 +1,4 @@
-import { calculateTL, tlMoney, type TLDraft } from "./avowprint";
+import { calculateTL, hasTLCoOwner, tlMoney, type TLDraft } from "./avowprint";
 
 /** Stable editor keys. Overrides are already-merged literal text, never interpreted as templates. */
 export const tlEditableKeys = ["opening", "value", "middle", "instructions", "acceptance", "release1", "release2", "release3", "release4", "release5", "release6", "release7"] as const;
@@ -62,6 +62,27 @@ export function buildTLContent(draft: TLDraft): TLContent {
     ],
     handlerName: draft.handlerName.trim() || "Giovanni Cabrera", letterDate: tlLongDate(draft.letterDate), dateOfLoss: date, claimState: state,
   };
+  if (hasTLCoOwner(draft)) {
+    // One joint settlement, not a separate tender to each signer. Keep the approved
+    // source wording except for the owner-specific pronouns and claimant scope.
+    content.acceptance = content.acceptance
+      .replace("I accept", "We jointly accept")
+      .replace("payable to me", "payable jointly to us")
+      .replaceAll("I acknowledge", "We acknowledge")
+      .replace("I have signed", "we have signed")
+      .replace("my property", "our property")
+      .replace("I may", "we may")
+      .replace("my own free will", "our own free will")
+      .replace("my responsibility", "our responsibility");
+    content.instructions = content.instructions.replace("To accept, sign below", "To accept, both owners must sign below");
+    if (draft.variant === "1") content.middle = content.middle.replace("Please sign and date it", "Both owners must sign and date it");
+    content.release1 = content.release1
+      .replace(`${draft.claimantName} (“Claimant”)`, () => `${draft.claimantName} and ${draft.coOwnerName} (individually and collectively, “Claimant”)`)
+      .replace("does hereby release", "do hereby release");
+    content.release3 = content.release3.replace("Claimant is the titled owner", "Claimant is a titled owner");
+    content.release7 = "Each Claimant has signed this Release on the date shown with that Claimant’s signature below.";
+  }
+  // Literal user edits are applied last, including intentionally empty paragraphs.
   for (const key of tlEditableKeys) if (Object.prototype.hasOwnProperty.call(draft.edits, key)) content[key] = draft.edits[key];
   return content;
 }
