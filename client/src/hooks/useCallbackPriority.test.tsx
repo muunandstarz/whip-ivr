@@ -324,15 +324,15 @@ describe("useCallbackPriority shared mutation invalidation", () => {
 });
 
 describe("useCallbackPriority viewer and scope safety", () => {
-  it("enables an authenticated own-scope feed with foreground-only 15-second refresh", async () => {
+  it("enables an authenticated own-scope feed with foreground-only hourly refresh", async () => {
     await render();
     expect(mocks.useQuery).toHaveBeenLastCalledWith(
       { previewHandlerId: null },
       {
         enabled: true,
         retry: false,
-        staleTime: 5000,
-        refetchInterval: 15000,
+        staleTime: 3_600_000,
+        refetchInterval: 3_600_000,
         refetchIntervalInBackground: false,
         refetchOnWindowFocus: true,
         refetchOnMount: "always",
@@ -349,6 +349,18 @@ describe("useCallbackPriority viewer and scope safety", () => {
     });
     expect(current().refetch).toBe(mocks.refetch);
     expect(mocks.refetch).not.toHaveBeenCalled();
+  });
+
+  it("keeps explicit manual refetch available immediately for a fresh own-scope queue", async () => {
+    await render();
+    expect(current().data).toBe(mocks.data);
+    expect(mocks.refetch).not.toHaveBeenCalled();
+    await act(async () => {
+      await current().refetch();
+    });
+    expect(mocks.refetch).toHaveBeenCalledTimes(1);
+    expect(current().data).toBe(mocks.data);
+    expect(current().viewerKey).toBe("1:user:native:11");
   });
 
   it("accepts the viewer among a merged handler scope's source identities", async () => {

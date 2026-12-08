@@ -8,6 +8,17 @@ const app = readFileSync(new URL('../client/src/App.tsx', import.meta.url), 'utf
 const docgen = readFileSync(new URL('../client/src/pages/DocGenerator.tsx', import.meta.url), 'utf8');
 
 describe('team-facing published release catalogue', () => {
+  it('dates and links the rebuilt multi-vehicle Klutch form with the normal two-business-day cutoff', () => {
+    const note = TEAM_RELEASE_NOTES.find(note => note.id === 'release-klutch-multi-vehicle-model-20261208')!;
+    expect(note.publishedAt).toBe(Date.parse('2026-12-08T23:24:00Z'));
+    expect(note.actionHref).toBe('/kb/klutch-policy-documents');
+    expect(note.message).toContain('MCL or Sunbeam'); expect(note.message).toContain('optional MSRP');
+    expect(note.message).toContain('saved issued terms retain their original facts');
+    const cutoff = companyBusinessDaysAfter(new Date(note.publishedAt), 2).getTime();
+    expect(buildTeamUpdates([note], [], new Date(cutoff)).items).toEqual([note]);
+    expect(buildTeamUpdates([note], [], new Date(cutoff + 1)).items).toEqual([]);
+  });
+
   it('has unique stable IDs, valid dates and a concise linked summary for each change', () => {
     expect(new Set(TEAM_RELEASE_NOTES.map(note => note.id)).size).toBe(TEAM_RELEASE_NOTES.length);
     for (const note of TEAM_RELEASE_NOTES) {
@@ -411,9 +422,10 @@ describe('approved callback-priority release notes', () => {
   it('links the exact full-history callback queue and describes foreground refresh honestly', () => {
     const note = TEAM_RELEASE_NOTES.find(item => item.id === 'release-callback-priority-dashboard-20261208')!;
     expect(note).toMatchObject({ source: 'release', publishedAt: Date.parse('2026-12-08T20:54:00Z'), actionHref: '/?callbacks=1' });
-    for (const phrase of ['above tools', 'full-intake links', 'persistent overdue badge', 'daily in-app check-ins', 'full assigned backlog', 'every 15 seconds while the app is visible']) expect(note.message).toContain(phrase);
+    for (const phrase of ['above tools', 'full-intake links', 'persistent overdue badge', 'daily in-app check-ins', 'full assigned backlog', 'hourly while the app is visible']) expect(note.message).toContain(phrase);
+    expect(note.message).toContain('Refresh callbacks to update sooner');
     expect(note.message.split(/[.!?]+/).filter(sentence => sentence.trim())).toHaveLength(2);
-    expect(note.message).not.toMatch(/push notifications|email reminder|text reminder|automatically completes|published|deployed/i);
+    expect(note.message).not.toMatch(/15.second|push notifications|email reminder|text reminder|automatically completes|published|deployed/i);
   });
 
   it('tells handlers to log phone, email and text in the existing callback window', () => {
@@ -424,6 +436,32 @@ describe('approved callback-priority release notes', () => {
   });
 
   it.each(['release-callback-priority-dashboard-20261208', 'release-callback-email-text-dispositions-20261208'])('retains %s only through the exact two-business-day window', id => {
+    const note = TEAM_RELEASE_NOTES.find(item => item.id === id)!;
+    expect(buildTeamUpdates([note], [], new Date(note.publishedAt - 1)).latest).toBeNull();
+    expect(buildTeamUpdates([note], [], new Date(note.publishedAt)).latest).toEqual(note);
+    const cutoff = companyBusinessDaysAfter(new Date(note.publishedAt), 2).getTime();
+    expect(buildTeamUpdates([note], [], new Date(cutoff)).latest).toEqual(note);
+    expect(buildTeamUpdates([note], [], new Date(cutoff + 1)).latest).toBeNull();
+  });
+});
+
+describe('December 8 unsent drafts and compact callback updates', () => {
+  it('replaces the generated-file deletion restriction with the never-sent rule', () => {
+    const notes = TEAM_RELEASE_NOTES.filter(note => note.id === 'release-avowprint-draft-delete-signer-resend-20261208');
+    expect(notes).toHaveLength(1);
+    expect(notes[0].actionHref).toBe('/doc-generator?tab=tl-settlement');
+    for (const phrase of ['never-sent', 'generated previews', 'failed before sending', 'signing requests stay protected']) expect(notes[0].message).toContain(phrase);
+    expect(notes[0].message).not.toMatch(/generated PDFs.*prevent|never.generated/);
+  });
+  it('separates administrative callback overview from handler callbacks and links the source recovery action', () => {
+    const admin = TEAM_RELEASE_NOTES.find(note => note.id === 'release-home-compact-admin-callbacks-20261208')!;
+    expect(admin.actionHref).toBe('/');
+    for (const phrase of ['Admin Home', 'compact team callback counts', 'without a personal task list or check-ins', 'Each handler keeps their own callbacks']) expect(admin.message).toContain(phrase);
+    const sources = TEAM_RELEASE_NOTES.find(note => note.id === 'release-tl-ccc-source-recovery-20261208')!;
+    expect(sources.actionHref).toBe('/doc-generator?tab=tl-settlement');
+    for (const phrase of ['fresh static preview', 'Review packet sources', 'without discarding your edits', 'new upload']) expect(sources.message).toContain(phrase);
+  });
+  it.each(['release-tl-ccc-source-recovery-20261208', 'release-home-compact-admin-callbacks-20261208', 'release-avowprint-draft-delete-signer-resend-20261208'])('keeps %s within its dated two-business-day highlight window', id => {
     const note = TEAM_RELEASE_NOTES.find(item => item.id === id)!;
     expect(buildTeamUpdates([note], [], new Date(note.publishedAt - 1)).latest).toBeNull();
     expect(buildTeamUpdates([note], [], new Date(note.publishedAt)).latest).toEqual(note);

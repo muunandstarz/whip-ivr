@@ -9,18 +9,21 @@ import { inflateSync } from "node:zlib";
 import forge from "node-forge";
 import {
   PDFArray,
+  PDFBool,
   PDFDict,
   PDFDocument,
   PDFFont,
   PDFHexString,
   PDFInvalidObject,
   PDFName,
+  PDFNull,
   PDFNumber,
   PDFObject,
   PDFObjectParser,
   PDFPage,
   PDFRef,
   PDFStream,
+  PDFString,
   StandardFonts,
   concatTransformationMatrix,
   drawObject,
@@ -267,29 +270,167 @@ export async function validateAvowSignablePdf(
  * copyPages alone can silently discard malicious catalog or orphan objects. */
 async function loadTLSource(bytes: Uint8Array): Promise<PDFDocument> {
   if (!(bytes instanceof Uint8Array) || !bytes.length || bytes.length > AVOW_SEAL_MAX_BYTES)
-    fail("Unsupported PDF size (1 byte–150 MB required).");
+    return fail("Unsupported PDF size (1 byte–150 MB required).");
   if (Buffer.from(bytes.subarray(0, 5)).toString("ascii") !== "%PDF-")
-    fail("Unsupported non-PDF source.");
+    return fail("Unsupported non-PDF source.");
   if (/\/ByteRange\b|\/(?:FT|Type)\s*\/Sig\b/.test(Buffer.from(bytes).toString("latin1")))
-    fail("Unsupported signed PDF or signature field; obtain the unsigned original. Signatures are never stripped.");
+    return fail("Unsupported signed PDF or signature field; obtain the unsigned original. Signatures are never stripped.");
   let doc: PDFDocument;
   try { doc = await PDFDocument.load(bytes, { updateMetadata: false, throwOnInvalidObject: true }); }
   catch { return fail("Unsupported encrypted, malformed or unreadable PDF; replace it with an unencrypted reviewed original."); }
   if (doc.isEncrypted || doc.context.trailerInfo.Encrypt || doc.getPageCount() < 1 || doc.getPageCount() > AVOW_SEAL_MAX_PAGES)
-    fail("Unsupported encrypted PDF or page count (1–250 unencrypted pages required).");
-  const links = new Set<PDFObject>(), actions = new Set<PDFObject>(), widgets = new Set<PDFObject>();
+    return fail("Unsupported encrypted PDF or page count (1–250 unencrypted pages required).");
+  // Name tokens alone are not executable: /Dest /URI can name a local page,
+  // while /S /URI is an action. Admit ONLY checked roles, never all uses of a
+  // shared/indirect name or dictionary. Resolve reference chains fail-closed.
+  const resolve = (value: PDFObject | undefined): PDFObject | undefined => {
+    const refs = new Set<PDFRef>();
+    while (value instanceof PDFRef) {
+      if (refs.has(value) || refs.size >= 64) return fail("Unsupported cyclic PDF reference.");
+      refs.add(value); value = doc.context.lookup(value);
+      if (!value) return fail("Unsupported missing PDF reference.");
+    }
+    return value;
+  };
+  const get = (dict: PDFDict, key: string) => resolve(dict.get(PDFName.of(key), true));
+  const nameOf = (value: PDFObject | undefined) => value instanceof PDFName ? value.decodeText() : undefined;
+  const isString = (value: PDFObject | undefined) => value instanceof PDFString || value instanceof PDFHexString;
+  const passiveNameRefs = new Set<PDFRef>();
+  const markNameRefs = (input: PDFObject | undefined) => {
+    if (!(resolve(input) instanceof PDFName)) return;
+    while (input instanceof PDFRef) { passiveNameRefs.add(input); input = doc.context.lookup(input); }
+  };
+  const roles = new Map<PDFObject, Set<string>>();
+  const allow = (dict: PDFDict, key: string) => {
+    const keys = roles.get(dict) ?? new Set<string>(); keys.add(key); roles.set(dict, keys);
+    markNameRefs(dict.get(PDFName.of(key), true));
+  };
+  const pageObjects = new Set<PDFObject>(doc.getPages().map(page => page.node));
+  const annotations = new Set<PDFObject>(), widgets = new Set<PDFObject>(), actions = new Set<PDFObject>();
+  const navigation: { dict: PDFDict; key: string }[] = [];
+  const destinations = new Map<string, PDFObject>();
+  const destinationKey = (value: PDFObject | undefined): string | undefined =>
+    value instanceof PDFName ? value.decodeText() : isString(value) ? (value as PDFString | PDFHexString).decodeText() : undefined;
+  const addDestination = (key: string | undefined, value: PDFObject | undefined) => {
+    if (key === undefined || !value || destinations.has(key)) return fail("Unsupported malformed or duplicate PDF destination.");
+    destinations.set(key, value);
+  };
+  const oldDests = get(doc.catalog, "Dests");
+  if (oldDests !== undefined) {
+    if (!(oldDests instanceof PDFDict)) return fail("Unsupported malformed PDF destinations.");
+    for (const [key, value] of oldDests.entries()) { addDestination(key.decodeText(), value); allow(oldDests, key.decodeText()); }
+  }
+  const names = get(doc.catalog, "Names");
+  if (names !== undefined && !(names instanceof PDFDict)) return fail("Unsupported malformed PDF name tree.");
+  const treeSeen = new Set<PDFObject>();
+  const readDestinationTree = (value: PDFObject | undefined) => {
+    const node = resolve(value);
+    if (!(node instanceof PDFDict) || treeSeen.has(node) || treeSeen.size >= 10000 ||
+        node.entries().some(([key]) => !["Names", "Kids", "Limits"].includes(key.decodeText())))
+      return fail("Unsupported malformed PDF destination tree.");
+    treeSeen.add(node);
+    const pairs = get(node, "Names"), kids = get(node, "Kids"), limits = get(node, "Limits");
+    if ((pairs === undefined) === (kids === undefined) || (limits !== undefined &&
+        (!(limits instanceof PDFArray) || limits.size() !== 2 || limits.asArray().some(item => !isString(resolve(item))))))
+      return fail("Unsupported malformed PDF destination tree.");
+    if (pairs !== undefined) {
+      if (!(pairs instanceof PDFArray) || pairs.size() % 2) return fail("Unsupported malformed PDF destinations.");
+      for (let i = 0; i < pairs.size(); i += 2) {
+        const key = resolve(pairs.get(i));
+        if (!isString(key)) return fail("Unsupported malformed PDF destination name.");
+        addDestination(destinationKey(key), pairs.get(i + 1));
+        const keys = roles.get(pairs) ?? new Set<string>(); keys.add(String(i + 1)); roles.set(pairs, keys);
+        markNameRefs(pairs.get(i + 1));
+      }
+    } else {
+      if (!(kids instanceof PDFArray) || !kids.size()) return fail("Unsupported malformed PDF destination tree.");
+      kids.asArray().forEach(readDestinationTree);
+    }
+  };
+  if (names instanceof PDFDict && names.has(PDFName.of("Dests"))) readDestinationTree(names.get(PDFName.of("Dests")));
+  const validateDestination = (input: PDFObject | undefined, chain = new Set<PDFObject>()) => {
+    const value = resolve(input);
+    if (!value || chain.has(value) || chain.size >= 64) return fail("Unsupported cyclic or missing PDF destination.");
+    chain.add(value);
+    const key = destinationKey(value);
+    if (key !== undefined) {
+      validateDestination(destinations.get(key), chain); return;
+    }
+    if (value instanceof PDFDict) {
+      if (value.entries().length !== 1 || !value.has(PDFName.of("D"))) return fail("Unsupported malformed PDF destination.");
+      allow(value, "D"); validateDestination(get(value, "D"), chain); return;
+    }
+    if (!(value instanceof PDFArray) || value.size() < 2 || !pageObjects.has(resolve(value.get(0))!))
+      return fail("Unsupported non-local or malformed PDF destination.");
+    const mode = nameOf(resolve(value.get(1)));
+    const lengths: Record<string, number> = { XYZ: 5, Fit: 2, FitH: 3, FitV: 3, FitR: 6, FitB: 2, FitBH: 3, FitBV: 3 };
+    if (!mode || value.size() !== lengths[mode] || value.asArray().slice(2).some(item => {
+      const n = resolve(item); return !(n instanceof PDFNumber && Number.isFinite(n.asNumber())) && !(n === PDFNull && mode !== "FitR");
+    })) return fail("Unsupported malformed PDF destination geometry.");
+  };
+  for (const value of Array.from(destinations.values())) validateDestination(value);
+  const admitAction = (input: PDFObject | undefined) => {
+    const action = resolve(input);
+    if (!(action instanceof PDFDict)) return fail("Unsupported malformed PDF navigation action.");
+    const subtype = nameOf(get(action, "S")), type = get(action, "Type");
+    const keys = subtype === "URI" ? ["Type", "S", "URI", "IsMap"] : subtype === "GoTo" ? ["Type", "S", "D"] : subtype === "Named" ? ["Type", "S", "N"] : [];
+    // /Next, even another passive action, is deliberately not supported. A
+    // malicious successor must not disappear just because its parent is safe.
+    if (!keys.length || (type !== undefined && nameOf(type) !== "Action") ||
+        action.entries().some(([key]) => !keys.includes(key.decodeText())))
+      return fail("Unsupported active PDF action or action chain; obtain a reviewed static original.");
+    if (subtype === "URI") {
+      if (!isString(get(action, "URI")) || (get(action, "IsMap") !== undefined && !(get(action, "IsMap") instanceof PDFBool)))
+        return fail("Unsupported malformed PDF URI action.");
+      // The URI is opaque data: never fetched, opened, evaluated or logged.
+    } else if (subtype === "GoTo") { validateDestination(get(action, "D")); allow(action, "D"); }
+    else if (!["FirstPage", "LastPage", "NextPage", "PrevPage"].includes(nameOf(get(action, "N")) ?? ""))
+      return fail("Unsupported non-navigation named PDF action.");
+    actions.add(action);
+    allow(action, "S"); if (type !== undefined) allow(action, "Type");
+  };
+  const admitNavigation = (dict: PDFDict) => {
+    if (dict.has(PDFName.of("A")) && dict.has(PDFName.of("Dest"))) return fail("Unsupported ambiguous PDF navigation.");
+    if (dict.has(PDFName.of("A"))) { admitAction(get(dict, "A")); allow(dict, "A"); navigation.push({ dict, key: "A" }); }
+    if (dict.has(PDFName.of("Dest"))) { validateDestination(get(dict, "Dest")); allow(dict, "Dest"); navigation.push({ dict, key: "Dest" }); }
+  };
+  const outlines = get(doc.catalog, "Outlines"), outlineSeen = new Set<PDFObject>();
+  const readOutline = (input: PDFObject | undefined) => {
+    const node = resolve(input);
+    if (!(node instanceof PDFDict) || outlineSeen.has(node) || outlineSeen.size >= 10000) return fail("Unsupported malformed PDF outlines.");
+    outlineSeen.add(node); admitNavigation(node);
+    if (node.has(PDFName.of("First"))) readOutline(get(node, "First"));
+    if (node.has(PDFName.of("Next"))) readOutline(get(node, "Next"));
+  };
+  if (outlines !== undefined) {
+    if (!(outlines instanceof PDFDict) || (get(outlines, "Type") !== undefined && nameOf(get(outlines, "Type")) !== "Outlines")) return fail("Unsupported malformed PDF outlines.");
+    if (outlines.has(PDFName.of("First"))) readOutline(get(outlines, "First"));
+  }
+  if (doc.catalog.has(PDFName.of("OpenAction"))) {
+    const opening = get(doc.catalog, "OpenAction");
+    if (opening instanceof PDFDict) {
+      // Auto-open URLs are not ordinary local page navigation.
+      if (nameOf(get(opening, "S")) !== "GoTo") return fail("Unsupported active PDF opening action.");
+      admitAction(opening);
+    } else validateDestination(opening);
+    allow(doc.catalog, "OpenAction"); navigation.push({ dict: doc.catalog, key: "OpenAction" });
+  }
+  const staticSubtypes = new Set(["Link", "Widget", "Text", "FreeText", "Line", "Square", "Circle", "Polygon", "PolyLine", "Highlight", "Underline", "Squiggly", "StrikeOut", "Stamp", "Caret", "Ink"]);
   for (const page of doc.getPages()) {
-    const annots = page.node.lookupMaybe(PDFName.of("Annots"), PDFArray);
+    const annots = get(page.node, "Annots");
+    if (annots !== undefined && !(annots instanceof PDFArray)) return fail("Unsupported malformed annotations.");
     for (const item of annots?.asArray() ?? []) {
-      const annot = doc.context.lookup(item);
+      const annot = resolve(item);
       if (!(annot instanceof PDFDict)) return fail("Unsupported malformed annotation.");
-      const subtype = annot.lookupMaybe(PDFName.of("Subtype"), PDFName)?.decodeText();
-      if (subtype === "Widget") widgets.add(annot);
-      const action = annot.lookup(PDFName.of("A"));
-      if (subtype === "Link" && action instanceof PDFDict &&
-          action.lookupMaybe(PDFName.of("S"), PDFName)?.decodeText() === "URI" &&
-          action.entries().every(([key]) => ["Type", "S", "URI", "IsMap"].includes(key.decodeText())) &&
-          action.has(PDFName.of("URI"))) { links.add(annot); actions.add(action); }
+      const subtype = nameOf(get(annot, "Subtype"));
+      if (!subtype || !staticSubtypes.has(subtype) || (get(annot, "Type") !== undefined && nameOf(get(annot, "Type")) !== "Annot"))
+        return fail("Unsupported active or unknown PDF annotation.");
+      annotations.add(annot);
+      if (subtype === "Widget") { widgets.add(annot); allow(annot, "Subtype"); }
+      if (subtype === "Link") admitNavigation(annot);
+      // These are labels, not action selectors. They disappear with the
+      // annotation; only the two passive reserved tokens need an exception.
+      for (const key of ["NM", "T", "Contents"]) if (["URI", "Action"].includes(nameOf(get(annot, key)) ?? "")) allow(annot, key);
     }
     const crop = page.getCropBox(), media = page.getMediaBox(), rotation = page.getRotation().angle;
     const unit = page.node.lookupMaybe(PDFName.of("UserUnit"), PDFNumber);
@@ -297,44 +438,64 @@ async function loadTLSource(bytes: Uint8Array): Promise<PDFDocument> {
         ![crop.x, crop.y, crop.width, crop.height, media.x, media.y, media.width, media.height].every(Number.isFinite) ||
         crop.width <= 0 || crop.height <= 0 || media.width <= 0 || media.height <= 0 || media.width > 14400 || media.height > 14400 ||
         crop.x < media.x || crop.y < media.y || crop.x + crop.width > media.x + media.width || crop.y + crop.height > media.y + media.height)
-      fail("Unsupported page rotation, UserUnit or crop/media geometry.");
+      return fail("Unsupported page rotation, UserUnit or crop/media geometry.");
   }
+  const info = resolve(doc.context.trailerInfo.Info);
+  if (info instanceof PDFDict) for (const [key] of info.entries())
+    if (["URI", "Action"].includes(nameOf(get(info, key.decodeText())) ?? "")) allow(info, key.decodeText());
   const seen = new Set<PDFObject>();
-  const inspect = (object: PDFObject) => {
+  const inspect = (input: PDFObject, parent?: PDFDict | PDFArray, key?: string) => {
+    const object = resolve(input)!;
+    // Check names BEFORE memoization: PDFName instances are interned/shared.
+    // A benign label must never approve the same token as an orphan action.
+    if (object instanceof PDFName) {
+      if ((ACTIVE_NAMES.has(object.decodeText()) || ["GoTo", "Named"].includes(object.decodeText())) &&
+          !(parent && key && roles.get(parent)?.has(key)) &&
+          !(parent && widgets.has(parent) && key === "Subtype" && object.decodeText() === "Widget") &&
+          !(parent === undefined && input instanceof PDFRef && passiveNameRefs.has(input)))
+        return fail("Unsupported active PDF action or annotation; obtain a reviewed static original.");
+      return;
+    }
+    // A safe action reused under a hidden catalog/unknown role is not a safe
+    // edge. Check every occurrence before the all-object memoization shortcut.
+    if (object instanceof PDFDict && actions.has(object) && parent !== undefined &&
+        !(key && ["A", "OpenAction"].includes(key) && roles.get(parent)?.has(key)))
+      return fail("Unsupported PDF action outside passive navigation.");
     if (seen.has(object)) return; seen.add(object);
-    if (object instanceof PDFInvalidObject) fail("Unsupported malformed PDF object.");
+    if (object instanceof PDFInvalidObject) return fail("Unsupported malformed PDF object.");
     if (object instanceof PDFStream) inspect(object.dict);
-    else if (object instanceof PDFArray) object.asArray().forEach(inspect);
+    else if (object instanceof PDFArray) object.asArray().forEach((item, index) => inspect(item, object, String(index)));
     else if (object instanceof PDFDict) {
+      if ((nameOf(get(object, "Type")) === "Annot" || staticSubtypes.has(nameOf(get(object, "Subtype")) ?? "")) && !annotations.has(object))
+        return fail("Unsupported orphan PDF annotation.");
       for (const [key, value] of object.entries()) {
-        const name = key.decodeText();
-        if (name === "ByteRange" || ((name === "FT" || name === "Type") && value instanceof PDFName && value.decodeText() === "Sig"))
-          fail("Unsupported signed PDF or signature field; obtain the unsigned original. Signatures are never stripped.");
-        if (ACTIVE_KEYS.has(name) && !(name === "AcroForm" && object === doc.catalog) && !(name === "A" && links.has(object)))
-          fail(`Unsupported active PDF content (${name}); obtain a reviewed static original.`);
-        // These three names are admitted only in their exact preparable roles.
-        if (value instanceof PDFName && ((widgets.has(object) && name === "Subtype" && value.decodeText() === "Widget") ||
-            (actions.has(object) && ((name === "S" && value.decodeText() === "URI") || (name === "Type" && value.decodeText() === "Action"))))) continue;
-        inspect(value);
+        const name = key.decodeText(), resolved = resolve(value);
+        if (name === "ByteRange" || ((name === "FT" || name === "Type") && nameOf(resolved) === "Sig"))
+          return fail("Unsupported signed PDF or signature field; obtain the unsigned original. Signatures are never stripped.");
+        if (ACTIVE_KEYS.has(name) && !(name === "AcroForm" && object === doc.catalog) && !(["A", "OpenAction"].includes(name) && roles.get(object)?.has(name)))
+          return fail(`Unsupported active PDF content (${name}); obtain a reviewed static original.`);
+        inspect(value, object, name);
       }
-    } else if (object instanceof PDFName && ACTIVE_NAMES.has(object.decodeText()))
-      fail("Unsupported active PDF action or annotation; obtain a reviewed static original.");
+    }
   };
-  for (const [, object] of doc.context.enumerateIndirectObjects()) inspect(object);
+  for (const [ref] of doc.context.enumerateIndirectObjects()) inspect(ref);
   // getForm() silently deletes XFA in pdf-lib. It is forbidden until AFTER the
   // full unsafe-object scan, including unreachable dictionaries, has passed.
   if (doc.catalog.has(PDFName.of("AcroForm"))) {
     const form = doc.getForm();
-    if (String(form.acroForm.dict.get(PDFName.of("NeedAppearances"))) === "true")
-      fail("Unsupported form requesting new appearances; obtain a flattened reviewed original.");
+    if (String(get(form.acroForm.dict, "NeedAppearances")) === "true")
+      return fail("Unsupported form requesting new appearances; obtain a flattened reviewed original.");
     for (const field of form.getFields()) {
       if (!["PDFTextField", "PDFCheckBox", "PDFRadioGroup", "PDFDropdown", "PDFOptionList", "PDFButton"].includes(field.constructor.name))
-        fail("Unsupported form or signature field; obtain the unsigned static original.");
+        return fail("Unsupported form or signature field; obtain the unsigned static original.");
       const fieldWidgets = field.acroField.getWidgets();
       if (!fieldWidgets.length || fieldWidgets.some(widget => !widgets.has(widget.dict)))
-        fail("Unsupported orphan form field or widget without a visible page appearance.");
+        return fail("Unsupported orphan form field or widget without a visible page appearance.");
     }
   }
+  // No admission decisions occur after this point. Removing only validated
+  // navigation also prevents it being copied through tagged annotation refs.
+  for (const { dict, key } of navigation) dict.delete(PDFName.of(key));
   return doc;
 }
 
@@ -409,8 +570,13 @@ export async function prepareAvowTLStaticPdf(bytes: Uint8Array, label: string): 
       for (const item of annots?.asArray() ?? []) {
         const annot = source.context.lookup(item, PDFDict), subtype = annot.lookup(PDFName.of("Subtype"), PDFName).decodeText();
         const flags = annot.lookupMaybe(PDFName.of("F"), PDFNumber)?.asNumber() ?? 0;
+        if (!Number.isSafeInteger(flags) || flags < 0 || flags > 0xffffffff)
+          fail("Unsupported annotation flags.");
         // Hidden/no-view widgets can hold values not represented by visible ink.
         if (flags & (1 | 2 | 32)) fail("Unsupported hidden annotation; obtain a reviewed static original without hidden values.");
+        const rect = annot.lookup(PDFName.of("Rect"), PDFArray).asArray().map(v => source.context.lookup(v, PDFNumber).asNumber());
+        if (rect.length !== 4 || !rect.every(Number.isFinite) || rect[2] <= rect[0] || rect[3] <= rect[1])
+          fail("Unsupported annotation rectangle.");
         const ap = annot.lookupMaybe(PDFName.of("AP"), PDFDict);
         let normal = ap?.lookup(PDFName.of("N"));
         if (normal instanceof PDFDict) {
@@ -423,10 +589,13 @@ export async function prepareAvowTLStaticPdf(bytes: Uint8Array, label: string): 
           // underlying page text remains untouched; no clickable action survives.
           const border = annot.lookupMaybe(PDFName.of("Border"), PDFArray), bs = annot.lookupMaybe(PDFName.of("BS"), PDFDict);
           const width = bs?.lookupMaybe(PDFName.of("W"), PDFNumber)?.asNumber() ?? (border && border.size() >= 3 ? border.lookup(2, PDFNumber).asNumber() : 1);
-          if (subtype === "Link" && width === 0) continue;
+          if (subtype === "Link" && width === 0 && !ap) continue;
           return fail("Unsupported annotation or form with missing usable appearances; obtain a flattened reviewed original.");
         }
-        const rect = annot.lookup(PDFName.of("Rect"), PDFArray).asArray().map(v => source.context.lookup(v, PDFNumber).asNumber());
+        const opacity = annot.lookupMaybe(PDFName.of("CA"), PDFNumber);
+        if ((opacity && opacity.asNumber() !== 1) || annot.has(PDFName.of("BM")) || flags & (8 | 16) ||
+            normal.dict.lookupMaybe(PDFName.of("Subtype"), PDFName)?.decodeText() !== "Form")
+          fail("Unsupported annotation appearance rendering properties; obtain a flattened reviewed original.");
         const bbox = normal.dict.lookup(PDFName.of("BBox"), PDFArray).asArray().map(v => source.context.lookup(v, PDFNumber).asNumber());
         const matrix = normal.dict.lookupMaybe(PDFName.of("Matrix"), PDFArray)?.asArray().map(v => source.context.lookup(v, PDFNumber).asNumber()) ?? [1, 0, 0, 1, 0, 0];
         if (rect.length !== 4 || bbox.length !== 4 || matrix.length !== 6 || ![...rect, ...bbox, ...matrix].every(Number.isFinite)) fail("Unsupported annotation appearance geometry.");
@@ -434,7 +603,7 @@ export async function prepareAvowTLStaticPdf(bytes: Uint8Array, label: string): 
         const corners = [[bbox[0], bbox[1]], [bbox[0], bbox[3]], [bbox[2], bbox[1]], [bbox[2], bbox[3]]].map(([x, y]) => [a*x+c*y+e, b*x+d*y+f]);
         const xs = corners.map(p => p[0]), ys = corners.map(p => p[1]), left = Math.min(...xs), bottom = Math.min(...ys);
         const width = Math.max(...xs) - left, height = Math.max(...ys) - bottom;
-        if (width <= 0 || height <= 0 || rect[2] <= rect[0] || rect[3] <= rect[1]) fail("Unsupported annotation appearance dimensions.");
+        if (width <= 0 || height <= 0 || a*d-b*c === 0) fail("Unsupported annotation appearance dimensions.");
         const sx = (rect[2]-rect[0])/width, sy = (rect[3]-rect[1])/height;
         const ref = source.context.getObjectRef(normal) ?? source.context.register(normal), key = page.node.newXObject("StaticAppearance", ref);
         page.pushOperators(pushGraphicsState(), concatTransformationMatrix(sx, 0, 0, sy, rect[0]-sx*left, rect[1]-sy*bottom), drawObject(key), popGraphicsState());

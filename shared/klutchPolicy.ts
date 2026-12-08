@@ -65,6 +65,67 @@ export type KlutchPremiumCalculation = {
   coverages: KlutchCoverageAllocation[];
 };
 
+export const KLUTCH_DECLARATION_MODEL = "model-2026-12" as const;
+export type KlutchPolicyVehicle = {
+  /** Caller-created identity retained across terms; never derived from array order. */
+  id: string;
+  vehicle: string;
+  vin: string;
+  bodyStyle?: string;
+  use?: string;
+  valueBasis: "acv" | "stated";
+  statedValue?: number;
+  baseMsrp?: number;
+  comprehensiveDeductible?: string;
+  collisionDeductible?: string;
+  coverages?: KlutchCoverageAllocation[];
+  totalPremium?: number;
+};
+export type KlutchModelPremiumCalculation = KlutchPremiumCalculation & {
+  vehicles: Array<KlutchPolicyVehicle & { coverages: KlutchCoverageAllocation[]; totalPremium: number }>;
+};
+
+/** Explicit schedules only: legacy single-VIN records are deliberately untouched. */
+export function normalizeKlutchVehicleSchedule(vehicles: KlutchPolicyVehicle[]): KlutchPolicyVehicle[] {
+  if (!Array.isArray(vehicles) || vehicles.length < 1 || vehicles.length > 10) throw new Error("List between 1 and 10 vehicles.");
+  const ids = new Set<string>(), vins = new Set<string>();
+  const text = (value: unknown, label: string, required = false) => {
+    if (value === undefined && !required) return undefined;
+    if (typeof value !== "string" || value.trim().length > 255 || /[\u0000-\u001f\u007f]/.test(value) || (required && !value.trim())) throw new Error(`A valid ${label} is required.`);
+    return value.trim();
+  };
+  const amount = (value: unknown, label: string, required: boolean) => {
+    if (value === undefined && !required) return undefined;
+    if (typeof value !== "number" || !Number.isFinite(value) || value <= 0 || value > 100_000_000) throw new Error(`A positive, finite ${label} is required.`);
+    return value;
+  };
+  const deductible = (value: unknown) => {
+    if (value === undefined) return undefined;
+    if (typeof value !== "string" || !/^\$?\d+(?:,\d{3})*(?:\.\d{1,2})?$/.test(value.trim())) throw new Error("A valid numeric deductible is required.");
+    const numeric = Number(value.trim().replace(/[$,]/g, ""));
+    if (!Number.isFinite(numeric) || numeric < 0 || numeric > 100_000) throw new Error("A deductible must be between $0 and $100,000.");
+    return `$${numeric.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+  };
+  return vehicles.map(raw => {
+    if (!raw || typeof raw !== "object") throw new Error("A valid vehicle is required.");
+    const id = text(raw.id, "stable vehicle ID", true)!;
+    if (typeof raw.vin !== "string" || !/^[A-HJ-NPR-Z0-9]{17}$/.test(raw.vin.trim().toUpperCase())) throw new Error("Each scheduled vehicle requires a valid 17-character VIN (no I, O or Q).");
+    const vin = raw.vin.trim().toUpperCase();
+    if (ids.has(id) || vins.has(vin)) throw new Error("Vehicle IDs and VINs must be unique within the schedule.");
+    ids.add(id); vins.add(vin);
+    if (raw.valueBasis !== "acv" && raw.valueBasis !== "stated") throw new Error("Choose actual cash value or stated value for each vehicle.");
+    return {
+      id, vehicle: text(raw.vehicle, "vehicle description", true)!, vin,
+      bodyStyle: text(raw.bodyStyle, "body style"), use: text(raw.use, "vehicle use"),
+      valueBasis: raw.valueBasis,
+      statedValue: amount(raw.statedValue, "stated value", raw.valueBasis === "stated"),
+      baseMsrp: amount(raw.baseMsrp, "base MSRP", raw.valueBasis === "stated"),
+      comprehensiveDeductible: deductible(raw.comprehensiveDeductible),
+      collisionDeductible: deductible(raw.collisionDeductible),
+    };
+  });
+}
+
 function roundCurrency(value: number) {
   return Math.round((value + Number.EPSILON) * 100) / 100;
 }
@@ -183,6 +244,48 @@ export function calculateKlutchPremium(input: {
   };
 }
 
+/** December model: exact Becerra reference ratio, no deductible credit or fees. */
+export function calculateKlutchModelPremium(input: Parameters<typeof calculateKlutchPremium>[0] & { vehicles: KlutchPolicyVehicle[] }): KlutchModelPremiumCalculation {
+  const legacy = calculateKlutchPremium(input);
+  const annual = calculateKlutchPremium({ ...input, effectiveOn: "2026-01-01", expiresOn: "2027-01-01" });
+  const factor = legacy.coverageWeeks / 52;
+  const vehicles = normalizeKlutchVehicleSchedule(input.vehicles).map(vehicle => {
+    const deductibles = {
+      comprehensiveDeductible: vehicle.comprehensiveDeductible || input.comprehensiveDeductible,
+      collisionDeductible: vehicle.collisionDeductible || input.collisionDeductible,
+    };
+    if (vehicle.valueBasis === "acv" && vehicle.baseMsrp === undefined) {
+      const premium = calculateKlutchPremium({ ...input, ...deductibles });
+      return { ...vehicle, ...deductibles, coverages: premium.coverages, totalPremium: premium.totalPremium };
+    }
+    const physical = roundCurrency(vehicle.baseMsrp! * (785.91 / 23325) * factor);
+    const comprehensive = roundCurrency(physical * (268.86 / 785.91));
+    const collision = roundCurrency(physical - comprehensive);
+    const coverages = annual.coverages.map(coverage => {
+      if (coverage.label === "Comprehensive" || coverage.label === "Collision") return {
+        ...coverage, limit: vehicle.valueBasis === "stated" ? "Stated Value" : "Actual Cash Value",
+        deductible: coverage.label === "Comprehensive" ? deductibles.comprehensiveDeductible || "$500" : deductibles.collisionDeductible || "$500",
+        premium: coverage.label === "Comprehensive" ? comprehensive : collision,
+      };
+      return { ...coverage, premium: roundCurrency(coverage.premium * factor) };
+    });
+    if (input.state === "FL") coverages.splice(3, 0, { label: "Uninsured Motorist", limit: "Rejected", premium: 0 });
+    return { ...vehicle, ...deductibles, coverages, totalPremium: roundCurrency(coverages.reduce((sum, coverage) => sum + coverage.premium, 0)) };
+  });
+  const aggregated = new Map<string, KlutchCoverageAllocation>();
+  for (const vehicle of vehicles) for (const coverage of vehicle.coverages) {
+    const existing = aggregated.get(coverage.label);
+    if (!existing) aggregated.set(coverage.label, { ...coverage });
+    else {
+      existing.premium = roundCurrency(existing.premium + coverage.premium);
+      if (existing.limit !== coverage.limit) existing.limit = "See vehicle schedule";
+      if (existing.deductible !== coverage.deductible) existing.deductible = "See vehicle schedule";
+    }
+  }
+  return { weeklyMembershipFee: legacy.weeklyMembershipFee, coverageWeeks: legacy.coverageWeeks, vehicles,
+    coverages: Array.from(aggregated.values()), totalPremium: roundCurrency(vehicles.reduce((sum, vehicle) => sum + vehicle.totalPremium, 0)) };
+}
+
 export const TNC_PERIODS = {
   "1": "Waiting for a ride request",
   "2": "Travelling to pick up a passenger",
@@ -201,6 +304,14 @@ export type KlutchPolicyTerms = {
   memberEmail?: string;
   vehicle: string;
   vin: string;
+  /** Absent on legacy policies; explicitly opt in without revaluing issued ACV terms. */
+  declarationModel?: typeof KLUTCH_DECLARATION_MODEL;
+  vehicles?: KlutchPolicyVehicle[];
+  lessor?: "metrocars" | "sunbeam";
+  dateIssued?: string;
+  garagingSameAsMailing?: boolean;
+  garagingAddress?: { street: string; city: string; state: KlutchState; zip: string };
+  operators?: Array<{ name: string }>;
   effectiveOn: string;
   expiresOn: string;
   state: KlutchState;

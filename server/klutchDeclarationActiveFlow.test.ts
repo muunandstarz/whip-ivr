@@ -77,10 +77,14 @@ describe("Active Klutch page: copy issued DEC only", () => {
     const defaults = (source: string) => source.slice(source.indexOf("function automaticPacketIds(")).split("\n")[0];
     expect(defaults(html)).toBe(defaults(baseline));
     const recording = (source: string) => source.slice(source.indexOf("  async function recordDocumentForSource("), source.indexOf("  const bridgeRequest="));
-    expect(recording(html)).toBe(recording(baseline));
+    const legacyRecording = recording(html).split("\n").filter(line => !line.includes('snap.selectedVehicleId=selected.id')).join("\n");
+    expect(legacyRecording).toBe(recording(baseline));
+    expect(recording(html)).toContain('snap.selectedVehicleId=selected.id');
     expect(html).toContain('Array.isArray(s.packetSelection)?s.packetSelection:');
     const renderer = (source: string) => source.slice(source.indexOf("  function declarationResultForIssuedTerm("), source.indexOf("const SETS="));
-    expect(renderer(html)).toBe(renderer(baseline));
+    const legacyRenderer = renderer(html).split("\n").filter(line => !line.includes('if(typeof isModelDeclaration==="function"&&isModelDeclaration(t))return renderModelDeclaration(')).join("\n").replace('const t=entry.terms||{};\n    const cov={}', 'const t=entry.terms||{}, cov={}');
+    expect(legacyRenderer).toBe(renderer(baseline));
+    expect(renderer(html)).toContain('isModelDeclaration(t))return renderModelDeclaration(');
     const bridge = (source: string) => source.slice(source.indexOf("  async function outputKlutchHtml("), source.indexOf("  const markDraft=") > 0 ? source.indexOf("  function issuedDecCopySource(") > 0 ? source.indexOf("  function issuedDecCopySource(") : source.indexOf("  const markDraft=") : undefined);
     expect(bridge(html)).toBe(bridge(baseline));
   });

@@ -99,7 +99,7 @@ describe("Klutch policy documents source integration", () => {
   it("starts a new policy with garaging state and places policy-number creation last", () => {
     const formStart = sourcePage.indexOf("function buildForm()");
     const garagingState = sourcePage.indexOf('h+=fld("st","Garaging state"', formStart);
-    const documentSet = sourcePage.indexOf('All forms are available above the preview.', formStart);
+    const documentSet = sourcePage.indexOf('h+=sec("Policy workflow")', formStart);
     const coverageElections = sourcePage.indexOf('h+=sec("Coverage elections")', formStart);
     const policyNumber = sourcePage.indexOf('h+=sec("Policy number")', formStart);
 
@@ -184,9 +184,10 @@ describe("Klutch policy documents source integration", () => {
     expect(sourcePage).toContain('...(z.R.pip ? { "Personal Injury Protection": z.cov.pip } : {})');
   });
 
-  it("shows declined UM and UIM bodily-injury coverage as REJECTED on declarations", () => {
-    expect(sourcePage).toContain('um:umOn?usd(R.bi[0])+" each person / "+usd(R.bi[1])+" each accident":"REJECTED"');
-    expect(sourcePage).toContain('uim:umOn?usd(R.bi[0])+" each person / "+usd(R.bi[1])+" each accident":"REJECTED"');
+  it("shows declined UM/UIM as REJECTED while preserving the excluded Florida preset", () => {
+    expect(sourcePage).toContain('const umLimit=umOn?bi:R.umIncluded===false?"Not included":"REJECTED"');
+    expect(sourcePage).toContain('um:umLimit,uim:umLimit');
+    expect(sourcePage).toContain('umIncluded:false');
   });
 
   it("uses the Nashville mailing address and no phone or CEO signature in all active Klutch forms", () => {

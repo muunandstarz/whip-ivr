@@ -212,7 +212,7 @@ export function AvowLibrary({
             <p className="mt-1 text-xs text-muted-foreground">
               {team ? "View-only signed copies across all handlers. Every completed version stays available; drafts and source files are not shared." : "Reopen a file to review every signing request and completed version."}
             </p>
-            {!team && <p className="mt-2 text-xs text-muted-foreground">Use Delete draft beside an unused draft. Generated PDFs and files with any signing history are retained, even when a newer draft appears here.</p>}
+            {!team && <p className="mt-2 text-xs text-muted-foreground">Use Delete draft for any file you have never sent, including generated previews. Files with signing requests stay protected, even when a newer draft appears here.</p>}
           </div>
           <Button data-avow-library-refresh type="button" variant="outline" size="sm" disabled={busy || loading} onClick={onRetry}>Refresh files</Button>
           <Input
@@ -342,7 +342,7 @@ export function AvowLibrary({
                 </RowHeader>
                 {!viewOnly && onDeleteDraft && <div className="flex max-w-full flex-col items-start gap-1 sm:items-end">
                   <Button type="button" variant="outline" size="sm" aria-label={`Delete draft: ${file.title}`} disabled={busy || file.canDeleteDraft !== true || !Number.isInteger(file.revision)} onClick={event => { if (file.canDeleteDraft === true && Number.isInteger(file.revision)) onDeleteDraft({ id: file.id, title: file.title, revision: file.revision! }, event.currentTarget); }}>Delete draft</Button>
-                  {file.canDeleteDraft !== true && <p className="max-w-xs text-xs leading-5 text-muted-foreground">{file.canDeleteDraft === false ? "Retained file: generated PDFs or signing history cannot be deleted." : "Deletion eligibility unavailable. Refresh files to check."}</p>}
+                  {file.canDeleteDraft !== true && <p className="max-w-xs text-xs leading-5 text-muted-foreground">{file.canDeleteDraft === false ? "Retained file: signing requests and sent-file history cannot be deleted." : "Deletion eligibility unavailable. Refresh files to check."}</p>}
                 </div>}
                 {signing && (
                   <div className="w-full space-y-2 text-xs leading-5 text-muted-foreground">

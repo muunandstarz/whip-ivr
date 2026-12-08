@@ -12,11 +12,13 @@ import { trpc } from "@/lib/trpc";
 import {
   DEFAULT_KLUTCH_WEEKLY_MEMBERSHIP_FEE,
   KLUTCH_COVERAGE_RULES,
+  KLUTCH_DECLARATION_MODEL,
   KLUTCH_DOCUMENT_LABELS,
   TNC_PERIODS,
   calculateKlutchPremium,
   canonicalizeSnapSheetClaim,
   type KlutchDocumentType,
+  type KlutchPolicyVehicle,
   type KlutchState,
 } from "@shared/klutchPolicy";
 import { normalizeKlutchDocumentSignoff, useKlutchSignoff } from "@/hooks/useKlutchSignoff";
@@ -24,6 +26,7 @@ import { normalizeKlutchDocumentSignoff, useKlutchSignoff } from "@/hooks/useKlu
 const KLUTCH_LOGO_URL = "/manus-storage/klutch-risk-retention-group-print_94cb75e0.png";
 const NAVY = "#003B40";
 const SUPPORTED_STATES: KlutchState[] = ["MD", "VA", "PA", "FL", "IL", "GA", "MA", "TX"];
+const KLUTCH_ACTIVE_WORKSPACE_MESSAGE = "This policy or selected declaration term uses the enhanced declaration model or vehicle schedule. Use the active Klutch Policy Documents workspace at /kb/klutch-policy-documents; this compatibility workspace renders only the primary vehicle.";
 
 type PolicyRecord = {
   id: number;
@@ -48,6 +51,8 @@ type PolicyTerms = {
   memberState?: KlutchState;
   memberZip?: string;
   memberEmail?: string;
+  declarationModel?: typeof KLUTCH_DECLARATION_MODEL;
+  vehicles?: KlutchPolicyVehicle[];
   vehicle: string;
   vin: string;
   effectiveOn: string;
@@ -63,6 +68,16 @@ type PolicyTerms = {
   umRejected?: boolean;
   tncUseNote: string;
 };
+
+export function requiresKlutchActiveWorkspace(
+  kind: KlutchDocumentType,
+  policy?: Pick<PolicyRecord, "terms"> | null,
+  selectedDeclarationPolicy?: Pick<PolicyRecord, "terms"> | null,
+): boolean {
+  // Fail closed for explicit models and schedules, even a single scheduled vehicle.
+  const enhanced = (record?: Pick<PolicyRecord, "terms"> | null) => Boolean(record?.terms.declarationModel || record?.terms.vehicles?.length);
+  return enhanced(policy) || (kind === "declarations" && enhanced(selectedDeclarationPolicy));
+}
 
 type CoverageRow = { label: string; limit: string; deductible?: string; premium: number };
 
@@ -221,6 +236,7 @@ export default function KlutchPolicyDocumentsWorkspace({ initialState = "MD" }: 
   const declarationTerms = policyDetailQuery.data?.termsHistory ?? [];
   const declarationTerm = declarationTerms.find((term) => term.id === selectedDeclarationTermId) ?? declarationTerms[0];
   const declarationPolicy = activePolicy && declarationTerm ? { ...activePolicy, effectiveOn: declarationTerm.effectiveOn, expiresOn: declarationTerm.expiresOn, terms: declarationTerm.terms as PolicyTerms } : activePolicy;
+  const activeWorkspaceRequired = requiresKlutchActiveWorkspace(documentType, activePolicy, declarationPolicy);
   const expiresOn = addYear(issueForm.effectiveOn);
   const weeklyMembershipFee = DEFAULT_KLUTCH_WEEKLY_MEMBERSHIP_FEE;
   const premiumCalculation = calculateKlutchPremium({
@@ -345,6 +361,7 @@ export default function KlutchPolicyDocumentsWorkspace({ initialState = "MD" }: 
   }
 
   const buildPdf = async (kind: KlutchDocumentType, policy: PolicyRecord, approved: { name: string; title: string }, klutchClaimNumber?: string | null) => {
+    if (requiresKlutchActiveWorkspace(kind, policy)) throw new Error(KLUTCH_ACTIVE_WORKSPACE_MESSAGE);
     const signer = approved.name;
     const signerTitle = approved.title;
     const doc = new jsPDF({ unit: "mm", format: "letter" });
@@ -538,6 +555,14 @@ export default function KlutchPolicyDocumentsWorkspace({ initialState = "MD" }: 
     return doc;
   };
 
+  function validateCompatibilityModel(kind: KlutchDocumentType, policy: PolicyRecord, selectedDeclarationPolicy?: PolicyRecord) {
+    if (!requiresKlutchActiveWorkspace(kind, policy, selectedDeclarationPolicy)) return true;
+    toast.error(KLUTCH_ACTIVE_WORKSPACE_MESSAGE, {
+      description: <a href="/kb/klutch-policy-documents" className="font-semibold underline">Open active Klutch Policy Documents workspace</a>,
+    });
+    return false;
+  }
+
   function validatePreviewInputs() {
     if (!activePolicy) { toast.error("Issue or select a Klutch policy first."); return false; }
     return true;
@@ -545,6 +570,7 @@ export default function KlutchPolicyDocumentsWorkspace({ initialState = "MD" }: 
 
   async function previewDocument() {
     if (!validatePreviewInputs() || !activePolicy) return;
+    if (!validateCompatibilityModel(documentType, activePolicy, declarationPolicy)) return;
     try {
       const approved = await approvedSignoff.requireApprovedSignoff();
       const sourceClaimNumber = docForm.claimNumber || activePolicy.leaseId;
@@ -561,6 +587,7 @@ export default function KlutchPolicyDocumentsWorkspace({ initialState = "MD" }: 
 
   async function createDocument(mode: "download") {
     if (!activePolicy) { toast.error("Issue or select a Klutch policy first."); return; }
+    if (!validateCompatibilityModel(documentType, activePolicy, declarationPolicy)) return;
     const sourceClaimNumber = docForm.claimNumber || activePolicy.leaseId;
     if (documentType === "cancellation_notice" && !docForm.cancellationDate) { toast.error("Enter the lease-termination effective date."); return; }
     try {
@@ -636,6 +663,7 @@ export default function KlutchPolicyDocumentsWorkspace({ initialState = "MD" }: 
         <div className="mb-4"><p className="text-xs font-semibold uppercase tracking-wide text-[#0B5458]">Step 2</p><h3 className="text-lg font-semibold text-slate-900">Choose a Klutch document</h3><p className="mt-1 text-sm text-slate-600">Documents are saved as created-not-sent audit records. DEC copies belong to the issued policy term; claim-specific documents retain their claim association.</p></div>
         <p role="status" className="mb-4 text-xs text-slate-600">{signoffReady ? "This approved sign-off is shared across Klutch documents and cannot be changed per document." : approvedSignoff.error ? "Unable to load the approved shared sign-off. Document actions are blocked." : "Loading the approved shared sign-off. Document actions are blocked."}{approvedSignoff.canEdit && <> <a className="underline" href="/kb/klutch-policy-documents">Use Save approved sign-off in Klutch Policy Documents to change the shared setting.</a></>}</p>
         <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">{(Object.keys(KLUTCH_DOCUMENT_LABELS) as KlutchDocumentType[]).map((kind) => <button type="button" key={kind} onClick={() => setDocumentType(kind)} className={`rounded-lg border p-3 text-left transition ${documentType === kind ? "border-[#0B5458] bg-[#EDF7F3] ring-1 ring-[#0B5458]" : "border-slate-200 bg-white hover:border-[#0B5458]/50"}`}><span className="mb-2 flex h-7 w-7 items-center justify-center rounded bg-[#003B40] text-[#CBEA4B]">{kind === "declarations" ? <FileText className="h-4 w-4" /> : kind === "tnc_denial" ? <ShieldAlert className="h-4 w-4" /> : kind === "carrier_position" ? <Building2 className="h-4 w-4" /> : kind === "cancellation_notice" ? <Landmark className="h-4 w-4" /> : <BadgeCheck className="h-4 w-4" />}</span><span className="text-sm font-semibold text-slate-900">{KLUTCH_DOCUMENT_LABELS[kind]}</span></button>)}</div>
+        {activeWorkspaceRequired && <div role="alert" className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><strong>Enhanced policy or declaration term selected.</strong> This compatibility workspace renders only the primary vehicle. Preview, document recording, and cancellation for this selection must use the active workspace. <a href="/kb/klutch-policy-documents" className="font-semibold underline">Open active Klutch Policy Documents workspace</a>.</div>}
         {!activePolicy ? <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><AlertTriangle className="mr-2 inline h-4 w-4" />Issue or select a policy before preparing a document.</div> : <div className="mt-5 space-y-4 rounded-lg border border-slate-200 bg-slate-50 p-4">
           {documentType === "declarations" && <div className="rounded-md border border-[#0B5458]/20 bg-white p-3 text-sm text-slate-700"><strong>DEC copy — existing issued policy only.</strong> Confirm the named insured, rental, VIN and term match your file. A different source claim does not change coverage or move a claim association. If they do not match, open the correct policy or ask your team to review the record; do not issue a duplicate policy to get a copy.
             {declarationTerms.length > 0 && <div className="mt-3"><Label htmlFor="klutch-declaration-term">Issued policy term / revision</Label><Select value={String(declarationTerm?.id)} onValueChange={(value) => setSelectedDeclarationTermId(Number(value))}><SelectTrigger id="klutch-declaration-term"><SelectValue /></SelectTrigger><SelectContent>{declarationTerms.map((term) => <SelectItem key={term.id} value={String(term.id)}>{term.effectiveOn} – {term.expiresOn} · revision {term.revisionNumber}</SelectItem>)}</SelectContent></Select></div>}

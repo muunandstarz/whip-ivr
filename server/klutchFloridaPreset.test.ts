@@ -38,7 +38,12 @@ function policy(initial: ReturnType<typeof form>, cov: any) {
 function compatibilityPdf(source: string) {
   const text: unknown[] = [];
   const context = vm.createContext({ docForm: {}, jsPDF: class { setFont() {} setFontSize() {} setTextColor() {} setDrawColor() {} setLineWidth() {} line() {} addPage() {} text(value: unknown) { text.push(value); } }, addReferenceLogo: async () => {}, addReferenceFooter: () => {}, writeReferenceLines: () => {}, writeReferenceParagraph: () => {}, memberMailingLines: () => [], prettyDate: (v: string) => v, money: (v: number) => `$${v.toFixed(2)}` });
-  vm.runInContext(transpile(source.slice(source.indexOf("  const buildPdf ="), source.indexOf("  function validatePreviewInputs()"))) + "\nglobalThis.buildPdf = buildPdf;", context);
+  const parsed = ts.createSourceFile("KlutchPolicyDocumentsWorkspace.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const component = parsed.statements.find((node): node is ts.FunctionDeclaration => ts.isFunctionDeclaration(node) && node.name?.text === "KlutchPolicyDocumentsWorkspace")!;
+  const builder = component.body!.statements.find(node => ts.isVariableStatement(node) && node.declarationList.declarations.some(d => d.name.getText(parsed) === "buildPdf"))!.getText(parsed);
+  const guard = parsed.statements.find((node): node is ts.FunctionDeclaration => ts.isFunctionDeclaration(node) && node.name?.text === "requiresKlutchActiveWorkspace")?.getText(parsed).replace(/^export /, "") || "";
+  const message = parsed.statements.find(node => ts.isVariableStatement(node) && node.declarationList.declarations.some(d => d.name.getText(parsed) === "KLUTCH_ACTIVE_WORKSPACE_MESSAGE"))?.getText(parsed) || "";
+  vm.runInContext(transpile(guard + message + builder) + "\nglobalThis.buildPdf = buildPdf;", context);
   return { context, text };
 }
 

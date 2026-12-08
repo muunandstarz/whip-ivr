@@ -24,8 +24,12 @@ function renderer(source: string, claimNumber: string) {
     addReferenceLogo: async (doc: jsPDF) => { doc.text("SYNTHETIC LOGO", 145, 11); },
   });
   const helpers = source.slice(source.indexOf("const today ="), source.indexOf("function openPdf(")) + source.slice(source.indexOf("function addReferenceFooter("), source.indexOf("export default function"));
-  const builder = source.slice(source.indexOf("  const buildPdf ="), source.indexOf("  function validatePreviewInputs()"));
-  vm.runInContext(transpile(helpers + builder + "\nglobalThis.renderDeclaration = (policy, approved, claim) => buildPdf('declarations', policy, approved, claim);"), context);
+  const parsed = ts.createSourceFile(workspacePath, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const component = parsed.statements.find((node): node is ts.FunctionDeclaration => ts.isFunctionDeclaration(node) && node.name?.text === "KlutchPolicyDocumentsWorkspace")!;
+  const builder = component.body!.statements.find(node => ts.isVariableStatement(node) && node.declarationList.declarations.some(d => d.name.getText(parsed) === "buildPdf"))!.getText(parsed);
+  const guard = parsed.statements.find((node): node is ts.FunctionDeclaration => ts.isFunctionDeclaration(node) && node.name?.text === "requiresKlutchActiveWorkspace")?.getText(parsed).replace(/^export /, "") || "";
+  const message = parsed.statements.find(node => ts.isVariableStatement(node) && node.declarationList.declarations.some(d => d.name.getText(parsed) === "KLUTCH_ACTIVE_WORKSPACE_MESSAGE"))?.getText(parsed) || "";
+  vm.runInContext(transpile(helpers + guard + message + builder + "\nglobalThis.renderDeclaration = (policy, approved, claim) => buildPdf('declarations', policy, approved, claim);"), context);
   return context;
 }
 

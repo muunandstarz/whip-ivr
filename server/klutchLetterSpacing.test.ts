@@ -14,7 +14,7 @@ import { afterEach, describe, expect, it } from "vitest";
 // *.print.html is a separately modeled static print-engine sample, not a substitute for the native-geometry harness.
 const source = fs.readFileSync("client/public/klutch-policy-documents.html", "utf8");
 const styles = source.match(/<style>([\s\S]*?)<\/style>/)![1];
-const script = source.match(/<script>\s*(const LOGO=[\s\S]*?)<\/script>/)![1];
+const script = source.slice(source.indexOf("const LOGO="), source.indexOf("</script>", source.indexOf("const LOGO=")));
 const logoCode = script.slice(0, script.indexOf("const RULES="));
 const renderingCode = source.slice(source.indexOf("const FOOT="), source.indexOf("function ask("));
 const existingCode = source.slice(source.indexOf("function buildExistingPoiCorrespondence("), source.indexOf("function buildForm(){"));
@@ -137,6 +137,24 @@ describe("Klutch scoped correspondence spacing and renderer geometry", () => {
     if (id === "car") expect(closing.textContent).toContain("Enclosures:  Policy Declarations; Coverage Denial");
     if (id === "can") expect(root.textContent).toContain("November 12, 2026 at 11:59 p.m.");
   });
+
+  it("keeps enhanced cancellation policy-wide and lists all vehicles without requiring a claim selection", () => {
+    const m = model();
+    m.context.isModelDeclaration = (s: any) => s.declarationModel === "model-2026-12";
+    const vehicles = [
+      { id: "one", vehicle: "2026 SYNTHETIC Sedan", vin: "1HGCM82633A000001" },
+      { id: "two", vehicle: "2026 SYNTHETIC Coupe", vin: "1HGCM82633A000002" },
+    ];
+    const result = m.render("can", { declarationModel: "model-2026-12", vehicles, claimVehicleId: "two" });
+    expect(result.miss).toEqual([]);
+    const root = m.mount(result.html); assertSafe(root);
+    for (const vehicle of vehicles) expect(root.textContent).toContain(vehicle.vin);
+    expect(root.textContent).toContain("Vehicles:");
+    expect(root.textContent).toContain("All coverage under this policy ends.");
+    expect(root.textContent).toContain("your leases of the vehicles listed above have been terminated");
+    expect(root.textContent).not.toContain("Coverage applied only to the vehicle listed above.");
+  });
+
   it.each(["den", "car", "can"])("preserves actual %s letter text when pagination is disabled versus enabled", id => {
     const m = model(); const actual = bodyText(m.mount(m.render(id).html));
     vm.runInContext("paginateLetter=html=>html", m.context);

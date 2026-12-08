@@ -6,6 +6,8 @@ import { assertCanonicalKlutchSignoff, getKlutchSignoff, normalizeKlutchSignoffA
 import {
   addKlutchTermMonths,
   calculateKlutchPremium,
+  calculateKlutchModelPremium,
+  KLUTCH_DECLARATION_MODEL,
   KLUTCH_CLAIM_ALPHABET,
   KLUTCH_COVERAGE_RULES,
   KLUTCH_CREATED_NOT_SENT,
@@ -16,6 +18,7 @@ import {
   formatKlutchClaimNumber,
   formatKlutchPolicyNumber,
   normalizeKlutchVin,
+  normalizeKlutchVehicleSchedule,
   planKlutchTermsThrough,
   type KlutchDocumentType,
   type KlutchPolicyTerms,
@@ -194,6 +197,29 @@ function assertPolicyTerms(terms: KlutchPolicyTerms) {
   if (addKlutchTermMonths(terms.effectiveOn, terms.termMonths) !== terms.expiresOn) {
     throw new Error("The expiration date must match the selected 6- or 12-month term.");
   }
+  if (terms.declarationModel !== undefined || terms.vehicles !== undefined) assertEnhancedTerms(terms);
+}
+
+function assertEnhancedTerms(terms: KlutchPolicyTerms) {
+  if (terms.declarationModel !== KLUTCH_DECLARATION_MODEL) throw new Error("An explicit vehicle schedule requires declaration model model-2026-12.");
+  const schedule = normalizeKlutchVehicleSchedule(terms.vehicles!);
+  if (schedule[0].vin !== normalizeKlutchVin(terms.vin) || schedule[0].vehicle !== terms.vehicle.trim()) throw new Error("The primary vehicle and VIN must match the first scheduled vehicle.");
+  // Validate fallback deductibles too; premiums and coverage allocations are never trusted.
+  normalizeKlutchVehicleSchedule(schedule.map(vehicle => ({ ...vehicle,
+    comprehensiveDeductible: vehicle.comprehensiveDeductible ?? terms.comprehensiveDeductible,
+    collisionDeductible: vehicle.collisionDeductible ?? terms.collisionDeductible,
+  })));
+  if (terms.lessor !== undefined && terms.lessor !== "metrocars" && terms.lessor !== "sunbeam") throw new Error("Choose Metrocars or Sunbeam as the lessor.");
+  if (terms.dateIssued !== undefined && !isCancellationCalendarDate(terms.dateIssued)) throw new Error("Date issued must be a valid calendar date.");
+  if (terms.garagingSameAsMailing !== undefined && typeof terms.garagingSameAsMailing !== "boolean") throw new Error("Choose whether garaging matches the mailing address.");
+  const text = (value: unknown) => typeof value === "string" && Boolean(value.trim()) && value.length <= 255 && !/[\u0000-\u001f\u007f]/.test(value);
+  if (terms.garagingSameAsMailing === false && !terms.garagingAddress) throw new Error("A separate garaging address is required.");
+  if (terms.garagingAddress !== undefined) {
+    const address = terms.garagingAddress;
+    if (!address || !text(address.street) || !text(address.city) || !text(address.zip) || !(KLUTCH_STATES as readonly string[]).includes(address.state)) throw new Error("A complete, valid garaging address is required.");
+    if (address.state !== terms.state) throw new Error("Garaging address state must match the confirmed policy state.");
+  }
+  if (terms.operators !== undefined && (!Array.isArray(terms.operators) || terms.operators.length > 20 || terms.operators.some(operator => !operator || !text(operator.name)))) throw new Error("List at most 20 operators with valid names.");
 }
 
 async function allocatePolicySequence(conn: mysql.Connection) {
@@ -214,10 +240,53 @@ async function lockVinRegister(conn: mysql.Connection, vin: string) {
   await conn.execute("INSERT IGNORE INTO klutch_vin_register (vin_normalized) VALUES (?)", [vin]);
   await conn.execute<RowDataPacket[]>("SELECT vin_normalized FROM klutch_vin_register WHERE vin_normalized = ? FOR UPDATE", [vin]);
   const [policies] = await conn.execute<DbPolicy[]>(
-    "SELECT * FROM klutch_policies WHERE vin_normalized = ? AND status = 'active' ORDER BY updated_at DESC FOR UPDATE",
-    [vin],
+    "SELECT * FROM klutch_policies WHERE (vin_normalized = ? OR JSON_CONTAINS(JSON_EXTRACT(terms, '$.vehicles[*].vin'), JSON_QUOTE(?))) AND status = 'active' ORDER BY updated_at DESC FOR UPDATE",
+    [vin, vin],
   );
   return policies;
+}
+
+/** Existing register rows serialize every VIN; JSON is the schedule source of truth. */
+async function lockVehicleSchedule(conn: mysql.Connection, terms: KlutchPolicyTerms) {
+  const conflicts = new Map<string, DbPolicy[]>();
+  for (const vin of terms.vehicles!.map(vehicle => vehicle.vin).sort()) {
+    conflicts.set(vin, await lockVinRegister(conn, vin));
+  }
+  return conflicts;
+}
+
+function retainEnhancedTerms(terms: KlutchPolicyTerms, policy: DbPolicy): KlutchPolicyTerms {
+  const previous = parseTerms(policy.terms);
+  if (!previous.vehicles?.length) return terms;
+  const retained = { ...previous, ...terms,
+    declarationModel: terms.declarationModel ?? previous.declarationModel,
+    vehicles: terms.vehicles ?? previous.vehicles,
+  };
+  const oldIds = new Map(previous.vehicles.map(vehicle => [vehicle.vin, vehicle.id]));
+  const oldVins = new Map(previous.vehicles.map(vehicle => [vehicle.id, vehicle.vin]));
+  for (const vehicle of retained.vehicles!) {
+    const oldId = oldIds.get(normalizeKlutchVin(vehicle.vin));
+    if (oldId !== undefined && oldId !== vehicle.id) throw new Error("Existing scheduled vehicles must retain their stable IDs.");
+    const oldVin = oldVins.get(vehicle.id);
+    if (oldVin !== undefined && oldVin !== normalizeKlutchVin(vehicle.vin)) throw new Error("A stable vehicle ID cannot be reused for a different VIN.");
+  }
+  return retained;
+}
+
+async function checkUpdatedSchedule(conn: mysql.Connection, policyId: number, terms: KlutchPolicyTerms) {
+  if (!terms.vehicles) return;
+  const conflicts = await lockVehicleSchedule(conn, terms);
+  for (const [vin, policies] of Array.from(conflicts.entries())) {
+    // A confirmed new primary lease may intentionally retain its predecessor.
+    // Keep that legacy rule; secondary vehicles may never duplicate a policy.
+    if (vin === normalizeKlutchVin(terms.vin)) continue;
+    const other = policies.find(policy => Number(policy.id) !== policyId);
+    if (other) throw new Error(`VIN ${vin} already has active policy ${other.policy_number}. A renewal or correction cannot add a vehicle from another active policy.`);
+  }
+}
+
+async function registerSchedule(conn: mysql.Connection, policyId: number, terms: KlutchPolicyTerms) {
+  for (const vehicle of terms.vehicles ?? []) await conn.execute("UPDATE klutch_vin_register SET latest_policy_id = ? WHERE vin_normalized = ?", [policyId, vehicle.vin]);
 }
 
 function randomKlutchClaimSuffix() {
@@ -301,7 +370,7 @@ function normalizedTerms(input: { terms: KlutchPolicyTerms; state: KlutchState; 
   if (history?.initialSelection === "unconfirmed" && input.effectiveOn < history.changes[0].effectiveOn) throw new Error("The earlier PIP status is unconfirmed. Retain existing issued declarations; do not create a new original declaration until its PIP status is verified.");
   const selection = history ? pipSelectionAt(history, input.effectiveOn, input.terms.pipWaived ? "waived" : "elected") : input.terms.pipSelection || (input.terms.pipWaived ? "waived" : "elected");
   const details = history ? selectionDetails(history, input.effectiveOn) : input.terms.pipSelectionDetails;
-  const premium = calculateKlutchPremium({
+  let premium = calculateKlutchPremium({
     state: input.state,
     effectiveOn: input.effectiveOn,
     expiresOn: input.expiresOn,
@@ -310,8 +379,26 @@ function normalizedTerms(input: { terms: KlutchPolicyTerms; state: KlutchState; 
     comprehensiveDeductible: input.terms.comprehensiveDeductible,
     collisionDeductible: input.terms.collisionDeductible,
   });
+  let enhanced: Partial<KlutchPolicyTerms> = {};
+  if (input.terms.declarationModel === "model-2026-12") {
+    assertEnhancedTerms(input.terms);
+    const model = calculateKlutchModelPremium({
+      state: input.state, effectiveOn: input.effectiveOn, expiresOn: input.expiresOn,
+      pipWaived: selection === "waived", umRejected: input.terms.umRejected,
+      comprehensiveDeductible: input.terms.comprehensiveDeductible,
+      collisionDeductible: input.terms.collisionDeductible, vehicles: input.terms.vehicles!,
+    });
+    premium = model;
+    enhanced = {
+      vehicles: model.vehicles.map(vehicle => ({ ...vehicle, coverages: vehicle.coverages.map(c => c.label === "Personal Injury Protection" && input.state === "MD" && selection === "limited" ? { ...c, limit: `Limited election — ${details || "see signed source form"}` } : c) })),
+      vehicle: model.vehicles[0].vehicle, vin: model.vehicles[0].vin,
+      ...(input.terms.operators ? { operators: input.terms.operators.map(operator => ({ name: operator.name.trim() })) } : {}),
+      ...(input.terms.garagingAddress ? { garagingAddress: { ...input.terms.garagingAddress, street: input.terms.garagingAddress.street.trim(), city: input.terms.garagingAddress.city.trim(), zip: input.terms.garagingAddress.zip.trim() } } : {}),
+    };
+  }
   return {
     ...input.terms,
+    ...enhanced,
     leaseId: input.leaseId.trim(),
     state: input.state,
     effectiveOn: input.effectiveOn,
@@ -348,7 +435,8 @@ export async function issueKlutchPolicy(input: {
   const annualPlan = planKlutchTermsThrough(input.effectiveOn, referenceOn, input.terms.termMonths);
   if (!annualPlan.length || annualPlan[0].expiresOn !== input.expiresOn) throw new Error("The original declaration must use its selected calendar term before automatic renewals can be planned.");
   assertMarylandHistory(state, input.terms, annualPlan[annualPlan.length - 1].expiresOn, referenceOn < claimsCalendarToday() ? referenceOn : claimsCalendarToday());
-  const fingerprint = issueFingerprint({ ...input, referenceOn, state });
+  const fingerprintTerms = input.terms.vehicles ? normalizedTerms({ terms: input.terms, state, effectiveOn: input.effectiveOn, expiresOn: input.expiresOn, leaseId: input.leaseId, type: "new" }) : input.terms;
+  const fingerprint = issueFingerprint({ ...input, terms: fingerprintTerms, referenceOn, state });
   const conn = await mysql.createConnection(databaseUrl());
   try {
     await conn.beginTransaction();
@@ -362,9 +450,13 @@ export async function issueKlutchPolicy(input: {
       return { policy: publicPolicy(replayed[0]), declarationTerms: replayTerms.map(term => declarationTerm(replayed[0].policy_number, term)), replayed: true, signoff: canonical.signoff };
     }
     const vin = normalizeKlutchVin(input.terms.vin);
-    const activeForVin = await lockVinRegister(conn, vin);
+    const scheduleConflicts = fingerprintTerms.vehicles ? await lockVehicleSchedule(conn, fingerprintTerms) : undefined;
+    const activeForVin = scheduleConflicts?.get(vin) ?? await lockVinRegister(conn, vin);
     if (activeForVin[0] && !input.newLeaseConfirmed) {
       throw new Error(`VIN ${vin} already has active policy ${activeForVin[0].policy_number}. Use Renewal or Correction, or confirm a new lease.`);
+    }
+    for (const [scheduledVin, active] of scheduleConflicts ? Array.from(scheduleConflicts.entries()) : []) {
+      if (scheduledVin !== vin && active[0]) throw new Error(`VIN ${scheduledVin} already has active policy ${active[0].policy_number}. A secondary vehicle cannot duplicate another active policy.`);
     }
     const sequence = await allocatePolicySequence(conn);
     const policyNumber = formatKlutchPolicyNumber(state, sequence);
@@ -398,6 +490,7 @@ export async function issueKlutchPolicy(input: {
       );
     }
     await conn.execute("UPDATE klutch_vin_register SET latest_policy_id = ? WHERE vin_normalized = ?", [policyId, vin]);
+    await registerSchedule(conn, policyId, { ...currentTerms, vehicles: currentTerms.vehicles?.filter(vehicle => vehicle.vin !== vin) });
     const [created] = await conn.execute<DbPolicy[]>("SELECT * FROM klutch_policies WHERE id = ?", [policyId]);
     const createdTerms = await latestTermsForPolicy(conn, policyId);
     await conn.commit();
@@ -425,8 +518,11 @@ export async function renewKlutchPolicy(policyId: number, effectiveOn: string, e
     if (normalizeKlutchVin(termsInput.vin) !== policy.vin_normalized) throw new Error("A renewal must keep the same VIN. Use New for a new lease.");
     const prior = await latestTerm(conn, policyId);
     if (effectiveOn !== toDateOnly(prior.expires_on)) throw new Error("A renewal must begin on the immediately prior term's expiration date.");
+    termsInput = retainEnhancedTerms(termsInput, policy);
+    assertPolicyTerms(termsInput);
     assertMarylandHistory(policy.state, termsInput);
     const terms = normalizedTerms({ terms: termsInput, state: policy.state, effectiveOn, expiresOn, leaseId: policy.lease_id, type: "renewal" });
+    await checkUpdatedSchedule(conn, policyId, terms);
     const [term] = await conn.execute<mysql.ResultSetHeader>(
       `INSERT INTO klutch_policy_terms (policy_id, term_number, revision_number, term_months, transaction_type, effective_on, expires_on, terms, created_by_user_id, created_by_name)
        VALUES (?, ?, 1, ?, 'renewal', ?, ?, ?, ?, ?)`,
@@ -441,6 +537,7 @@ export async function renewKlutchPolicy(policyId: number, effectiveOn: string, e
        VALUES (?, 'renewed', ?, ?, ?)`,
       [policyId, actor.userId, actor.name, JSON.stringify({ termId: Number(term.insertId), effectiveOn, expiresOn, handler: handlerFor(actor) })],
     );
+    await registerSchedule(conn, policyId, terms);
     const [updated] = await conn.execute<DbPolicy[]>("SELECT * FROM klutch_policies WHERE id = ?", [policyId]);
     await conn.commit();
     return publicPolicy(updated[0]);
@@ -466,8 +563,11 @@ export async function correctKlutchPolicy(policyId: number, termsInput: KlutchPo
     if (!policy || policy.status !== "active") throw new Error("Only an active Klutch policy can be corrected.");
     if (normalizeKlutchVin(termsInput.vin) !== policy.vin_normalized) throw new Error("A correction must keep the same VIN. Use New for a new lease.");
     const prior = await latestTerm(conn, policyId);
+    termsInput = retainEnhancedTerms(termsInput, policy);
+    assertPolicyTerms(termsInput);
     assertMarylandHistory(policy.state, termsInput);
     const terms = normalizedTerms({ terms: termsInput, state: policy.state, effectiveOn: termsInput.effectiveOn, expiresOn: termsInput.expiresOn, leaseId: policy.lease_id, type: "correction" });
+    await checkUpdatedSchedule(conn, policyId, terms);
     const [term] = await conn.execute<mysql.ResultSetHeader>(
       `INSERT INTO klutch_policy_terms (policy_id, term_number, revision_number, term_months, transaction_type, effective_on, expires_on, terms, created_by_user_id, created_by_name)
        VALUES (?, ?, ?, ?, 'correction', ?, ?, ?, ?, ?)`,
@@ -482,6 +582,7 @@ export async function correctKlutchPolicy(policyId: number, termsInput: KlutchPo
        VALUES (?, 'corrected', ?, ?, ?)`,
       [policyId, actor.userId, actor.name, JSON.stringify({ termId: Number(term.insertId), handler: handlerFor(actor) })],
     );
+    await registerSchedule(conn, policyId, terms);
     const [updated] = await conn.execute<DbPolicy[]>("SELECT * FROM klutch_policies WHERE id = ?", [policyId]);
     await conn.commit();
     return publicPolicy(updated[0]);
@@ -635,6 +736,21 @@ function assertDeclarationSnapshot(snapshot: Record<string, unknown>, policy: Db
       }
     }
   }
+  if (snapshot.vehicles !== undefined) {
+    const supplied = snapshot.vehicles;
+    const expected = terms.vehicles;
+    const stable = (value: unknown): unknown => {
+      if (Array.isArray(value)) return value.map(stable);
+      if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, stable(item)]));
+      return typeof value === "string" ? value.trim().replace(/\s+/g, " ") : value;
+    };
+    if (!Array.isArray(supplied) || !expected || supplied.length !== expected.length || supplied.some((item, index) => {
+      if (!item || typeof item !== "object" || Array.isArray(item)) return true;
+      const vehicle = item as Record<string, unknown>;
+      if (typeof vehicle.vin !== "string" || normalizeKlutchVin(vehicle.vin) !== expected[index].vin) return true;
+      return Object.entries(vehicle).some(([key, value]) => value !== undefined && key !== "vin" && JSON.stringify(stable(value)) !== JSON.stringify(stable((expected[index] as unknown as Record<string, unknown>)[key])));
+    })) throw new Error("The DEC vehicle schedule does not match the selected issued policy term. Open the correct policy and term; do not copy a foreign vehicle schedule.");
+  }
 }
 
 export async function recordKlutchDocument(input: {
@@ -676,6 +792,7 @@ export async function recordKlutchDocument(input: {
       assertDeclarationSnapshot(input.snapshot, policy, term, input.termId !== undefined);
       Object.assign(approvedSnapshot, {
         documentScope: "policy",
+        ...(input.snapshot.vehicles !== undefined ? { vehicles: parseTerms(term.terms).vehicles } : {}),
         sourceClaimNumber: input.claimNumber?.trim() || input.snapshot.sourceClaimNumber || null,
         issuedDeclaration: declarationTerm(policy.policy_number, term),
       });
@@ -761,7 +878,7 @@ export async function findKlutchPoliciesByVin(vinInput: string) {
   if (!vin) return [];
   const conn = await mysql.createConnection(databaseUrl());
   try {
-    const [rows] = await conn.execute<DbPolicy[]>("SELECT * FROM klutch_policies WHERE vin_normalized = ? ORDER BY updated_at DESC", [vin]);
+    const [rows] = await conn.execute<DbPolicy[]>("SELECT * FROM klutch_policies WHERE vin_normalized = ? OR JSON_CONTAINS(JSON_EXTRACT(terms, '$.vehicles[*].vin'), JSON_QUOTE(?)) ORDER BY updated_at DESC", [vin, vin]);
     return rows.map(publicPolicy);
   } finally {
     await conn.end();

@@ -182,14 +182,13 @@ function mysqlRepository(db: any, inTransaction = false): AvowRepository {
     },
     async listDraftDeletionEligibility(ids, actor) {
       if (!ids.length) return [];
-      // Mirror deletable: owner only, no current/retained PDF, no request of ANY
-      // owner/status, and no frozen/deleted audit history. Never fetch payloads.
+      // Mirror deletable: owner only, no request of ANY owner/status and no
+      // deletion tombstone. Generated previews are still unsent drafts; native
+      // request creation is the atomic send boundary. Never fetch payloads.
       return db.select({
         documentId: avowDocuments.id,
-        canDeleteDraft: sql<boolean>`${avowDocuments.currentVersionId} is null
-          and not exists (select 1 from ${avowVersions} where ${avowVersions.documentId} = ${avowDocuments.id})
-          and not exists (select 1 from ${avowSigningRequests} where ${avowSigningRequests.documentId} = ${avowDocuments.id})
-          and not exists (select 1 from ${avowEvents} where ${avowEvents.documentId} = ${avowDocuments.id} and ${avowEvents.type} in ('version_frozen', 'draft_deleted'))`.mapWith(Boolean),
+        canDeleteDraft: sql<boolean>`not exists (select 1 from ${avowSigningRequests} where ${avowSigningRequests.documentId} = ${avowDocuments.id})
+          and not exists (select 1 from ${avowEvents} where ${avowEvents.documentId} = ${avowDocuments.id} and ${avowEvents.type} = 'draft_deleted')`.mapWith(Boolean),
       }).from(avowDocuments).where(and(inArray(avowDocuments.id, ids), eq(avowDocuments.ownerUserId, actor.id)));
     },
     async listSigningRequests(ids, actor) {
@@ -348,8 +347,10 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
   }
   async function owned(repo: AvowRepository, id: string, actor: AvowActor, lock = false) { const doc = await repo.document(id, actor, lock); assertDocumentAccess(actor, doc); if ((await repo.events(id)).some(e => e.type === "draft_deleted")) missing(); return doc; }
   async function deletable(repo: AvowRepository, doc: AvowDocumentRow, actor: AvowActor) {
-    if (doc.ownerUserId !== actor.id || doc.currentVersionId || !repo.hasSigningRequests) return false;
-    return (await repo.versions(doc.id)).length === 0 && !await repo.hasSigningRequests(doc.id) && !(await repo.events(doc.id)).some(e => ["version_frozen", "draft_deleted"].includes(e.type));
+    if (doc.ownerUserId !== actor.id || !repo.hasSigningRequests) return false;
+    // Any native request protects the file, including failed or uncertain
+    // invitation delivery. Preview generation alone never crosses that boundary.
+    return !await repo.hasSigningRequests(doc.id) && !(await repo.events(doc.id)).some(e => e.type === "draft_deleted");
   }
   async function detail(repo: AvowRepository, doc: AvowDocumentRow, actor?: AvowActor): Promise<AvowDocument> {
     const [assets, versions, events] = await Promise.all([repo.assets(doc.id), repo.versions(doc.id), repo.events(doc.id)]);
@@ -409,7 +410,7 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
       const canDelete = new Map(eligibility.map(row => [row.documentId, row.canDeleteDraft]));
       const personalSummary = (doc: AvowDocumentRow) => ({
         ...summary(doc),
-        canDeleteDraft: doc.ownerUserId === actor.id && !doc.currentVersionId && canDelete.get(doc.id) === true,
+        canDeleteDraft: doc.ownerUserId === actor.id && canDelete.get(doc.id) === true,
       });
       if (!repo.listSigningRequests) return docs.map(personalSummary);
       const byDocument = new Map<string, AvowListSigningRow[]>();
@@ -494,9 +495,9 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
         if (!doc || doc.ownerUserId !== actor.id) return missing();
         if ((await tx.events(doc.id)).some(e => e.type === "draft_deleted")) return { id: doc.id, deleted: true as const };
         assertRevision(doc, input.revision);
-        if (!await deletable(tx, doc, actor)) throw new TRPCError({ code: "CONFLICT", message: "Only your never-generated, never-sent draft can be deleted. Created PDFs and all signing history must be retained." });
+        if (!await deletable(tx, doc, actor)) throw new TRPCError({ code: "CONFLICT", message: "Only your never-sent draft can be deleted. Files with any signing request or attempted invitation delivery must be retained." });
         if (!await tx.cas(doc.id, input.revision, { revision: doc.revision + 1, updatedAt: deps.now() })) conflict();
-        await tx.event(event(doc, actor, "draft_deleted", "Owner deleted a never-generated, never-sent draft from the workspace. Draft metadata, uploaded originals and audit history are retained privately; no storage objects were removed."));
+        await tx.event(event(doc, actor, "draft_deleted", "Owner deleted a never-sent draft from the workspace. Draft metadata, uploaded originals, generated previews and audit history are retained privately; no storage objects were removed."));
         return { id: doc.id, deleted: true as const };
       });
     },

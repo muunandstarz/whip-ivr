@@ -7,9 +7,27 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-klutch-multi-vehicle-model-20261208', publishedAt: Date.parse('2026-12-08T23:24:00Z'), source: 'release',
+    title: 'One Klutch declaration for multiple vehicles',
+    message: 'New declarations use the rebuilt two-page layout, shared member details and expandable vehicle cards. Choose MCL or Sunbeam from the lessor dropdown; optional MSRP calculates premiums without printing personal-use or stated-value fields, and saved issued terms retain their original facts.',
+    actionLabel: 'Open Klutch Policy Documents', actionHref: '/kb/klutch-policy-documents',
+  },
+  {
+    id: 'release-tl-ccc-source-recovery-20261208', publishedAt: Date.parse('2026-12-08T22:14:00Z'), source: 'release',
+    title: 'Regenerate Total Loss packets from retained CCC sources',
+    message: 'Ordinary PDF navigation is removed before creating a fresh static preview. If a source is rejected, Review packet sources returns to the CCC upload without discarding your edits; replacing a file selects the new upload.',
+    actionLabel: 'Open Total Loss Settlement', actionHref: '/doc-generator?tab=tl-settlement',
+  },
+  {
+    id: 'release-home-compact-admin-callbacks-20261208', publishedAt: Date.parse('2026-12-08T22:13:59Z'), source: 'release',
+    title: 'Smaller callback panels with a separate admin overview',
+    message: 'Admin Home shows compact team callback counts and a handler overview, without a personal task list or check-ins. Each handler keeps their own callbacks and daily check-ins in a smaller panel above tools.',
+    actionLabel: 'Open Home', actionHref: '/',
+  },
+  {
     id: 'release-callback-priority-dashboard-20261208', publishedAt: Date.parse('2026-12-08T20:54:00Z'), source: 'release',
     title: 'Start with the callback queue',
-    message: 'Home puts overdue callbacks above tools, with full-intake links, a persistent overdue badge and daily in-app check-ins. Counts cover the full assigned backlog and refresh every 15 seconds while the app is visible.',
+    message: 'Handler Home puts overdue callbacks above tools, with full-intake links, a persistent overdue badge and daily in-app check-ins. Counts cover the full assigned backlog and refresh hourly while the app is visible; use Refresh callbacks to update sooner.',
     actionLabel: 'Open callback queue', actionHref: '/?callbacks=1',
   },
   {
@@ -103,9 +121,9 @@ export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
     actionLabel: 'Open AvowPrint files', actionHref: '/avowprint',
   },
   {
-    id: 'release-avowprint-draft-delete-signer-resend-20261208', publishedAt: Date.parse('2026-12-08T18:40:00Z'), source: 'release',
-    title: 'Delete unused drafts from your file library',
-    message: 'Delete draft now appears beside files in the Total Loss and AvowPrint libraries, with an explanation when generated PDFs or signing history prevent deletion. Signing history also lets you resend a link to one eligible unsigned signer.',
+    id: 'release-avowprint-draft-delete-signer-resend-20261208', publishedAt: Date.parse('2026-12-08T22:13:58Z'), source: 'release',
+    title: 'Delete never-sent files, including generated previews',
+    message: 'Delete draft works for your never-sent Total Loss and AvowPrint files, including generated previews or files that failed before sending. Files with signing requests stay protected; selected-signer resend remains in signing history.',
     actionLabel: 'Open Total Loss file library', actionHref: '/doc-generator?tab=tl-settlement',
   },
   {

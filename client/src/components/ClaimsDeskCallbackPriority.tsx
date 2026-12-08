@@ -70,12 +70,10 @@ function CallbackCheckin({
   viewerKey,
   preview,
   total,
-  team,
 }: {
   viewerKey: string;
   preview: boolean;
   total: number;
-  team: boolean;
 }) {
   const phase = callbackCheckinPhase(useCheckinClock());
   // Only an opaque viewer/scope identifier, business date and phase are stored.
@@ -105,7 +103,7 @@ function CallbackCheckin({
       role="region"
       aria-label="Callback check-in"
     >
-      <Bell size={18} aria-hidden="true" />
+      <Bell size={15} aria-hidden="true" />
       <div>
         <strong>
           {phase.phase === "endday"
@@ -113,7 +111,7 @@ function CallbackCheckin({
             : "Daily callback check-in"}
         </strong>
         <p>
-          {team ? "The team has" : "You have"} {total.toLocaleString()} open{" "}
+          You have {total.toLocaleString()} open{" "}
           {total === 1 ? "callback" : "callbacks"}.{" "}
           {phase.phase === "endday"
             ? "Review what still needs attention before 6 PM Eastern."
@@ -322,10 +320,11 @@ function CallbackPriorityContent({
   const titleId = useId();
   // Never turn unavailable or failed results into a fabricated zero queue.
   const queue = !error && !missingProfile ? data : undefined;
-  const team = queue?.scope.kind === "all";
+  const administrative = !preview && queue?.scope.kind === "all";
+  const handler = queue?.scope.kind === "handler";
   return (
     <section
-      className="callback-priority"
+      className={`callback-priority callback-priority--compact${administrative ? " callback-priority--administrative" : ""}`}
       aria-labelledby={titleId}
       aria-busy={loading || refreshing}
     >
@@ -333,10 +332,16 @@ function CallbackPriorityContent({
         <div>
           <p className="callback-priority__eyebrow">
             <Phone size={15} aria-hidden="true" />
-            Callback priority
+            {administrative ? "Administrative overview" : "Callback priority"}
           </p>
           <h2 id={titleId}>
-            {team ? "Claims team callbacks" : "Your callbacks come first"}
+            {administrative
+              ? "Claims team callbacks"
+              : handler
+                ? preview
+                  ? `${queue.scope.handlerName || "Selected handler"} callbacks`
+                  : "Your callbacks come first"
+                : "Callback priority"}
           </h2>
           <p className="callback-priority__description">
             Return by call, email or text within 4 business hours · Mon–Fri, 9
@@ -349,8 +354,12 @@ function CallbackPriorityContent({
             className="callback-priority__button callback-priority__button--primary"
             onClick={() => onSelect("intake_to_return")}
           >
-            {team ? "Work the callback queue" : "Work my callback queue"}
-            <ArrowRight size={17} aria-hidden="true" />
+            {administrative
+              ? "View full callback queue"
+              : preview
+                ? "View handler callback queue"
+                : "Work my callback queue"}
+            <ArrowRight size={15} aria-hidden="true" />
           </button>
         )}
       </header>
@@ -402,7 +411,14 @@ function CallbackPriorityContent({
         </p>
       ) : (
         <>
-          <div className="callback-priority__counts">
+          <div
+            className="callback-priority__counts"
+            aria-label={
+              administrative
+                ? "Team callback counts"
+                : "Handler callback counts"
+            }
+          >
             <button
               type="button"
               className="callback-priority__count callback-priority__count--overdue"
@@ -410,7 +426,7 @@ function CallbackPriorityContent({
               aria-label={`${queue.overdue} overdue callbacks. View overdue callbacks`}
             >
               <span className="callback-priority__count-label">
-                <AlertTriangle size={18} aria-hidden="true" />
+                <AlertTriangle size={15} aria-hidden="true" />
                 Overdue
               </span>
               <strong>{queue.overdue.toLocaleString()}</strong>
@@ -426,7 +442,7 @@ function CallbackPriorityContent({
               aria-label={`${queue.dueSoon} callbacks due within 60 business minutes. View due-soon callbacks`}
             >
               <span className="callback-priority__count-label">
-                <Clock size={18} aria-hidden="true" />
+                <Clock size={15} aria-hidden="true" />
                 Due soon
               </span>
               <strong>{queue.dueSoon.toLocaleString()}</strong>
@@ -435,58 +451,81 @@ function CallbackPriorityContent({
                 <ArrowRight size={16} aria-hidden="true" />
               </span>
             </button>
+            {administrative && (
+              <button
+                type="button"
+                className="callback-priority__count callback-priority__count--open"
+                onClick={() => onSelect("intake_to_return")}
+                aria-label={`${queue.totalOpen} open callbacks. View full callback queue`}
+              >
+                <span className="callback-priority__count-label">
+                  Open callbacks
+                </span>
+                <strong>{queue.totalOpen.toLocaleString()}</strong>
+                <span>
+                  Full team queue
+                  <ArrowRight size={16} aria-hidden="true" />
+                </span>
+              </button>
+            )}
           </div>
-          <CallbackCheckin
-            viewerKey={viewerKey}
-            preview={preview}
-            total={queue.totalOpen}
-            team={team}
-          />
-          <div className="callback-priority__list-heading">
-            <h3>Next callbacks</h3>
-            <span>Overdue first · oldest within each priority</span>
-          </div>
-          {queue.totalOpen === 0 ? (
-            <p className="callback-priority__empty">
-              No open callbacks in {team ? "the team" : "your"} queue.
-            </p>
-          ) : queue.rows.length ? (
-            <ol
-              className="callback-priority__rows"
-              aria-label="Priority callback records"
-            >
-              {queue.rows.slice(0, 5).map(row => (
-                <CallbackRow
-                  key={`${row.key}:${row.intakeId ?? "none"}:${row.callerPhone ?? "none"}:${preview}`}
-                  row={row}
+          {handler && (
+            <>
+              {!preview && (
+                <CallbackCheckin
+                  viewerKey={viewerKey}
                   preview={preview}
+                  total={queue.totalOpen}
                 />
-              ))}
-            </ol>
-          ) : (
-            <p className="callback-priority__notice">
-              Open callbacks are counted, but their details are unavailable.
-              Open the full queue to review them.
-            </p>
+              )}
+              <div className="callback-priority__list-heading">
+                <h3>Next callbacks</h3>
+                <span>Overdue first · oldest within each priority</span>
+              </div>
+              {queue.totalOpen === 0 ? (
+                <p className="callback-priority__empty">
+                  No open callbacks in {preview ? "this handler’s" : "your"}{" "}
+                  queue.
+                </p>
+              ) : queue.rows.length ? (
+                <ol
+                  className="callback-priority__rows"
+                  aria-label="Priority callback records"
+                >
+                  {queue.rows.slice(0, 5).map(row => (
+                    <CallbackRow
+                      key={`${row.key}:${row.intakeId ?? "none"}:${row.callerPhone ?? "none"}:${preview}`}
+                      row={row}
+                      preview={preview}
+                    />
+                  ))}
+                </ol>
+              ) : (
+                <p className="callback-priority__notice">
+                  Open callbacks are counted, but their details are unavailable.
+                  Open the full queue to review them.
+                </p>
+              )}
+              <footer className="callback-priority__footer">
+                <button
+                  type="button"
+                  className="callback-priority__text-button"
+                  onClick={() => onSelect("intake_to_return")}
+                >
+                  View all {queue.totalOpen.toLocaleString()} open callbacks
+                  <ArrowRight size={15} aria-hidden="true" />
+                </button>
+                <small>
+                  Opening or dialing does not log a return. Record the call,
+                  email or text disposition in the intake callback window.
+                </small>
+              </footer>
+            </>
           )}
-          <footer className="callback-priority__footer">
-            <button
-              type="button"
-              className="callback-priority__text-button"
-              onClick={() => onSelect("intake_to_return")}
-            >
-              View all {queue.totalOpen.toLocaleString()} open callbacks
-              <ArrowRight size={15} aria-hidden="true" />
-            </button>
-            <small>
-              Opening or dialing does not log a return. Record the call, email
-              or text disposition in the intake callback window.
-            </small>
-          </footer>
-          {team && !preview && queue.handlerSummary.length > 0 && (
+          {administrative && queue.handlerSummary.length > 0 && (
             <details className="callback-priority__team">
               <summary tabIndex={0}>
-                Private administrative overview <span>By handler</span>
+                Private handler overview <span>By handler</span>
               </summary>
               <p>
                 For workload planning. Open callback counts are not a
@@ -529,7 +568,22 @@ function CallbackPriorityContent({
       <div className="callback-priority__freshness">
         <span>
           <RefreshCw size={13} aria-hidden="true" />
-          {refreshing ? "Refreshing… · " : ""}Updates every 15 seconds
+          {refreshing ? "Refreshing… · " : ""}Updates hourly
+          <button
+            type="button"
+            className="callback-priority__button callback-priority__refresh"
+            disabled={
+              loading ||
+              refreshing ||
+              missingProfile ||
+              viewerKey.startsWith("signed-out:")
+            }
+            onClick={() => {
+              void refetch();
+            }}
+          >
+            Refresh callbacks
+          </button>
         </span>
         {queue && (
           <span>

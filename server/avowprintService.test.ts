@@ -225,7 +225,7 @@ describe("AvowPrint encrypted container and legacy namespace guard", () => {
 });
 
 
-describe("owner-only never-generated draft deletion", () => {
+describe("owner-only never-sent draft deletion", () => {
   it("tombstones a draft with retained encrypted originals and audit, hides it and denies all reads and writes", async () => {
     const b = await standalone(); const before = copy(b.state); const objects = new Map(b.objects);
     expect((await b.service.get(user(), { id: b.doc.id })).canDeleteDraft).toBe(true);
@@ -255,13 +255,31 @@ describe("owner-only never-generated draft deletion", () => {
     expect((await b.service.get(admin, { id: b.doc.id })).canDeleteDraft).toBe(false);
     expect(b.state.events.some(e => e.type === "draft_deleted")).toBe(false);
   });
-  it("permanently disqualifies all retained previews even after editing back to draft", async () => {
+  it.each([false, true])("deletes an unsent generated standalone preview, including after editing back to draft: %s", async edit => {
     const b = await standalone(); const frozen = await b.service.generate(user(), { id: b.doc.id, revision: b.doc.revision });
-    await expect(b.service.deleteDraft(user(), { id: frozen.id, revision: frozen.revision })).rejects.toMatchObject({ code: "CONFLICT" });
-    const saved = await b.service.save(user(), { id: frozen.id, revision: frozen.revision, draft: frozen.draft, title: "New draft" });
-    expect(saved.status).toBe("draft"); expect(saved.canDeleteDraft).toBe(false);
-    await expect(b.service.deleteDraft(user(), { id: saved.id, revision: saved.revision })).rejects.toMatchObject({ code: "CONFLICT" });
-    expect(b.state.versions).toHaveLength(1);
+    const draft = edit ? await b.service.save(user(), { id: frozen.id, revision: frozen.revision, draft: frozen.draft, title: "New draft" }) : frozen;
+    expect(draft.status).toBe(edit ? "draft" : "preview_ready"); expect(draft.canDeleteDraft).toBe(true);
+    const before = copy(b.state); const objects = new Map(b.objects); b.read.mockClear(); b.put.mockClear();
+    await expect(b.service.deleteDraft(user(), { id: draft.id, revision: draft.revision })).resolves.toEqual({ id: draft.id, deleted: true });
+    expect(b.state.versions).toEqual(before.versions); expect(b.state.assets).toEqual(before.assets); expect(b.objects).toEqual(objects);
+    expect(b.state.events.slice(0, -1)).toEqual(before.events); expect(b.state.events.at(-1)?.description).toContain("generated previews");
+    for (const ctx of [user(), admin]) await expect(b.service.artifact(ctx, { id: frozen.currentVersion!.id })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(b.read).not.toHaveBeenCalled(); expect(b.put).not.toHaveBeenCalled();
+  });
+  it.each(["generated", "failed-render", "generated-then-failed-render", "send-blocked-before-request"])("deletes a never-sent TL draft after %s without removing previews or originals", async mode => {
+    const b = await tlCheckpointBackend();
+    let draft = b.doc;
+    if (mode !== "failed-render") draft = await b.service.generate(user(), { id: draft.id, revision: draft.revision });
+    if (mode.includes("failed-render")) {
+      b.render.mockRejectedValueOnce(new Error("synthetic renderer unavailable"));
+      await expect(b.service.generate(user(), { id: draft.id, revision: draft.revision })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    }
+    if (mode === "send-blocked-before-request") await expect(b.service.send(user(), { id: draft.id, revision: draft.revision, versionId: draft.currentVersion!.id, sha256: draft.currentVersion!.sha256 })).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    expect((await b.service.get(user(), { id: draft.id })).canDeleteDraft).toBe(true);
+    const before = copy(b.state); const objects = new Map(b.objects); b.read.mockClear(); b.put.mockClear();
+    await expect(b.service.deleteDraft(user(), { id: draft.id, revision: draft.revision })).resolves.toEqual({ id: draft.id, deleted: true });
+    expect(b.state.versions).toEqual(before.versions); expect(b.state.assets).toEqual(before.assets); expect(b.objects).toEqual(objects);
+    expect(b.state.events.slice(0, -1)).toEqual(before.events); expect(b.read).not.toHaveBeenCalled(); expect(b.put).not.toHaveBeenCalled();
   });
   it.each(["active", "completing", "completed", "voided", "declined"])("denies any prior %s request even without a current PDF", async () => {
     const b = mockBackend(); const doc = await b.service.create(user(), { kind: "standalone" });
@@ -278,6 +296,12 @@ describe("owner-only never-generated draft deletion", () => {
     vi.mocked(b.repo.event).mockRejectedValueOnce(new Error("audit unavailable"));
     await expect(b.service.deleteDraft(user(), { id: doc.id, revision: doc.revision })).rejects.toThrow("audit unavailable");
     expect(b.state.docs[0].revision).toBe(doc.revision); expect(await b.service.list(user())).toHaveLength(1);
+  });
+  it("retains an unsent generated preview when deletion CAS fails", async () => {
+    const b = await standalone(); const frozen = await b.service.generate(user(), { id: b.doc.id, revision: b.doc.revision });
+    const before = copy(b.state); const objects = new Map(b.objects); b.failCAS();
+    await expect(b.service.deleteDraft(user(), { id: frozen.id, revision: frozen.revision })).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(b.state).toEqual(before); expect(b.objects).toEqual(objects);
   });
   it("fences stale saves/deletions and rejects in-flight generation after tombstoning", async () => {
     const b = await standalone(); const saved = await b.service.save(user(), { id: b.doc.id, revision: b.doc.revision, draft: b.doc.draft, title: "Saved next" });

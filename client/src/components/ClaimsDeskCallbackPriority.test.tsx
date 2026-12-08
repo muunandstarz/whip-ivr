@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { readFileSync } from "node:fs";
 import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -34,6 +35,10 @@ import ClaimsDeskCallbackPriority, {
   callbackCheckinPhase,
   callbackPriorityStatus,
 } from "./ClaimsDeskCallbackPriority";
+const compactStyles = readFileSync(
+  "client/src/components/claimsDeskCallbackPriority.css",
+  "utf8"
+);
 
 function row(overrides: Partial<ClaimsDeskRecord> = {}): ClaimsDeskRecord {
   return {
@@ -91,6 +96,28 @@ function queue(
     handlerSummary: [],
     ...overrides,
   };
+}
+function administrativeQueue(
+  overrides: Partial<ClaimsDeskCallbackQueue> = {}
+): ClaimsDeskCallbackQueue {
+  return queue({
+    scope: {
+      kind: "all",
+      handlerId: null,
+      handlerName: null,
+      sourceHandlerIds: [],
+    },
+    handlerSummary: [
+      {
+        handlerId: 7,
+        handlerName: "Handler Seven",
+        overdue: 12,
+        dueSoon: 9,
+        totalOpen: 31,
+      },
+    ],
+    ...overrides,
+  });
 }
 type State = {
   data: ClaimsDeskCallbackQueue | undefined;
@@ -178,11 +205,80 @@ describe("callback priority work surface", () => {
     expect(el.textContent).toContain("Intake #41");
     expect(el.textContent).toContain("Synthetic Carrier");
     expect(el.textContent).toContain("Due Dec 8, 1:00 PM EST");
-    expect(el.textContent).toContain("Updates every 15 seconds");
+    expect(el.textContent).toContain("Updates hourly");
     expect(el.textContent).toContain("Last updated 2:00:00 PM EST");
     expect(el.textContent).not.toMatch(/Claim #|instant|real.time/i);
     expect(f.call).not.toHaveBeenCalled();
     expect(f.refetch).not.toHaveBeenCalled();
+  });
+
+  it.each(["handler", "admin", "preview", "empty"])(
+    "offers an explicit keyboard-focusable read-only refresh for %s callbacks",
+    async scope => {
+      if (scope === "admin") {
+        state.data = administrativeQueue();
+        state.viewerKey = "123:admin:native:all";
+      }
+      if (scope === "preview") {
+        state.preview = true;
+        state.viewerKey = "123:admin:preview:7";
+      }
+      if (scope === "empty")
+        state.data = queue({ overdue: 0, dueSoon: 0, totalOpen: 0, rows: [] });
+      await render();
+      const refresh = button("Refresh callbacks");
+      expect(refresh.type).toBe("button");
+      expect(refresh.tabIndex).toBe(0);
+      expect(refresh.disabled).toBe(false);
+      expect(refresh.classList.contains("callback-priority__button")).toBe(
+        true
+      );
+      refresh.focus();
+      expect(document.activeElement).toBe(refresh);
+      expect(f.refetch).not.toHaveBeenCalled();
+      await click(refresh);
+      expect(f.refetch).toHaveBeenCalledTimes(1);
+      expect(f.select).not.toHaveBeenCalled();
+      expect(f.call).not.toHaveBeenCalled();
+      expect(localStorage.length).toBe(0);
+      state.refreshing = true;
+      await render();
+      expect(button("Refresh callbacks").disabled).toBe(true);
+      await click(button("Refresh callbacks"));
+      expect(f.refetch).toHaveBeenCalledTimes(1);
+      expect(el.textContent).toContain("Refreshing… · Updates hourly");
+      expect(el.querySelector("section")?.getAttribute("aria-busy")).toBe(
+        "true"
+      );
+      state.refreshing = false;
+      await render();
+      expect(button("Refresh callbacks").disabled).toBe(false);
+    }
+  );
+
+  it.each(["loading", "missing-profile", "signed-out"])(
+    "does not manually request callback data when %s",
+    async unavailable => {
+      state.data = undefined;
+      state.loading = unavailable === "loading";
+      state.missingProfile = unavailable === "missing-profile";
+      if (unavailable === "signed-out")
+        state.viewerKey = "signed-out::native:unlinked";
+      await render();
+      expect(button("Refresh callbacks").disabled).toBe(true);
+      await click(button("Refresh callbacks"));
+      expect(f.refetch).not.toHaveBeenCalled();
+    }
+  );
+
+  it("allows manual refresh to recover an error without showing cached records", async () => {
+    state.error = true;
+    await render();
+    expect(el.querySelectorAll("li")).toHaveLength(0);
+    expect(el.querySelector(".callback-priority__counts")).toBeNull();
+    await click(button("Refresh callbacks"));
+    expect(f.refetch).toHaveBeenCalledTimes(1);
+    expect(f.call).not.toHaveBeenCalled();
   });
 
   it("offers native keyboard-focusable filter buttons without nested interactive controls", async () => {
@@ -577,7 +673,7 @@ describe("honest loading, errors and empty queues", () => {
     await render();
     expect(el.textContent).toContain("their details are unavailable");
     expect(button("View all").textContent).toContain("31");
-    expect(el.textContent).toContain("Refreshing… · Updates every 15 seconds");
+    expect(el.textContent).toContain("Refreshing… · Updates hourly");
     expect(el.textContent).not.toContain("No open callbacks");
   });
 });
@@ -759,4 +855,215 @@ describe("Eastern business-time reminder boundaries", () => {
       "20 business min past due"
     );
   });
+});
+
+describe("compact administrative and own-handler scopes", () => {
+  it.each(["2026-12-08T19:00:00Z", "2026-12-08T22:30:00Z"])(
+    "keeps native admin at a counts-only overview without personal tasks or check-ins at %s",
+    async date => {
+      vi.setSystemTime(new Date(date));
+      const get = vi.spyOn(Storage.prototype, "getItem");
+      const set = vi.spyOn(Storage.prototype, "setItem");
+      state.data = administrativeQueue();
+      state.viewerKey = "123:admin:native:all";
+      await render();
+      expect(
+        el
+          .querySelector("section")
+          ?.classList.contains("callback-priority--administrative")
+      ).toBe(true);
+      expect(el.textContent).toContain("Administrative overview");
+      expect(el.textContent).toContain("Claims team callbacks");
+      expect(el.textContent).not.toMatch(
+        /Next callbacks|Your callbacks|Work my|Daily callback check-in|End-of-day callback check-in|Synthetic Caller|Log outcome/
+      );
+      expect(
+        el.querySelectorAll(
+          "li, .callback-priority__rows, .callback-priority__footer"
+        )
+      ).toHaveLength(0);
+      expect(el.querySelector('[aria-label^="Call back"]')).toBeNull();
+      expect(reminders()).toBeNull();
+      expect(el.querySelector("details")?.open).toBe(false);
+      await click(el.querySelector("summary")!);
+      expect(el.querySelector("details")?.open).toBe(true);
+      await click(el.querySelector("summary")!);
+      expect(el.querySelector("details")?.open).toBe(false);
+      for (const label of [
+        "Overdue",
+        "Due soon",
+        "Open callbacks",
+        "View full callback queue",
+      ]) {
+        await click(button(label));
+      }
+      expect(f.select.mock.calls.map(call => call[0])).toEqual([
+        "focus_overdue",
+        "focus_due_soon",
+        "intake_to_return",
+        "intake_to_return",
+      ]);
+      expect(button("Open callbacks").textContent).toContain("31");
+      expect(get).not.toHaveBeenCalled();
+      expect(set).not.toHaveBeenCalled();
+      expect(f.call).not.toHaveBeenCalled();
+    }
+  );
+
+  it("shows a genuine zero admin overview without personal all-clear or reminder language", async () => {
+    state.data = administrativeQueue({
+      overdue: 0,
+      dueSoon: 0,
+      totalOpen: 0,
+      rows: [],
+      handlerSummary: [],
+    });
+    state.viewerKey = "123:admin:native:all";
+    await render();
+    expect(button("Overdue").textContent).toContain("0");
+    expect(button("Due soon").textContent).toContain("0");
+    expect(button("Open callbacks").textContent).toContain("0");
+    expect(el.textContent).not.toMatch(
+      /Next callbacks|No open callbacks in your|Your callbacks/
+    );
+    expect(reminders()).toBeNull();
+    expect(localStorage.length).toBe(0);
+  });
+
+  it("features the canonical own-handler feed, including merged source identities, rather than team workload", async () => {
+    state.data = queue({
+      scope: {
+        kind: "handler",
+        handlerId: 17,
+        handlerName: "Merged Handler",
+        sourceHandlerIds: [7, 17],
+      },
+      rows: [
+        row({
+          callerName: "Own scope caller",
+          handlerId: 17,
+          sourceHandlerIds: [7, 17],
+        }),
+      ],
+      handlerSummary: administrativeQueue().handlerSummary,
+    });
+    await render();
+    expect(el.textContent).toContain("Your callbacks come first");
+    expect(el.textContent).toContain("Next callbacks");
+    expect(el.textContent).toContain("Own scope caller");
+    expect(el.textContent).toContain("You have 31 open callbacks");
+    expect(el.querySelectorAll("li")).toHaveLength(1);
+    expect(el.querySelector("details")).toBeNull();
+    expect(el.querySelector(".callback-priority__count--open")).toBeNull();
+    expect(button("Work my callback queue")).toBeDefined();
+    expect(el.querySelector('a[href="/intake/41"]')).not.toBeNull();
+  });
+
+  it("switches from admin overview to selected-handler preview and native own scope without old personal or team UI", async () => {
+    const get = vi.spyOn(Storage.prototype, "getItem");
+    const set = vi.spyOn(Storage.prototype, "setItem");
+    state.data = administrativeQueue();
+    state.viewerKey = "123:admin:native:all";
+    await render();
+    state.data = queue({
+      scope: {
+        kind: "handler",
+        handlerId: 8,
+        handlerName: "Handler Eight",
+        sourceHandlerIds: [8],
+      },
+      rows: [
+        row({
+          callerName: "Preview scope caller",
+          handlerId: 8,
+          sourceHandlerIds: [8],
+        }),
+      ],
+    });
+    state.preview = true;
+    state.viewerKey = "123:admin:preview:8";
+    await render();
+    expect(el.querySelector("h2")?.textContent).toBe("Handler Eight callbacks");
+    expect(el.textContent).toContain("Next callbacks");
+    expect(el.textContent).toContain("Preview scope caller");
+    expect(button("View handler callback queue")).toBeDefined();
+    expect(el.textContent).not.toMatch(
+      /Claims team callbacks|Your callbacks|Handler Seven/
+    );
+    expect(el.querySelector("details")).toBeNull();
+    expect(
+      el.querySelector<HTMLButtonElement>(
+        '[aria-label="Call back Preview scope caller"]'
+      )?.disabled
+    ).toBe(true);
+    expect(el.querySelector('a[href*="openCallback"]')).toBeNull();
+    expect(reminders()).toBeNull();
+    expect(get).not.toHaveBeenCalled();
+    expect(set).not.toHaveBeenCalled();
+    state.data = queue();
+    state.preview = false;
+    state.viewerKey = "124:handler:native:7";
+    await render();
+    expect(el.textContent).toContain("Your callbacks come first");
+    expect(el.textContent).not.toContain("Preview scope caller");
+    expect(reminders()?.textContent).toContain("Daily callback check-in");
+  });
+
+  it("uses a compact count strip, smaller primary controls, and side-by-side row actions", async () => {
+    const style = document.createElement("style");
+    style.textContent = compactStyles;
+    document.head.append(style);
+    try {
+      await render();
+      expect(
+        el
+          .querySelector("section")
+          ?.classList.contains("callback-priority--compact")
+      ).toBe(true);
+      expect(getComputedStyle(button("Overdue")).padding).toBe("8px 10px");
+      expect(getComputedStyle(button("Overdue")).display).toBe("grid");
+      expect(
+        getComputedStyle(button("Overdue").querySelector("strong")!).fontSize
+      ).toBe("24px");
+      expect(getComputedStyle(button("Work my callback queue")).minHeight).toBe(
+        "32px"
+      );
+      expect(
+        getComputedStyle(el.querySelector(".callback-priority__actions")!)
+          .display
+      ).toBe("grid");
+      expect(getComputedStyle(reminders()!).padding).toBe("8px 10px");
+    } finally {
+      style.remove();
+    }
+  });
+
+  it.each(["loading", "unknown", "signed-out", "error", "missing-profile"])(
+    "does not fabricate personal/admin counts or permit queue actions when %s",
+    async unavailable => {
+      state.viewerKey =
+        unavailable === "signed-out"
+          ? "signed-out::native:unlinked"
+          : "123:admin:native:all";
+      state.data =
+        unavailable === "error" || unavailable === "missing-profile"
+          ? administrativeQueue()
+          : undefined;
+      state.loading = unavailable === "loading";
+      state.error = unavailable === "error";
+      state.missingProfile = unavailable === "missing-profile";
+      await render();
+      expect(el.querySelector(".callback-priority__counts")).toBeNull();
+      expect(el.querySelector("details")).toBeNull();
+      expect(el.querySelectorAll("li, a")).toHaveLength(0);
+      expect(reminders()).toBeNull();
+      expect(el.textContent).not.toMatch(
+        /Your callbacks come first|Next callbacks|No open callbacks|Handler Seven/
+      );
+      expect(button("View full callback queue")).toBeUndefined();
+      expect(f.select).not.toHaveBeenCalled();
+      expect(f.call).not.toHaveBeenCalled();
+      expect(localStorage.length).toBe(0);
+    }
+  );
 });

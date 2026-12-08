@@ -10,6 +10,7 @@ function environment(draft: Record<string, unknown> | null = null) {
   if (draft) data.set("klutch_form_v3", JSON.stringify(draft));
   const context = vm.createContext({
     localStorage: { getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => data.set(key, value) },
+    crypto: { randomUUID: () => "synthetic-signoff-vehicle" },
     today: () => "2026-11-13",
     sec: (label: string) => `<section>${label}</section>`,
     esc: (value: unknown) => String(value ?? "").replaceAll('"', "&quot;"),

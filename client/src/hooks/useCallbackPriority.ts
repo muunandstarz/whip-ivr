@@ -32,8 +32,8 @@ export function callbackScopeMatches(scope: ClaimsDeskScope | undefined, handler
 }
 
 /** Shared query identity lets Home and navigation observe one read-only feed.
- * Refetch on each successful local callback/assignment mutation as well as every
- * 15 seconds while visible; never claim a provider push or invent missing rows. */
+ * Refetch on each successful local callback/assignment mutation and hourly
+ * while visible; never claim a provider push or invent missing rows. */
 export function useCallbackPriority() {
   const { user } = useAuth();
   const { isImpersonating, impersonating } = useImpersonation();
@@ -44,7 +44,7 @@ export function useCallbackPriority() {
   const input = useMemo(() => ({ previewHandlerId: isImpersonating ? impersonating?.id ?? null : null }), [isImpersonating, impersonating?.id]);
   const query = trpc.claimsDesk.callbackQueue.useQuery(input, {
     enabled: !!user && !missingProfile,
-    retry: false, staleTime: 5000, refetchInterval: 15000,
+    retry: false, staleTime: 3_600_000, refetchInterval: 3_600_000,
     refetchIntervalInBackground: false, refetchOnWindowFocus: true, refetchOnMount: 'always',
   });
   const viewerKey = `${user?.id ?? 'signed-out'}:${user?.role ?? ''}:${isImpersonating ? 'preview' : 'native'}:${nativeAdmin ? 'all' : ownHandler ?? 'unlinked'}`;

@@ -37,17 +37,25 @@ describe("draft deletion persistence contract (mock SQL only)", () => {
     await expect(service.deleteDraft(owner, { id: f.doc.id, revision: 1 })).resolves.toEqual({ id: f.doc.id, deleted: true });
     expect(f.db.transaction).toHaveBeenCalledOnce(); expect(f.calls[0].table).toBe(avowDocuments);
     expect(f.calls.every(call => call.lock === "update")).toBe(true);
-    expect(f.calls.map(call => call.table)).toEqual([avowDocuments, avowEvents, avowVersions, avowSigningRequests, avowEvents]);
-    const requestWhere = dialect.sqlToQuery(f.calls[3].condition); expect(requestWhere.sql).not.toContain("status"); expect(requestWhere.params).toEqual([f.doc.id]);
+    expect(f.calls.map(call => call.table)).toEqual([avowDocuments, avowEvents, avowSigningRequests, avowEvents]);
+    const requestWhere = dialect.sqlToQuery(f.calls[2].condition); expect(requestWhere.sql).not.toContain("status"); expect(requestWhere.sql).not.toContain("owner_user_id"); expect(requestWhere.params).toEqual([f.doc.id]);
     const cas = dialect.sqlToQuery(f.updateWhere.mock.calls[0][0]); expect(cas.params).toEqual([f.doc.id, 1]);
     expect(f.updateSet).toHaveBeenCalledWith(expect.objectContaining({ revision: 2 }));
     expect(f.insert).toHaveBeenCalledOnce(); expect(f.insert).toHaveBeenCalledWith(avowEvents); expect(f.values).toHaveBeenCalledWith(expect.objectContaining({ type: "draft_deleted", actorUserId: 7 }));
     expect(f.calls.some(call => call.table === avowAssets)).toBe(false); expect(f.db.delete).toBeUndefined();
   });
-  it.each(["request", "version"])("rejects any prior %s before tombstoning", async prior => {
-    const f = fixture({ priorRequest: prior === "request", priorVersion: prior === "version" });
+  it("rejects any prior request before tombstoning", async () => {
+    const f = fixture({ priorRequest: true });
     await expect(createAvowPrintService().deleteDraft(owner, { id: f.doc.id, revision: 1 })).rejects.toMatchObject({ code: "CONFLICT" });
     expect(f.update).not.toHaveBeenCalled(); expect(f.insert).not.toHaveBeenCalled();
+  });
+  it("allows a generated but never-requested preview without reading or altering version rows", async () => {
+    const f = fixture({ priorVersion: true }); f.doc.currentVersionId = "prior-preview";
+    await expect(createAvowPrintService().deleteDraft(owner, { id: f.doc.id, revision: 1 })).resolves.toEqual({ id: f.doc.id, deleted: true });
+    expect(f.calls.some(call => call.table === avowVersions)).toBe(false);
+    expect(f.updateSet).toHaveBeenCalledWith({ revision: 2, updatedAt: expect.any(Number) });
+    expect(f.values).toHaveBeenCalledWith(expect.objectContaining({ type: "draft_deleted", description: expect.stringContaining("generated previews") }));
+    expect(f.doc.currentVersionId).toBe("prior-preview");
   });
   it("native send checks tombstone with current read after document lock and before resolving versions or sending", async () => {
     const f = fixture({ tombstone: true }); const notify = vi.fn(); const ready = vi.fn();

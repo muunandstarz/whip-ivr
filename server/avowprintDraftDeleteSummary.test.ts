@@ -108,13 +108,11 @@ function backend(kind: AvowDocumentRow["kind"] = "standalone") {
         .map(d => ({
           documentId: d.id,
           canDeleteDraft:
-            !d.currentVersionId &&
-            !state.versions.some(v => v.documentId === d.id) &&
             !state.requests.some(r => r.documentId === d.id) &&
             !state.events.some(
               e =>
                 e.documentId === d.id &&
-                ["version_frozen", "draft_deleted"].includes(e.type)
+                e.type === "draft_deleted"
             ),
         }))
     ),
@@ -190,7 +188,7 @@ beforeEach(() => {
 describe.each(["total_loss", "standalone"] as const)(
   "personal %s deletion capability",
   kind => {
-    it("advertises only an owned never-generated/never-requested draft in one scalar batch, without detail reads or writes", async () => {
+    it("advertises only an owned never-requested draft in one scalar batch, without detail reads or writes", async () => {
       const b = backend(kind);
       b.state.docs.push(document("second", kind), document("foreign", kind, 8));
       b.event("created");
@@ -266,7 +264,9 @@ describe.each(["total_loss", "standalone"] as const)(
       "retained-version",
       "frozen-event",
       "generated-then-reset",
-    ])("matches the existing detail rule after %s", async history => {
+      "failed-render",
+      "send-blocked-before-request",
+    ])("allows an unsent file in list and detail after %s", async history => {
       const b = backend(kind);
       if (history === "current-pointer")
         b.doc.currentVersionId = "current-preview";
@@ -274,14 +274,21 @@ describe.each(["total_loss", "standalone"] as const)(
         b.version();
       if (["frozen-event", "generated-then-reset"].includes(history))
         b.event("version_frozen");
+      if (history === "failed-render") b.event("render_failed");
+      if (history === "send-blocked-before-request") {
+        b.version();
+        b.doc.currentVersionId = "retained-preview";
+        b.event("version_frozen");
+        b.event("send_blocked");
+      }
       const [row] = await b.service.list(owner());
-      expect(row.canDeleteDraft).toBe(false);
+      expect(row.canDeleteDraft).toBe(true);
       expect(row.status).toBe(
-        history === "current-pointer" ? "preview_ready" : "draft"
+        b.doc.currentVersionId ? "preview_ready" : "draft"
       );
       expect(
         (await b.service.get(owner(), { id: b.doc.id })).canDeleteDraft
-      ).toBe(false);
+      ).toBe(true);
       expect(b.forbidden).not.toHaveBeenCalled();
     });
     it.each(["active", "completing", "completed", "declined", "voided"])(
@@ -349,7 +356,7 @@ describe("summary capability adapter and scope boundaries", () => {
     ]);
     expect((await b.service.list(owner()))[0].canDeleteDraft).toBe(false);
   });
-  it("keeps native admins personal and guards ownership/current-version even against incorrect adapter grants", async () => {
+  it("keeps native admins personal and guards ownership even against incorrect adapter grants", async () => {
     const b = backend();
     const admin = owner(10, "admin");
     expect(await b.service.list(admin)).toEqual([]);
@@ -368,7 +375,7 @@ describe("summary capability adapter and scope boundaries", () => {
     ]);
     expect((await b.service.list(admin)).map(r => r.canDeleteDraft)).toEqual([
       false,
-      false,
+      true,
     ]);
   });
   it("does not expose delete capability or sensitive data on team completed rows, even for an owned source", async () => {
@@ -431,7 +438,7 @@ describe("summary capability adapter and scope boundaries", () => {
 
 describe("production deletion eligibility query contract (synthetic DB only)", () => {
   it.each([owner(), owner(10, "admin")])(
-    "projects only document ID and boolean in one owner-scoped batch with exact retained-history EXISTS checks %#",
+    "projects only document ID and boolean in one owner-scoped batch with request/tombstone EXISTS checks %#",
     async context => {
       const docs = [
         document("one", "standalone", context.user!.id),
@@ -493,18 +500,16 @@ describe("production deletion eligibility query contract (synthetic DB only)", (
       expect(where.sql).toContain("`avowprint_documents`.`owner_user_id` = ?");
       expect(where.params).toEqual(["one", "two", context.user!.id]);
       const expression = dialect.sqlToQuery(call.fields.canDeleteDraft);
-      expect(expression.sql).toContain(
-        "`avowprint_documents`.`current_version_id` is null"
-      );
-      expect(expression.sql.match(/not exists/g)).toHaveLength(3);
-      for (const table of ["versions", "signing_requests", "events"])
+      expect(expression.sql.match(/not exists/g)).toHaveLength(2);
+      for (const table of ["signing_requests", "events"])
         expect(expression.sql).toContain(
           `\`avowprint_${table}\`.\`document_id\` = \`avowprint_documents\`.\`id\``
         );
-      expect(expression.sql).toContain(
-        "in ('version_frozen', 'draft_deleted')"
-      );
+      expect(expression.sql).toContain("`type` = 'draft_deleted'");
       for (const forbidden of [
+        "current_version_id",
+        "avowprint_versions",
+        "version_frozen",
         "owner_user_id",
         "status",
         "version_id",
