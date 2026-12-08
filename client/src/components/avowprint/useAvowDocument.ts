@@ -85,7 +85,9 @@ export function useAvowDocument(id: string) {
     change, changeTitle, changeClaim, setReviewedId, run,
     isCurrentReview: (versionId: string) => live.current && reviewed.current === versionId && state.current.document?.currentVersion?.id === versionId && !isDirty(),
     save: () => run(persist), upload,
-    generate: () => run(async () => { const saved = await persist(); if (!live.current) return; const next = await generateMutation.mutateAsync({ id, revision: saved.revision }); accept(next); return next; }),
+    // Only the explicit Total Loss field-final action requests a server checkpoint.
+    // Working and standalone generations keep their original exact payload.
+    generate: (options?: { finalizeFields?: boolean }) => run(async () => { const saved = await persist(); if (!live.current) return; const next = await generateMutation.mutateAsync({ id, revision: saved.revision, ...(options?.finalizeFields === true ? { finalizeFields: true } : {}) }); accept(next); return next; }),
     reload: () => run(async () => { const result = await query.refetch(); if (result.error) throw result.error; if (result.data) accept(result.data); }),
   };
 }

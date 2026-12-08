@@ -89,6 +89,7 @@ function AvowEditor({ id, onBack, nativeAdmin }: { id: string; onBack: () => voi
   const workingSource = useRef<{ versionId: string; inputs: string } | null>(null);
   const [sendOpen, setSendOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [checkpointError, setCheckpointError] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const readiness = trpc.avowprintSigning.readiness.useQuery(undefined, { retry: false });
   const setup = trpc.avowprintSigning.initializeSeal.useMutation();
@@ -135,13 +136,20 @@ function AvowEditor({ id, onBack, nativeAdmin }: { id: string; onBack: () => voi
   async function generate(finalFields = false) {
     if (!canGenerate || (isTL && finalFields && (tab !== "fields" || !canFinalizeFields))) return;
     fieldFinalGate.current = null; setFieldFinal(null); renderedGate.current = null; setRenderedId(null); state.setReviewedId(null);
-    const result = await state.generate();
+    setCheckpointError(null); setNotice(null);
+    const result = await state.generate(isTL && finalFields ? { finalizeFields: true } : undefined);
     if (result && live.current) {
       if (result.currentVersion) workingSource.current = { versionId: result.currentVersion.id, inputs: JSON.stringify([result.draft.tl, result.draft.attachments, result.title, result.claimNumber ?? ""]) };
-      if (isTL && finalFields && result.currentVersion) {
-        const proof = { versionId: result.currentVersion.id, inputs: JSON.stringify([result.draft, result.title, result.claimNumber ?? ""]) };
+      const version = result.currentVersion;
+      const checkpoint = version?.tlFieldCheckpoint;
+      const confirmedFields = !!version && !!checkpoint && checkpoint.version === 1 && checkpoint.versionId === version.id && checkpoint.sha256 === version.sha256 && checkpoint.sourceRevision === version.revision - 1 && Number.isInteger(checkpoint.confirmedByUserId) && checkpoint.confirmedByUserId > 0 && Number.isFinite(checkpoint.confirmedAt) && checkpoint.confirmedAt > 0;
+      if (isTL && finalFields && version && confirmedFields) {
+        const proof = { versionId: version.id, inputs: JSON.stringify([result.draft, result.title, result.claimNumber ?? ""]) };
         fieldFinalGate.current = proof; setFieldFinal(proof); setTab("preview");
         setNotice("Fields saved and final preview generated. Review this exact PDF before sending.");
+      } else if (isTL && finalFields) {
+        setTab("fields");
+        setCheckpointError("The server did not confirm the required fields for this PDF. Save fields and generate the final preview again before reviewing or sending.");
       } else if (isTL) {
         setTab("fields"); setNotice("Working PDF saved. Step 2 is required: add suggested fields, place any extras, then save fields and generate the final preview.");
       } else { setTab("preview"); setNotice("A new immutable PDF version has been saved. Review this exact version before sending."); }
@@ -188,10 +196,11 @@ function AvowEditor({ id, onBack, nativeAdmin }: { id: string; onBack: () => voi
     if (!window.confirm("Create a dedicated Whip self-issued digital-seal key? It will be encrypted at rest. This enables integrity verification, but is not an Adobe-trusted or independently identity-verified certificate. No email will be sent by this setup action.")) return;
     await state.run(async () => { await setup.mutateAsync({ confirm: true }); if (live.current) await readiness.refetch(); });
   }
+  const operationError = state.error || checkpointError;
   return <div className="avow-editor space-y-5">
     <div className="avow-editor__toolbar flex flex-wrap items-start justify-between gap-3"><div><Button variant="ghost" size="sm" className="-ml-3 mb-1 gap-1" disabled={busy} onClick={back}><ArrowLeft className="h-4 w-4" />{isTL ? "Total Loss file library" : "Saved files"}</Button><h1 className="text-xl font-semibold tracking-tight">{isTL ? "Total Loss Settlement Packet" : "AvowPrint by Whip"}</h1><p className="mt-1 text-xs text-muted-foreground break-all">{file.avowId} · Revision {file.revision} · {dirty ? "Unsaved changes" : "Saved"}</p></div><div className="flex flex-wrap gap-2"><Button ref={deleteTrigger} variant="outline" disabled={busy || file.canDeleteDraft !== true} onClick={() => { setDeleteError(null); setDeleteOpen(true); }}>Delete draft</Button><Button variant="outline" className="gap-2" disabled={busy || !dirty} onClick={() => void state.save()}><Save className="h-4 w-4" />{busy ? "Working…" : "Save file"}</Button><Button variant="outline" className="gap-2" disabled={isTL && tab === "fields" ? !canFinalizeFields : !canGenerate} onClick={() => void generate(isTL && tab === "fields")}><Eye className="h-4 w-4" />Generate & preview</Button><Button className="avow-primary gap-2" disabled={!canSend} onClick={() => { if (sendGate.current?.()) setSendOpen(true); }}><Send className="h-4 w-4" />Send with AvowPrint</Button></div></div>
     {file.canDeleteDraft !== true && <p className="text-xs leading-5 text-muted-foreground">Delete draft is available only before any PDF is generated or signing request is created. Generated PDFs and earlier signing history stay retained, including when you edit a new draft.</p>}
-    {(state.error || notice) && <div className={`rounded-lg border p-3 text-sm ${state.error ? "border-red-200 bg-red-50 text-red-900 dark:bg-red-950/30 dark:text-red-200" : "border-teal-200 bg-teal-50 text-teal-900 dark:bg-teal-950/30 dark:text-teal-200"}`} role={state.error ? "alert" : "status"}>{state.error || notice}{state.error && <button className="ml-3 underline" onClick={() => { if (!dirty || window.confirm("Reload the saved file and discard these unsaved changes?")) { invalidateFieldReview(); void state.reload(); } }}>Reload saved file</button>}</div>}
+    {(operationError || notice) && <div className={`rounded-lg border p-3 text-sm ${operationError ? "border-red-200 bg-red-50 text-red-900 dark:bg-red-950/30 dark:text-red-200" : "border-teal-200 bg-teal-50 text-teal-900 dark:bg-teal-950/30 dark:text-teal-200"}`} role={operationError ? "alert" : "status"}>{operationError || notice}{state.error && <button className="ml-3 underline" onClick={() => { if (!dirty || window.confirm("Reload the saved file and discard these unsaved changes?")) { invalidateFieldReview(); void state.reload(); } }}>Reload saved file</button>}</div>}
     <details open={historyOpen} onToggle={event => setHistoryOpen(event.currentTarget.open)} className="rounded-xl border border-teal-200 bg-teal-50/40 p-4 text-foreground dark:border-teal-800 dark:bg-teal-950/20">
       <summary className="cursor-pointer rounded text-sm font-semibold text-teal-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 dark:text-teal-100">Signing status &amp; completed copies</summary>
       <p className="mt-2 text-xs leading-relaxed text-muted-foreground">Open this file’s signing requests to see who has signed and download the completed signed PDF and audit history. Earlier signed versions stay here when you edit a new draft.</p>
@@ -206,6 +215,7 @@ function AvowEditor({ id, onBack, nativeAdmin }: { id: string; onBack: () => voi
         {tab === "fields" && <div className="space-y-3">
           {isTL && <section aria-label="Required field checkpoint" className="rounded-xl border-2 border-blue-300 bg-blue-50 p-4 text-blue-950 dark:border-blue-700 dark:bg-blue-950/40 dark:text-blue-100 space-y-3">
             <h2 className="text-lg font-semibold">Place fields — required before final review</h2>
+            <p className="text-sm">Required for every handler; no browser setting can skip this step.</p>
             <ol className="list-decimal space-y-1 pl-5 text-sm"><li>Add the suggested owner, co-owner and representative fields that apply to this packet.</li><li>Place any extra fields and check each assigned signer in the editor below.</li><li>Save fields and generate the final preview. Then review the PDF before sending.</li></ol>
             {fieldErrors.length > 0 ? <div role="alert"><h3 className="text-sm font-semibold">Required fields or recipients still need attention ({fieldErrors.length})</h3><ul className="mt-1 list-disc space-y-1 pl-5 text-sm">{fieldErrors.map(message => <li key={message}>{message}</li>)}</ul></div> : <p className="text-sm">Required signing fields are placed. Add any extras, then save fields and generate the final preview.</p>}
             {(generationErrors.length > 0 || missingSlots.length > 0) && <p className="text-sm">Complete the packet details and source attachments in Prepare before generating the final preview.</p>}

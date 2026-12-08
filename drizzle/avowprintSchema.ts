@@ -1,5 +1,5 @@
 import { bigint, index, int, json, mysqlEnum, mysqlTable, text, uniqueIndex, varchar } from "drizzle-orm/mysql-core";
-import type { AvowDraft, AvowField, AttachmentSlot } from "../shared/avowprint";
+import type { AvowDraft, AvowField, AvowTLFieldCheckpoint, AttachmentSlot } from "../shared/avowprint";
 
 // Local, auth-user-owned files. claimNumber is an unverified display/search label,
 // never a claim-system key, assignment, ACL or permission to read another source.
@@ -43,6 +43,7 @@ export type AvowManifest = {
   sourceRevision: number;
   attachments: { id: string; slot: AttachmentSlot; sha256: string; filename: string; mimeType: string; pages: number }[];
   suggestedFields: Omit<AvowField, "id" | "recipientId">[];
+  tlFieldCheckpoint?: AvowTLFieldCheckpoint;
 };
 export const avowVersions = mysqlTable("avowprint_versions", {
   id: varchar("id", { length: 36 }).primaryKey(),

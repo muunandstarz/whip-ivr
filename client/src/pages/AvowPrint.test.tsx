@@ -452,11 +452,13 @@ beforeEach(() => {
     mocks.data = next as AvowDocument;
     return next;
   });
-  mocks.generate.mockImplementation(async () => {
+  mocks.generate.mockImplementation(async input => {
     const original = mocks.data!;
     const base = original.currentVersion ?? original.versions[0];
-    const nextVersion = { ...base, id: base.number === 1 ? OTHER : `22222222-2222-4222-8222-${String(base.number + 1).padStart(12, "0")}`, number: base.number + 1, revision: original.revision, sha256: "c".repeat(64), url: "/api/avowprint/artifacts/new-frozen" };
-    const next = { ...original, currentVersion: nextVersion, versions: [nextVersion, ...original.versions], status: "preview_ready" } as AvowDocument;
+    const nextVersion = { ...base, id: base.number === 1 ? OTHER : `22222222-2222-4222-8222-${String(base.number + 1).padStart(12, "0")}`, number: base.number + 1, revision: input.revision + 1, sha256: "c".repeat(64), url: "/api/avowprint/artifacts/new-frozen" };
+    delete nextVersion.tlFieldCheckpoint;
+    if (original.kind === "total_loss" && input.finalizeFields === true) nextVersion.tlFieldCheckpoint = { version: 1, versionId: nextVersion.id, sha256: nextVersion.sha256, sourceRevision: input.revision, confirmedByUserId: mocks.user!.id, confirmedAt: 1234 };
+    const next = { ...original, revision: input.revision + 1, currentVersion: nextVersion, versions: [nextVersion, ...original.versions], status: "preview_ready" } as AvowDocument;
     mocks.data = next;
     return next;
   });
@@ -1002,7 +1004,7 @@ describe("AvowPrint co-owner signing", () => {
     await click(button("Send signing request"));
     expect(mocks.send).toHaveBeenCalledWith({
       id: ID,
-      revision: 4,
+      revision: 5,
       versionId: mocks.data.currentVersion!.id,
       sha256: mocks.data.currentVersion!.sha256,
     });
@@ -1579,6 +1581,62 @@ describe("delete drafts directly from the saved-file library", () => {
 
 
 describe("Total Loss required field checkpoint", () => {
+  it.each(["missing", "null", "version", "versionId", "sha256", "sourceRevision", "confirmedByUserId", "confirmedAt"] as const)("rejects a %s server checkpoint after an explicit final-field action", async invalid => {
+    mocks.data = sample(true);
+    const generate = mocks.generate.getMockImplementation()!;
+    mocks.generate.mockImplementationOnce(async input => {
+      const next = await generate(input) as AvowDocument;
+      const checkpoint = next.currentVersion!.tlFieldCheckpoint!;
+      if (invalid === "missing") delete next.currentVersion!.tlFieldCheckpoint;
+      else if (invalid === "null") Object.assign(next.currentVersion!, { tlFieldCheckpoint: null });
+      else if (invalid === "version") Object.assign(checkpoint, { version: 2 });
+      else if (invalid === "versionId") checkpoint.versionId = ID;
+      else if (invalid === "sha256") checkpoint.sha256 = "d".repeat(64);
+      else if (invalid === "sourceRevision") checkpoint.sourceRevision += 1;
+      else if (invalid === "confirmedByUserId") checkpoint.confirmedByUserId = 0;
+      else checkpoint.confirmedAt = 0;
+      return next;
+    });
+    await render();
+    await click(button("2 · Place fields"));
+    await click(button("Save fields & generate final preview"));
+    expect(mocks.generate).toHaveBeenCalledWith({ id: ID, revision: 4, finalizeFields: true });
+    expect(button("2 · Place fields").getAttribute("aria-selected")).toBe("true");
+    expect(Array.from(container.querySelectorAll('[role="alert"]')).some(node => node.textContent?.includes("The server did not confirm the required fields for this PDF."))).toBe(true);
+    expect(container.textContent).not.toContain("Fields saved and final preview generated");
+    await click(button("3 · Review PDF"));
+    await act(async () => mocks.pdf!.onFirstPageRendered());
+    await click(review());
+    expect(review().disabled).toBe(true); expect(review().checked).toBe(false);
+    expect(button("Send with AvowPrint").disabled).toBe(true);
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+
+  it("requires the same field action for a handler without consulting or writing browser storage", async () => {
+    mocks.user = { id: 2, role: "user", handlerProfileId: 9 };
+    mocks.data = sample(true);
+    const getItem = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => "true");
+    const setItem = vi.spyOn(Storage.prototype, "setItem");
+    await render();
+    await click(button("3 · Review PDF"));
+    await act(async () => mocks.pdf!.onFirstPageRendered());
+    expect(review().disabled).toBe(true);
+    expect(button("Send with AvowPrint").disabled).toBe(true);
+    await readyToSend();
+    expect(mocks.generate).toHaveBeenCalledWith({ id: ID, revision: 4, finalizeFields: true });
+    expect(mocks.data!.currentVersion!.tlFieldCheckpoint?.confirmedByUserId).toBe(2);
+    expect(getItem).not.toHaveBeenCalled(); expect(setItem).not.toHaveBeenCalled();
+    await render(null);
+    await render(ID);
+    await click(button("3 · Review PDF"));
+    await act(async () => mocks.pdf!.onFirstPageRendered());
+    expect(review().disabled).toBe(true);
+    expect(review().checked).toBe(false);
+    expect(button("Send with AvowPrint").disabled).toBe(true);
+    expect(getItem).not.toHaveBeenCalled(); expect(setItem).not.toHaveBeenCalled();
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+
   it.each(["solo", "co-owner", "representative"])("lands a generated %s working packet at the prominent required field step", async profile => {
     mocks.data = profile === "co-owner" ? coOwnedSample() : sample(true);
     if (profile === "representative") {
@@ -1592,6 +1650,7 @@ describe("Total Loss required field checkpoint", () => {
     expect(button("2 · Place fields").getAttribute("aria-selected")).toBe("true");
     const checkpoint = container.querySelector('[aria-label="Required field checkpoint"]')!;
     expect(checkpoint.textContent).toContain("Place fields — required before final review");
+    expect(checkpoint.textContent).toContain("Required for every handler; no browser setting can skip this step.");
     expect(checkpoint.textContent).toContain("Required fields or recipients still need attention");
     expect(checkpoint.compareDocumentPosition(container.querySelector('[data-testid="field-editor"]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(button("Save fields & generate final preview").disabled).toBe(true);
@@ -1599,6 +1658,8 @@ describe("Total Loss required field checkpoint", () => {
     expect(mocks.field!.fields.length).toBe(profile === "co-owner" ? 16 : profile === "representative" ? 11 : 8);
     expect(button("Save fields & generate final preview").disabled).toBe(false);
     expect(mocks.generate).toHaveBeenCalledTimes(1);
+    expect(mocks.generate).toHaveBeenCalledWith({ id: ID, revision: 4 });
+    expect(mocks.data!.currentVersion!.tlFieldCheckpoint).toBeUndefined();
     await click(button("3 · Review PDF"));
     await act(async () => mocks.pdf!.onFirstPageRendered());
     expect(container.textContent).toContain("Working PDF only — required field step unfinished.");
@@ -1620,7 +1681,7 @@ describe("Total Loss required field checkpoint", () => {
     expect(mocks.save).toHaveBeenCalledTimes(1);
     expect(mocks.save.mock.calls[0][0].draft.fields).toEqual(pending);
     expect(mocks.save.mock.calls[0][0].draft.fields).toContainEqual(extra);
-    expect(mocks.generate).toHaveBeenLastCalledWith({ id: ID, revision: 5 });
+    expect(mocks.generate).toHaveBeenLastCalledWith({ id: ID, revision: 6, finalizeFields: true });
     expect(mocks.data!.versions).toContainEqual(working);
     expect(button("3 · Review PDF").getAttribute("aria-selected")).toBe("true");
     expect(container.textContent).toContain("Fields saved and final preview generated");
@@ -1632,7 +1693,7 @@ describe("Total Loss required field checkpoint", () => {
     await click(review());
     await click(button("Send with AvowPrint"));
     await click(button("Send signing request"));
-    expect(mocks.send).toHaveBeenCalledWith({ id: ID, revision: 5, versionId: mocks.data!.currentVersion!.id, sha256: mocks.data!.currentVersion!.sha256 });
+    expect(mocks.send).toHaveBeenCalledWith({ id: ID, revision: 7, versionId: mocks.data!.currentVersion!.id, sha256: mocks.data!.currentVersion!.sha256 });
   });
 
   it("blocks saved old TL previews and cannot bypass the field step by generating from Review", async () => {
@@ -1680,6 +1741,8 @@ describe("Total Loss required field checkpoint", () => {
     expect(mocks.generate).toHaveBeenCalledTimes(1);
     expect(button("3 · Review PDF").getAttribute("aria-selected")).toBe("true");
     expect(container.querySelector('[data-testid="pdf-preview"]')).not.toBeNull();
+    expect(mocks.generate).toHaveBeenCalledWith({ id: ID, revision: 4 });
+    expect(mocks.data!.currentVersion!.tlFieldCheckpoint).toBeUndefined();
     expect(container.textContent).not.toContain("required field step unfinished");
     expect(button("Send with AvowPrint").disabled).toBe(true);
   });
@@ -1722,6 +1785,7 @@ describe("Total Loss required field checkpoint", () => {
     mocks.data = sample(true);
     await render();
     await readyToSend();
+    expect(mocks.data!.currentVersion!.tlFieldCheckpoint?.versionId).toBe(mocks.data!.currentVersion!.id);
     mocks.user = { id: 2, role: "user", handlerProfileId: null };
     await render();
     await click(button("3 · Review PDF"));

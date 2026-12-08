@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const AVOWPRINT_BUILD = "2026-12-08-settlement-signing-fixes-v2";
+export const AVOWPRINT_BUILD = "2026-12-08-settlement-signing-fixes-v3";
 export const AVOWPRINT_PRODUCTION_ENABLED = false;
 export const attachmentSlots = ["ccc", "license", "registration", "title", "poa", "document"] as const;
 export type AttachmentSlot = typeof attachmentSlots[number];
@@ -88,7 +88,9 @@ export function avowDraftValidationMessage(error: z.ZodError): string {
   }))).join(" ");
 }
 export type AvowAsset = { id: string; slot: AttachmentSlot; filename: string; mimeType: string; size: number; pages: number; sha256: string; url: string; createdAt: number };
-export type AvowVersion = { id: string; number: number; sha256: string; size: number; pages: number; filename: string; url: string; revision: number; createdAt: number; build: string; suggestedFields?: Omit<AvowField, "id" | "recipientId">[] };
+/** Server-generated proof of explicit TL field finalization; absent on working/legacy PDFs. */
+export type AvowTLFieldCheckpoint = { version: 1; versionId: string; sha256: string; sourceRevision: number; confirmedByUserId: number; confirmedAt: number };
+export type AvowVersion = { id: string; number: number; sha256: string; size: number; pages: number; filename: string; url: string; revision: number; createdAt: number; build: string; suggestedFields?: Omit<AvowField, "id" | "recipientId">[]; tlFieldCheckpoint?: AvowTLFieldCheckpoint };
 export type AvowEvent = { id: string; type: string; description: string; occurredAt: number; actorName: string | null };
 export type AvowDocument = { canDeleteDraft?: boolean; id: string; avowId: string; kind: "total_loss" | "standalone"; title: string; claimNumber: string | null; revision: number; status: "draft" | "preview_ready"; draft: AvowDraft; assets: AvowAsset[]; versions: AvowVersion[]; currentVersion: AvowVersion | null; events: AvowEvent[]; createdAt: number; updatedAt: number };
 export type AvowSummaryRequest = {

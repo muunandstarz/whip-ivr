@@ -51,6 +51,7 @@ import {
   assertAvowActor,
   assertDocumentAccess,
   assertCurrentVersion,
+  hasValidTLFieldCheckpoint,
   encryptAvowBytes,
   decryptAvowBytes,
   sha256,
@@ -1394,6 +1395,10 @@ export function createAvowPrintSigningService(
         errors.push(...validateTLRequiredSigning(draft, source.manifest.suggestedFields ?? [], source.pages));
         if (errors.length) return fail("BAD_REQUEST", errors.join(" "));
         validateRectangles(draft.fields);
+        // New TL requests need the durable proof created only by an explicit
+        // final generate. Existing sent versions returned above are untouched.
+        if (doc.kind === "total_loss" && !hasValidTLFieldCheckpoint(source))
+          return fail("BAD_REQUEST", "Complete Step 2 Place fields, then Save fields & generate final preview and review that version. No invitations were sent.");
         // Resolve the authenticated requester from server storage, not a browser
         // address or the shared From mailbox. Document ownership/ACL stays intact.
         const senderEmail = await tx.ownerEmail(actor.id);

@@ -18,6 +18,6 @@ export const avowprintRouter = router({
   readCccValuation: avowProcedure.input(avowCccInput).mutation(({ ctx, input }) => readAvowCcc(ctx, input)),
   deleteDraft: avowProcedure.input(z.object({ id, revision }).strict()).mutation(({ ctx, input }) => avowPrintService.deleteDraft(ctx, input)),
   save: avowProcedure.input(z.object({ id, revision, draft: workspaceDraftSchema, title: title.optional(), claimNumber: claimNumber.nullable().optional() }).strict()).mutation(({ ctx, input }) => avowPrintService.save(ctx, input)),
-  generate: avowProcedure.input(z.object({ id, revision }).strict()).mutation(({ ctx, input }) => avowPrintService.generate(ctx, input)),
+  generate: avowProcedure.input(z.object({ id, revision, finalizeFields: z.boolean().optional() }).strict()).mutation(({ ctx, input }) => avowPrintService.generate(ctx, input)),
   send: avowProcedure.input(z.object({ id, revision, versionId: id, sha256: z.string().regex(/^[a-f0-9]{64}$/) }).strict()).mutation(({ ctx, input }) => avowPrintService.send(ctx, input)),
 });

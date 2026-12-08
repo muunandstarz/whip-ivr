@@ -134,6 +134,33 @@ afterEach(async () => {
 });
 
 describe("useAvowDocument operation safety", () => {
+  it.each([undefined, {}, { finalizeFields: false }])("omits finalizeFields from the exact default generation payload with options %j", async options => {
+    await render();
+    mocks.generate.mockResolvedValueOnce({ ...sample(), revision: 5 });
+    await act(async () => { await state.generate(options); });
+    expect(mocks.generate).toHaveBeenCalledOnce();
+    expect(mocks.generate).toHaveBeenCalledWith({ id: ID, revision: 4 });
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
+
+  it("forwards finalizeFields true only when explicitly requested, after saving the pending fields", async () => {
+    mocks.data!.kind = "total_loss";
+    mocks.data!.draft.tl = initialTLDraft("2026-12-01");
+    await render();
+    await act(async () => state.change(previous => ({ ...previous, routing: "parallel" })));
+    const saved = { ...mocks.data!, revision: 5, draft: structuredClone(state.draft!) };
+    mocks.save.mockResolvedValueOnce(saved);
+    mocks.generate.mockResolvedValueOnce({ ...saved, revision: 6 });
+    const getItem = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("No browser preference allowed"); });
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("No browser preference allowed"); });
+    await act(async () => { await state.generate({ finalizeFields: true }); });
+    expect(mocks.generate).toHaveBeenCalledOnce();
+    expect(mocks.generate).toHaveBeenCalledWith({ id: ID, revision: 5, finalizeFields: true });
+    expect(mocks.save).toHaveBeenCalledOnce();
+    expect(getItem).not.toHaveBeenCalled(); expect(setItem).not.toHaveBeenCalled();
+    expect(state.error).toBeNull();
+  });
+
   it("creates a blank recipient in the actual UI, saves/uploads/previews unchanged, then reloads partial contacts and invalidates review on correction", async () => {
     await render();
     await act(async () => { Array.from(container.querySelectorAll("button")).find(button => button.textContent?.includes("Add recipient"))!.click(); });

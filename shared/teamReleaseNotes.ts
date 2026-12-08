@@ -9,7 +9,7 @@ export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
     id: 'release-tl-required-field-checkpoint-20261208', publishedAt: Date.parse('2026-12-08T19:55:00Z'), source: 'release',
     title: 'Stop at Place fields before final Total Loss review',
-    message: 'Step 2 now shows missing signing fields prominently and requires you to add the suggested fields, check any extras, then save fields and generate the final preview. Review and sending stay locked until that exact final version is ready, including every required owner line.',
+    message: 'Step 2 is required for everyone: add the suggested fields, check any extras, then save fields and generate the final preview. The server validates and records that exact field-ready version before sending; preview and signing require no browser-setting changes.',
     actionLabel: 'Open Total Loss Settlement', actionHref: '/doc-generator?tab=tl-settlement',
   },
   {

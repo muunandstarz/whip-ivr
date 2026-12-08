@@ -5,7 +5,7 @@ import { PDFDocument } from "pdf-lib";
 import sharp from "sharp";
 import { prepareAvowTLStaticPdf } from "./avowprintSeal";
 import {
-  AVOWPRINT_BUILD, avowDraftValidationMessage, emptyAttachments, initialTLDraft, signingReadiness, validateTLDraft, workspaceDraftSchema,
+  AVOWPRINT_BUILD, avowDraftValidationMessage, emptyAttachments, initialTLDraft, signingReadiness, validateTLDraft, validateSigningFields, validateTLRequiredSigning, workspaceDraftSchema,
   type AttachmentSlot, type AvowDocument, type AvowDraft, type AvowField, type AvowSummary, type AvowVersion, type AvowLibraryScope,
 } from "../shared/avowprint";
 import {
@@ -307,8 +307,21 @@ const defaults: AvowDependencies = {
   id: randomUUID,
 };
 const artifactUrl = (id: string) => `/api/avowprint/artifacts/${encodeURIComponent(id)}`;
+/** This proof is never accepted from draft/save/generate input or backfilled for history. */
+export function hasValidTLFieldCheckpoint(source: AvowVersionRow): boolean {
+  const checkpoint = source.manifest.tlFieldCheckpoint;
+  return source.manifest.kind === "total_loss" && !!source.manifest.draft.tl &&
+    !!checkpoint && typeof checkpoint === "object" && !Array.isArray(checkpoint) &&
+    checkpoint.version === 1 && checkpoint.versionId === source.id &&
+    /^[a-f0-9]{64}$/.test(checkpoint.sha256) && checkpoint.sha256 === source.sha256 &&
+    Number.isSafeInteger(checkpoint.sourceRevision) && checkpoint.sourceRevision > 0 &&
+    checkpoint.sourceRevision === source.manifest.sourceRevision && checkpoint.sourceRevision === source.revision - 1 &&
+    Number.isSafeInteger(checkpoint.confirmedByUserId) && checkpoint.confirmedByUserId > 0 &&
+    checkpoint.confirmedByUserId === source.createdByUserId &&
+    Number.isFinite(checkpoint.confirmedAt) && checkpoint.confirmedAt > 0 && checkpoint.confirmedAt === source.createdAt;
+}
 function versionDto(v: AvowVersionRow): AvowVersion {
-  return { id: v.id, number: v.number, sha256: v.sha256, size: v.size, pages: v.pages, filename: v.filename, url: artifactUrl(v.id), revision: v.revision, createdAt: v.createdAt, build: v.manifest.build, suggestedFields: v.manifest.suggestedFields ?? [] };
+  return { id: v.id, number: v.number, sha256: v.sha256, size: v.size, pages: v.pages, filename: v.filename, url: artifactUrl(v.id), revision: v.revision, createdAt: v.createdAt, build: v.manifest.build, suggestedFields: v.manifest.suggestedFields ?? [], ...(hasValidTLFieldCheckpoint(v) ? { tlFieldCheckpoint: clone(v.manifest.tlFieldCheckpoint!) } : {}) };
 }
 function summary(d: AvowDocumentRow): AvowSummary & { status: AvowDocument["status"] } {
   return { id: d.id, avowId: d.avowId, kind: d.kind, title: d.title, claimNumber: d.claimNumber, revision: d.revision, status: d.currentVersionId ? "preview_ready" : "draft", createdAt: d.createdAt, updatedAt: d.updatedAt };
@@ -518,8 +531,9 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
         await tx.event(event(current, actor, "assets_uploaded", `${rows.length} original file(s) retained in ${input.slot}; only that slot's selection replaced. No signing occurred.`)); return { ...current, ...patch } as AvowDocumentRow;
       }); return detail(repo, doc, actor);
     },
-    async generate(context: AvowContext, input: { id: string; revision: number }) {
+    async generate(context: AvowContext, input: { id: string; revision: number; finalizeFields?: boolean }) {
       const actor = assertAvowActor(context); const repo = await deps.repository(); const source = await owned(repo, input.id, actor); assertRevision(source, input.revision);
+      if (input.finalizeFields !== undefined && typeof input.finalizeFields !== "boolean") bad("Choose whether to finalize fields using true or false.");
       const parsed = workspaceDraftSchema.safeParse(source.draft);
       if (!parsed.success) return bad(avowDraftValidationMessage(parsed.error));
       const draft = parsed.data; const selected = validateSelection(source, draft, await repo.assets(source.id));
@@ -548,13 +562,21 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
       try { const pdf = await PDFDocument.load(bytes, { updateMetadata: false }); if (pdf.isEncrypted || pdf.getPageCount() !== rendered.pages) throw new Error("invalid PDF"); }
       catch { return bad("The generated PDF could not be validated."); }
       if (draft.fields.some(f => f.page > rendered.pages)) bad("A configured signing field is outside the generated PDF.");
-      const id = deps.id(); const storageKey = await writeBytes(id, bytes);
-      const manifest: AvowManifest = { build: AVOWPRINT_BUILD, draft: clone(draft), kind: source.kind, title: source.title, claimNumber: source.claimNumber, sourceRevision: source.revision, attachments: selected.map(a => ({ id: a.id, slot: a.slot, sha256: a.sha256, filename: a.filename, mimeType: a.mimeType, pages: a.pages })), suggestedFields: clone(rendered.suggestedFields) };
+      const finalizeTL = source.kind === "total_loss" && input.finalizeFields === true;
+      if (finalizeTL) {
+        // Compare the exact saved configuration to THIS render, never an earlier
+        // preview's suggestions or a browser's declaration of readiness.
+        const errors = [...validateSigningFields(draft.recipients, draft.fields, rendered.pages), ...validateTLRequiredSigning(draft, rendered.suggestedFields, rendered.pages)];
+        if (errors.length) bad(`${Array.from(new Set(errors)).join(" ")} Complete Step 2 Place fields before generating the final preview. No frozen version was replaced.`);
+      }
+      const id = deps.id(); const hash = sha256(bytes); const createdAt = deps.now();
+      const manifest: AvowManifest = { build: AVOWPRINT_BUILD, draft: clone(draft), kind: source.kind, title: source.title, claimNumber: source.claimNumber, sourceRevision: source.revision, attachments: selected.map(a => ({ id: a.id, slot: a.slot, sha256: a.sha256, filename: a.filename, mimeType: a.mimeType, pages: a.pages })), suggestedFields: clone(rendered.suggestedFields), ...(finalizeTL ? { tlFieldCheckpoint: { version: 1 as const, versionId: id, sha256: hash, sourceRevision: source.revision, confirmedByUserId: actor.id, confirmedAt: createdAt } } : {}) };
+      const storageKey = await writeBytes(id, bytes);
       const doc = await repo.transaction(async tx => {
         const current = await owned(tx, input.id, actor, true); assertRevision(current, input.revision);
         const versions = await tx.versions(current.id); const number = versions.reduce((n, v) => Math.max(n, v.number), 0) + 1;
         const filename = current.kind === "total_loss" ? `${safeFilename(draft.tl!.claimNumber).slice(0, 218)} Total Loss Package.pdf` : `${safeFilename(current.title).slice(0, 236)}.pdf`;
-        const version: AvowVersionRow = { id, documentId: current.id, number, revision: current.revision + 1, filename, mimeType: "application/pdf", size: bytes.length, pages: rendered.pages, sha256: sha256(bytes), storageKey, manifest, inputSha256: sha256(JSON.stringify(manifest)), createdByUserId: actor.id, createdAt: deps.now() };
+        const version: AvowVersionRow = { id, documentId: current.id, number, revision: current.revision + 1, filename, mimeType: "application/pdf", size: bytes.length, pages: rendered.pages, sha256: hash, storageKey, manifest, inputSha256: sha256(JSON.stringify(manifest)), createdByUserId: actor.id, createdAt };
         const patch: DocumentPatch = { currentVersionId: id, revision: version.revision, updatedAt: deps.now() };
         if (!await tx.cas(current.id, input.revision, patch)) conflict(); await tx.insertVersion(version);
         await tx.event(event(current, actor, "version_frozen", `Immutable preview PDF version ${number} frozen with exact bytes, recipients and field snapshot. Not sent, signed or completed.`)); return { ...current, ...patch } as AvowDocumentRow;

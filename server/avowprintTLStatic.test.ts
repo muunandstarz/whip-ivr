@@ -97,6 +97,8 @@ describe("generated Total Loss static review boundary", () => {
     const b = await backend(await ccc());
     b.docs[0].revision++; b.docs[0].currentVersionId = "00000000-0000-4000-8000-000000000001";
     b.versions.push({ id: b.docs[0].currentVersionId, documentId: b.doc.id, number: 1, revision: b.docs[0].revision, filename: "old.pdf", mimeType: "application/pdf", size: old.length, pages: result.pages, sha256: sha256(old), storageKey: "avowprint-private/old.avowenc", manifest: { build: "synthetic", draft: b.docs[0].draft, kind: "total_loss", title: b.docs[0].title, claimNumber: b.docs[0].claimNumber, sourceRevision: b.doc.revision, attachments: [], suggestedFields: result.suggestedFields }, inputSha256: "a".repeat(64), createdByUserId: 7, createdAt: now });
+    // Isolate the existing unsupported-PDF gate using a synthetic finalized row.
+    b.versions[0].manifest.tlFieldCheckpoint = { version: 1, versionId: b.versions[0].id, sha256: sha256(old), sourceRevision: b.doc.revision, confirmedByUserId: 7, confirmedAt: now };
     b.objects.set("avowprint-private/old.avowenc", encryptAvowBytes(old, b.docs[0].currentVersionId, secret));
     const n = await native(b); await n.service.initializeSeal(admin, { confirm: true });
     await expect(n.service.send(owner, { id: b.doc.id, revision: b.docs[0].revision, versionId: b.docs[0].currentVersionId, sha256: sha256(old) })).rejects.toThrow("This PDF is unsupported for native signing");
@@ -104,14 +106,24 @@ describe("generated Total Loss static review boundary", () => {
   });
   it("normalizes common CCC links and unsigned forms before review, then natively sends and certifies exact frozen bytes", async () => {
     const source = await ccc({ form: true }); const before = Buffer.from(source), b = await backend(source);
-    const frozen = await b.service.generate(owner, { id: b.doc.id, revision: b.doc.revision }), version = frozen.currentVersion!;
+    const working = await b.service.generate(owner, { id: b.doc.id, revision: b.doc.revision });
+    expect(working.currentVersion).not.toHaveProperty("tlFieldCheckpoint");
+    expect(b.versions[0].manifest).not.toHaveProperty("tlFieldCheckpoint");
+    const n = await native(b); await n.service.initializeSeal(admin, { confirm: true });
+    await expect(n.service.send(owner, { id: working.id, revision: working.revision, versionId: working.currentVersion!.id, sha256: working.currentVersion!.sha256 })).rejects.toThrow("Complete Step 2 Place fields");
+    expect(n.rows.requests).toHaveLength(0); expect(n.rows.recipients).toHaveLength(0); expect(n.rows.deliveries).toHaveLength(0); expect(n.notify).not.toHaveBeenCalled();
+    const retainedWorking = clone(b.versions[0]);
+    const frozen = await b.service.generate(owner, { id: working.id, revision: working.revision, finalizeFields: true }), version = frozen.currentVersion!;
+    expect(version.tlFieldCheckpoint).toEqual({ version: 1, versionId: version.id, sha256: version.sha256, sourceRevision: working.revision, confirmedByUserId: 7, confirmedAt: now });
+    expect(b.versions[1].manifest.tlFieldCheckpoint).toEqual(version.tlFieldCheckpoint);
+    expect(b.versions[0]).toEqual(retainedWorking);
+    expect((await b.service.get(owner, { id: frozen.id })).currentVersion!.tlFieldCheckpoint).toEqual(version.tlFieldCheckpoint);
     const artifact = await b.service.artifact(owner, { id: version.id });
     await expect(validateAvowSignablePdf(artifact.bytes)).resolves.toEqual({ pages: 8 });
     expect(text(artifact.bytes)).toContain("Original CCC form appearance");
     expect(text(artifact.bytes)).toContain("SYNTHETIC CCC page 2 fine print retained");
     expect(source).toEqual(before); expect((await b.service.artifact(owner, { id: b.assets[0].id })).bytes).toEqual(before);
     expect(b.versions[0].manifest.attachments[0].sha256).toBe(sha256(before)); expect(version.sha256).toBe(sha256(artifact.bytes));
-    const n = await native(b); await n.service.initializeSeal(admin, { confirm: true });
     const request = await n.service.send(owner, { id: frozen.id, revision: frozen.revision, versionId: version.id, sha256: version.sha256 });
     const recipient = n.rows.recipients[0];
     const token = decryptAvowBytes(Buffer.from(recipient.tokenEncrypted, "base64"), `token:${recipient.id}`, secret, recipient.tokenHash, 43).toString();

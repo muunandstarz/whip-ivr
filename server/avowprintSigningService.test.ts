@@ -1351,7 +1351,10 @@ async function coOwnerFixture(routing: AvowDraft["routing"] = "sequential", real
   const draft = addSuggestedTLOwnerFields({ tl, recipients: [], fields: [], routing, attachments: emptyAttachments() }, suggestions);
   const hash = sha256(bytes);
   Object.assign(f.version, { pages, size: bytes.length, sha256: hash });
-  const manifest = { ...f.version.manifest, kind: "total_loss" as const, draft, suggestedFields: suggestions };
+  // This synthetic source represents an explicitly finalized generation. Actual
+  // renderer -> generate(finalizeFields:true) is covered by TLStatic tests.
+  const tlFieldCheckpoint = { version: 1 as const, versionId: f.version.id, sha256: hash, sourceRevision: f.version.manifest.sourceRevision, confirmedByUserId: f.version.createdByUserId, confirmedAt: f.version.createdAt };
+  const manifest = { ...f.version.manifest, kind: "total_loss" as const, draft, suggestedFields: suggestions, tlFieldCheckpoint };
   Object.assign(f.version, { manifest });
   Object.assign(f.state().versions[0], copy(f.version));
   Object.assign(f.state().documents[0], { kind: "total_loss", draft });
@@ -1361,6 +1364,47 @@ async function coOwnerFixture(routing: AvowDraft["routing"] = "sequential", real
   const input = (id: string) => ({ token: f.token(id), sourceSha256: hash, consent: true as const, timeZone: "America/New_York", values: Object.fromEntries(draft.fields.filter(field => field.recipientId === id).map(field => [field.id, field.type === "date" ? "2026-12-08" : draft.recipients.find(r => r.id === id)!.name])) });
   return { ...f, draft, suggestions, bytes, input };
 }
+
+describe("durable native TL Place fields checkpoint", () => {
+  it.each(["absent", "wrong-version", "wrong-sha", "wrong-revision", "wrong-creator", "wrong-format", "nonfinite-time", "wrong-time", "null", "boolean"])("blocks %s checkpoint before request/token/delivery writes", async mode => {
+    const f = await coOwnerFixture();
+    const source = f.state().versions[0];
+    const marker = source.manifest.tlFieldCheckpoint!;
+    if (mode === "absent") delete source.manifest.tlFieldCheckpoint;
+    if (mode === "wrong-version") marker.versionId = randomUUID();
+    if (mode === "wrong-sha") marker.sha256 = "0".repeat(64);
+    if (mode === "wrong-revision") marker.sourceRevision++;
+    if (mode === "wrong-creator") marker.confirmedByUserId++;
+    if (mode === "wrong-format") (marker as any).version = 2;
+    if (mode === "nonfinite-time") marker.confirmedAt = NaN;
+    if (mode === "wrong-time") marker.confirmedAt++;
+    if (mode === "null") source.manifest.tlFieldCheckpoint = null as any;
+    if (mode === "boolean") source.manifest.tlFieldCheckpoint = true as any;
+    const before = copy(f.state());
+    await expect(f.service.send(owner, f.sendInput)).rejects.toMatchObject({ code: "BAD_REQUEST", message: "Complete Step 2 Place fields, then Save fields & generate final preview and review that version. No invitations were sent." });
+    expect(f.state()).toEqual(before);
+    expect(f.notify).not.toHaveBeenCalled(); expect(f.validatePdf).not.toHaveBeenCalled();
+  });
+  it("returns an already sent historical TL request unchanged without requiring or backfilling a checkpoint", async () => {
+    const f = await coOwnerFixture();
+    const sent = await f.service.send(owner, f.sendInput);
+    delete f.state().versions[0].manifest.tlFieldCheckpoint;
+    delete f.state().requests[0].snapshot.source.manifest.tlFieldCheckpoint;
+    f.state().documents[0].revision++;
+    f.state().documents[0].draft.fields = [];
+    const before = copy(f.state()); const calls = f.notify.mock.calls.length;
+    expect((await f.service.send(owner, f.sendInput)).id).toBe(sent.id);
+    expect(f.state()).toEqual(before); expect(f.notify).toHaveBeenCalledTimes(calls);
+  });
+  it("still reports specific required field errors before an absent checkpoint", async () => {
+    const f = await coOwnerFixture();
+    delete f.state().versions[0].manifest.tlFieldCheckpoint;
+    f.draft.fields = f.draft.fields.filter(field => !(field.page === 2 && field.type === "date" && field.recipientId === "co-owner"));
+    f.state().versions[0].manifest.draft = copy(f.draft); f.state().documents[0].draft = copy(f.draft);
+    await expect(f.service.send(owner, f.sendInput)).rejects.toMatchObject({ code: "BAD_REQUEST", message: expect.stringContaining("Co-owner needs a required date field on the General Release") });
+    expect(f.state().requests).toHaveLength(0); expect(f.state().recipients).toHaveLength(0); expect(f.state().deliveries).toHaveLength(0); expect(f.notify).not.toHaveBeenCalled();
+  });
+});
 
 describe("mandatory native Total Loss solo-owner signing", () => {
   it.each([[1, "signature"], [1, "date"], [1, "name"], [2, "signature"], [2, "date"], [2, "name"], [3, "signature"], [3, "date"]] as const)("blocks missing page %s %s before any request or invitation", async (page, type) => {

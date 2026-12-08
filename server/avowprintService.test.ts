@@ -2,9 +2,9 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { PDFDocument } from "pdf-lib";
 import sharp from "sharp";
-import { AVOWPRINT_PRODUCTION_ENABLED, initialTLDraft } from "../shared/avowprint";
+import { AVOWPRINT_PRODUCTION_ENABLED, addSuggestedTLOwnerFields, initialTLDraft, type AvowField } from "../shared/avowprint";
 import type { AvowAssetRow, AvowDocumentRow, AvowEventRow, AvowVersionRow } from "../drizzle/avowprintSchema";
-import { assertAvowActor, createAvowPrintService, decryptAvowBytes, encryptAvowBytes, inspectUpload, normalizeAttachment, readBoundedResponse, sha256, type AvowActor, type AvowContext, type AvowRepository } from "./avowprintService";
+import { assertAvowActor, avowPrintService, createAvowPrintService, decryptAvowBytes, encryptAvowBytes, inspectUpload, normalizeAttachment, readBoundedResponse, sha256, type AvowActor, type AvowContext, type AvowRepository, type RenderedPacket } from "./avowprintService";
 import { isAvowPrivateStorageKey } from "./_core/storageProxy";
 
 beforeAll(() => { process.env.DATABASE_URL = ""; });
@@ -33,7 +33,7 @@ function mockBackend() {
   const repository = vi.fn(async () => repo);
   const put = vi.fn(async (key: string, bytes: Buffer, mime: string) => { expect(mime).toBe("application/octet-stream"); objects.set(key, Buffer.from(bytes)); return { key }; });
   const read = vi.fn(async (key: string) => { const bytes = objects.get(key); if (!bytes) throw new Error("not found"); return Buffer.from(bytes); });
-  const render = vi.fn(async () => ({ bytes: await pdf(), pages: 1, suggestedFields: [{ type: "signature" as const, page: 1, x: 10, y: 10, width: 25, height: 5, required: true, label: "Claimant" }] }));
+  const render = vi.fn<() => Promise<RenderedPacket>>(async () => ({ bytes: await pdf(), pages: 1, suggestedFields: [{ type: "signature" as const, page: 1, x: 10, y: 10, width: 25, height: 5, required: true, label: "Claimant" }] }));
   const service = createAvowPrintService({ repository, put, read, render, secret: () => "TEST-ONLY-NOT-A-DEPLOYED-KEY-0001", id: randomUUID, now: () => 1_800_000_000_000 });
   return { service, state, repo, objects, repository, put, read, render, failCAS() { casFailure = true; } };
 }
@@ -291,5 +291,111 @@ describe("owner-only never-generated draft deletion", () => {
     await b.service.deleteDraft(user(), { id: saved.id, revision: saved.revision });
     release(); await expect(generate).rejects.toMatchObject({ code: "NOT_FOUND" });
     expect(b.state.versions).toHaveLength(0); expect(b.state.docs[0].currentVersionId).toBeNull();
+  });
+});
+
+/** Complete synthetic geometry only; no template, customer file or remote source. */
+async function tlCheckpointBackend(options: { joint?: boolean; representative?: boolean; unfinished?: boolean } = {}) {
+  const b = mockBackend();
+  const original = await b.service.create(user(), { kind: "total_loss" });
+  const tl = { ...initialTLDraft("2026-12-08"), claimantName: "Taylor Example", claimantEmail: "taylor@example.test", street: "100 Example Street", city: "Rockville", state: "MD", zip: "20850", salutation: "Taylor", claimNumber: "SYNTHETIC-FINALIZATION", dateOfLoss: "2026-11-12", vehicle: "2019 Honda Civic", vin: "1HGCV1F14KA123456", adjustedValue: "10000.00", taxRate: "6", operatorName: "Jordan Sample", unavailable: { ccc: "Synthetic unavailable", license: "Synthetic unavailable", registration: "Synthetic unavailable", title: "Synthetic unavailable" }, ...(options.joint ? { hasCoOwner: true, coOwnerName: "Casey Example", coOwnerEmail: "casey@example.test", coOwnerStreet: "200 Example Road", coOwnerCity: "Rockville", coOwnerState: "MD", coOwnerZip: "20850" } : {}), ...(options.representative ? { poaRepresentativeEmail: "representative@example.test" } : {}) };
+  const suggestions: Omit<AvowField, "id" | "recipientId">[] = [];
+  for (const page of [1, 2, 3]) for (const co of options.joint ? [false, true] : [false]) for (const type of (page < 3 ? ["signature", "date", "name"] : ["signature", "date"]) as AvowField["type"][]) {
+    suggestions.push({ type, page, x: type === "date" ? 65 : 10, y: (co ? 50 : 20) + (type === "name" ? 7 : 0), width: type === "date" ? 25 : 40, height: 3, required: true, label: `${page === 1 ? "Settlement letter" : page === 2 ? "General Release" : "Maryland POA"} — ${co ? "co-owner" : "owner"} ${type}` });
+  }
+  if (options.representative) for (const [i, type] of (["signature", "date", "text"] as const).entries()) suggestions.push({ type, page: 3, x: 10, y: 75 + i * 5, width: 40, height: 3, required: true, label: `Maryland POA — Representative ${type}` });
+  const rendered: RenderedPacket = { bytes: await pdf(3), pages: 3, suggestedFields: suggestions };
+  b.render.mockResolvedValue(rendered);
+  const draft = addSuggestedTLOwnerFields({ ...original.draft, tl }, suggestions);
+  if (options.unfinished) draft.recipients.push({ id: "unfinished-copy", name: "", email: "partial@", role: "cc", order: 10, authentication: "email" });
+  const doc = await b.service.save(user(), { id: original.id, revision: original.revision, draft });
+  return { ...b, doc, rendered };
+}
+
+describe("server-generated TL Place fields finalization", () => {
+  it("keeps unfinished working preview contacts and fields exactly as saved and adds no checkpoint", async () => {
+    const b = await tlCheckpointBackend({ unfinished: true });
+    const draft = copy(b.doc.draft); draft.fields = draft.fields.slice(0, 1);
+    const saved = await b.service.save(user(), { id: b.doc.id, revision: b.doc.revision, draft });
+    const working = await b.service.generate(user(), { id: saved.id, revision: saved.revision });
+    expect(working.draft).toEqual(draft); expect(b.state.versions[0].manifest.draft).toEqual(draft);
+    expect(working.currentVersion).not.toHaveProperty("tlFieldCheckpoint"); expect(b.state.versions[0].manifest).not.toHaveProperty("tlFieldCheckpoint");
+  });
+  it.each([{}, { joint: true }, { representative: true }, { joint: true, representative: true }])("binds finalized immutable metadata to exact version/hash/source revision/actor: %j", async options => {
+    const b = await tlCheckpointBackend(options);
+    const frozen = await b.service.generate(user(), { id: b.doc.id, revision: b.doc.revision, finalizeFields: true });
+    const version = frozen.currentVersion!;
+    expect(version.tlFieldCheckpoint).toEqual({ version: 1, versionId: version.id, sha256: version.sha256, sourceRevision: b.doc.revision, confirmedByUserId: 1, confirmedAt: version.createdAt });
+    expect(b.state.versions[0].manifest.tlFieldCheckpoint).toEqual(version.tlFieldCheckpoint);
+    expect(b.state.versions[0].inputSha256).toBe(sha256(JSON.stringify(b.state.versions[0].manifest)));
+    expect((await b.service.get(user(), { id: frozen.id })).currentVersion!.tlFieldCheckpoint).toEqual(version.tlFieldCheckpoint);
+    const retained = copy(b.state.versions[0]);
+    const working = await b.service.generate(user(), { id: frozen.id, revision: frozen.revision, finalizeFields: false });
+    expect(working.currentVersion).not.toHaveProperty("tlFieldCheckpoint"); expect(b.state.versions[1].manifest).not.toHaveProperty("tlFieldCheckpoint"); expect(b.state.versions[0]).toEqual(retained);
+  });
+  it.each(["missing", "optional", "position", "fresh-suggestions", "blank-signer", "blank-copy", "partial-copy", "spaced-email", "representative", "joint"])("rejects invalid final %s before storage/version/CAS/event writes", async mode => {
+    const b = await tlCheckpointBackend({ joint: mode === "joint", representative: mode === "representative" });
+    const draft = copy(b.doc.draft);
+    if (mode === "missing") draft.fields = draft.fields.filter(f => !(f.page === 2 && f.type === "date"));
+    if (mode === "optional") draft.fields.find(f => f.page === 1 && f.type === "name")!.required = false;
+    if (mode === "position") draft.fields.find(f => f.page === 3 && f.type === "date")!.x += 3;
+    if (mode === "blank-signer") draft.recipients[0].name = "";
+    if (mode === "blank-copy" || mode === "partial-copy") draft.recipients.push({ id: "copy", name: "", email: mode === "blank-copy" ? "" : "partial@", role: "cc", order: 10, authentication: "email" });
+    if (mode === "spaced-email") draft.recipients[0].email = ` ${draft.recipients[0].email} `;
+    if (mode === "representative") draft.fields = draft.fields.filter(f => !(f.recipientId === "poa-representative" && f.type === "text"));
+    if (mode === "joint") draft.fields = draft.fields.filter(f => !(f.recipientId === "co-owner" && f.page === 2 && f.type === "name"));
+    const saved = await b.service.save(user(), { id: b.doc.id, revision: b.doc.revision, draft });
+    if (mode === "fresh-suggestions") b.render.mockResolvedValue({ ...b.rendered, suggestedFields: b.rendered.suggestedFields.map((s, i) => i === 0 ? { ...s, x: s.x + 4 } : s) });
+    const before = copy(b.state); b.put.mockClear(); vi.mocked(b.repo.insertVersion).mockClear(); vi.mocked(b.repo.cas).mockClear(); vi.mocked(b.repo.event).mockClear();
+    await expect(b.service.generate(user(), { id: saved.id, revision: saved.revision, finalizeFields: true })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(b.render).toHaveBeenCalledOnce(); expect(b.put).not.toHaveBeenCalled(); expect(b.repo.insertVersion).not.toHaveBeenCalled(); expect(b.repo.cas).not.toHaveBeenCalled(); expect(b.repo.event).not.toHaveBeenCalled(); expect(b.state).toEqual(before);
+  });
+  it("does not accept a checkpoint through ordinary save or allow caller-supplied manifest proof", async () => {
+    const b = await tlCheckpointBackend();
+    const forged = { version: 1, versionId: randomUUID(), sha256: "a".repeat(64), sourceRevision: b.doc.revision, confirmedByUserId: 1, confirmedAt: 1_800_000_000_000 };
+    await expect(b.service.save(user(), { id: b.doc.id, revision: b.doc.revision, draft: { ...b.doc.draft, tlFieldCheckpoint: forged } as any })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    const saved = await b.service.save(user(), { id: b.doc.id, revision: b.doc.revision, draft: b.doc.draft, tlFieldCheckpoint: forged } as any);
+    const working = await b.service.generate(user(), { id: saved.id, revision: saved.revision, tlFieldCheckpoint: forged } as any);
+    expect(working.currentVersion).not.toHaveProperty("tlFieldCheckpoint"); expect(b.state.versions[0].manifest).not.toHaveProperty("tlFieldCheckpoint");
+  });
+  it("rejects stale and failed-CAS final generation without replacing a retained frozen version", async () => {
+    const b = await tlCheckpointBackend();
+    const working = await b.service.generate(user(), { id: b.doc.id, revision: b.doc.revision }); const before = copy(b.state);
+    b.put.mockClear(); b.render.mockClear();
+    await expect(b.service.generate(user(), { id: working.id, revision: b.doc.revision, finalizeFields: true })).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(b.put).not.toHaveBeenCalled(); expect(b.render).not.toHaveBeenCalled();
+    b.failCAS();
+    await expect(b.service.generate(user(), { id: working.id, revision: working.revision, finalizeFields: true })).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(b.state).toEqual(before); expect(b.state.versions).toHaveLength(1); expect(b.state.versions[0].manifest).not.toHaveProperty("tlFieldCheckpoint");
+  });
+  it("omits checkpoint for standalone true finalization while preserving blank preview contacts and exact source bytes", async () => {
+    const b = await standalone(); const draft = copy(b.doc.draft);
+    draft.recipients.push({ id: "blank", name: "", email: "", role: "signer", order: 1, authentication: "email" });
+    const saved = await b.service.save(user(), { id: b.doc.id, revision: b.doc.revision, draft });
+    const frozen = await b.service.generate(user(), { id: saved.id, revision: saved.revision, finalizeFields: true });
+    expect(frozen.currentVersion).not.toHaveProperty("tlFieldCheckpoint"); expect(b.state.versions[0].manifest).not.toHaveProperty("tlFieldCheckpoint"); expect(frozen.draft).toEqual(draft); expect(frozen.currentVersion!.sha256).toBe(sha256(b.bytes)); expect(b.render).not.toHaveBeenCalled();
+  });
+  it("never exposes malformed or mismatched persisted checkpoint metadata as public proof", async () => {
+    const b = await tlCheckpointBackend(); const frozen = await b.service.generate(user(), { id: b.doc.id, revision: b.doc.revision, finalizeFields: true });
+    const retained = copy(b.state.versions[0]);
+    b.state.versions[0].manifest.tlFieldCheckpoint!.sha256 = "0".repeat(64);
+    expect((await b.service.get(user(), { id: frozen.id })).currentVersion).not.toHaveProperty("tlFieldCheckpoint");
+    b.state.versions[0] = retained; delete b.state.versions[0].manifest.tlFieldCheckpoint;
+    const before = copy(b.state.versions[0]);
+    expect((await b.service.get(user(), { id: frozen.id })).currentVersion).not.toHaveProperty("tlFieldCheckpoint"); expect(b.state.versions[0]).toEqual(before);
+  });
+  it("strict router accepts only an optional boolean and never a client checkpoint", async () => {
+    const { avowprintRouter } = await import("./routers/avowprint");
+    const caller = avowprintRouter.createCaller(user() as any);
+    const generated = vi.spyOn(avowPrintService, "generate").mockResolvedValue({} as any);
+    try {
+      const input = { id: randomUUID(), revision: 1 };
+      for (const finalizeFields of ["true", 1, null, {}, []]) await expect(caller.generate({ ...input, finalizeFields } as any)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      await expect(caller.generate({ ...input, tlFieldCheckpoint: {} } as any)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      expect(generated).not.toHaveBeenCalled();
+      await caller.generate(input); expect(generated.mock.calls.at(-1)![1]).not.toHaveProperty("finalizeFields");
+      await caller.generate({ ...input, finalizeFields: false }); expect(generated.mock.calls.at(-1)![1]).toEqual({ ...input, finalizeFields: false });
+      await caller.generate({ ...input, finalizeFields: true }); expect(generated.mock.calls.at(-1)![1]).toEqual({ ...input, finalizeFields: true });
+    } finally { generated.mockRestore(); }
   });
 });
