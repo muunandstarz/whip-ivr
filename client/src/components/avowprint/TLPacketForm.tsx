@@ -2,7 +2,9 @@ import React, { useId, useRef, useState } from "react";
 import {
   calculateTL,
   hasTLCoOwner,
+  MARYLAND_POA_FORM,
   packetSlots,
+  resolveTLPoaMode,
   slotLabels,
   tlMoney,
   validateTLDraft,
@@ -15,7 +17,6 @@ import {
 import {
   buildTLContent,
   tlEditableKeys,
-  tlStateName,
   type TLContent,
   type TLEditableKey,
 } from "@shared/tlSettlementContent";
@@ -37,10 +38,7 @@ type TextKey = {
   [K in keyof TLDraft]-?: NonNullable<TLDraft[K]> extends string ? K : never;
 }[keyof TLDraft];
 const MB = 1024 * 1024;
-const MD_FORM = {
-  poaFormName: "Restricted Power of Attorney",
-  poaFormNumber: "VR-470 (12-25)",
-};
+const MD_FORM = MARYLAND_POA_FORM;
 const imageTypes = ["image/jpeg", "image/png", "image/webp"];
 const inputClass =
   "mt-1.5 block w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-800 shadow-sm placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500";
@@ -465,13 +463,18 @@ export function TLPacketForm({
     Partial<Record<PacketSlot, boolean>>
   >({});
   const busy = disabled || uploading !== null;
-  const maryland = tlStateName(value.claimState) === "Maryland";
+  const maryland = resolveTLPoaMode(value) === "maryland";
   const hasCoOwner = hasTLCoOwner(value);
   const isUnavailable = (slot: PacketSlot) =>
     !!value.unavailable[slot] ||
     (!!emptyUnavailable[slot] && !attachments[slot].length);
   const change = (patch: Partial<TLDraft>) => {
     if (!busy) onChange({ ...value, ...patch });
+  };
+  const useMarylandPoa = () => {
+    if (busy) return;
+    change({ poaMode: "maryland", ...MD_FORM });
+    if (attachments.poa.length) onAttachmentsChange({ ...attachments, poa: [] });
   };
   const updateNote = (slot: PacketSlot, note: string) =>
     change({ unavailable: { ...value.unavailable, [slot]: note } });
@@ -564,11 +567,9 @@ export function TLPacketForm({
       );
   }
   if (!maryland) {
-    if (!value.claimState.trim())
-      errors.push("Choose the claim state before selecting its approved POA.");
     if (attachments.poa.length !== 1)
       errors.push(
-        "A non-Maryland claim requires one actual approved state POA PDF."
+        "Use a different POA: one actual approved state POA PDF upload is required."
       );
     if (
       !value.poaFormName.trim() ||
@@ -581,7 +582,7 @@ export function TLPacketForm({
   } else {
     if (attachments.poa.length)
       errors.push(
-        "Maryland uses the supplied authentic VR-470; remove any uploaded POA selection."
+        "Maryland POA mode uses the supplied authentic VR-470; remove any uploaded POA selection."
       );
     if (
       value.poaFormName !== MD_FORM.poaFormName ||
@@ -766,6 +767,30 @@ export function TLPacketForm({
           <h3 className="text-sm font-semibold text-slate-800">
             Power of attorney source · all four variants
           </h3>
+          <label
+            htmlFor={`${id}-differentPoa`}
+            className="mt-3 flex items-start gap-3 text-sm font-semibold text-slate-800"
+          >
+            <input
+              id={`${id}-differentPoa`}
+              name="differentPoa"
+              type="checkbox"
+              checked={!maryland}
+              disabled={busy}
+              onChange={event =>
+                event.target.checked
+                  ? change({ poaMode: "uploaded" })
+                  : useMarylandPoa()
+              }
+              aria-describedby={`${id}-poa-help`}
+              className="mt-0.5 size-5 shrink-0 accent-teal-600 focus-visible:ring-2 focus-visible:ring-teal-500"
+            />
+            Use a different POA (upload required)
+          </label>
+          <p id={`${id}-poa-help`} className="mt-2 text-xs leading-relaxed text-slate-600">
+            New packets use the supplied Maryland POA for every claim state.
+            {value.poaMode === undefined && " This saved draft retains its original state-based POA choice until you explicitly select a form."}
+          </p>
           {maryland ? (
             <div className="mt-4 rounded-lg border border-violet-100 bg-violet-50/40 p-4 text-sm leading-relaxed text-slate-700">
               <p className="font-semibold text-violet-800">
@@ -785,16 +810,13 @@ export function TLPacketForm({
                 identity-proofing requirements are not satisfied merely by an
                 email link.
               </p>
-              {(attachments.poa.length > 0 ||
+              {(value.poaMode === undefined || attachments.poa.length > 0 ||
                 value.poaFormName !== MD_FORM.poaFormName ||
                 value.poaFormNumber !== MD_FORM.poaFormNumber) && (
                 <button
                   type="button"
                   disabled={busy}
-                  onClick={() => {
-                    change(MD_FORM);
-                    onAttachmentsChange({ ...attachments, poa: [] });
-                  }}
+                  onClick={useMarylandPoa}
                   className={`${buttonClass} mt-3`}
                 >
                   Use supplied Maryland form
@@ -804,8 +826,8 @@ export function TLPacketForm({
           ) : (
             <div className="mt-4 space-y-4">
               <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm leading-relaxed text-amber-900">
-                A non-Maryland claim requires the actual approved form for its
-                claim state and its correct form name / number. The Maryland
+                A different POA requires an actual approved form upload and its
+                correct form name / number. The Maryland
                 VR-470 must never be relabeled. Uploading is not legal approval;
                 verify the form before use. Its fields are not guessed or
                 auto-filled: place appropriate signing/text fields later in the
@@ -1117,9 +1139,9 @@ export function TLPacketForm({
           Power of attorney · all four variants
         </summary>
         <p className="mt-3 text-sm leading-relaxed text-slate-600">
-          Page 3 is a state power of attorney in every variant. Owner name, VIN
-          and address use the claim fields above. Verify these against the title
-          and odometer disclosure.
+          Page 3 is a power of attorney in every variant. {maryland
+            ? "The Maryland form fills both owners’ details, VIN, vehicle and title information from this draft. Verify these against the title and odometer disclosure."
+            : "The uploaded form is preserved as supplied. These draft details do not auto-fill it; place its signing/text fields in the PDF editor."}
         </p>
         <div className="mt-4 grid min-w-0 gap-4 sm:grid-cols-2">
           {field("vehicleMake", "POA vehicle make")}

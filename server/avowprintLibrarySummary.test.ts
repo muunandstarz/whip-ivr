@@ -316,6 +316,7 @@ describe("AvowPrint production batch repository query contract (mock DB only)", 
           orderBy: vi.fn(async () =>
             fields ? [] : [document("personal", id)]
           ),
+          then: (resolve: any, reject: any) => Promise.resolve([]).then(resolve, reject),
         };
         return builder;
       });
@@ -325,7 +326,7 @@ describe("AvowPrint production batch repository query contract (mock DB only)", 
         kind: "standalone",
         query: "literal%_query",
       });
-      expect(select).toHaveBeenCalledTimes(2);
+      expect(select).toHaveBeenCalledTimes(3);
       const dialect = new MySqlDialect();
       const documentWhere = dialect.sqlToQuery(calls[0].where);
       expect(documentWhere.sql).toContain(
@@ -334,7 +335,7 @@ describe("AvowPrint production batch repository query contract (mock DB only)", 
       expect(documentWhere.params).toEqual(
         expect.arrayContaining([id, "standalone", "%literal\\%\\_query%"])
       );
-      const where = dialect.sqlToQuery(calls[1].where);
+      const where = dialect.sqlToQuery(calls[2].where);
       expect(where.sql).toContain(
         "`avowprint_signing_requests`.`document_id` in (?)"
       );
@@ -343,7 +344,7 @@ describe("AvowPrint production batch repository query contract (mock DB only)", 
         "`avowprint_signing_requests`.`owner_user_id` = ?"
       );
       expect(where.params).toEqual(["personal", id, id]);
-      const projection = calls[1].fields;
+      const projection = calls[2].fields;
       expect(Object.keys(projection).sort()).toEqual(
         [
           "id",

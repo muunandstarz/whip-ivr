@@ -21,13 +21,21 @@ export const tlDraftSchema = z.object({
   // defaults into an immutable historical manifest during schema parsing.
   hasCoOwner: z.boolean().optional(), coOwnerEmail: z.string().max(320).optional(),
   notActualMileage: z.boolean(), excessMileage: z.boolean(),
+  // No schema default: immutable legacy snapshots retain their original state-based POA.
+  poaMode: z.enum(["maryland", "uploaded"]).optional(),
   poaFormName: text, poaFormNumber: text,
   unavailable: z.object({ ccc: text, license: text, registration: text, title: text }),
   edits: z.record(z.string(), z.string().max(12000)),
 }).strict();
 export type TLDraft = z.infer<typeof tlDraftSchema>;
+export const MARYLAND_POA_FORM = { poaFormName: "Restricted Power of Attorney", poaFormNumber: "VR-470 (12-25)" } as const;
+/** Match the original renderer's claim-state rule only when no explicit choice exists. */
+export function resolveTLPoaMode(draft: TLDraft): "maryland" | "uploaded" {
+  const state = draft.claimState.trim();
+  return draft.poaMode ?? (/^MD$/i.test(state) || state === "Maryland" ? "maryland" : "uploaded");
+}
 export function initialTLDraft(date = new Date().toISOString().slice(0, 10)): TLDraft {
-  return { variant: "1", letterDate: date, claimantName: "", street: "", city: "", state: "MD", zip: "", claimantEmail: "", salutation: "", claimNumber: "", dateOfLoss: "", vehicle: "", vin: "", claimState: "MD", adjustedValue: "", taxRate: "", dmvFee: "0.00", salvage: "", handlerName: "Giovanni Cabrera", operatorName: "", storageFacility: "", vehicleMake: "", modelYear: "", titleNumber: "", mileage: "", hasCoOwner: false, coOwnerEmail: "", coOwnerName: "", coOwnerStreet: "", coOwnerCity: "", coOwnerState: "", coOwnerZip: "", notActualMileage: false, excessMileage: false, poaFormName: "Restricted Power of Attorney", poaFormNumber: "VR-470 (12-25)", unavailable: { ccc: "", license: "", registration: "", title: "" }, edits: {} };
+  return { variant: "1", letterDate: date, claimantName: "", street: "", city: "", state: "MD", zip: "", claimantEmail: "", salutation: "", claimNumber: "", dateOfLoss: "", vehicle: "", vin: "", claimState: "MD", adjustedValue: "", taxRate: "", dmvFee: "0.00", salvage: "", handlerName: "Giovanni Cabrera", operatorName: "", storageFacility: "", vehicleMake: "", modelYear: "", titleNumber: "", mileage: "", hasCoOwner: false, coOwnerEmail: "", coOwnerName: "", coOwnerStreet: "", coOwnerCity: "", coOwnerState: "", coOwnerZip: "", notActualMileage: false, excessMileage: false, poaMode: "maryland", ...MARYLAND_POA_FORM, unavailable: { ccc: "", license: "", registration: "", title: "" }, edits: {} };
 }
 export const recipientSchema = z.object({ id: z.string().min(1).max(80), name: z.string().trim().min(1).max(256), email: z.string().trim().email().max(320), role: z.enum(["signer", "cc"]), order: z.number().int().min(1).max(100), authentication: z.literal("email"), tlOwner: z.enum(["claimant", "co-owner"]).optional() }).strict();
 export type AvowRecipient = z.infer<typeof recipientSchema>;
@@ -78,6 +86,8 @@ export type AvowSummary = Pick<
 > & {
   status: "draft" | "preview_ready" | "completed";
   signing?: AvowSummarySigning;
+  /** Personal-list hint only; deletion rechecks ownership and all retained history. */
+  canDeleteDraft?: boolean;
   /** Team rows identify a completed request, never an editable document. */
   viewOnly?: true;
   ownerName?: string;
@@ -210,7 +220,7 @@ export function validateTLCoOwnerSigning(draft: AvowDraft, suggestions: TLSugges
   if (!claimant) errors.push("Add exactly one claimant signer matching the claimant’s full legal name and email.");
   if (!coOwner) errors.push("Add exactly one co-owner signer matching the co-owner’s full legal name and email; copy-only is not signing.");
   if (claimant && coOwner && claimant.id === coOwner.id) errors.push("Claimant and co-owner must be separate signing recipients.");
-  const maryland = /^(MD|Maryland)$/i.test(draft.tl.claimState.trim());
+  const maryland = resolveTLPoaMode(draft.tl) === "maryland";
   const documents = ["Settlement letter", "General Release", "Power of attorney"];
   for (const [co, recipient] of [[false, claimant], [true, coOwner]] as const) {
     if (!recipient) continue;
@@ -218,7 +228,7 @@ export function validateTLCoOwnerSigning(draft: AvowDraft, suggestions: TLSugges
       const types: AvowField["type"][] = page < 3 ? ["signature", "date", "name"] : ["signature", "date"];
       for (const type of types) {
         const expected = suggestions.filter(s => s.page === page && s.type === type && /co-owner/i.test(s.label) === co);
-        // Other states keep their genuine uploaded form. The handler places the
+        // Uploaded mode keeps the genuine selected form. The handler places the
         // two owners' required signature/date fields on page 3 manually.
         const manualPoa = page === 3 && !maryland;
         if (!manualPoa && expected.length !== 1) {

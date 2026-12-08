@@ -7,6 +7,30 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-avowprint-drag-fields-20261208', publishedAt: Date.parse('2026-12-08T19:00:00Z'), source: 'release',
+    title: 'Drag signing fields into place',
+    message: 'Drag a field onto your standalone PDF, move it by its body and resize it with any corner; numeric positioning is optional. Total Loss templates continue to place the required owner and co-owner fields automatically, except on an alternate uploaded POA.',
+    actionLabel: 'Open AvowPrint', actionHref: '/avowprint',
+  },
+  {
+    id: 'release-avowprint-upload-origin-20261208', publishedAt: Date.parse('2026-12-08T18:58:00Z'), source: 'release',
+    title: 'AvowPrint uploads work through the hosting gateway',
+    message: 'The standalone and Total Loss upload checks now recognize the registered Claims Desk addresses behind the hosting gateway. Sign-in, file ownership and outside-site upload protections remain in place.',
+    actionLabel: 'Open AvowPrint', actionHref: '/avowprint',
+  },
+  {
+    id: 'release-avowprint-recipient-correction-20261208', publishedAt: Date.parse('2026-12-08T18:50:00Z'), source: 'release',
+    title: 'Correct an unsigned recipient on a sent request',
+    message: 'Use Correct recipient in signing history to fix the same unsigned signer’s name or email and replace their old private link. The frozen PDF, earlier signatures and next draft stay unchanged; replacing a person or changing the document requires a new version.',
+    actionLabel: 'Open AvowPrint', actionHref: '/avowprint',
+  },
+  {
+    id: 'release-tl-maryland-poa-default-20261208', publishedAt: Date.parse('2026-12-08T18:50:01Z'), source: 'release',
+    title: 'New Total Loss packets default to the Maryland POA',
+    message: 'The Maryland POA now fills automatically for new Total Loss packages in every claim state. Select Use a different POA to upload an alternative; saved and sent versions retain their original form selection.',
+    actionLabel: 'Open Total Loss Settlement', actionHref: '/doc-generator?tab=tl-settlement',
+  },
+  {
     id: 'release-avowprint-current-walkthroughs-20261208', publishedAt: Date.parse('2026-12-08T18:05:00Z'), source: 'release',
     title: 'Updated AvowPrint and Total Loss walkthroughs',
     message: 'Watch walkthrough now demonstrates the source-first Total Loss process, co-owner signing and Team completed retrieval in the current workspace. The standalone video shows upload, field placement, phone signing and completed-file downloads.',
@@ -31,10 +55,10 @@ export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
     actionLabel: 'Open AvowPrint files', actionHref: '/avowprint',
   },
   {
-    id: 'release-avowprint-draft-delete-signer-resend-20261208', publishedAt: Date.parse('2026-12-08T17:18:01Z'), source: 'release',
-    title: 'Delete unused drafts or resend one signing link',
-    message: 'Delete draft is available only for your never-generated, never-sent work. Signing history lets you resend to one eligible unsigned signer; correcting a submitted signature requires a new version and fresh signatures.',
-    actionLabel: 'Open AvowPrint', actionHref: '/avowprint',
+    id: 'release-avowprint-draft-delete-signer-resend-20261208', publishedAt: Date.parse('2026-12-08T18:40:00Z'), source: 'release',
+    title: 'Delete unused drafts from your file library',
+    message: 'Delete draft now appears beside files in the Total Loss and AvowPrint libraries, with an explanation when generated PDFs or signing history prevent deletion. Signing history also lets you resend a link to one eligible unsigned signer.',
+    actionLabel: 'Open Total Loss file library', actionHref: '/doc-generator?tab=tl-settlement',
   },
   {
     id: 'release-tl-source-first-library-20261208', publishedAt: Date.parse('2026-12-08T16:35:00Z'), source: 'release',

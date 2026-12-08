@@ -233,21 +233,21 @@ describe.skipIf(!hasAssets)("source-faithful PDF renderer", () => {
     await expect(renderTotalLossPacket(draft(), { ccc: [await pdf(["not allowed with unavailable"])] })).rejects.toThrow("both uploads and");
     const c = draft(); c.unavailable.ccc = "";
     await expect(renderTotalLossPacket(c, { ccc: [{ filename: "x.jpg", mimeType: "image/jpeg", bytes: new Uint8Array([1]) }] })).rejects.toThrow("CCC valuation accepts PDF only");
-    const other = draft(); other.claimState = "VA";
-    await expect(renderTotalLossPacket(other, {})).rejects.toThrow("non-Maryland claim requires");
+    const other = draft(); other.claimState = "VA"; delete other.poaMode;
+    await expect(renderTotalLossPacket(other, {})).rejects.toThrow("requires one uploaded approved state POA PDF");
     await expect(renderTotalLossPacket(other, { poa: [await pdf(["approved fixture"])] })).rejects.toThrow("do not relabel VR-470");
   });
   it("rejects recognizable Maryland artwork uploaded under a different state form name", async () => {
-    const d = draft(); d.claimState = "VA"; d.poaFormName = "Claimed approved form"; d.poaFormNumber = "TEST-ONLY-01";
+    const d = draft(); d.claimState = "VA"; d.poaMode = "uploaded"; d.poaFormName = "Claimed approved form"; d.poaFormNumber = "TEST-ONLY-01";
     await expect(renderTotalLossPacket(d, { poa: [{ filename: "renamed.pdf", mimeType: "application/pdf", bytes: readFileSync(join(assetDir, "maryland-vr470.pdf")) }] })).rejects.toThrow("cannot be relabeled");
   });
   it("preserves an uploaded one-page non-MD POA without inventing its artwork or field map", async () => {
-    const d = draft(); d.claimState = "VA"; d.poaFormName = "Approved Synthetic Power of Attorney"; d.poaFormNumber = "TEST-ONLY-01";
+    const d = draft(); d.claimState = "VA"; delete d.poaMode; d.poaFormName = "Approved Synthetic Power of Attorney"; d.poaFormNumber = "TEST-ONLY-01";
     const result = await renderTotalLossPacket(d, { poa: [await pdf(["APPROVED SYNTHETIC STATE FORM"])] });
     expect(extracted(result.bytes)[2]).toContain("APPROVED SYNTHETIC STATE FORM"); expect(result.suggestedFields.filter(f => f.page === 3)).toHaveLength(0);
   });
   it("leaves a non-MD POA untouched when both owners sign the generated letter and release", async () => {
-    const d = jointDraft(); d.claimState = "VA"; d.poaFormName = "Approved Synthetic Power of Attorney"; d.poaFormNumber = "TEST-ONLY-01";
+    const d = jointDraft(); d.claimState = "VA"; delete d.poaMode; d.poaFormName = "Approved Synthetic Power of Attorney"; d.poaFormNumber = "TEST-ONLY-01";
     const attachment = await pdf(["APPROVED SYNTHETIC TWO-OWNER STATE FORM"]);
     const result = await renderTotalLossPacket(d, { poa: [attachment] });
     expect(extracted(result.bytes)[2]).toBe(extracted(attachment.bytes)[0]);

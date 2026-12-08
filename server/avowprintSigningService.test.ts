@@ -29,6 +29,7 @@ import {
   createAvowPrintSigningService,
   createAvowPublicLimiter,
   avowPublicOrigin,
+  assertAvowNativeOrigin,
   type AvowSigningRepository,
   type AvowSealInput,
   type AvowSigningDependencies,
@@ -1013,6 +1014,25 @@ describe("honest outbox and bounded rate limit", () => {
       else process.env.AVOWPRINT_PUBLIC_ORIGIN = prev;
     }
   });
+  it("accepts all four registered app origins only without explicit origin configuration", () => {
+    const primary = process.env.AVOWPRINT_PUBLIC_ORIGIN;
+    const secondary = process.env.PUBLIC_APP_URL;
+    try {
+      delete process.env.AVOWPRINT_PUBLIC_ORIGIN;
+      delete process.env.PUBLIC_APP_URL;
+      const origins = ["https://whipclaimsivr.com", "https://www.whipclaimsivr.com", "https://whipivr-tyswfku7.manus.space", "https://whipclaimsdesk.manus.space"];
+      for (const origin of origins) expect(() => assertAvowNativeOrigin({ origin, host: "internal-service:3000" })).not.toThrow();
+      for (const origin of ["http://whipclaimsdesk.manus.space", "https://whipclaimsdesk.manus.space.attacker.invalid", "https://attacker.invalid"]) expect(() => assertAvowNativeOrigin({ origin, host: "internal-service:3000", "x-forwarded-host": "whipclaimsdesk.manus.space" })).toThrow();
+      process.env.AVOWPRINT_PUBLIC_ORIGIN = "https://configured.test";
+      expect(() => assertAvowNativeOrigin({ origin: "https://configured.test" })).not.toThrow();
+      for (const origin of origins) expect(() => assertAvowNativeOrigin({ origin })).toThrow();
+    } finally {
+      if (primary === undefined) delete process.env.AVOWPRINT_PUBLIC_ORIGIN;
+      else process.env.AVOWPRINT_PUBLIC_ORIGIN = primary;
+      if (secondary === undefined) delete process.env.PUBLIC_APP_URL;
+      else process.env.PUBLIC_APP_URL = secondary;
+    }
+  });
 });
 async function withApi(
   run: (origin: string, f: Awaited<ReturnType<typeof fixture>>) => Promise<void>,
@@ -1572,4 +1592,227 @@ describe("selected unsigned signer resend", () => {
     expect(f.state().submissions).toHaveLength(1); expect(f.state().recipients.find(r => r.recipientId === "r0")!.signer.status).toBe("signed");
     expect(f.state().requests[0].snapshot.source.sha256).toBe(f.version.sha256);
   });
+});
+
+describe("same-person unsigned recipient correction", () => {
+  const input = (row: { id: string }, recipientId = "r0", invitationAttempts = 1) => ({
+    id: row.id, recipientId, expectedName: `Signer ${recipientId.slice(1)}`,
+    expectedEmail: `signer${recipientId.slice(1)}@example.test`, invitationAttempts,
+    name: "Corrected Signer", email: "corrected@example.test", confirmSamePerson: true as const,
+  });
+  it("rotates only the selected link, keeps frozen bytes/draft and signed evidence, and resets old access", async () => {
+    const f = await fixture({ routing: "parallel", orders: [1, 1, 1] });
+    f.notify.mockResolvedValueOnce({ messageId: "accepted" }).mockResolvedValueOnce({ messageId: "accepted" }).mockRejectedValueOnce(new Error("other failed signer"));
+    const row = await f.service.send(owner, f.sendInput);
+    f.notify.mockRejectedValueOnce(new Error("other signer still failed"));
+    await f.service.submit(access, f.submit("r0"));
+    const oldToken = f.token("r1"); const oldSubmit = f.submit("r1");
+    await f.service.open(access, { token: oldToken });
+    const before = copy(f.state()); f.clock(f.now() + 60_001); f.notify.mockClear();
+    const result = await f.service.correctRecipient(owner, { ...input(row, "r1"), name: " Corrected Signer ", email: " corrected@example.test " });
+    expect(f.state().requests).toEqual(before.requests);
+    expect(f.state().documents).toEqual(before.documents); expect(f.state().versions).toEqual(before.versions);
+    expect(f.state().submissions).toEqual(before.submissions);
+    expect(f.state().recipients.filter(r => r.recipientId !== "r1")).toEqual(before.recipients.filter(r => r.recipientId !== "r1"));
+    const corrected = f.state().recipients.find(r => r.recipientId === "r1")!;
+    expect(corrected.signer).toMatchObject({ name: "Corrected Signer", email: "corrected@example.test", status: "invited", delivery: "accepted" });
+    expect(corrected.signer.viewedAt).toBeUndefined(); expect(corrected.signer.authenticatedAt).toBeUndefined(); expect(corrected.signer.authenticationResult).toBeUndefined(); expect(corrected.signer.consentedAt).toBeUndefined();
+    expect(f.token("r1")).not.toBe(oldToken);
+    expect(f.notify).toHaveBeenCalledTimes(1); expect(f.notify.mock.calls[0][0].to).toBe("corrected@example.test");
+    expect(f.notify.mock.calls[0][0].text).toContain(f.token("r1")); expect(f.notify.mock.calls[0][0].text).not.toContain(oldToken);
+    expect(f.state().deliveries.find(d => d.recipientId === "r2")!.status).toBe("failed");
+    expect(f.state().events.slice(0, before.events.length)).toEqual(before.events);
+    const event = f.state().events.find(e => e.type === "recipient_corrected")!;
+    expect(event.description).toContain('"name":"Signer 1","email":"signer1@example.test"');
+    expect(event.description).toContain('"name":"Corrected Signer","email":"corrected@example.test"');
+    expect(event.description).toContain("account 7 (owner)"); expect(event.ip).toBeNull();
+    expect(result.recipients.find(r => r.id === "r1")!.correction).toMatchObject({ allowed: false, invitationAttempts: 2 });
+    expect(JSON.stringify(result)).not.toContain(f.token("r1")); expect(JSON.stringify(result)).not.toContain("tokenEncrypted");
+    await expect(f.service.open(access, { token: oldToken })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(f.service.publicDocument(access, { token: oldToken })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(f.service.submit(access, oldSubmit)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(f.service.decline(access, { token: oldToken, reason: "No" })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect((await f.service.open(access, { token: f.token("r1") })).recipient.email).toBe("corrected@example.test");
+    expect((await f.service.publicDocument(access, { token: f.token("r1") })).bytes).toEqual(f.original);
+  });
+  it.each(["sequential", "mixed"] as const)("corrects a future %s stage without dispatching, then activates the corrected address", async routing => {
+    const f = await fixture({ routing, orders: routing === "mixed" ? [1, 1, 2] : [1, 2] });
+    const row = await f.service.send(owner, f.sendInput); const id = routing === "mixed" ? "r2" : "r1";
+    const oldToken = f.token(id); const frozen = copy(f.state().requests[0]); f.notify.mockClear();
+    expect(row.recipients.find(r => r.id === id)!.correction).toEqual({ allowed: true, invitationAttempts: 0 });
+    const corrected = await f.service.correctRecipient(owner, input(row, id, 0));
+    expect(corrected.recipients.find(r => r.id === id)).toMatchObject({ status: "waiting", name: "Corrected Signer", email: "corrected@example.test", correction: { allowed: true, invitationAttempts: 0 } });
+    expect(f.notify).not.toHaveBeenCalled(); expect(f.state().deliveries.some(d => d.recipientId === id)).toBe(false);
+    expect(f.state().requests[0]).toEqual(frozen); expect(f.token(id)).not.toBe(oldToken);
+    await expect(f.service.open(access, { token: oldToken })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await f.service.submit(access, f.submit("r0"));
+    if (routing === "mixed") { expect(f.notify).not.toHaveBeenCalled(); await f.service.submit(access, f.submit("r1")); }
+    expect(f.notify).toHaveBeenCalledTimes(1); expect(f.notify.mock.calls[0][0].to).toBe("corrected@example.test");
+    expect((await f.service.open(access, { token: f.token(id) })).canSign).toBe(true);
+    const earlier = await f.service.open(access, { token: f.token("r0") }); expect(earlier.waitingFor).toContain("Corrected Signer");
+  });
+  it.each(["pending", "uncertain", "accepted"] as const)("blocks %s invitations until a safe correction state", async status => {
+    const f = await fixture(); const row = await f.service.send(owner, f.sendInput);
+    if (status !== "accepted") f.state().deliveries[0].status = status;
+    const before = copy(f.state()); f.notify.mockClear();
+    expect((await f.service.requests(owner, { documentId: f.doc.id }))[0].recipients[0].correction?.allowed).toBe(false);
+    await expect(f.service.correctRecipient(owner, input(row))).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(f.state()).toEqual(before); expect(f.notify).not.toHaveBeenCalled();
+  });
+  it("allows definite rejection, retains the new identity/link on failure, and never retries uncertainty", async () => {
+    const f = await fixture(); f.notify.mockRejectedValueOnce(new Error("definite rejection"));
+    const row = await f.service.send(owner, f.sendInput); const oldToken = f.token("r0");
+    f.notify.mockRejectedValueOnce(new Error("definite rejection"));
+    const result = await f.service.correctRecipient(owner, input(row)); const newToken = f.token("r0");
+    expect(result.recipients[0]).toMatchObject({ name: "Corrected Signer", delivery: "failed", correction: { allowed: true, invitationAttempts: 2 } });
+    expect(newToken).not.toBe(oldToken);
+    f.notify.mockRejectedValueOnce(Object.assign(new Error("ambiguous acceptance"), { deliveryUncertain: true }));
+    await f.service.retryDelivery(owner, { id: row.id }); expect(f.token("r0")).toBe(newToken);
+    expect(f.notify.mock.calls[2][0].to).toBe("corrected@example.test"); expect(f.notify.mock.calls[2][0].text).toContain(newToken);
+    const attempts = f.notify.mock.calls.length; const before = copy(f.state());
+    await expect(f.service.correctRecipient(owner, { ...input(row, "r0", 3), expectedName: "Corrected Signer", expectedEmail: "corrected@example.test", email: "again@example.test" })).rejects.toMatchObject({ code: "CONFLICT" });
+    await f.service.retryDelivery(owner, { id: row.id }); expect(f.notify).toHaveBeenCalledTimes(attempts); expect(f.state()).toEqual(before);
+  });
+  it("keeps a rotated invitation after an uncertain correction email and blocks all further delivery attempts", async () => {
+    const f = await fixture(); const row = await f.service.send(owner, f.sendInput); f.clock(f.now() + 60_001);
+    const oldToken = f.token("r0"); f.notify.mockClear();
+    f.notify.mockRejectedValueOnce(Object.assign(new Error("ambiguous correction email"), { deliveryUncertain: true }));
+    const result = await f.service.correctRecipient(owner, input(row)); const newToken = f.token("r0");
+    expect(newToken).not.toBe(oldToken); expect(f.notify).toHaveBeenCalledTimes(1);
+    expect(result.recipients[0]).toMatchObject({ name: "Corrected Signer", email: "corrected@example.test", delivery: "pending", correction: { allowed: false, invitationAttempts: 2 } });
+    expect(result.recipients[0].correction?.reason).toMatch(/uncertain/); expect(f.state().deliveries[0].status).toBe("uncertain");
+    await f.service.retryDelivery(owner, { id: row.id });
+    await expect(f.service.resendSigner(owner, { id: row.id, recipientId: "r0", invitationAttempts: 2 })).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(f.service.open(access, { token: oldToken })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(f.notify).toHaveBeenCalledTimes(1); expect(f.token("r0")).toBe(newToken);
+  });
+  it("uses identity CAS for repeated waiting-stage corrections even while invitation attempts remain zero", async () => {
+    const f = await fixture({ orders: [1, 2] }); const row = await f.service.send(owner, f.sendInput); f.notify.mockClear();
+    await expect(f.service.correctRecipient(owner, input(row, "r1", 1))).rejects.toMatchObject({ code: "CONFLICT" });
+    await f.service.correctRecipient(owner, input(row, "r1", 0)); const firstToken = f.token("r1");
+    await expect(f.service.correctRecipient(owner, { ...input(row, "r1", 0), email: "again@example.test" })).rejects.toMatchObject({ code: "CONFLICT" });
+    await f.service.correctRecipient(owner, { ...input(row, "r1", 0), expectedName: "Corrected Signer", expectedEmail: "corrected@example.test", email: "again@example.test" });
+    expect(f.token("r1")).not.toBe(firstToken); expect(f.state().recipients[1].signer.status).toBe("waiting"); expect(f.notify).not.toHaveBeenCalled();
+  });
+  it.each(["pending", "uncertain", "accepted", "failed"] as const)("does not repair a waiting stage with an existing %s invitation", async status => {
+    const f = await fixture({ orders: [1, 2] }); const row = await f.service.send(owner, f.sendInput);
+    f.state().deliveries.push({ ...copy(f.state().deliveries[0]), id: randomUUID(), recipientId: "r1", status });
+    const before = copy(f.state()); f.notify.mockClear();
+    await expect(f.service.correctRecipient(owner, input(row, "r1", 1))).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(f.state()).toEqual(before); expect(f.notify).not.toHaveBeenCalled();
+  });
+  it("validates strict same-person correction inputs and no-op before writing", async () => {
+    const f = await fixture(); const row = await f.service.send(owner, f.sendInput); f.clock(f.now() + 60_001); f.notify.mockClear();
+    const before = copy(f.state());
+    for (const patch of [
+      { confirmSamePerson: false }, { confirmSamePerson: undefined }, { name: "" }, { name: "  " }, { name: "x".repeat(257) },
+      { name: "Name\nInjected" }, { name: "\tName" }, { name: "Name\u0085" }, { email: "a@example.test\r\n" }, { email: "bad-email" },
+      { name: " Signer 0 ", email: " signer0@example.test " }, { role: "cc" }, { order: 99 }, { fields: [] }, { snapshot: {} },
+    ]) await expect(f.service.correctRecipient(owner, { ...input(row), ...patch } as any)).rejects.toBeDefined();
+    expect(f.state()).toEqual(before); expect(f.notify).not.toHaveBeenCalled();
+  });
+  it("permits native administrators but denies foreign accounts, previews, impersonation, and anonymous callers", async () => {
+    const f = await fixture(); const row = await f.service.send(owner, f.sendInput); f.clock(f.now() + 60_001); f.notify.mockClear();
+    for (const context of [
+      { user: { id: 8, role: "user" } }, { user: null }, { ...owner, user: { ...owner.user, isImpersonating: true } },
+      { ...owner, req: { headers: { "x-impersonate-handler-id": "8" } } },
+      { ...owner, req: { headers: { cookie: "whip_handler_preview=1" } } },
+      { ...owner, user: { ...owner.user, isCron: true } },
+    ]) await expect(f.service.correctRecipient(context, input(row))).rejects.toBeDefined();
+    await expect(f.service.correctRecipient(owner, input(row, "unknown"))).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(f.notify).not.toHaveBeenCalled(); await f.service.correctRecipient(admin, input(row));
+    expect(f.state().events.find(e => e.type === "recipient_corrected")!.description).toContain("account 9 (administrator)");
+    expect(f.notify).toHaveBeenCalledTimes(1);
+  });
+  it.each(["voided", "declined", "completed", "completing", "expired", "revoked", "declined-recipient", "signed", "submission", "cc"])("rejects %s without changing retained records", async status => {
+    const f = await fixture({ cc: true }); const row = await f.service.send(owner, f.sendInput); f.clock(f.now() + 60_001);
+    const recipient = f.state().recipients[0];
+    if (status === "expired") f.clock(f.state().requests[0].expiresAt + 1);
+    else if (status === "revoked") recipient.revokedAt = f.now();
+    else if (status === "declined-recipient") recipient.signer.declinedAt = f.now();
+    else if (status === "signed") recipient.signer.status = "signed";
+    else if (status === "submission") {
+      await f.service.submit(access, f.submit("r0"));
+      f.state().requests[0].status = "active"; f.state().recipients[0].signer.status = "invited";
+    } else if (status !== "cc") f.state().requests[0].status = status as AvowSigningRequestRow["status"];
+    const before = copy(f.state()); f.notify.mockClear();
+    await expect(f.service.correctRecipient(owner, input(row, status === "cc" ? "copy" : "r0"))).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(f.state()).toEqual(before); expect(f.notify).not.toHaveBeenCalled();
+  });
+  it("fences stale identity, attempts, and duplicate concurrent corrections", async () => {
+    const f = await fixture(); const row = await f.service.send(owner, f.sendInput); f.clock(f.now() + 60_001); f.notify.mockClear();
+    for (const patch of [{ expectedName: "Other" }, { expectedEmail: "other@example.test" }, { invitationAttempts: 0 }])
+      await expect(f.service.correctRecipient(owner, { ...input(row), ...patch })).rejects.toMatchObject({ code: "CONFLICT" });
+    const results = await Promise.allSettled([f.service.correctRecipient(owner, input(row)), f.service.correctRecipient(admin, input(row))]);
+    expect(results.filter(r => r.status === "fulfilled")).toHaveLength(1); expect(f.notify).toHaveBeenCalledTimes(1);
+    f.clock(f.now() + 60_001);
+    await expect(f.service.correctRecipient(owner, input(row))).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(f.state().events.filter(e => e.type === "recipient_corrected")).toHaveLength(1);
+  });
+  it.each(["open", "source", "submit"])("rejects a racing old-token %s lookup after the request lock", async operation => {
+    const f = await fixture(); const row = await f.service.send(owner, f.sendInput); f.clock(f.now() + 60_001);
+    const oldToken = f.token("r0"); const oldSubmission = f.submit("r0"); const oldRow = copy(f.state().recipients[0]);
+    await f.service.correctRecipient(owner, input(row));
+    // Simulate a non-locking token lookup from before rotation (or MySQL's old
+    // repeatable-read snapshot), while the post-request-lock read sees new state.
+    const tokenLookup = vi.spyOn(f.repo, "token").mockResolvedValueOnce(oldRow);
+    const call = operation === "open" ? f.service.open(access, { token: oldToken })
+      : operation === "source" ? f.service.publicDocument(access, { token: oldToken })
+      : f.service.submit(access, oldSubmission);
+    await expect(call).rejects.toMatchObject({ code: "FORBIDDEN" }); tokenLookup.mockRestore();
+    expect(f.state().submissions).toHaveLength(0);
+  });
+  it("serializes signer submission first and rejects the losing correction without changing evidence", async () => {
+    const f = await fixture({ routing: "parallel", orders: [1, 1] }); const row = await f.service.send(owner, f.sendInput); f.clock(f.now() + 60_001); f.notify.mockClear();
+    const submit = f.service.submit(access, f.submit("r0")); const correct = f.service.correctRecipient(owner, input(row));
+    const result = await Promise.allSettled([submit, correct]);
+    expect(result[0].status).toBe("fulfilled"); expect(result[1].status).toBe("rejected");
+    expect(f.state().recipients[0].signer).toMatchObject({ status: "signed", name: "Signer 0" });
+    expect(f.state().submissions).toHaveLength(1); expect(f.state().events.some(e => e.type === "recipient_corrected")).toBe(false); expect(f.notify).not.toHaveBeenCalled();
+  });
+  it("serializes correction first and rejects a stale signer submission, then accepts only the new link", async () => {
+    const f = await fixture({ routing: "parallel", orders: [1, 1] }); const row = await f.service.send(owner, f.sendInput); f.clock(f.now() + 60_001);
+    const oldSubmission = f.submit("r0");
+    const results = await Promise.allSettled([f.service.correctRecipient(owner, input(row)), f.service.submit(access, oldSubmission)]);
+    expect(results[0].status).toBe("fulfilled"); expect(results[1].status).toBe("rejected"); expect(f.state().submissions).toHaveLength(0);
+    await f.service.submit(access, f.submit("r0", { signature0: "Corrected Signer" }));
+    expect(f.state().recipients[0].signer).toMatchObject({ status: "signed", name: "Corrected Signer" }); expect(f.state().submissions).toHaveLength(1);
+  });
+  it("rolls token, identity, delivery and audit changes back together if audit persistence fails", async () => {
+    const f = await fixture(); const row = await f.service.send(owner, f.sendInput); f.clock(f.now() + 60_001);
+    const before = copy(f.state()); f.notify.mockClear();
+    const eventWrite = vi.spyOn(f.repo, "insertEvent").mockRejectedValueOnce(new Error("isolated audit failure"));
+    await expect(f.service.correctRecipient(owner, input(row))).rejects.toThrow("isolated audit failure"); eventWrite.mockRestore();
+    expect(f.state()).toEqual(before); expect(f.notify).not.toHaveBeenCalled();
+  });
+  it("uses corrected identity in automatic names, final certificate/audit and completion email without replacing earlier signed identities", async () => {
+    const f = await fixture({ orders: [1, 2] }); const draft = f.state().versions[0].manifest.draft;
+    draft.fields.push({ ...draft.fields[1], id: "printedName", type: "name", y: 50 }); f.state().documents[0].draft = copy(draft);
+    const row = await f.service.send(owner, f.sendInput); await f.service.submit(access, f.submit("r0"));
+    const priorSubmission = copy(f.state().submissions[0]); const priorRecipient = copy(f.state().recipients[0]); const frozen = copy(f.state().requests[0].snapshot);
+    f.clock(f.now() + 60_001); await f.service.correctRecipient(owner, input(row, "r1")); f.notify.mockClear();
+    const result = await f.service.submit(access, f.submit("r1", { signature1: "Corrected Signer" })); expect(result.status).toBe("completed");
+    expect(f.state().submissions[0]).toEqual(priorSubmission); expect(f.state().recipients[0].signer.name).toBe(priorRecipient.signer.name);
+    expect(f.state().requests[0].snapshot).toEqual(frozen); expect(f.state().submissions[1].evidence.values.printedName).toBe("Corrected Signer");
+    const assembled = f.assemble.mock.calls[0][0]; expect(assembled.original).toEqual(f.original); expect(assembled.fields).toEqual(frozen.fields);
+    expect(assembled.recipients).toMatchObject([{ id: "r0", name: "Signer 0", email: "signer0@example.test" }, { id: "r1", name: "Corrected Signer", email: "corrected@example.test" }]);
+    expect(assembled.submissions[0].receiptSha256).toBe(priorSubmission.receiptSha256);
+    expect(assembled.events.some(e => e.type === "recipient_corrected")).toBe(true);
+    const audit = JSON.parse((await f.service.ownerArtifact(owner, { id: row.id, kind: "audit" })).bytes.toString());
+    expect(audit.recipients[1]).toMatchObject({ name: "Corrected Signer", email: "corrected@example.test", authenticatedAt: f.now() });
+    expect(audit.recipients[0]).toMatchObject({ name: "Signer 0", email: "signer0@example.test" });
+    expect(audit.submissions[0].receiptSha256).toBe(priorSubmission.receiptSha256);
+    expect(f.notify.mock.calls.map(([m]) => m.to).sort()).toEqual(["corrected@example.test", "owner@example.test", "signer0@example.test"]);
+    expect(f.notify.mock.calls.every(([m]) => m.pdfAttachment!.bytes.equals(f.sealed))).toBe(true);
+  });
+  it("completes a corrected signer with the real local certificate-backed PDF assembler", async () => {
+    const crypto = await import("./avowprintSeal");
+    const f = await fixture({ noKey: true, dependencies: { makeCertificate: crypto.makeSelfIssuedAvowCertificate, validatePdf: crypto.validateAvowSignablePdf, assemble: crypto.assembleAvowCompletion } });
+    await f.service.initializeSeal(admin, { confirm: true }); const row = await f.service.send(owner, f.sendInput); f.clock(f.now() + 60_001);
+    await f.service.correctRecipient(owner, input(row)); await f.service.submit(access, f.submit("r0", { signature0: "Corrected Signer" }));
+    const artifact = await f.service.ownerArtifact(owner, { id: row.id, kind: "completed" }); expect(artifact.bytes.toString("latin1")).toContain("/ByteRange");
+    const audit = JSON.parse((await f.service.ownerArtifact(owner, { id: row.id, kind: "audit" })).bytes.toString());
+    expect(audit.recipients[0]).toMatchObject({ name: "Corrected Signer", email: "corrected@example.test" });
+    expect(audit.events.some((e: { type: string }) => e.type === "recipient_corrected")).toBe(true);
+  }, 30000);
 });

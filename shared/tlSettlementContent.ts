@@ -19,6 +19,9 @@ export function tlLongDate(value: string): string {
 export function buildTLContent(draft: TLDraft): TLContent {
   const m = calculateTL(draft), value = tlMoney(m.value), total = tlMoney(m.total), salvage = tlMoney(m.salvage);
   const state = tlStateName(draft.claimState), date = tlLongDate(draft.dateOfLoss);
+  // Explicit Maryland choice describes the actual enclosure, not the claim's law.
+  // Legacy snapshots keep their original state-based wording without injected defaults.
+  const poaPrefix = draft.poaMode === "maryland" ? "Maryland " : draft.poaMode === "uploaded" ? "" : `${state} `;
   const otherInstructions = "To accept, sign below and return this letter with the enclosed General Release of All Claims. Payment will be issued directly to you pending final review once we receive both. Nothing in this letter waives any right or defense available to Metrocars Leasing Corp., all of which are expressly reserved.";
   const keepMiddle = "The vehicle remains your property, and you may keep it, dispose of it, or abandon it of your own free will.";
   const values = {
@@ -42,7 +45,7 @@ export function buildTLContent(draft: TLDraft): TLContent {
   const content: TLContent = {
     opening: `Based on our evaluation, your ${draft.vehicle} has been determined to be a total loss. The CCC ONE Market Valuation Report supporting our evaluation is enclosed.`,
     value: values[draft.variant],
-    middle: draft.variant === "1" ? `Enclosed is a ${state} ${draft.poaFormName} ${draft.poaFormNumber}. Please sign and date it so that we can transfer title and take possession of the vehicle.` : draft.variant === "4" ? `The vehicle is currently located at ${draft.storageFacility}. The vehicle remains your property. Once payment is issued, the vehicle and any towing, storage, or disposal charges that accrue on it are your responsibility as the owner, and you may retrieve it, sell it, or surrender it to the facility of your own free will.` : keepMiddle,
+    middle: draft.variant === "1" ? `Enclosed is a ${poaPrefix}${draft.poaFormName} ${draft.poaFormNumber}. Please sign and date it so that we can transfer title and take possession of the vehicle.` : draft.variant === "4" ? `The vehicle is currently located at ${draft.storageFacility}. The vehicle remains your property. Once payment is issued, the vehicle and any towing, storage, or disposal charges that accrue on it are your responsibility as the owner, and you may retrieve it, sell it, or surrender it to the facility of your own free will.` : keepMiddle,
     instructions: draft.variant === "1" ? "To accept, sign below and return this letter with the enclosed General Release of All Claims and the signed Power of Attorney. Payment will be issued directly to you pending final review once we receive all three. Nothing in this letter waives any right or defense available to Metrocars Leasing Corp., all of which are expressly reserved." : otherInstructions,
     acceptance: acceptances[draft.variant],
     release1: `KNOW ALL PERSONS BY THESE PRESENTS, that the undersigned, ${draft.claimantName} (“Claimant”), for and in consideration of the sum of ${total}, the receipt and sufficiency of which is hereby acknowledged, does hereby release, acquit, and forever discharge Whip Inc., Metrocars Leasing Corp., Assurant LLC, and Whip Claims Management, and their respective members, drivers, agents, employees, officers, representatives, affiliates, successors, and assigns, together with ${draft.operatorName}, the operator of the vehicle involved in the Incident (collectively, the “Releasees”), from any and all claims, demands, actions, causes of action, damages, costs, expenses, and compensation of any kind whatsoever, whether known or unknown, anticipated or unanticipated, arising out of or in any way connected with the motor vehicle incident that occurred on or about ${date} (the “Incident”), and from any and all other property damage claims of any kind or nature that Claimant has or may have against the Releasees as of the date of this Release.`,
@@ -52,7 +55,7 @@ export function buildTLContent(draft: TLDraft): TLContent {
     release5: "Claimant acknowledges that this is a general release intended to resolve all property damage claims of any nature, known or unknown, that Claimant has or may have against the Releasees as of the date of execution, that Claimant has read this Release in its entirety, fully understands its terms, and has executed this Release voluntarily and with the opportunity to consult with counsel of Claimant’s choosing.",
     release6: `This Release shall be governed by and construed in accordance with the laws of the State of ${state}.`,
     release7: "Claimant has signed this Release on the date shown below.",
-    enclosures: `Enclosures: CCC ONE Market Valuation Report; General Release of All Claims${draft.variant === "1" ? `; ${state} Power of Attorney (${draft.poaFormNumber})` : ""}`,
+    enclosures: `Enclosures: CCC ONE Market Valuation Report; General Release of All Claims${draft.variant === "1" ? `; ${poaPrefix}Power of Attorney (${draft.poaFormNumber})` : ""}`,
     amountRows: [
       { label: "Adjusted vehicle value", amount: value },
       ...(draft.variant === "2" ? [{ label: "Less estimated salvage value", amount: `(${salvage})` }] : []),

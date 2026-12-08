@@ -16,17 +16,49 @@ function apiError(res: Response, error: unknown) {
   // Never reflect storage URLs, object keys, parser internals or key material.
   res.status(500).json({ error: "INTERNAL_SERVER_ERROR", message: "AvowPrint could not complete this request. No signing or sending occurred." });
 }
+const productionUploadOrigins = new Set([
+  "https://whipclaimsivr.com",
+  "https://www.whipclaimsivr.com",
+  "https://whipivr-tyswfku7.manus.space",
+  "https://whipclaimsdesk.manus.space",
+]);
+function canonicalOrigin(value: unknown): URL {
+  if (typeof value !== "string") throw new Error("origin");
+  const parsed = new URL(value);
+  // Exact serialization excludes credentials, paths (even /), query, fragment,
+  // whitespace, multiple origins and URL-parser normalization surprises.
+  if (parsed.origin !== value || parsed.username || parsed.password || !["https:", "http:"].includes(parsed.protocol)) throw new Error("origin");
+  // WHATWG URL also accepts comma/semicolon/underscore DNS names. An origin
+  // policy must not mistake those malformed or combined values for a hostname.
+  const hostname = parsed.hostname;
+  if (!hostname.startsWith("[") && (hostname.length > 253 || !hostname.split(".").every(label => /^(?!-)[a-z0-9-]{1,63}(?<!-)$/.test(label)))) throw new Error("origin");
+  return parsed;
+}
 export function assertAvowSameOrigin(req: Pick<Request, "headers" | "protocol">) {
-  if (req.headers["sec-fetch-site"] === "cross-site") throw new TRPCError({ code: "FORBIDDEN", message: "Cross-site requests are not accepted." });
-  const origin = req.headers.origin;
-  if (typeof origin !== "string" || !req.headers.host) throw new TRPCError({ code: "FORBIDDEN", message: "A same-origin browser request is required." });
   try {
-    const parsed = new URL(origin);
-    // Managed ingress terminates HTTPS; do not require a broad app trust-proxy
-    // change merely to preserve the public origin's scheme on this isolated API.
+    const site = req.headers["sec-fetch-site"];
+    if (site !== undefined && site !== "same-origin" && site !== "none") throw new Error("fetch-site");
+    // Fetch metadata is deny-only. Cookie uploads always require a valid Origin.
+    const parsed = canonicalOrigin(req.headers.origin);
+    if (process.env.NODE_ENV === "production") {
+      // Managed ingress can rewrite Host to an internal service. Only explicit
+      // application registration authorizes origins; no forwarded header does.
+      // Presence, not truthiness: invalid/empty configuration must fail closed,
+      // and an invalid primary must never fall back to PUBLIC_APP_URL/defaults.
+      const configured = process.env.AVOWPRINT_PUBLIC_ORIGIN ?? process.env.PUBLIC_APP_URL;
+      if (configured !== undefined) {
+        const approved = canonicalOrigin(configured);
+        if (approved.protocol !== "https:" || parsed.origin !== approved.origin) throw new Error("origin");
+      } else if (!productionUploadOrigins.has(parsed.origin)) throw new Error("origin");
+      return;
+    }
+    // Development preview still needs the exact request Host. Accept HTTPS
+    // termination only as one protocol token, never a proxy chain or host hint.
     const forwarded = req.headers["x-forwarded-proto"];
-    const protocol = typeof forwarded === "string" && /^(https|http)$/.test(forwarded) ? forwarded : req.protocol;
-    if (!["http:", "https:"].includes(parsed.protocol) || parsed.host !== req.headers.host || parsed.protocol !== `${protocol}:` || parsed.origin !== origin) throw new Error("origin");
+    if (forwarded !== undefined && forwarded !== "https" && forwarded !== "http") throw new Error("protocol");
+    const protocol = forwarded ?? req.protocol;
+    const local = ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname);
+    if (typeof req.headers.host !== "string" || parsed.host !== req.headers.host || parsed.protocol !== `${protocol}:` || (parsed.protocol === "http:" && !local)) throw new Error("origin");
   } catch { throw new TRPCError({ code: "FORBIDDEN", message: "A same-origin browser request is required." }); }
 }
 

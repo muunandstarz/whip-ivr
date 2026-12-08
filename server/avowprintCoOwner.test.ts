@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   initialTLDraft, tlDraftSchema, workspaceDraftSchema, emptyAttachments,
   hasTLCoOwner, validateTLDraft, syncTLOwnerRecipients,
-  addSuggestedTLOwnerFields, validateTLCoOwnerSigning,
+  addSuggestedTLOwnerFields, resolveTLPoaMode, validateTLCoOwnerSigning,
   type AvowDraft, type AvowField, type TLDraft,
 } from "../shared/avowprint";
 
@@ -127,8 +127,8 @@ describe("owner carry-over and exact signing ownership", () => {
     const old = suggestions().filter(s => !(/co-owner/.test(s.label) && s.page === 1));
     expect(validateTLCoOwnerSigning(d, old, 7)).toContain("Generate a fresh co-owner packet with separate owner fields on all three documents.");
   });
-  it("requires manually placed POA signature/date fields for both owners outside Maryland", () => {
-    const d = complete(); d.tl!.claimState = "VA";
+  it("requires manually placed POA signature/date fields for both owners in uploaded mode", () => {
+    const d = complete(); d.tl!.claimState = "VA"; d.tl!.poaMode = "uploaded";
     const known = suggestions().filter(s => s.page !== 3);
     expect(validateTLCoOwnerSigning(d, known, 7)).toEqual([]);
     d.fields = d.fields.filter(f => !(f.page === 3 && f.recipientId === "co-owner"));
@@ -145,6 +145,55 @@ describe("owner carry-over and exact signing ownership", () => {
     expect(syncTLOwnerRecipients(d)).toBe(d);
     expect(addSuggestedTLOwnerFields(d, suggestions())).toBe(d);
     expect(validateTLCoOwnerSigning(d, [], 1)).toEqual([]);
+  });
+});
+
+describe("explicit POA choice and historical compatibility", () => {
+  it.each(["MD", "NJ", "VA", "New York", "CA"])("new %s drafts keep the Maryland default", claimState => {
+    const d = { ...initialTLDraft(), claimState };
+    expect(d.poaMode).toBe("maryland");
+    expect(resolveTLPoaMode(tlDraftSchema.parse(d))).toBe("maryland");
+  });
+  it.each(["maryland", "uploaded"] as const)("round-trips explicit %s choice without affecting any other data", poaMode => {
+    const d = workspace({ ...joint(), claimState: "NJ", poaMode });
+    expect(workspaceDraftSchema.parse(JSON.parse(JSON.stringify(d)))).toEqual(d);
+    const changed = { ...d.tl!, claimState: "MD" };
+    expect(resolveTLPoaMode(changed)).toBe(poaMode);
+    expect(changed).toEqual({ ...d.tl!, claimState: "MD" });
+  });
+  it.each([["MD", "maryland"], ["Maryland", "maryland"], ["NJ", "uploaded"], ["VA", "uploaded"]] as const)("preserves legacy %s snapshots without injecting a %s choice", (claimState, expected) => {
+    const d = joint(); d.claimState = claimState; delete d.poaMode;
+    const manifest = workspace(d), json = JSON.stringify(manifest);
+    const parsed = workspaceDraftSchema.parse(JSON.parse(json));
+    expect(parsed).toEqual(manifest);
+    expect(Object.hasOwn(parsed.tl!, "poaMode")).toBe(false);
+    expect(resolveTLPoaMode(parsed.tl!)).toBe(expected);
+    expect(JSON.parse(JSON.stringify(parsed))).toEqual(JSON.parse(json));
+  });
+  it("rejects invalid explicit choices", () => {
+    expect(tlDraftSchema.safeParse({ ...joint(), poaMode: "claim-state" }).success).toBe(false);
+    expect(tlDraftSchema.safeParse({ ...joint(), poaMode: null }).success).toBe(false);
+  });
+  it.each(["MD", "NJ", "VA"])("requires Maryland suggested POA lines for both owners in %s when Maryland is selected", claimState => {
+    const d = complete(); d.tl!.claimState = claimState;
+    expect(validateTLCoOwnerSigning(d, suggestions(), 7)).toEqual([]);
+    expect(validateTLCoOwnerSigning(d, suggestions().filter(s => s.page !== 3), 7)).toContain("Generate a fresh co-owner packet with separate owner fields on all three documents.");
+    d.fields.find(f => f.page === 3 && f.recipientId === "co-owner" && f.type === "signature")!.x += 5;
+    expect(validateTLCoOwnerSigning(d, suggestions(), 7)).toContain("Co-owner needs a required signature field on the Power of attorney at its suggested signing line.");
+  });
+  it.each(["MD", "NJ"])("requires manual fields for both owners in uploaded mode even on a %s claim", claimState => {
+    const d = complete(); d.tl!.claimState = claimState; d.tl!.poaMode = "uploaded";
+    const known = suggestions().filter(s => s.page !== 3);
+    d.fields.filter(f => f.page === 3).forEach(f => f.x += 5);
+    expect(validateTLCoOwnerSigning(d, known, 7)).toEqual([]);
+    d.fields = d.fields.filter(f => !(f.page === 3 && f.type === "date"));
+    expect(validateTLCoOwnerSigning(d, known, 7).filter(e => /approved state form/.test(e))).toHaveLength(2);
+  });
+  it.each(["MD", "VA"])("retains legacy co-owner signing behavior for %s", claimState => {
+    const d = complete(); d.tl!.claimState = claimState; delete d.tl!.poaMode;
+    const known = suggestions().filter(s => s.page !== 3);
+    expect(validateTLCoOwnerSigning(d, known, 7).length > 0).toBe(claimState === "MD");
+    expect(d.tl!.poaMode).toBeUndefined();
   });
 });
 

@@ -154,6 +154,8 @@ export interface AvowRepository {
   documents(actor: AvowActor, filter: { kind?: "total_loss" | "standalone"; query?: string }): Promise<AvowDocumentRow[]>;
   // Optional for legacy adapters; absence leaves signing metadata unknown.
   listSigningRequests?(ids: string[], actor: AvowActor): Promise<AvowListSigningRow[]>;
+  // Optional list-only projection. Absence must never advertise deletion.
+  listDraftDeletionEligibility?(ids: string[], actor: AvowActor): Promise<{ documentId: string; canDeleteDraft: boolean }[]>;
   hasSigningRequests?(id: string): Promise<boolean>;
   listCompletedRequests?(filter: { kind?: "total_loss" | "standalone"; query?: string }): Promise<AvowCompletedListRow[]>;
   assets(id: string): Promise<AvowAssetRow[]>;
@@ -181,6 +183,18 @@ function mysqlRepository(db: any, inTransaction = false): AvowRepository {
       if (filter.kind) conditions.push(eq(avowDocuments.kind, filter.kind));
       if (filter.query) { const term = `%${filter.query.replace(/[\\%_]/g, "\\$&")}%`; conditions.push(or(like(avowDocuments.title, term), like(avowDocuments.claimNumber, term), like(avowDocuments.avowId, term))); }
       return db.select().from(avowDocuments).where(and(...conditions)).orderBy(desc(avowDocuments.updatedAt));
+    },
+    async listDraftDeletionEligibility(ids, actor) {
+      if (!ids.length) return [];
+      // Mirror deletable: owner only, no current/retained PDF, no request of ANY
+      // owner/status, and no frozen/deleted audit history. Never fetch payloads.
+      return db.select({
+        documentId: avowDocuments.id,
+        canDeleteDraft: sql<boolean>`${avowDocuments.currentVersionId} is null
+          and not exists (select 1 from ${avowVersions} where ${avowVersions.documentId} = ${avowDocuments.id})
+          and not exists (select 1 from ${avowSigningRequests} where ${avowSigningRequests.documentId} = ${avowDocuments.id})
+          and not exists (select 1 from ${avowEvents} where ${avowEvents.documentId} = ${avowDocuments.id} and ${avowEvents.type} in ('version_frozen', 'draft_deleted'))`.mapWith(Boolean),
+      }).from(avowDocuments).where(and(inArray(avowDocuments.id, ids), eq(avowDocuments.ownerUserId, actor.id)));
     },
     async listSigningRequests(ids, actor) {
       if (!ids.length) return [];
@@ -376,11 +390,19 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
         }));
       }
       const docs = await repo.documents(actor, filter);
-      if (!docs.length || !repo.listSigningRequests) return docs.map(summary);
-      const rows = await repo.listSigningRequests(
-        docs.map(d => d.id),
-        actor
-      );
+      if (!docs.length) return [];
+      const ids = docs.map(d => d.id);
+      const [eligibility, rows] = await Promise.all([
+        repo.listDraftDeletionEligibility && repo.hasSigningRequests
+          ? repo.listDraftDeletionEligibility(ids, actor) : [],
+        repo.listSigningRequests ? repo.listSigningRequests(ids, actor) : [],
+      ]);
+      const canDelete = new Map(eligibility.map(row => [row.documentId, row.canDeleteDraft]));
+      const personalSummary = (doc: AvowDocumentRow) => ({
+        ...summary(doc),
+        canDeleteDraft: doc.ownerUserId === actor.id && !doc.currentVersionId && canDelete.get(doc.id) === true,
+      });
+      if (!repo.listSigningRequests) return docs.map(personalSummary);
       const byDocument = new Map<string, AvowListSigningRow[]>();
       for (const row of rows) {
         const group = byDocument.get(row.documentId) ?? [];
@@ -404,7 +426,7 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
               b.id.localeCompare(a.id)
           )[0];
         return {
-          ...summary(doc),
+          ...personalSummary(doc),
           signing: {
             awaitingSignatures: history.some(
               r => r.status === "active" && r.expiresAt > now

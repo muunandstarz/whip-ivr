@@ -13,6 +13,7 @@ import {
 } from "../shared/avowprint";
 import {
   AVOW_CONSENT,
+  nativeCorrectRecipientSchema,
   nativeSendSchema,
   nativeSubmitSchema,
   nativeTokenSchema,
@@ -20,6 +21,7 @@ import {
   type AvowPublicRequest,
   type AvowRequest,
   type AvowNativeSubmission,
+  type AvowNativeRecipientCorrection,
 } from "../shared/avowprintNative";
 import {
   avowDocuments,
@@ -90,7 +92,7 @@ export interface AvowSigningRepository {
   patchRequest(id: string, patch: LifecyclePatch): Promise<void>;
   patchRecipient(
     id: string,
-    patch: Pick<RecipientRow, "signer" | "revokedAt">
+    patch: Pick<RecipientRow, "signer" | "revokedAt"> & Partial<Pick<RecipientRow, "tokenHash" | "tokenEncrypted">>
   ): Promise<void>;
   patchDelivery(
     id: string,
@@ -319,6 +321,7 @@ export function assertAvowNativeOrigin(
     allowed.add("https://whipclaimsivr.com");
     allowed.add("https://www.whipclaimsivr.com");
     allowed.add("https://whipivr-tyswfku7.manus.space");
+    allowed.add("https://whipclaimsdesk.manus.space");
   }
   if (typeof origin !== "string" || !allowed.has(origin))
     fail("FORBIDDEN", "Use the configured same-origin AvowPrint application.");
@@ -627,6 +630,19 @@ export function createAvowPrintSigningService(
     if (delivery.status === "accepted" && delivery.lastAttemptAt != null && deps.now() - delivery.lastAttemptAt < 60_000) return "Wait one minute after the last accepted invitation, then refresh before resending.";
     return null;
   }
+  function correctionBlocked(row: RequestRow, recipient: RecipientRow, delivery: DeliveryRow | undefined, rr: RecipientRow[], ss: SubmissionRow[]) {
+    if (row.status !== "active" || row.expiresAt <= deps.now()) return "Only an active, unexpired signing request can be corrected.";
+    if (recipient.signer.role !== "signer") return "Copy recipients are not signers.";
+    if (recipient.signer.status === "signed" || ss.some(s => s.recipientId === recipient.recipientId)) return "Already signed. Corrections require a new version and fresh signatures.";
+    if (recipient.revokedAt != null || recipient.signer.declinedAt != null) return "This signer link was revoked or declined.";
+    if (recipient.signer.status === "waiting") {
+      // Future stages have no outbox entry. Never reset a pending or ambiguous
+      // delivery, or repair inconsistent routing state through this mutation.
+      if (delivery || eligible(row, rr).includes(recipient.recipientId)) return "This waiting signer's invitation state changed. Refresh signing history before correcting.";
+      return null;
+    }
+    return resendBlocked(row, recipient, delivery, rr, ss);
+  }
   async function requestDto(
     repo: AvowSigningRepository,
     row: RequestRow
@@ -653,7 +669,8 @@ export function createAvowPrintSigningService(
         const recipient = rr.find(s => s.recipientId === r.id)!;
         const delivery = dd.find(d => d.recipientId === r.id && d.kind === "invitation");
         const reason = resendBlocked(row, recipient, delivery, rr, ss);
-        return { ...clone(recipient.signer), resend: { allowed: !reason, invitationAttempts: delivery?.attempts ?? 0, ...(reason ? { reason } : {}) } };
+        const correctionReason = correctionBlocked(row, recipient, delivery, rr, ss);
+        return { ...clone(recipient.signer), resend: { allowed: !reason, invitationAttempts: delivery?.attempts ?? 0, ...(reason ? { reason } : {}) }, correction: { allowed: !correctionReason, invitationAttempts: delivery?.attempts ?? 0, ...(correctionReason ? { reason: correctionReason } : {}) } };
       }),
       fields: clone(row.snapshot.fields),
       events: ee.map(publicAvowEvent),
@@ -709,7 +726,7 @@ export function createAvowPrintSigningService(
         row.expiresAt > deps.now(),
       waitingFor: active
         .filter(id => id !== signer.id)
-        .map(id => row.snapshot.recipients.find(r => r.id === id)!.name),
+        .map(id => rr.find(r => r.recipientId === id)!.signer.name),
       expiresAt: row.expiresAt,
       completed: row.status === "completed",
       consentText: row.snapshot.consent.text,
@@ -732,6 +749,7 @@ export function createAvowPrintSigningService(
     );
     if (
       !recipient ||
+      recipient.tokenHash !== sha256(token) ||
       recipient.revokedAt != null ||
       row.expiresAt <= deps.now() ||
       ["voided", "declined"].includes(row.status)
@@ -1040,8 +1058,10 @@ export function createAvowPrintSigningService(
           const signer = rr.find(x => x.recipientId === r.id)!.signer;
           return {
             id: r.id,
-            name: r.name,
-            email: r.email,
+            // Corrections never change frozen snapshot/source or signed rows.
+            // The effective identity is bound before this recipient can submit.
+            name: signer.name,
+            email: signer.email,
             role: r.role,
             authentication: "email-link-possession",
             ...(signer.authenticatedAt
@@ -1724,6 +1744,70 @@ export function createAvowPrintSigningService(
           `Native owner/admin voided this request: ${reason.replace(/[\r\n\x00-\x1f]/g, " ")}`
         );
       });
+      return requestDto(repo, (await repo.request(input.id))!);
+    },
+    async correctRecipient(
+      context: AvowContext,
+      raw: AvowNativeRecipientCorrection
+    ): Promise<AvowRequest> {
+      const actor = assertNativeAvowActor(context);
+      const input = nativeCorrectRecipientSchema.parse(raw);
+      const repo = await deps.repository();
+      const deliveryId = await repo.transaction(async tx => {
+        const row = await owned(tx, input.id, actor, true);
+        const rr = await tx.recipients(row.id);
+        const recipient = rr.find(r => r.recipientId === input.recipientId);
+        if (!recipient) return fail("NOT_FOUND", "Signing recipient not found.");
+        const delivery = (await tx.deliveries(row.id)).find(d => d.recipientId === input.recipientId && d.kind === "invitation");
+        const reason = correctionBlocked(row, recipient, delivery, rr, await tx.submissions(row.id));
+        if (reason) return fail("CONFLICT", reason);
+        if (recipient.signer.name !== input.expectedName || recipient.signer.email !== input.expectedEmail || (delivery?.attempts ?? 0) !== input.invitationAttempts)
+          return fail("CONFLICT", "Recipient or invitation delivery changed. Refresh signing history before correcting.");
+        if (recipient.signer.name === input.name && recipient.signer.email === input.email)
+          return fail("BAD_REQUEST", "Change the name or email before saving a correction.");
+        const token = deps.token();
+        nativeTokenSchema.parse({ token });
+        if (sha256(token) === recipient.tokenHash)
+          return fail("INTERNAL_SERVER_ERROR", "A new private invitation could not be created.");
+        const signer = clone(recipient.signer);
+        signer.name = input.name;
+        signer.email = input.email;
+        // Old access timestamps belong to the revoked invitation, not the newly
+        // addressed link. Their append-only events remain in the audit history.
+        delete signer.viewedAt;
+        delete signer.authenticatedAt;
+        delete signer.authenticationResult;
+        delete signer.consentedAt;
+        delete signer.signedAt;
+        delete signer.deliveryError;
+        if (signer.status === "waiting") {
+          delete signer.invitedAt;
+          delete signer.delivery;
+        } else {
+          signer.status = "invited";
+          signer.invitedAt = deps.now();
+          signer.delivery = "pending";
+        }
+        await tx.patchRecipient(recipient.id, {
+          signer,
+          revokedAt: null,
+          tokenHash: sha256(token),
+          tokenEncrypted: encryptAvowBytes(Buffer.from(token), `token:${recipient.id}`, deps.secret()).toString("base64"),
+        });
+        if (delivery) await tx.patchDelivery(delivery.id, { status: "pending", messageId: null });
+        // JSON escaping preserves exact bounded identities while preventing user
+        // text from becoming URLs/credential-like syntax in the PDF audit events.
+        const auditIdentity = (name: string, email: string) => JSON.stringify({ name, email })
+          .replace(/https?:\/\//gi, match => match.replace(":", "\\u003a"))
+          .replace(/\b(token|passphrase|password|secret|authorization|bearer)(\s*)[:=]/gi, "$1$2\\u003a");
+        await addEvent(tx, row.id, "recipient_corrected",
+          `Native account ${actor.id} (${actor.role === "admin" ? "administrator" : "owner"}) confirmed the same intended person and corrected this unsigned recipient from ${auditIdentity(recipient.signer.name, recipient.signer.email)} to ${auditIdentity(input.name, input.email)}. The old private invitation was revoked and replaced. Frozen bytes, fields, routing, previous signatures and future drafts are unchanged. A different person or document change requires a new version.`,
+          recipient.recipientId, accessEvidence(context).ip);
+        return delivery?.id;
+      });
+      // A waiting future stage stays waiting. Never resend other signers or
+      // completion copies as a side effect of correcting this one recipient.
+      if (deliveryId) await flushDeliveries(input.id, deliveryId);
       return requestDto(repo, (await repo.request(input.id))!);
     },
     async resendSigner(

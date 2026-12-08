@@ -15,7 +15,10 @@ import type { AvowSummary, AvowLibraryScope } from "@shared/avowprint";
 
 type LibraryFile = Pick<
   AvowSummary,
-  "id" | "title" | "claimNumber" | "avowId" | "status" | "updatedAt" | "signing" | "viewOnly" | "ownerName"
+  "id" | "title" | "claimNumber" | "avowId" | "status" | "updatedAt" | "signing" | "viewOnly" | "ownerName" | "canDeleteDraft"
+> & Partial<Pick<AvowSummary, "revision">>;
+export type DeleteDraftTarget = Pick<AvowSummary,
+  "id" | "title" | "revision"
 >;
 type Props = {
   kind: "total_loss" | "standalone";
@@ -27,6 +30,8 @@ type Props = {
   onCreate: () => void;
   onOpen: (id: string) => void;
   onRetry: () => void;
+  onDeleteDraft?: (file: DeleteDraftTarget, trigger: HTMLButtonElement) => void;
+  busy?: boolean;
   creating: boolean;
   loading: boolean;
   error: string | null;
@@ -74,6 +79,8 @@ export function AvowLibrary({
   onCreate,
   onOpen,
   onRetry,
+  onDeleteDraft,
+  busy = false,
   creating,
   loading,
   error,
@@ -124,7 +131,7 @@ export function AvowLibrary({
           </p>
           <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-3">
             <Button
-              disabled={creating}
+              disabled={creating || busy}
               onClick={onCreate}
               className="avow-primary gap-2"
             >
@@ -194,22 +201,25 @@ export function AvowLibrary({
         <div className="space-y-3 border-b border-border bg-blue-50/60 p-5 dark:bg-blue-950/20">
           <div role="group" aria-label="File library scope" className="flex flex-wrap gap-2">
             {([['my_files', 'My files'], ['team_completed', 'Team completed']] as const).map(([value, label]) => (
-              <Button key={value} type="button" variant={scope === value ? "default" : "outline"} aria-pressed={scope === value} onClick={() => { setFilter("All"); onScope?.(value); }}>{label}</Button>
+              <Button key={value} type="button" disabled={busy} variant={scope === value ? "default" : "outline"} aria-pressed={scope === value} onClick={() => { setFilter("All"); onScope?.(value); }}>{label}</Button>
             ))}
           </div>
           <p className="text-xs leading-5 text-muted-foreground">Completed signed PDFs and audit records are available to all native AvowPrint handlers and admins. Drafts stay in My files.</p>
         </div>
         <div className="avow-library__toolbar">
           <div>
-            <h2 className="text-base font-semibold">{team ? "Team completed files" : "Your saved files"}</h2>
+            <h2 data-avow-library-heading tabIndex={-1} className="text-base font-semibold">{team ? "Team completed files" : "Your saved files"}</h2>
             <p className="mt-1 text-xs text-muted-foreground">
               {team ? "View-only signed copies across all handlers. Every completed version stays available; drafts and source files are not shared." : "Reopen a file to review every signing request and completed version."}
             </p>
+            {!team && <p className="mt-2 text-xs text-muted-foreground">Use Delete draft beside an unused draft. Generated PDFs and files with any signing history are retained, even when a newer draft appears here.</p>}
           </div>
+          <Button data-avow-library-refresh type="button" variant="outline" size="sm" disabled={busy || loading} onClick={onRetry}>Refresh files</Button>
           <Input
             aria-label={team ? "Search team completed files" : "Search saved files"}
             placeholder={team ? "Search title, claim, ID or owner" : "Search title, claim or AvowPrint ID"}
             className="w-full sm:max-w-xs"
+            disabled={busy}
             value={query}
             onChange={event => onQuery(event.target.value)}
           />
@@ -224,6 +234,7 @@ export function AvowLibrary({
               key={value}
               type="button"
               size="sm"
+              disabled={busy}
               variant={filter === value ? "default" : "outline"}
               aria-pressed={filter === value}
               onClick={() => setFilter(value)}
@@ -294,7 +305,7 @@ export function AvowLibrary({
             return (
               <div key={file.id} className="avow-file-row flex-wrap">
                 <RowHeader
-                  {...(!viewOnly ? { type: "button" as const, onClick: () => onOpen(file.id), "aria-label": `Open file: ${file.title}` } : {})}
+                  {...(!viewOnly ? { type: "button" as const, disabled: busy, onClick: () => onOpen(file.id), "aria-label": `Open file: ${file.title}` } : {})}
                   className="flex min-w-0 flex-1 items-center gap-3 rounded-md text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
                 >
                   <span className="avow-file-row__icon">
@@ -329,6 +340,10 @@ export function AvowLibrary({
                     aria-hidden="true"
                   />}
                 </RowHeader>
+                {!viewOnly && onDeleteDraft && <div className="flex max-w-full flex-col items-start gap-1 sm:items-end">
+                  <Button type="button" variant="outline" size="sm" aria-label={`Delete draft: ${file.title}`} disabled={busy || file.canDeleteDraft !== true || !Number.isInteger(file.revision)} onClick={event => { if (file.canDeleteDraft === true && Number.isInteger(file.revision)) onDeleteDraft({ id: file.id, title: file.title, revision: file.revision! }, event.currentTarget); }}>Delete draft</Button>
+                  {file.canDeleteDraft !== true && <p className="max-w-xs text-xs leading-5 text-muted-foreground">{file.canDeleteDraft === false ? "Retained file: generated PDFs or signing history cannot be deleted." : "Deletion eligibility unavailable. Refresh files to check."}</p>}
+                </div>}
                 {signing && (
                   <div className="w-full space-y-2 text-xs leading-5 text-muted-foreground">
                     {!viewOnly && <p>

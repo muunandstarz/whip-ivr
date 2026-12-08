@@ -16,7 +16,7 @@ import { AvowRecipients, AvowRequestHistory, VersionHistory } from "@/components
 import { trpc } from "@/lib/trpc";
 import { addSuggestedTLOwnerFields, hasTLCoOwner, syncTLOwnerRecipients, validateSigningFields, validateTLCoOwnerSigning, validateTLDraft, type TLDraft, type AvowLibraryScope } from "@shared/avowprint";
 import { AvowBrand } from "@/components/avowprint/AvowBrand";
-import { AvowLibrary } from "@/components/avowprint/AvowLibrary";
+import { AvowLibrary, type DeleteDraftTarget } from "@/components/avowprint/AvowLibrary";
 import { AvowWalkthrough } from "@/components/avowprint/AvowWalkthrough";
 import "./AvowPrint.css";
 
@@ -28,7 +28,17 @@ function AvowList({ kind, onOpen }: { kind: Kind; onOpen: (id: string) => void }
   const [scope, setScope] = useState<AvowLibraryScope>("my_files");
   const files = trpc.avowprint.list.useQuery({ kind, query: query.trim() || undefined, scope }, { retry: false });
   const create = trpc.avowprint.create.useMutation();
+  const deleteDraft = trpc.avowprint.deleteDraft.useMutation();
+  const utils = trpc.useUtils();
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [target, setTarget] = useState<DeleteDraftTarget | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deletedIds, setDeletedIds] = useState<Set<string>>(() => new Set());
+  const deleteTrigger = useRef<HTMLButtonElement | null>(null);
+  const deleteCancel = useRef<HTMLButtonElement>(null);
+  const library = useRef<HTMLDivElement>(null);
   const lock = useRef(false); const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   async function newFile() {
@@ -37,7 +47,32 @@ function AvowList({ kind, onOpen }: { kind: Kind; onOpen: (id: string) => void }
     catch (e) { if (mounted.current) setError(e instanceof Error ? e.message : "Could not create the file."); }
     finally { lock.current = false; }
   }
-  return <AvowLibrary kind={kind} scope={scope} onScope={setScope} files={files.isFetchedAfterMount ? files.data : undefined} query={query} onQuery={setQuery} onCreate={() => void newFile()} onOpen={onOpen} onRetry={() => void files.refetch()} creating={create.isPending} loading={files.isLoading} error={error || files.error?.message || null} />;
+  async function removeDraft() {
+    if (!target || lock.current || scope !== "my_files") return;
+    const selected = target;
+    lock.current = true; setDeleting(true); setDeleteError(null);
+    try {
+      await deleteDraft.mutateAsync({ id: selected.id, revision: selected.revision });
+      if (!mounted.current) return;
+      setDeletedIds(previous => new Set(previous).add(selected.id));
+      setNotice(`Draft “${selected.title}” deleted.`);
+      // The delete already succeeded. A refresh failure must never offer a
+      // second delete or put the removed row back into this mounted library.
+      try { await utils.avowprint.list.invalidate(); }
+      catch { if (mounted.current) setNotice(`Draft “${selected.title}” deleted. Refresh files to update the rest of the library.`); }
+      if (mounted.current) setTarget(null);
+    } catch (e) {
+      if (mounted.current) setDeleteError(e instanceof Error ? e.message : "Could not delete the draft. Refresh files if it changed, or retry.");
+    } finally {
+      lock.current = false;
+      if (mounted.current) setDeleting(false);
+    }
+  }
+  return <div ref={library} className="space-y-4">
+    {notice && <p role="status" className="rounded-lg border border-teal-200 bg-teal-50 p-3 text-sm text-teal-900 dark:bg-teal-950/30 dark:text-teal-200">{notice}</p>}
+    <AvowLibrary kind={kind} scope={scope} onScope={value => { if (!lock.current) { setTarget(null); setScope(value); } }} files={files.isFetchedAfterMount ? files.data?.filter(file => !deletedIds.has(file.id)) : undefined} query={query} onQuery={value => { if (!lock.current) { setTarget(null); setQuery(value); } }} onCreate={() => void newFile()} onOpen={id => { if (!lock.current) onOpen(id); }} onRetry={() => { if (!lock.current) { setError(null); void files.refetch(); } }} onDeleteDraft={(file, trigger) => { if (!lock.current && scope === "my_files") { deleteTrigger.current = trigger; setDeleteError(null); setTarget(file); } }} busy={deleting || create.isPending} creating={create.isPending} loading={files.isLoading} error={error || files.error?.message || null} />
+    <Dialog open={!!target} onOpenChange={open => { if (!open && !lock.current) setTarget(null); }}><DialogContent onOpenAutoFocus={event => { event.preventDefault(); deleteCancel.current?.focus(); }} onCloseAutoFocus={event => { event.preventDefault(); const trigger = deleteTrigger.current; const fallback = library.current?.querySelector<HTMLButtonElement>("[data-avow-library-refresh]"); if (trigger?.isConnected && !trigger.disabled) trigger.focus(); else if (fallback && !fallback.disabled) fallback.focus(); else library.current?.querySelector<HTMLElement>("[data-avow-library-heading]")?.focus(); }}><DialogHeader><DialogTitle>Delete this draft?</DialogTitle><DialogDescription>Remove “{target?.title}” from your files. Only your never-generated, never-sent draft can be deleted. Created PDFs and signing records cannot be deleted.</DialogDescription></DialogHeader><p className="text-sm text-muted-foreground">Uploaded originals and audit history stay privately retained. This does not delete storage objects or any signed files.</p>{deleteError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{deleteError}</p>}<DialogFooter><Button ref={deleteCancel} variant="outline" disabled={deleting} onClick={() => setTarget(null)}>Cancel</Button><Button variant="destructive" disabled={deleting} onClick={() => void removeDraft()}>{deleting ? "Deleting…" : deleteError ? "Retry delete draft" : "Delete draft"}</Button></DialogFooter></DialogContent></Dialog>
+  </div>;
 }
 
 function AvowEditor({ id, onBack, nativeAdmin }: { id: string; onBack: () => void; nativeAdmin: boolean }) {
@@ -116,7 +151,8 @@ function AvowEditor({ id, onBack, nativeAdmin }: { id: string; onBack: () => voi
     await state.run(async () => { await setup.mutateAsync({ confirm: true }); if (live.current) await readiness.refetch(); });
   }
   return <div className="avow-editor space-y-5">
-    <div className="avow-editor__toolbar flex flex-wrap items-start justify-between gap-3"><div><Button variant="ghost" size="sm" className="-ml-3 mb-1 gap-1" disabled={busy} onClick={back}><ArrowLeft className="h-4 w-4" />{isTL ? "Total Loss file library" : "Saved files"}</Button><h1 className="text-xl font-semibold tracking-tight">{isTL ? "Total Loss Settlement Packet" : "AvowPrint by Whip"}</h1><p className="mt-1 text-xs text-muted-foreground break-all">{file.avowId} · Revision {file.revision} · {dirty ? "Unsaved changes" : "Saved"}</p></div><div className="flex flex-wrap gap-2">{file.canDeleteDraft === true && <Button ref={deleteTrigger} variant="outline" disabled={busy} onClick={() => { setDeleteError(null); setDeleteOpen(true); }}>Delete draft</Button>}<Button variant="outline" className="gap-2" disabled={busy || !dirty} onClick={() => void state.save()}><Save className="h-4 w-4" />{busy ? "Working…" : "Save file"}</Button><Button variant="outline" className="gap-2" disabled={!canGenerate} onClick={() => void generate()}><Eye className="h-4 w-4" />Generate & preview</Button><Button className="avow-primary gap-2" disabled={busy || !current || fieldErrors.length > 0 || !readiness.data?.enabled || state.reviewedId !== file.currentVersion?.id || renderedId !== file.currentVersion?.id} onClick={() => setSendOpen(true)}><Send className="h-4 w-4" />Send with AvowPrint</Button></div></div>
+    <div className="avow-editor__toolbar flex flex-wrap items-start justify-between gap-3"><div><Button variant="ghost" size="sm" className="-ml-3 mb-1 gap-1" disabled={busy} onClick={back}><ArrowLeft className="h-4 w-4" />{isTL ? "Total Loss file library" : "Saved files"}</Button><h1 className="text-xl font-semibold tracking-tight">{isTL ? "Total Loss Settlement Packet" : "AvowPrint by Whip"}</h1><p className="mt-1 text-xs text-muted-foreground break-all">{file.avowId} · Revision {file.revision} · {dirty ? "Unsaved changes" : "Saved"}</p></div><div className="flex flex-wrap gap-2"><Button ref={deleteTrigger} variant="outline" disabled={busy || file.canDeleteDraft !== true} onClick={() => { setDeleteError(null); setDeleteOpen(true); }}>Delete draft</Button><Button variant="outline" className="gap-2" disabled={busy || !dirty} onClick={() => void state.save()}><Save className="h-4 w-4" />{busy ? "Working…" : "Save file"}</Button><Button variant="outline" className="gap-2" disabled={!canGenerate} onClick={() => void generate()}><Eye className="h-4 w-4" />Generate & preview</Button><Button className="avow-primary gap-2" disabled={busy || !current || fieldErrors.length > 0 || !readiness.data?.enabled || state.reviewedId !== file.currentVersion?.id || renderedId !== file.currentVersion?.id} onClick={() => setSendOpen(true)}><Send className="h-4 w-4" />Send with AvowPrint</Button></div></div>
+    {file.canDeleteDraft !== true && <p className="text-xs leading-5 text-muted-foreground">Delete draft is available only before any PDF is generated or signing request is created. Generated PDFs and earlier signing history stay retained, including when you edit a new draft.</p>}
     {(state.error || notice) && <div className={`rounded-lg border p-3 text-sm ${state.error ? "border-red-200 bg-red-50 text-red-900 dark:bg-red-950/30 dark:text-red-200" : "border-teal-200 bg-teal-50 text-teal-900 dark:bg-teal-950/30 dark:text-teal-200"}`} role={state.error ? "alert" : "status"}>{state.error || notice}{state.error && <button className="ml-3 underline" onClick={() => { if (!dirty || window.confirm("Reload the saved file and discard these unsaved changes?")) void state.reload(); }}>Reload saved file</button>}</div>}
     <details open={historyOpen} onToggle={event => setHistoryOpen(event.currentTarget.open)} className="rounded-xl border border-teal-200 bg-teal-50/40 p-4 text-foreground dark:border-teal-800 dark:bg-teal-950/20">
       <summary className="cursor-pointer rounded text-sm font-semibold text-teal-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 dark:text-teal-100">Signing status &amp; completed copies</summary>

@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import fontkit from "@pdf-lib/fontkit";
 import sharp from "sharp";
 import { PDFDict, PDFDocument, PDFFont, PDFName, PDFPage, PDFTextField, rgb } from "pdf-lib";
-import { hasTLCoOwner, packetSlots, slotLabels, validateTLDraft, type AttachmentSlot, type AvowField, type TLDraft } from "../shared/avowprint";
-import { buildTLContent, tlStateName, type TLContent } from "../shared/tlSettlementContent";
+import { hasTLCoOwner, MARYLAND_POA_FORM, packetSlots, resolveTLPoaMode, slotLabels, validateTLDraft, type AttachmentSlot, type AvowField, type TLDraft } from "../shared/avowprint";
+import { buildTLContent, type TLContent } from "../shared/tlSettlementContent";
 import { tlSettlementAssets } from "./tlSettlementAssets";
 import { storageGetSignedUrl } from "./storage";
 
@@ -282,16 +282,16 @@ export async function renderTotalLossPacket(draft: TLDraft, attachments: TLAttac
   const errors = validateTLDraft(draft);
   if (errors.length) throw new Error(errors.join(" "));
   validateAttachments(draft, attachments);
-  const maryland = tlStateName(draft.claimState) === "Maryland";
-  if (!maryland && (attachments.poa?.length !== 1 || !pdfFile(attachments.poa[0]))) throw new Error("A non-Maryland claim requires one uploaded approved state POA PDF; the Maryland form cannot be relabeled.");
-  if (!maryland && (!draft.poaFormName.trim() || !draft.poaFormNumber.trim() || /VR[-– ]?470/i.test(draft.poaFormNumber))) throw new Error("Enter the approved non-Maryland POA form name and number; do not relabel VR-470.");
-  if (maryland && attachments.poa?.length) throw new Error("Maryland packets use the supplied approved VR-470, not an uploaded replacement.");
-  if (maryland && (draft.poaFormName !== "Restricted Power of Attorney" || draft.poaFormNumber !== "VR-470 (12-25)")) throw new Error("Maryland packets must identify the supplied Restricted Power of Attorney VR-470 (12-25) accurately.");
+  const maryland = resolveTLPoaMode(draft) === "maryland";
+  if (!maryland && (attachments.poa?.length !== 1 || !pdfFile(attachments.poa[0]))) throw new Error("Uploaded POA mode requires one uploaded approved state POA PDF; the Maryland form cannot be relabeled.");
+  if (!maryland && (!draft.poaFormName.trim() || !draft.poaFormNumber.trim() || /VR[-– ]?470/i.test(draft.poaFormNumber))) throw new Error("Enter the approved uploaded POA form name and number; do not relabel VR-470.");
+  if (maryland && attachments.poa?.length) throw new Error("Maryland POA mode uses the supplied approved VR-470, not an uploaded replacement.");
+  if (maryland && (draft.poaFormName !== MARYLAND_POA_FORM.poaFormName || draft.poaFormNumber !== MARYLAND_POA_FORM.poaFormNumber)) throw new Error("Maryland POA mode must identify the supplied Restricted Power of Attorney VR-470 (12-25) accurately.");
   const [stationery, poa, regularBytes, boldBytes] = await Promise.all([approvedAsset("stationery"), maryland ? approvedAsset("marylandPoa") : Promise.resolve(attachments.poa![0].bytes), approvedAsset("regularFont"), approvedAsset("boldFont")]);
   // Start with the actual form as the document so its original AcroForm field tree is preserved.
   const doc = await PDFDocument.load(poa, { updateMetadata: false });
   if (doc.getPageCount() !== 1 || doc.getPages()[0].getWidth() !== W || doc.getPages()[0].getHeight() !== H) throw new Error("The approved POA must be one US Letter page.");
-  if (!maryland && (createHash("sha256").update(poa).digest("hex") === tlSettlementAssets.marylandPoa.sha256 || (doc.getForm().getFieldMaybe("Legal First Name") && doc.getForm().getFieldMaybe("Titling Check Box") && doc.getForm().getFieldMaybe("Capcaity 2")))) throw new Error("The uploaded form is the Maryland VR-470; it cannot be relabeled for a non-Maryland claim.");
+  if (!maryland && (createHash("sha256").update(poa).digest("hex") === tlSettlementAssets.marylandPoa.sha256 || (doc.getForm().getFieldMaybe("Legal First Name") && doc.getForm().getFieldMaybe("Titling Check Box") && doc.getForm().getFieldMaybe("Capcaity 2")))) throw new Error("The uploaded form is the Maryland VR-470; it cannot be relabeled as a different POA.");
   doc.registerFontkit(fontkit);
   const regular = await doc.embedFont(regularBytes, { subset: true }), bold = await doc.embedFont(boldBytes, { subset: true });
   const source = await PDFDocument.load(stationery, { updateMetadata: false });
@@ -299,7 +299,7 @@ export async function renderTotalLossPacket(draft: TLDraft, attachments: TLAttac
   const release = doc.insertPage(1, [W, H]), content = buildTLContent(draft);
   const suggestedFields = [...renderLetter(letter, draft, content, regular, bold), ...renderRelease(release, draft, content, regular, bold)];
   if (maryland) suggestedFields.push(...populateMarylandPoa(doc, draft, regular));
-  // Non-MD forms remain exactly uploaded. No guessed field map or fabricated state art/signature positions.
+  // Uploaded forms remain exactly uploaded. No guessed field map or fabricated state art/signature positions.
   for (const slot of packetSlots) {
     const files = attachments[slot] ?? [];
     if (!files.length) {

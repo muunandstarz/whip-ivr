@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
@@ -6,11 +6,13 @@ import { Input } from "@/components/ui/input";
 import { ShieldCheck, Plus, Trash2, CheckCircle2, Clock3, Mail } from "lucide-react";
 import type { AvowDraft, AvowVersion } from "@shared/avowprint";
 import type { AvowRequest } from "@shared/avowprintNative";
+import AvowRecipientCorrection, { restoreAvowHistoryFocus } from "./AvowRecipientCorrection";
 
 export function AvowRecipients({ draft, onChange, disabled }: { draft: AvowDraft; onChange: (next: AvowDraft) => void; disabled: boolean }) {
   const update = (id: string, patch: Partial<AvowDraft["recipients"][number]>) => onChange({ ...draft, recipients: draft.recipients.map(r => r.id === id ? { ...r, ...patch } : r) });
   return <section className="rounded-xl border border-border bg-card p-4 text-card-foreground space-y-4" aria-label="Recipients and routing">
     <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-semibold">Recipients & routing</h3><p className="text-xs text-muted-foreground">A separate private link for each recipient. No Whip account needed.</p></div><Button size="sm" variant="outline" disabled={disabled || draft.recipients.length >= 30} onClick={() => onChange({ ...draft, recipients: [...draft.recipients, { id: crypto.randomUUID(), name: "", email: "", role: "signer", order: draft.recipients.filter(r => r.role === "signer").length + 1, authentication: "email" }] })}><Plus className="h-4 w-4" />Add recipient</Button></div>
+    <p className="text-xs text-muted-foreground">Changing these draft fields affects the next generated version. To correct contact information on an active sent request, use Correct recipient in Signing requests.</p>
     <label className="block text-sm font-medium">Signing order<select value={draft.routing} disabled={disabled} onChange={e => onChange({ ...draft, routing: e.target.value as AvowDraft["routing"] })} className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3"><option value="sequential">Sequential — one signer at a time</option><option value="parallel">Parallel — everyone may sign</option><option value="mixed">By stage — same-stage signers together</option></select></label>
     {!draft.recipients.length && <p className="rounded-lg bg-blue-50 p-3 text-sm text-blue-900 dark:bg-blue-950/30 dark:text-blue-200">Add the claimant or other signers, then place their fields on the PDF.</p>}
     {draft.recipients.map((r, index) => <div key={r.id} className="rounded-lg border border-border bg-background p-3 space-y-3">
@@ -30,23 +32,39 @@ export function AvowRequestHistory({ documentId, enabled, refreshKey = 0 }: { do
   const [selected, setSelected] = useState<{ request: AvowRequest; recipientId: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
+  const [correctionBusy, setCorrectionBusy] = useState(false);
   const cancelResend = useRef<HTMLButtonElement>(null);
   const resendTrigger = useRef<HTMLButtonElement | null>(null);
   const refreshHistory = useRef<HTMLButtonElement>(null);
   const historyHeading = useRef<HTMLHeadingElement>(null);
+  const correctionFocus = useRef<{ trigger: HTMLButtonElement | null } | null>(null);
   const selectedRequest = requests.data?.find(r => r.id === selected?.request.id) ?? selected?.request;
   const selectedRecipient = selectedRequest?.recipients.find(r => r.id === selected?.recipientId);
-  const pending = working || resend.isPending || retry.isPending || voidMutation.isPending;
+  const pending = working || correctionBusy || resend.isPending || retry.isPending || voidMutation.isPending;
+  const pendingRef = useRef(pending); pendingRef.current = pending;
   const restoreResendFocus = useCallback(() => {
     if (selected || pending || !resendTrigger.current) return;
-    if (resendTrigger.current.isConnected && !resendTrigger.current.disabled) resendTrigger.current.focus();
-    else if (refreshHistory.current?.isConnected && !refreshHistory.current.disabled) refreshHistory.current.focus();
-    else if (historyHeading.current?.isConnected) historyHeading.current.focus();
+    restoreAvowHistoryFocus(resendTrigger.current, refreshHistory.current, historyHeading.current);
   }, [selected, pending]);
   useEffect(() => { restoreResendFocus(); }, [restoreResendFocus]);
+  const restoreCorrectionFocus = useCallback((trigger: HTMLButtonElement | null) => {
+    if (!live.current) return;
+    correctionFocus.current = { trigger };
+    if (pendingRef.current) return;
+    restoreAvowHistoryFocus(trigger, refreshHistory.current, historyHeading.current);
+    correctionFocus.current = null;
+  }, []);
+  useEffect(() => {
+    if (!pending && correctionFocus.current) restoreCorrectionFocus(correctionFocus.current.trigger);
+  }, [pending, restoreCorrectionFocus]);
   const [error, setError] = useState<string | null>(null);
   const live = useRef(true); const lock = useRef(false);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  const onCorrectionBusyChange = useCallback((busy: boolean) => {
+    if (!live.current) return;
+    lock.current = busy; setCorrectionBusy(busy);
+    if (busy) { resendTrigger.current = null; setError(null); setNotice(null); }
+  }, []);
   // refreshKey changes the parent after a send; an explicit refetch also runs there.
   void refreshKey;
   async function action(request: AvowRequest, kind: "void" | "retry") {
@@ -70,7 +88,7 @@ export function AvowRequestHistory({ documentId, enabled, refreshKey = 0 }: { do
     finally { try { if (live.current) await requests.refetch(); } catch { if (live.current) setError("Could not refresh signing history. Refresh before another resend."); } finally { lock.current = false; if (live.current) setWorking(false); } }
   }
   return <section className="rounded-xl border border-border bg-card p-4 text-card-foreground space-y-4" aria-label="Signing request history">
-    <div className="flex flex-wrap justify-between items-center gap-2"><div><h3 ref={historyHeading} tabIndex={-1} className="font-semibold flex items-center gap-2"><ShieldCheck className="h-4 w-4 text-teal-600" />Signing requests</h3><p className="text-xs text-muted-foreground">Every sent version and its earlier signatures stay with this file.</p></div><Button ref={refreshHistory} variant="outline" size="sm" onClick={() => void requests.refetch()} disabled={requests.isFetching || pending}>Refresh</Button></div>
+    <div className="flex flex-wrap justify-between items-center gap-2"><div><h3 ref={historyHeading} tabIndex={-1} className="font-semibold flex items-center gap-2"><ShieldCheck className="h-4 w-4 text-teal-600" />Signing requests</h3><p className="text-xs text-muted-foreground">Every sent version and its earlier signatures stay with this file.</p></div><Button ref={refreshHistory} variant="outline" size="sm" onClick={() => { if (!lock.current && live.current) void requests.refetch(); }} disabled={requests.isFetching || pending}>Refresh</Button></div>
     <p className="text-xs text-muted-foreground">If someone already signed incorrectly, create a new version and collect fresh signatures. Signed records cannot be changed or reopened.</p>
     {notice && <p role="status" className="text-sm">{notice}</p>}
     {requests.isLoading && <p role="status" className="text-sm text-muted-foreground">Loading signing history…</p>}
@@ -78,7 +96,7 @@ export function AvowRequestHistory({ documentId, enabled, refreshKey = 0 }: { do
     {(requests.isFetchedAfterMount ? requests.data : undefined)?.length === 0 && <p className="text-sm text-muted-foreground">No signing requests have been sent from this file.</p>}
     {(requests.isFetchedAfterMount ? requests.data : undefined)?.map(request => <article key={request.id} className="rounded-lg border border-border bg-background p-4 space-y-3">
       <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="font-semibold text-sm">{request.avowId}</p><p className="text-xs text-muted-foreground">Version {request.versionNumber} · {new Date(request.createdAt).toLocaleString()}</p></div><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${request.status === "completed" ? "bg-teal-100 text-teal-900" : "bg-slate-100 text-slate-800"}`}>{request.status}</span></div>
-      <div className="space-y-2">{request.recipients.map(recipient => <div key={recipient.id} className="flex items-start gap-2 text-sm">{recipient.status === "signed" ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-teal-600" /> : <Clock3 className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />}<div className="min-w-0"><p className="break-words">{recipient.name} <span className="text-muted-foreground">· {recipient.role === "cc" ? "copy only" : recipient.status}{request.nextRecipientIds.includes(recipient.id) ? " · up next" : ""}</span></p><p className="text-xs text-muted-foreground break-all">{recipient.email}</p>{recipient.signedAt && <p className="text-xs text-muted-foreground">Signed {new Date(recipient.signedAt).toLocaleString()}</p>}{recipient.delivery === "accepted" && <p className="text-xs text-muted-foreground">Email accepted by Gmail; inbox delivery not confirmed.</p>}{recipient.delivery === "pending" && recipient.deliveryError && <p className="text-xs text-amber-800 dark:text-amber-200">{recipient.deliveryError}</p>}{recipient.delivery === "failed" && <p className="text-xs text-red-700 dark:text-red-300">{recipient.deliveryError || "Invitation email failed."}</p>}{recipient.role === "signer" && recipient.status !== "signed" && request.status === "active" && <div className="mt-2 space-y-1"><Button variant="outline" size="sm" aria-label={`Resend signing link to ${recipient.name}`} disabled={pending || !recipient.resend?.allowed} onClick={event => { resendTrigger.current = event.currentTarget; setError(null); setSelected({ request, recipientId: recipient.id }); }}>Resend signing link</Button>{recipient.resend?.reason && <p className="text-xs text-muted-foreground">{recipient.resend.reason}</p>}</div>}</div></div>)}</div>
+      <div className="space-y-2">{request.recipients.map(recipient => <div key={recipient.id} className="flex items-start gap-2 text-sm">{recipient.status === "signed" ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-teal-600" /> : <Clock3 className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />}<div className="min-w-0"><p className="break-words">{recipient.name} <span className="text-muted-foreground">· {recipient.role === "cc" ? "copy only" : recipient.status}{request.nextRecipientIds.includes(recipient.id) ? " · up next" : ""}</span></p><p className="text-xs text-muted-foreground break-all">{recipient.email}</p>{recipient.signedAt && <p className="text-xs text-muted-foreground">Signed {new Date(recipient.signedAt).toLocaleString()}</p>}{recipient.delivery === "accepted" && <p className="text-xs text-muted-foreground">Email accepted by Gmail; inbox delivery not confirmed.</p>}{recipient.delivery === "pending" && recipient.deliveryError && <p className="text-xs text-amber-800 dark:text-amber-200">{recipient.deliveryError}</p>}{recipient.delivery === "failed" && <p className="text-xs text-red-700 dark:text-red-300">{recipient.deliveryError || "Invitation email failed."}</p>}{recipient.role === "signer" && recipient.status !== "signed" && request.status === "active" && <div className="mt-2 flex flex-wrap items-start gap-2"><div className="space-y-1"><Button variant="outline" size="sm" aria-label={`Resend signing link to ${recipient.name}`} disabled={pending || !recipient.resend?.allowed} onClick={event => { if (lock.current) return; resendTrigger.current = event.currentTarget; setError(null); setSelected({ request, recipientId: recipient.id }); }}>Resend signing link</Button>{recipient.resend?.reason && <p className="text-xs text-muted-foreground">{recipient.resend.reason}</p>}</div><AvowRecipientCorrection request={request} recipient={recipient} disabled={pending} onBusyChange={onCorrectionBusyChange} onRefresh={() => requests.refetch()} onNotice={setNotice} onRestoreFocus={restoreCorrectionFocus} /></div>}</div></div>)}</div>
       <div className="flex flex-wrap gap-2">{request.completedUrl && <a className="rounded-md bg-teal-700 px-3 py-2 text-xs font-semibold text-white focus-visible:ring-2" href={request.completedUrl} download>Download signed PDF</a>}{request.auditUrl && <a className="rounded-md border border-border px-3 py-2 text-xs font-medium focus-visible:ring-2" href={request.auditUrl} download>Audit history</a>}{request.status === "active" && <><Button variant="outline" size="sm" disabled={pending} onClick={() => void action(request, "retry")}>Retry failed delivery</Button><Button variant="outline" size="sm" disabled={pending} onClick={() => void action(request, "void")}>Void request</Button></>}</div>
       <details className="text-xs"><summary className="cursor-pointer font-medium">Audit events & seal</summary><div className="mt-2 space-y-2"><p className="break-all text-muted-foreground">Original SHA-256: {request.sourceSha256}</p>{request.completedSha256 && <p className="break-all text-muted-foreground">Signed SHA-256: {request.completedSha256}</p>}{request.certificateFingerprint && <p className="break-all text-muted-foreground">Seal certificate: {request.certificateFingerprint}</p>}<p className="text-muted-foreground">{request.trust === "self-issued" ? "Whip self-issued integrity certificate; not automatically Adobe/public-CA trusted." : "Organization-configured signing certificate."}</p>{request.events.map(event => <p key={event.id}><time>{new Date(event.occurredAt).toLocaleString()}</time> · {event.description}</p>)}</div></details>
     </article>)}

@@ -55,6 +55,7 @@ const mocks = vi.hoisted(() => ({
   void: vi.fn(),
   retry: vi.fn(),
   resend: vi.fn(),
+  correctRecipient: vi.fn(),
   deleteDraft: vi.fn(),
   refetch: vi.fn(),
   invalidate: vi.fn(),
@@ -133,6 +134,7 @@ vi.mock("@/lib/trpc", () => {
   return {
     trpc: {
       useUtils: () => ({
+        avowprint: { list: { invalidate: mocks.invalidate } },
         avowprintSigning: { requests: { invalidate: mocks.invalidate } },
       }),
       avowprint: {
@@ -164,6 +166,7 @@ vi.mock("@/lib/trpc", () => {
         void: mutation(mocks.void),
         retryDelivery: mutation(mocks.retry),
         resendSigner: mutation(mocks.resend),
+        correctRecipient: mutation(mocks.correctRecipient),
       },
     },
   };
@@ -1004,6 +1007,7 @@ describe("AvowPrint co-owner signing", () => {
     const draft = mocks.data.draft;
     Object.assign(draft.tl!, {
       claimState: "NJ",
+      poaMode: "uploaded",
       poaFormName: "Synthetic Approved State Form",
       poaFormNumber: "SYNTHETIC-POA",
     });
@@ -1366,8 +1370,9 @@ describe("AvowPrint library scope query wiring", () => {
 });
 
 describe("draft deletion and selected-signer resend", () => {
-  it("shows Delete draft only with the server capability, requires confirmation, and supports safe retry", async () => {
-    await render(); expect(button("Delete draft")).toBeUndefined();
+  it("keeps Delete draft visible but disabled without capability, requires confirmation, and supports safe retry", async () => {
+    await render(); expect(button("Delete draft").disabled).toBe(true);
+    expect(container.textContent).toContain("before any PDF is generated or signing request is created");
     mocks.data = { ...sample(), canDeleteDraft: true, currentVersion: null, versions: [], status: "draft" };
     await render(OTHER);
     const trigger = button("Delete draft"); await click(trigger);
@@ -1451,5 +1456,96 @@ describe("draft deletion and selected-signer resend", () => {
     await click(document.querySelector<HTMLButtonElement>('button[aria-label="Resend signing link to Synthetic Claimant"]')!);
     mocks.resend.mockRejectedValueOnce(new Error("Invitation delivery changed. Refresh signing history.")); await click(Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find(b => b.textContent === "Resend signing link")!);
     expect(document.body.textContent).toContain("Invitation delivery changed"); expect(button("Retry selected signer").disabled).toBe(false);
+  });
+});
+
+
+describe("delete drafts directly from the saved-file library", () => {
+  const rowDelete = () => container.querySelector<HTMLButtonElement>('[aria-label="Delete draft: Synthetic file"]')!;
+  const confirmDelete = () => Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find(node => node.textContent === "Delete draft")!;
+  async function library(kind: "total_loss" | "standalone" = "total_loss") {
+    await act(async () => root.render(<AvowWorkspace kind={kind} onOpen={mocks.open} onBack={() => {}} />));
+  }
+  function unused(tl = true): AvowDocument {
+    return { ...sample(tl), canDeleteDraft: true, currentVersion: null, versions: [], status: "draft" };
+  }
+  it.each(["total_loss", "standalone"] as const)("offers row Delete draft in %s without opening the editor and cancels safely", async kind => {
+    mocks.list = [unused(kind === "total_loss")]; await library(kind);
+    const trigger = rowDelete(); expect(trigger.disabled).toBe(false); expect(trigger.closest('button button')).toBeNull();
+    await click(trigger);
+    expect(document.body.textContent).toContain("Delete this draft?");
+    expect(document.activeElement?.textContent).toBe("Cancel");
+    expect(mocks.queries.get).not.toHaveBeenCalled(); expect(mocks.open).not.toHaveBeenCalled();
+    expect(mocks.deleteDraft).not.toHaveBeenCalled();
+    await click(button("Cancel"));
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(document.activeElement).toBe(trigger);
+    expect(mocks.deleteDraft).not.toHaveBeenCalled();
+  });
+  it("keeps generated, historical, and unknown capability actions disabled with a visible reason", async () => {
+    for (const capability of [false, undefined]) {
+      mocks.list = [{ ...sample(true), canDeleteDraft: capability }]; await library();
+      expect(rowDelete().disabled).toBe(true); await click(rowDelete());
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+      expect(container.textContent).toContain(capability === false ? "Retained file" : "Deletion eligibility unavailable");
+    }
+    expect(mocks.deleteDraft).not.toHaveBeenCalled();
+  });
+  it("requires fresh-mounted list data and never exposes deletion in Team completed", async () => {
+    mocks.list = [unused()]; mocks.listFetched = false; await library(); expect(rowDelete()).toBeNull();
+    mocks.listFetched = true; await library(); expect(rowDelete()).not.toBeNull();
+    await click(button("Team completed")); expect(rowDelete()).toBeNull();
+    expect(mocks.deleteDraft).not.toHaveBeenCalled();
+  });
+  it("uses exact saved id/revision, preserves the row on conflict, retries once, then removes it and restores focus", async () => {
+    mocks.list = [unused()]; await library(); await click(rowDelete());
+    mocks.deleteDraft.mockRejectedValueOnce(new Error("The draft changed. Refresh files before deleting."));
+    await click(confirmDelete());
+    expect(document.body.textContent).toContain("The draft changed. Refresh files before deleting.");
+    expect(rowDelete()).not.toBeNull(); expect(mocks.invalidate).not.toHaveBeenCalled();
+    mocks.deleteDraft.mockResolvedValueOnce({ id: ID, deleted: true });
+    await click(button("Retry delete draft"));
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(mocks.deleteDraft).toHaveBeenCalledTimes(2);
+    expect(mocks.deleteDraft).toHaveBeenLastCalledWith({ id: ID, revision: 4 });
+    expect(mocks.invalidate).toHaveBeenCalledOnce(); expect(rowDelete()).toBeNull();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(container.textContent).toContain('Draft “Synthetic file” deleted.');
+    expect(document.activeElement).toBe(button("Refresh files"));
+    for (const mutation of [mocks.save, mocks.generate, mocks.send, mocks.create]) expect(mutation).not.toHaveBeenCalled();
+  });
+  it("locks all library actions and prevents repeated submission during deletion and refresh cleanup", async () => {
+    mocks.list = [unused()]; await library(); await click(rowDelete());
+    const deletion = deferred<{ id: string; deleted: true }>(); const cleanup = deferred<void>();
+    mocks.deleteDraft.mockReturnValueOnce(deletion.promise); mocks.invalidate.mockReturnValueOnce(cleanup.promise);
+    await click(confirmDelete()); await click(button("Deleting…"));
+    expect(mocks.deleteDraft).toHaveBeenCalledTimes(1);
+    for (const label of ["Cancel", "My files", "Team completed", "Refresh files", "New Total Loss file"]) expect(button(label).disabled).toBe(true);
+    expect(container.querySelector<HTMLInputElement>('[aria-label="Search saved files"]')!.disabled).toBe(true);
+    await click(button("Cancel")); expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+    await act(async () => deletion.resolve({ id: ID, deleted: true }));
+    expect(button("Cancel").disabled).toBe(true);
+    await act(async () => cleanup.resolve());
+    expect(button("Refresh files").disabled).toBe(false);
+    expect(mocks.deleteDraft).toHaveBeenCalledTimes(1);
+  });
+  it("reports successful deletion separately from refresh failure and never resurrects the stale row", async () => {
+    mocks.list = [unused()]; await library(); await click(rowDelete());
+    mocks.deleteDraft.mockResolvedValueOnce({ id: ID, deleted: true }); mocks.invalidate.mockRejectedValueOnce(new Error("Synthetic refresh failure"));
+    await click(confirmDelete());
+    expect(rowDelete()).toBeNull(); expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(container.textContent).toContain("deleted. Refresh files to update the rest of the library.");
+    expect(button("Retry delete draft")).toBeUndefined();
+    await click(button("Refresh files")); await library();
+    expect(rowDelete()).toBeNull(); expect(mocks.deleteDraft).toHaveBeenCalledOnce();
+  });
+  it("fences a late deletion response after switching identity", async () => {
+    mocks.list = [unused()]; await library(); await click(rowDelete());
+    const deletion = deferred<{ id: string; deleted: true }>(); mocks.deleteDraft.mockReturnValueOnce(deletion.promise);
+    await click(confirmDelete());
+    mocks.user = { id: 2, role: "user", handlerProfileId: 92 }; mocks.list = []; await library();
+    await act(async () => deletion.resolve({ id: ID, deleted: true }));
+    expect(mocks.invalidate).not.toHaveBeenCalled(); expect(container.textContent).not.toContain('Draft “Synthetic file” deleted.');
+    expect(document.querySelector('[role="dialog"]')).toBeNull(); expect(mocks.open).not.toHaveBeenCalled();
   });
 });
