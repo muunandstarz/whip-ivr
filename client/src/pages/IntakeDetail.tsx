@@ -579,6 +579,8 @@ function IntakeDetailContent({
                     "left_voicemail",
                     "wrong_number",
                     "busy",
+                    "emailed",
+                    "sent_sms",
                   ].includes(log.disposition)
                 ) && (
                   <Badge
@@ -586,7 +588,7 @@ function IntakeDetailContent({
                     className="border-teal-400 text-teal-700 dark:text-teal-400 bg-teal-500/15 text-xs font-medium"
                   >
                     <PhoneCall className="w-3 h-3 mr-1" />
-                    Telephone attempt logged
+                    Contact attempt logged
                   </Badge>
                 )}
               </div>
@@ -639,7 +641,7 @@ function IntakeDetailContent({
             <div className="intake-notice">
               Closed, not deleted. Internal notes and callback history below
               preserve this intake’s audit trail. Closure alone does not count
-              as a returned telephone call.
+              as a returned contact.
             </div>
           )}
           <div className="intake-detail-grid">
@@ -1065,8 +1067,9 @@ function IntakeDetailContent({
                   Log Callback
                 </DialogTitle>
                 <DialogDescription>
-                  Record an actual contact attempt and its outcome. Email or SMS
-                  do not satisfy the telephone callback SLA.
+                  Record the contact attempt and its outcome. Phone, email, and
+                  text count toward the four-business-hour callback SLA. Select
+                  Emailed or Sent SMS when that is how you responded.
                 </DialogDescription>
               </DialogHeader>
               <div className="space-y-4 py-2">

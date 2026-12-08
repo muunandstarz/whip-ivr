@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { useSoftphone } from "@/contexts/SoftphoneContext";
 import DocumentWorkspaceNavigation from "@/components/DocumentWorkspaceNavigation";
+import ClaimsDeskCallbackBadge from "@/components/ClaimsDeskCallbackBadge";
 import {
   CLAIMS_PULSE_URL,
   claimsDeskGroups,
@@ -150,6 +151,8 @@ export default function ClaimsDeskSidebar({
   onNavigate,
   intakeCount,
   countLoading,
+  overdueCount = null,
+  overdueLoading = false,
 }: {
   admin: boolean;
   isImpersonating: boolean;
@@ -158,6 +161,8 @@ export default function ClaimsDeskSidebar({
   onNavigate: () => void;
   intakeCount: number | null;
   countLoading: boolean;
+  overdueCount?: number | null;
+  overdueLoading?: boolean;
 }) {
   const [search, setSearch] = useState("");
   const searchId = useId();
@@ -249,6 +254,7 @@ export default function ClaimsDeskSidebar({
             {status.label}
           </span>
         </Link>
+        <ClaimsDeskCallbackBadge count={overdueCount} loading={overdueLoading} onNavigate={onNavigate} />
       </div>
 
       <nav aria-label="Claims Desk navigation" className="space-y-3">

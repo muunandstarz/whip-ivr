@@ -201,7 +201,7 @@ describe("Four Eastern business-hour SLA", () => {
     expect(week.rate).toBe(50);
     expect(week.excludedClosedWithoutCallback).toBe(1);
   });
-  it("takes first valid phone attempt, ignores email/SMS-only legacy callback writes and invalid dates", () => {
+  it("takes the first valid recorded phone/email/SMS return and ignores invalid dates", () => {
     const e = evidence({
       calls: [call(1), call(2)],
       intakes: [intake(1, { callbackAt: now }), intake(2, { callbackAt: now })],
@@ -237,7 +237,7 @@ describe("Four Eastern business-hour SLA", () => {
       ],
     });
     const n = normalizeClaimsDeskEvidence(e, now);
-    expect(n.records.find(r => r.intakeId === 1)?.callbackAt).toBeNull();
+    expect(n.records.find(r => r.intakeId === 1)?.callbackAt?.toISOString()).toBe("2026-12-08T15:30:00.000Z");
     expect(
       n.records.find(r => r.intakeId === 2)?.callbackAt?.toISOString()
     ).toBe("2026-12-08T15:45:00.000Z");

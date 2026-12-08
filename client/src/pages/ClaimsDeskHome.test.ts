@@ -15,6 +15,7 @@ vi.mock('@/contexts/ImpersonationContext', () => ({ useImpersonation: () => ({ i
 vi.mock('@/contexts/SoftphoneContext', () => ({ useSoftphone: () => ({ sdkReady: true, sdkError: null, callState: 'idle' }) }));
 vi.mock('@/components/WhipLayout', () => ({ default: ({ children }: any) => children }));
 vi.mock('@/components/ClaimsDeskAnnouncements', () => ({ default: () => null }));
+vi.mock('@/components/ClaimsDeskCallbackPriority', () => ({ default: ({ onSelect }: any) => React.createElement('section', { 'aria-label': 'Callback priority' }, ['focus_overdue', 'focus_due_soon', 'intake_to_return'].map(value => React.createElement('button', { key: value, 'data-priority-selection': value, onClick: () => onSelect(value) }, `Priority ${value}`))) }));
 vi.mock('@/lib/trpc', () => ({ trpc: {
   handlers: { list: { useQuery: () => ({ data: [{ id: 7, name: 'Actual Fixture Handler', role: 'handler', active: true }] }) } },
   claimsDesk: { snapshot: { useQuery: mocks.snapshot }, focus: { useQuery: () => ({ data: { scope: mocks.preview || mocks.user?.role !== 'admin' ? { kind: 'handler', handlerId: mocks.preview?.id ?? mocks.user?.handlerProfileId, sourceHandlerIds: [mocks.preview?.id ?? mocks.user?.handlerProfileId], handlerName: mocks.preview?.name ?? mocks.user?.name } : { kind: 'all', handlerId: null, handlerName: null, sourceHandlerIds: [] }, overdue: 12, dueSoon: 0, outsideHoursMissed: 0 }, refetch: vi.fn() }) } },
@@ -66,6 +67,7 @@ async function changePeriod(period: string) { await changeSelect('#desk-period',
 const rows = () => Array.from(container.querySelectorAll<HTMLTableRowElement>('tbody tr[data-record-key]'));
 beforeEach(() => {
   vi.clearAllMocks(); vi.stubGlobal('React', React); vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  window.history.replaceState(null, '', '/');
   mocks.user = { id: 41, role: 'admin', name: 'Native Admin', handlerProfileId: null }; mocks.preview = null;
   mocks.trainingError = mocks.summaryError = mocks.recordError = null; mocks.fetching = false;
   fixture = evidence();
@@ -397,7 +399,7 @@ describe('Claims Desk home actual rendered integration', () => {
     await act(async () => root.render(React.createElement(HomeChartTooltip, { active: true, callback: true, payload: [{ payload: week }] })));
     expect(container.textContent).toContain(`${week.onTime} on time / ${week.total} eligible`);
     expect(container.textContent).toContain(`${week.late} late · ${week.overdue} currently overdue`);
-    expect(container.textContent).toContain(`${week.pending} pending · ${week.excludedClosedWithoutCallback} closed without telephone callback (excluded)`);
+    expect(container.textContent).toContain(`${week.pending} pending · ${week.excludedClosedWithoutCallback} closed without contact attempt (excluded)`);
     await act(async () => root.render(React.createElement(HomeChartTooltip, { active: true, callback: true, payload: [{ payload: { ...week, rate: null, total: 0, onTime: 0 } }] })));
     expect(container.textContent).toContain('No eligible callbacks'); expect(container.textContent).not.toContain('100%');
   });
@@ -440,6 +442,7 @@ describe('Claims Desk home actual rendered integration', () => {
   it('places Today’s focus directly after Your tools and before Calls at a glance', async () => {
     await render(false);
     const tools = container.querySelector('[aria-label="Your tools"]')!;
+    expect(tools.previousElementSibling?.getAttribute('aria-label')).toBe('Callback priority');
     expect(tools.nextElementSibling?.getAttribute('aria-labelledby')).toBe('desk-focus-title');
     expect(tools.nextElementSibling?.nextElementSibling?.getAttribute('aria-label')).toBe('Calls at a glance');
     expect(container.querySelectorAll('#desk-focus-title')).toHaveLength(1);
@@ -482,5 +485,43 @@ describe('native current MVP cutoff in the mounted Home header', () => {
       expect(container.querySelector('h1')?.textContent).toBe('Happy birthday, Fictional');
       expect(mocks.announcementRefetch).not.toHaveBeenCalled(); expect(award.isActive).toBe(true);
     } finally { vi.useRealTimers(); }
+  });
+});
+
+describe('approved callback priority Home integration', () => {
+  it('opens the exact complete callback queue independently of summary filters and preserves pagination', async () => {
+    await render(false); await changeSelect('#desk-handler', '7'); await changeSelect('#desk-age', '24_48h'); await changeSelect('#desk-sort', 'newest'); await changePeriod('today');
+    const previousSummary = summaryInput();
+    await click(container.querySelector<HTMLButtonElement>('[data-priority-selection="intake_to_return"]')!);
+    expect(recordsInput()).toEqual({ period: 'all', sort: 'oldest', selection: 'focus_callbacks', offset: 0, limit: 5 });
+    expect(summaryInput()).toEqual(previousSummary);
+    const region = container.querySelector<HTMLElement>('[aria-label="Selected metric supporting records"]')!;
+    expect(document.activeElement).toBe(region); expect(region.textContent).toContain('Open callback queue · all retained history · Claims team · overdue first, then oldest');
+    expect(region.textContent).toContain('12 matching records.');
+    expect(rows().map(row => row.dataset.recordKey)).toEqual(['intake:7', 'intake:8', 'intake:9', 'intake:10', 'intake:11']);
+    await click(aria('Next records')); expect(recordsInput()).toMatchObject({ selection: 'focus_callbacks', offset: 5 });
+    expect(summaryInput()).toEqual(previousSummary);
+  });
+  it('keeps priority overdue and due-soon drills on their exact canonical cohorts', async () => {
+    await render(false);
+    for (const selection of ['focus_overdue', 'focus_due_soon']) {
+      await click(container.querySelector<HTMLButtonElement>(`[data-priority-selection="${selection}"]`)!);
+      expect(recordsInput()).toEqual({ period: 'all', sort: 'oldest', selection, offset: 0, limit: 5 });
+      expect(summaryInput()).toEqual({ period: 'all', receivedWithinHours: 48 });
+    }
+  });
+  it('opens the badge deep link on the exact full queue without changing the reporting window', async () => {
+    window.history.replaceState(null, '', '/?callbacks=1'); await render(false);
+    expect(recordsInput()).toEqual({ period: 'all', sort: 'oldest', selection: 'focus_callbacks', offset: 0, limit: 5 });
+    expect(summaryInput()).toEqual({ period: 'all', receivedWithinHours: 48 });
+  });
+  it('rejects ambiguous badge links and keeps full queue scope personal in handler preview', async () => {
+    window.history.replaceState(null, '', '/?callbacks=1&callbacks=0'); await render(false);
+    expect(recordsInput().selection).toBe('overdue');
+    mocks.preview = { id: 7, name: handler.handlerName! }; await render(false);
+    await click(container.querySelector<HTMLButtonElement>('[data-priority-selection="intake_to_return"]')!);
+    expect(recordsInput()).toEqual({ period: 'all', sort: 'oldest', selection: 'focus_callbacks', handlerId: 7, offset: 0, limit: 5 });
+    mocks.preview = null; mocks.user = { id: 42, role: 'user', name: handler.handlerName, handlerProfileId: 7 }; await render(false);
+    expect(recordsInput().handlerId).toBe(7); expect(recordsInput()).not.toHaveProperty('receivedWithinHours');
   });
 });

@@ -92,7 +92,7 @@ function PersonalCallbackHistory({
             {nativeAdmin
               ? "Retained callback activity"
               : `${effectiveHandlerName || "Your account"} · callback attempts on your intakes`}
-            . Email and SMS do not satisfy the telephone callback SLA.
+            . Logged phone, email, and text responses count toward the four-business-hour callback SLA.
           </p>
         </div>
       </header>
@@ -188,7 +188,7 @@ function PersonalCallbackHistory({
                       <th>Logged by</th>
                       <th>Received (ET)</th>
                       <th>Attempt (ET)</th>
-                      <th>Telephone SLA</th>
+                      <th>Callback SLA</th>
                       <th>Disposition / outcome</th>
                       <th>Record</th>
                     </tr>

@@ -118,6 +118,7 @@ describe("Claims Desk sidebar navigation", () => {
       ).toEqual([
         CLAIMS_PULSE_URL,
         "/softphone",
+        "/?callbacks=1",
         home,
         "/intake?return=1",
         "/call-tracking",

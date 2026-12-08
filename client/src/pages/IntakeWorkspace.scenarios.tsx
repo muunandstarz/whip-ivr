@@ -211,9 +211,9 @@ beforeEach(() => {
           outcome: "follow_up",
           receivedAt: new Date("2026-11-30T16:00:00Z"),
           calledAt: new Date("2026-11-30T18:00:00Z"),
-          slaStatus: "non_telephone",
-          slaReason: "Email is not a telephone attempt",
-          minutesToCallback: null,
+          slaStatus: "first_on_time",
+          slaReason: "First valid contact attempt · Within SLA",
+          minutesToCallback: 120,
         },
       ],
       total: 30,
@@ -289,7 +289,7 @@ describe("consolidated intake workspace", () => {
     await mount();
     await click(btn("Closed history"));
     expect(input()).toMatchObject({ status: "closed", age: "all" });
-    expect(container.textContent).toContain("Closed without telephone attempt");
+    expect(container.textContent).toContain("Closed without contact attempt");
     await click(btn("Older history"));
     expect(input()).toMatchObject({ age: "older", status: undefined });
   });
@@ -469,7 +469,7 @@ describe("consolidated intake workspace", () => {
     expect(m.refetch).toHaveBeenCalledOnce();
     expect(input().handlerId).toBe(10);
   });
-  it("retains callback dispositions, server telephone evidence and personal paging", async () => {
+  it("retains callback dispositions, server contact evidence and personal paging", async () => {
     personal();
     window.history.replaceState(null, "", "/intake?view=history");
     await mount();
@@ -477,7 +477,7 @@ describe("consolidated intake workspace", () => {
       '[aria-label="Callback disposition"]'
     )!;
     expect(select.options.length).toBe(8);
-    expect(container.textContent).toContain("Email is not a telephone attempt");
+    expect(container.textContent).toContain("First valid contact attempt · Within SLA");
     await change(select, "sent_sms");
     await click(btn("Next"));
     expect(m.all.mock.calls.at(-1)?.[0]).toMatchObject({
@@ -552,7 +552,7 @@ describe("retained detail editing and callback semantics", () => {
     m.detail = { ...fixture(), status: "closed", callbackAt: new Date() };
     await mount(<IntakeDetail intakeId={7} />);
     expect(container.textContent).toContain("Closed, not deleted");
-    expect(container.textContent).not.toContain("Telephone attempt logged");
+    expect(container.textContent).not.toContain("Contact attempt logged");
     expect(container.textContent).not.toMatch(/\bReturned\b/);
   });
   it("hides reassignment in personal editing and blocks a foreign direct record", async () => {
@@ -610,5 +610,24 @@ describe("route and scope helpers", () => {
         false
       )
     ).toBe(false);
+  });
+});
+
+describe('owner-approved phone, email, and text callback workflow', () => {
+  it.each(['emailed', 'sent_sms'])('opens the normal intake and records %s only after explicit Save Callback', async disposition => {
+    await mount(<IntakeDetail intakeId={7} />);
+    expect(container.querySelector('.intake-detail-full')).not.toBeNull(); expect(m.log).not.toHaveBeenCalled();
+    await click(btn('Log Callback'));
+    const dialog = document.querySelector('[data-slot="dialog-content"]')!;
+    expect(dialog.textContent).toContain('Phone, email, and text count toward the four-business-hour callback SLA');
+    const select = Array.from(dialog.querySelectorAll<HTMLSelectElement>('select')).find(el => Array.from(el.options).some(option => option.value === 'sent_sms'))!;
+    expect(Array.from(select.options).map(option => option.value)).toEqual(expect.arrayContaining(['reached', 'emailed', 'sent_sms']));
+    await change(select, disposition); expect(m.log).not.toHaveBeenCalled();
+    await click(btn('Save Callback', dialog)); expect(m.log).toHaveBeenCalledTimes(1); expect(m.log).toHaveBeenCalledWith(expect.objectContaining({ intakeId: 7, disposition }));
+  });
+  it.each(['emailed', 'sent_sms'])('shows a logged %s contact without claiming a telephone attempt', async disposition => {
+    m.callbacks = [{ id: 90, intakeId: 7, disposition, calledAt: new Date('2026-11-30T18:00:00Z'), handlerName: 'Morgan Handler', notes: 'Actual recorded contact', outcome: 'follow_up' }];
+    await mount(<IntakeDetail intakeId={7} />);
+    expect(container.textContent).toContain('Contact attempt logged'); expect(container.textContent).not.toContain('Telephone attempt logged'); expect(m.log).not.toHaveBeenCalled();
   });
 });

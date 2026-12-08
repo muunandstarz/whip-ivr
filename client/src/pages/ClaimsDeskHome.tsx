@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearch } from 'wouter';
 import { Activity, BookOpen, CheckCircle2, CircleAlert, FileText, GraduationCap, Inbox, Phone, RefreshCw } from 'lucide-react';
 import { trpc } from '@/lib/trpc';
 import { useAuth } from '@/_core/hooks/useAuth';
@@ -10,6 +11,7 @@ import ClaimsDeskRecordsTable, { deskWait } from '@/components/ClaimsDeskRecords
 import ClaimsDeskHomeFilters from '@/components/ClaimsDeskHomeFilters';
 import ClaimsDeskHomeCharts from '@/components/ClaimsDeskHomeCharts';
 import ClaimsDeskFocus, { type FocusSelection } from '@/components/ClaimsDeskFocus';
+import ClaimsDeskCallbackPriority from '@/components/ClaimsDeskCallbackPriority';
 import { HomeInboundBreakdown } from '@/components/ClaimsDeskHomeDetails';
 import { TeamMvpHeaderBadge, useAnnouncementClock } from '@/components/ClaimsDeskMvp';
 import { viewerTeamMvp } from '@shared/teamMvp';
@@ -65,6 +67,7 @@ export default function ClaimsDeskHome() {
   const { user } = useAuth();
   const { impersonating, isImpersonating } = useImpersonation();
   const { sdkReady, sdkError, callState } = useSoftphone();
+  const search = useSearch();
   // The receipt window owns the default cohort, including across month/year
   // rollover. Optional calendar periods further narrow it only when selected.
   const [period, setPeriod] = useState<NonNullable<ClaimsDeskSnapshotInput['period']>>('all');
@@ -137,8 +140,13 @@ export default function ClaimsDeskHome() {
     setDrillRevision(revision => revision + 1);
   };
   const selectFocus = (next: FocusSelection) => select({ selection: next }, 'all');
+  const selectCallbackPriority = (next: 'focus_overdue' | 'focus_due_soon' | 'intake_to_return') => select({ selection: next === 'intake_to_return' ? 'focus_callbacks' : next }, 'all');
+  useEffect(() => {
+    const values = new URLSearchParams(search).getAll('callbacks');
+    if (values.length === 1 && values[0] === '1') select({ selection: 'focus_callbacks' }, 'all');
+  }, [search]);
   const displayTitle = focusSelected
-    ? `${selectionTitles[selection.selection!]} · ${selection.selection === 'focus_outside_hours' ? 'past 24 elapsed hours' : 'all retained history'} · ${nativeAdmin ? 'Claims team' : recordData?.scope.handlerName ?? (isImpersonating ? impersonating?.name : 'Your assigned work')} · oldest first`
+    ? `${selection.selection === 'focus_callbacks' ? 'Open callback queue' : selectionTitles[selection.selection!]} · ${selection.selection === 'focus_outside_hours' ? 'past 24 elapsed hours' : 'all retained history'} · ${nativeAdmin ? 'Claims team' : recordData?.scope.handlerName ?? (isImpersonating ? impersonating?.name : 'Your assigned work')} · ${selection.selection === 'focus_callbacks' ? 'overdue first, then oldest' : 'oldest first'}`
     : `${oldestOnly ? 'Oldest overdue callback · earliest received' : `${selectionTitles[selection.selection ?? 'overdue'] ?? 'Selected records'}${selection.day ? ` · ${selection.day}` : selection.week ? ` · week of ${selection.week}` : recordPeriod === 'today' ? ' · today' : ''}${selection.timeWindow ? ` · ${selection.timeWindow.replace(/_/g, ' ')}` : ''}${selection.callStatus ? ` · captured outcome: ${selection.callStatus.replace(/_/g, ' ')}` : ''}`} · ${receiptLabel}${data?.scope.handlerName ? ` · ${data.scope.handlerName}` : ''}${ageBucket ? ` · elapsed age ${ageBucket.replace(/_/g, ' ')}` : ''}`;
   // The server orders overdue work oldest first. Limit one is a genuine ordered
   // cohort, not a fake row ID or a date filter that could include other records.
@@ -165,6 +173,7 @@ export default function ClaimsDeskHome() {
       {isImpersonating && <span className="cd-preview">Handler preview · {impersonating?.name}</span>}
     </div><div className="cd-pulse-actions"><PulseLink href={CLAIMS_PULSE_URL} primary><Activity size={14} />Claims Pulse</PulseLink><PulseLink href={CLAIMS_QUALITY_URL}>Claims Quality</PulseLink></div></header>
     <div className="cd-workspace"><div className="cd-main-column">
+      <ClaimsDeskCallbackPriority onSelect={selectCallbackPriority} />
       <section aria-label="Your tools"><div className="cd-section-header"><h2>Your tools</h2></div><div className="cd-tool-grid">{tools.map(({ label, href, icon: Icon, color, description, status: toolStatus }) => <article key={label} className={`cd-card cd-tool cd-edge-${color}`}><a href={href}><span className={`cd-icon-tile cd-${color}`}><Icon size={20} /></span><h3>{label}</h3><p>{description}</p></a>{label === 'Intake Records' ? <button type="button" className="cd-tool-status" disabled={!data} onClick={() => select({ selection: 'intake_to_return' })}>{toolStatus}</button> : <a href={href} className="cd-tool-status">{label === 'Softphone' && <i className={`cd-status-dot ${sdkReady && !sdkError ? 'ready' : ''}`} />}{toolStatus}</a>}</article>)}</div></section>
       <ClaimsDeskFocus onSelect={selectFocus} />
       <section aria-label="Calls at a glance"><div className="cd-section-header cd-home-metric-header"><div><h2>Calls at a glance</h2><p>{handlerScope ? 'Your recorded calls and assigned work' : 'Claims team · live captured records'}</p></div><button type="button" className="cd-icon-button" aria-label="Refresh metrics" onClick={() => { void query.refetch(); void summary.refetch(); }}><RefreshCw size={16} /></button></div>

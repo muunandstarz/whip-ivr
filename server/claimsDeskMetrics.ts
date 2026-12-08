@@ -15,6 +15,7 @@ import {
 } from "./claimsDeskPerformance";
 import {
   CLAIMS_DESK_TIME_ZONE,
+  type ClaimsDeskCallbackQueue,
   type ClaimsDeskCard,
   type ClaimsDeskCardKey,
   type ClaimsDeskFocus,
@@ -646,12 +647,14 @@ type NormalizedRecord = ClaimsDeskRecord & {
   callStatus: string | null;
   outsideHoursReturnEligible: boolean;
 };
-const PHONE_DISPOSITIONS = new Set([
+const RETURN_DISPOSITIONS = new Set([
   "reached",
   "no_answer",
   "left_voicemail",
   "wrong_number",
   "busy",
+  "emailed",
+  "sent_sms",
 ]);
 function dateOrNull(value: Date | null | undefined) {
   if (!value) return null;
@@ -733,8 +736,8 @@ export function normalizeClaimsDeskEvidence(
     const ii = i ? intakeIdentity(i) : undefined;
     const identity = ii ?? ci;
     const logs = i ? (callbacks.get(i.id) ?? []) : [];
-    const phoneDates = logs
-      .filter(cb => PHONE_DISPOSITIONS.has(cb.disposition))
+    const returnDates = logs
+      .filter(cb => RETURN_DISPOSITIONS.has(cb.disposition))
       .flatMap(cb => {
         const d = dateOrNull(cb.calledAt);
         if (!d || d < received || d > now) {
@@ -745,9 +748,10 @@ export function normalizeClaimsDeskEvidence(
       })
       .sort((a, b) => a.getTime() - b.getTime());
     const legacy = dateOrNull(i?.callbackAt);
-    // Email/SMS logging also writes callbackAt: use legacy only with no detailed logs.
+    // Detailed phone/email/SMS logs determine the first return; retain the
+    // captured legacy timestamp fallback only when no detailed logs exist.
     const callbackAt =
-      phoneDates[0] ??
+      returnDates[0] ??
       (logs.length === 0 && legacy && legacy >= received && legacy <= now
         ? legacy
         : null);
@@ -869,6 +873,15 @@ export function claimsDeskSelectionMatches(
   now = new Date()
 ) {
   switch (selection) {
+    case "focus_callbacks":
+      return (
+        r.receivedAt <= now &&
+        r.callbackRequired &&
+        r.hasIntake &&
+        r.status !== "closed" &&
+        !r.callbackAt &&
+        (r.slaState === "pending" || r.slaState === "overdue")
+      );
     case "focus_overdue":
       return r.receivedAt <= now && r.slaState === "overdue";
     case "focus_due_soon":
@@ -944,7 +957,7 @@ const UNANSWERED_CALL_STATUSES = new Set([
   "missed", "voicemail", "transferred", "abandoned",
 ]);
 const FOCUS_SELECTIONS = new Set<ClaimsDeskSelection>([
-  "focus_overdue", "focus_due_soon", "focus_outside_hours",
+  "focus_overdue", "focus_due_soon", "focus_outside_hours", "focus_callbacks",
 ]);
 const CALL_SELECTIONS = new Set<ClaimsDeskSelection>([
   "answered",
@@ -985,6 +998,76 @@ export function deriveClaimsDeskFocus(
     outsideHoursMissed: count("focus_outside_hours"),
     dueSoonBusinessMinutes: 60,
     outsideHoursWindowHours: 24,
+  };
+}
+function compareCallbackQueueRecords(
+  a: NormalizedRecord,
+  b: NormalizedRecord,
+  now: Date
+) {
+  const priority = (r: NormalizedRecord) =>
+    claimsDeskSelectionMatches(r, "focus_overdue", now) ? 0 :
+      claimsDeskSelectionMatches(r, "focus_due_soon", now) ? 1 : 2;
+  return priority(a) - priority(b) ||
+    a.receivedAt.getTime() - b.receivedAt.getTime() ||
+    a.key.localeCompare(b.key);
+}
+/** Full retained open callback backlog; only the displayed rows are capped. */
+export function deriveClaimsDeskCallbackQueue(
+  evidence: ClaimsDeskEvidence,
+  now: Date,
+  scope: ClaimsDeskScope
+): ClaimsDeskCallbackQueue {
+  if (!Number.isFinite(now.getTime()))
+    throw new RangeError("Invalid callback queue clock");
+  const { records, groups } = normalizeClaimsDeskEvidence(evidence, now);
+  const queue = records
+    .filter(r =>
+      claimsDeskSelectionMatches(r, "focus_callbacks", now) &&
+      scopeMatches(r, "focus_callbacks", scope)
+    )
+    .map(record => ({
+      record,
+      overdue: claimsDeskSelectionMatches(record, "focus_overdue", now),
+      dueSoon: claimsDeskSelectionMatches(record, "focus_due_soon", now),
+    }));
+  const summaries = new Map<string, ClaimsDeskCallbackQueue["handlerSummary"][number]>();
+  let overdue = 0;
+  let dueSoon = 0;
+  for (const item of queue) {
+    overdue += Number(item.overdue);
+    dueSoon += Number(item.dueSoon);
+    if (scope.kind !== "all") continue;
+    const { handlerId, handlerName } = item.record;
+    // Unresolved names remain explicitly unresolved, never assigned to a profile.
+    const key = handlerId === null ? `unknown:${handlerName ?? ""}` : `handler:${handlerId}`;
+    const summary = summaries.get(key) ?? {
+      handlerId,
+      handlerName,
+      overdue: 0,
+      dueSoon: 0,
+      totalOpen: 0,
+    };
+    summary.overdue += Number(item.overdue);
+    summary.dueSoon += Number(item.dueSoon);
+    summary.totalOpen++;
+    summaries.set(key, summary);
+  }
+  queue.sort((a, b) =>
+    compareCallbackQueueRecords(a.record, b.record, now)
+  );
+  return {
+    now,
+    scope,
+    overdue,
+    dueSoon,
+    totalOpen: queue.length,
+    rows: queue.slice(0, 5).map(item => publicRecord(item.record, "focus_callbacks", groups)),
+    handlerSummary: Array.from(summaries.values()).sort((a, b) =>
+      b.overdue - a.overdue || b.dueSoon - a.dueSoon || b.totalOpen - a.totalOpen ||
+      (a.handlerName ?? "").localeCompare(b.handlerName ?? "") ||
+      (a.handlerId ?? 0) - (b.handlerId ?? 0)
+    ),
   };
 }
 function inWindow(r: NormalizedRecord, start: Date | null, end: Date) {
@@ -1136,7 +1219,7 @@ export function deriveClaimsDeskSnapshot(
                   kind: rows.length ? "watch" : "on_target",
                   label: rows.length ? "Watch" : "On target",
                   reason:
-                    "Open voicemail intakes without a recorded telephone callback",
+                    "Open voicemail intakes without a recorded phone, email or SMS return",
                 };
       const comparison: ClaimsDeskCard["comparison"] = {
         current: historical ? currentDaily : null,
@@ -1288,7 +1371,9 @@ export function deriveClaimsDeskSnapshot(
       return claimsDeskReceivedTimeWindow(r.receivedAt) === input.timeWindow;
     }))
     .sort((a, b) =>
-      focusSelection || input.sort === "oldest" || (input.sort !== "newest" && (
+      selection === "focus_callbacks"
+        ? compareCallbackQueueRecords(a, b, now)
+        : focusSelection || input.sort === "oldest" || (input.sort !== "newest" && (
         selection === "overdue" ||
         selection === "intake_to_return" ||
         selection === "voicemails"))
@@ -1438,7 +1523,7 @@ export function deriveClaimsDeskSnapshot(
     {
       code: "callback_evidence",
       message:
-        "First valid telephone attempt determines return time. Email/SMS alone is not a returned call. Legacy callbackAt is used only when detailed callback logs are absent. Closed without callback is excluded explicitly, never counted as SLA success.",
+        "First valid recorded phone, email or SMS disposition determines return time. Legacy callbackAt is used only when detailed callback logs are absent. Closed without callback is excluded explicitly, never counted as SLA success.",
     },
     {
       code: "aircall_coverage_unverified",
@@ -1601,6 +1686,32 @@ export async function getClaimsDeskFocus(
   const scope = resolveClaimsDeskScope(user, previewHeader, undefined, roster);
   const evidence = await collectClaimsDeskEvidence(scope);
   return deriveClaimsDeskFocus(evidence, now, scope);
+}
+
+export async function getClaimsDeskCallbackQueue(
+  input: { previewHandlerId?: number | null },
+  user: { role: string; handlerProfileId?: number | null },
+  previewHeader?: unknown,
+  now = new Date()
+): Promise<ClaimsDeskCallbackQueue> {
+  validateClaimsDeskFocusPreview(user, previewHeader, input.previewHandlerId);
+  const db = await getDb();
+  if (!db)
+    throw new TRPCError({
+      code: "INTERNAL_SERVER_ERROR",
+      message: "Claims Desk data is unavailable",
+    });
+  const roster = await db
+    .select({
+      id: handlers.id,
+      name: handlers.name,
+      aircallUserId: handlers.aircallUserId,
+      active: handlers.active,
+    })
+    .from(handlers);
+  const scope = resolveClaimsDeskScope(user, previewHeader, undefined, roster);
+  const evidence = await collectClaimsDeskEvidence(scope);
+  return deriveClaimsDeskCallbackQueue(evidence, now, scope);
 }
 
 export async function getClaimsDeskSnapshot(

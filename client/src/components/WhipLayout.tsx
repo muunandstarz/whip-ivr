@@ -3,6 +3,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import OnboardingModal from "@/components/OnboardingModal";
 import ClaimsDeskSidebar from "@/components/ClaimsDeskSidebar";
 import AskClaimsDesk from "@/components/AskClaimsDesk";
+import ClaimsDeskCallbackBadge from "@/components/ClaimsDeskCallbackBadge";
+import { useCallbackPriority } from "@/hooks/useCallbackPriority";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -61,6 +63,8 @@ export default function WhipLayout({
   const asideRef = useRef<HTMLElement>(null);
   const menuRef = useRef<HTMLButtonElement>(null);
   const isAdmin = user?.role === "admin";
+  const callbackPriority = useCallbackPriority();
+  const overdueCount = callbackPriority.data?.overdue ?? null;
 
   // One read-only directory query supports real identity, count scoping and the
   // existing admin preview selector; it does not perform any Aircall operation.
@@ -251,6 +255,8 @@ export default function WhipLayout({
             onNavigate={() => setMobileOpen(false)}
             intakeCount={intakeCount}
             countLoading={countLoading || !countScopeReady}
+            overdueCount={overdueCount}
+            overdueLoading={callbackPriority.loading}
           />
         </div>
         <div className="max-h-[45vh] shrink-0 space-y-3 overflow-y-auto border-t border-white/15 px-4 py-4">
@@ -453,6 +459,7 @@ export default function WhipLayout({
             </span>
           </div>
           <AskClaimsDesk compact triggerClassName="ml-auto w-auto shrink-0 justify-center px-3" />
+          <ClaimsDeskCallbackBadge compact count={overdueCount} loading={callbackPriority.loading} />
           {isAdmin && isImpersonating && (
             <span className="w-full rounded-md bg-amber-100 px-2 py-1 text-xs text-amber-900">
               Viewing as {impersonating!.name}

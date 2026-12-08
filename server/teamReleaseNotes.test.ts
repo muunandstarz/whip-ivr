@@ -406,3 +406,29 @@ it('announces the dated Home celebrations update without changing recognition hi
   expect(buildTeamUpdates([note], [], new Date(cutoff)).latest).toEqual(note);
   expect(buildTeamUpdates([note], [], new Date(cutoff + 1)).latest).toBeNull();
 });
+
+describe('approved callback-priority release notes', () => {
+  it('links the exact full-history callback queue and describes foreground refresh honestly', () => {
+    const note = TEAM_RELEASE_NOTES.find(item => item.id === 'release-callback-priority-dashboard-20261208')!;
+    expect(note).toMatchObject({ source: 'release', publishedAt: Date.parse('2026-12-08T20:54:00Z'), actionHref: '/?callbacks=1' });
+    for (const phrase of ['above tools', 'full-intake links', 'persistent overdue badge', 'daily in-app check-ins', 'full assigned backlog', 'every 15 seconds while the app is visible']) expect(note.message).toContain(phrase);
+    expect(note.message.split(/[.!?]+/).filter(sentence => sentence.trim())).toHaveLength(2);
+    expect(note.message).not.toMatch(/push notifications|email reminder|text reminder|automatically completes|published|deployed/i);
+  });
+
+  it('tells handlers to log phone, email and text in the existing callback window', () => {
+    const note = TEAM_RELEASE_NOTES.find(item => item.id === 'release-callback-email-text-dispositions-20261208')!;
+    expect(note).toMatchObject({ source: 'release', publishedAt: Date.parse('2026-12-08T20:53:59Z'), actionHref: '/intake?return=1' });
+    for (const phrase of ['phone, email or text', 'callback window', 'matching disposition', 'unchanged four-business-hour', 'Monday–Friday', '9 a.m.–6 p.m. Eastern']) expect(note.message).toContain(phrase);
+    expect(note.message).not.toMatch(/phone.only|telephone.only|send automatically|published|deployed/i);
+  });
+
+  it.each(['release-callback-priority-dashboard-20261208', 'release-callback-email-text-dispositions-20261208'])('retains %s only through the exact two-business-day window', id => {
+    const note = TEAM_RELEASE_NOTES.find(item => item.id === id)!;
+    expect(buildTeamUpdates([note], [], new Date(note.publishedAt - 1)).latest).toBeNull();
+    expect(buildTeamUpdates([note], [], new Date(note.publishedAt)).latest).toEqual(note);
+    const cutoff = companyBusinessDaysAfter(new Date(note.publishedAt), 2).getTime();
+    expect(buildTeamUpdates([note], [], new Date(cutoff)).latest).toEqual(note);
+    expect(buildTeamUpdates([note], [], new Date(cutoff + 1)).latest).toBeNull();
+  });
+});

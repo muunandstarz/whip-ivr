@@ -148,7 +148,7 @@ const fixture = evidence({
     call(112, "2026-12-08T13:00:00Z", 1, { status: "voicemail" }),
     call(113, "2026-12-08T13:30:00Z", null, { status: "abandoned" }),
     call(114, "2026-12-08T13:00:00Z", 2), // detailed phone attempt proves returned
-    call(115, "2026-12-08T13:00:00Z", 1), // email does not prove returned
+    call(115, "2026-12-08T13:00:00Z", 1), // recorded email now proves returned
   ],
   callbacks: [
     {
@@ -203,14 +203,14 @@ function rows(
 }
 
 describe("Canonical current focus membership", () => {
-  it("uses exact 179/180/239/240 business-minute thresholds and open telephone-return evidence", () => {
+  it("uses exact 179/180/239/240 business-minute thresholds and recorded return evidence", () => {
     const result = deriveClaimsDeskFocus(fixture, now, all);
     expect(result).toEqual({
       now,
       scope: all,
-      overdue: 6,
+      overdue: 5,
       dueSoon: 2,
-      outsideHoursMissed: 5,
+      outsideHoursMissed: 4,
       dueSoonBusinessMinutes: 60,
       outsideHoursWindowHours: 24,
     });
@@ -224,7 +224,7 @@ describe("Canonical current focus membership", () => {
       [4, 180],
     ]);
     expect(rows("focus_overdue").rows.map(r => r.intakeId)).toEqual([
-      1, 6, 101, 112, 115, 2,
+      1, 6, 101, 112, 2,
     ]);
     const n = normalizeClaimsDeskEvidence(fixture, now);
     expect(n.duplicateCallsCollapsed).toBe(1);
@@ -235,19 +235,18 @@ describe("Canonical current focus membership", () => {
     expect(selected.rows.map(r => r.aircallCallId)).toEqual([
       "101",
       "112",
-      "115",
       "113",
       "102",
     ]);
-    expect(selected.total).toBe(5);
+    expect(selected.total).toBe(4);
     expect(selected.rows.find(r => r.aircallCallId === "102")).toMatchObject({
       intakeId: null,
       slaState: "not_applicable",
       callbackAt: null,
     });
-    expect(
-      selected.rows.find(r => r.aircallCallId === "115")?.callbackAt
-    ).toBeNull();
+    expect(selected.rows.some(r => r.aircallCallId === "115")).toBe(false);
+    expect(normalizeClaimsDeskEvidence(fixture, now).records.find(r => r.aircallCallId === "115")?.callbackAt)
+      .toEqual(new Date("2026-12-08T15:00:00Z"));
   });
   it.each([all, scopeFor(1), scopeFor(2)])(
     "focus count equals exact record total despite conflicting Home filters for scope %o",

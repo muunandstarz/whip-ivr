@@ -34,6 +34,8 @@ const fixture = vi.hoisted(() => ({
     intakeToReturn: 1,
   } as any,
   countError: false,
+  callbackData: undefined as any,
+  callbackLoading: false,
 }));
 vi.mock("@/_core/hooks/useAuth", () => ({
   useAuth: () => ({
@@ -52,6 +54,7 @@ vi.mock("@/contexts/ImpersonationContext", () => ({
 vi.mock("@/contexts/ThemeContext", () => ({
   useTheme: () => ({ theme: fixture.theme, setTheme: fixture.setTheme }),
 }));
+vi.mock("@/hooks/useCallbackPriority", () => ({ useCallbackPriority: () => ({ data: fixture.callbackData, loading: fixture.callbackLoading }) }));
 vi.mock("@/lib/trpc", () => ({
   trpc: {
     handlers: {
@@ -83,6 +86,8 @@ vi.mock("@/components/ClaimsDeskSidebar", () => ({
         "data-testid": "sidebar",
         "data-count": props.intakeCount,
         "data-preview": props.isImpersonating,
+        "data-overdue": props.overdueCount,
+        "data-overdue-loading": props.overdueLoading,
       },
       "Navigation"
     ),
@@ -158,6 +163,8 @@ beforeEach(() => {
       intakeToReturn: 1,
     },
     countError: false,
+    callbackData: undefined,
+    callbackLoading: false,
   });
   vi.clearAllMocks();
 });
@@ -321,5 +328,29 @@ describe("Claims Desk layout preserved controls", () => {
     expect(node.textContent).toContain("Sign in with Google");
     expect(node.textContent).toContain("Claims Desk");
     expect(fixture.logout).not.toHaveBeenCalled();
+  });
+});
+
+describe('callback priority count in persistent layout', () => {
+  it('keeps the overdue badge separate from the broader intake-to-return count', () => {
+    fixture.countData = { intakeToReturn: 680 }; fixture.callbackData = { overdue: 12 };
+    const node = layout(); const sidebar = node.querySelector('[data-testid="sidebar"]')!;
+    expect(sidebar.getAttribute('data-count')).toBe('680');
+    expect(sidebar.getAttribute('data-overdue')).toBe('12');
+    const badge = node.querySelector('header a[aria-label="12 overdue callbacks"]')!;
+    expect(badge.getAttribute('href')).toBe('/?callbacks=1'); expect(badge.textContent).toContain('12 overdue');
+  });
+  it('keeps callback errors and unlinked scopes unknown rather than substituting intake totals or zero', () => {
+    fixture.countData = { intakeToReturn: 680 }; fixture.callbackData = undefined;
+    const node = layout(); expect(node.querySelector('[data-testid="sidebar"]')?.hasAttribute('data-overdue')).toBe(false);
+    expect(node.querySelector('header a[aria-label="Overdue callback count unavailable"]')?.textContent).toContain('Unavailable');
+    fixture.callbackLoading = true;
+    expect(layout().querySelector('header a[aria-label="Loading overdue callbacks"]')?.textContent).toContain('Loading');
+  });
+  it('uses an actual zero from the callback feed and keeps the current preview notice', () => {
+    fixture.callbackData = { overdue: 0 }; fixture.preview = fixture.handlers[0];
+    const node = layout(); expect(node.querySelector('[data-testid="sidebar"]')?.getAttribute('data-overdue')).toBe('0');
+    expect(node.querySelector('header a[aria-label="0 overdue callbacks"]')).not.toBeNull();
+    expect(node.textContent).toContain('Viewing as Alice Jones');
   });
 });

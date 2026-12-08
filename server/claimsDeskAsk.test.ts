@@ -364,6 +364,14 @@ describe("Ask Claims Desk explicit authenticated scoped mutation", () => {
 });
 
 describe("Positive aggregate privacy projection from real canonical snapshot", () => {
+  it("projects the recorded phone/email/SMS callback rule without the superseded telephone-only warning", () => {
+    const snapshot = deriveClaimsDeskSnapshot(
+      evidence, { period: "ytd", year: 2026 }, performanceFixtureNow, performanceFixtureScope
+    );
+    const warnings = projectClaimsDeskAskMetrics(snapshot).missingDataWarnings;
+    expect(warnings).toContain("First valid recorded phone, email or SMS disposition determines return time. Closed without callback is excluded from SLA success.");
+    expect(warnings.every(w => !w.includes("email/SMS is not a returned call"))).toBe(true);
+  });
   it("strips hidden record rows, caller/staff identity, transcript, QA, policy, ticket and mail fields", () => {
     const snapshot = deriveClaimsDeskSnapshot(
       evidence,

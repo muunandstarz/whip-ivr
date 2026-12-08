@@ -43,15 +43,15 @@ describe("read-only intake reporting", () => {
     expect(intakeReportingFields(index.get(1)).reportingCallbackDueAt?.toISOString()).toBe("2026-12-08T19:05:00.000Z");
     expect(intakeReportingFields(index.get(2)).reportingSlaState).toBe("unavailable");
   });
-  it("uses canonical telephone evidence rather than email/SMS-written callbackAt", () => {
+  it("uses canonical recorded email return evidence rather than the captured callbackAt", () => {
     const e = evidence({
       intakes: [intake(1, { callbackAt: new Date("2026-12-08T16:00:00Z") })],
       callbacks: [callback(1, "2026-12-08T16:00:00Z", { disposition: "emailed" })],
     });
     const reporting = intakeReportingFields(intakeReportingIndex(e, now).get(1));
-    expect(reporting.reportingCallbackAt).toBeNull();
-    expect(reporting.reportingSlaState).toBe("overdue");
-    expect(deriveClaimsDeskSnapshot(e, { period: "all", selection: "intake_to_return" }, now, all).intakeToReturn).toBe(1);
+    expect(reporting.reportingCallbackAt).toEqual(new Date("2026-12-08T16:00:00Z"));
+    expect(reporting.reportingSlaState).toBe("on_time");
+    expect(deriveClaimsDeskSnapshot(e, { period: "all", selection: "intake_to_return" }, now, all).intakeToReturn).toBe(0);
   });
   it("preserves legacy no-log callback fallback and closed/excluded states", () => {
     const e = evidence({ intakes: [
@@ -87,7 +87,7 @@ describe("canonical callback history reporting", () => {
     expect(row.minutesToCallback).toBeCloseTo(240 + 1 / 60);
     expect(row.slaStatus).toBe("first_late");
   });
-  it("only labels the first valid telephone attempt, even outside selected page/handler/disposition", () => {
+  it("only labels the first valid recorded return, even outside selected page/handler/disposition", () => {
     const logs = [
       callback(9, "2026-12-08T16:00:00Z", { disposition: "emailed" }),
       callback(10, "2026-12-08T17:00:00Z", { disposition: "no_answer", handlerName: "Other handler" }),
@@ -100,28 +100,47 @@ describe("canonical callback history reporting", () => {
     expect(filteredPage.isFirstTelephoneAttempt).toBe(false);
     const rows = callbackHistoryReporting(logs, e, now);
     expect(rows.map(row => row.id)).toEqual([9, 10, 11]);
-    expect(rows[1].slaStatus).toBe("first_on_time");
-    expect(rows[0].minutesToCallback).toBeNull();
-    expect(rows[0].slaStatus).toBe("non_telephone");
+    expect(rows[1].slaStatus).toBe("subsequent_attempt");
+    expect(rows[0].minutesToCallback).toBe(60);
+    expect(rows[0].slaStatus).toBe("first_on_time");
+    expect(rows[0].isFirstCallbackAttempt).toBe(true);
   });
-  it("counts tied valid timestamps exactly once and an email tie never wins", () => {
+  it("counts tied valid timestamps exactly once, including email, using the lowest ID", () => {
     const logs = [callback(1, "2026-12-08T16:00:00Z", { disposition: "emailed" }), callback(4, "2026-12-08T16:00:00Z"), callback(3, "2026-12-08T16:00:00Z")];
     const rows = callbackHistoryReporting(logs, evidence({ callbacks: logs }), now);
-    expect(rows.filter(row => row.isFirstTelephoneAttempt).map(row => row.id)).toEqual([3]);
+    expect(rows.filter(row => row.isFirstCallbackAttempt).map(row => row.id)).toEqual([1]);
+    expect(rows[0].slaStatus).toBe("first_on_time");
     expect(rows[1].slaStatus).toBe("subsequent_attempt");
   });
-  it.each(["emailed", "sent_sms"])("%s alone cannot show SLA success and reports pending/overdue/closed", disposition => {
+  it.each(["emailed", "sent_sms"])("a recorded %s return determines SLA, including closed intakes", disposition => {
     const logs = [callback(1, "2026-12-08T16:00:00Z", { disposition })];
     const e = evidence({ callbacks: logs, intakes: [intake(1, { callbackAt: logs[0].calledAt })] });
     const row = callbackHistoryReporting(logs, e, now)[0];
-    expect(row.minutesToCallback).toBeNull();
-    expect(row.isFirstTelephoneAttempt).toBe(false);
-    expect(row.slaReason).toContain("overdue");
-    const pending = callbackHistoryReporting(logs, e, new Date("2026-12-08T17:00:00Z"))[0];
-    expect(pending.slaReason).toContain("pending");
+    expect(row.minutesToCallback).toBe(60);
+    expect(row.isFirstCallbackAttempt).toBe(true);
+    expect(row.slaStatus).toBe("first_on_time");
+    expect(row.slaReason).toContain("phone, email or SMS");
+    const beforeReturn = callbackHistoryReporting(logs, e, new Date("2026-12-08T15:30:00Z"))[0];
+    expect(beforeReturn.slaStatus).toBe("invalid_attempt");
+    expect(beforeReturn.slaReason).toContain("pending");
     const closed = callbackHistoryReporting(logs, { ...e, intakes: [intake(1, { status: "closed" })] }, now)[0];
-    expect(closed.reportingSlaState).toBe("closed_without_callback");
-    expect(closed.slaReason).toContain("excluded");
+    expect(closed.reportingSlaState).toBe("on_time");
+    expect(closed.slaStatus).toBe("first_on_time");
+  });
+  it.each(["emailed", "sent_sms"])("late %s returns are late, not success or still pending", disposition => {
+    const logs = [callback(1, "2026-12-08T19:00:01Z", { disposition })];
+    const row = callbackHistoryReporting(logs, evidence({ callbacks: logs }), now)[0];
+    expect(row.minutesToCallback).toBeCloseTo(240 + 1 / 60);
+    expect(row.slaStatus).toBe("first_late");
+    expect(row.isFirstCallbackAttempt).toBe(true);
+    expect(row.reportingSlaState).toBe("late");
+  });
+  it.each(["emailed", "sent_sms"])("%s with invalid timestamp cannot complete an open callback", disposition => {
+    const logs = [callback(1, "invalid", { disposition })];
+    const row = callbackHistoryReporting(logs, evidence({ callbacks: logs }), now)[0];
+    expect(row.slaStatus).toBe("invalid_attempt");
+    expect(row.isFirstCallbackAttempt).toBe(false);
+    expect(row.reportingSlaState).toBe("overdue");
   });
   it.each([null, "2026-12-08T14:00:00Z", "2026-12-09T16:00:00Z", "invalid"])("keeps invalid attempt %s visibly unavailable", timestamp => {
     const logs = [callback(1, timestamp)];

@@ -21,7 +21,7 @@ export function HomeChartTooltip({ active, payload, callback = false }: { active
     <p>{row.rate === null ? 'No eligible callbacks' : `${row.rate}% returned on time`}</p>
     <p>{row.onTime.toLocaleString()} on time / {row.total.toLocaleString()} eligible</p>
     <p>{row.late.toLocaleString()} late · {row.overdue.toLocaleString()} currently overdue</p>
-    <p>{row.pending.toLocaleString()} pending · {row.excludedClosedWithoutCallback.toLocaleString()} closed without telephone callback (excluded)</p>
+    <p>{row.pending.toLocaleString()} pending · {row.excludedClosedWithoutCallback.toLocaleString()} closed without contact attempt (excluded)</p>
     <small>Open the bar for all eligible records; use chart data for on-time records.</small>
   </> : <>
     <strong>{row.day} · Eastern received day</strong>
@@ -53,7 +53,7 @@ export default function ClaimsDeskHomeCharts({ data, receiptLabel, failed, onSel
       </tr>)}</tbody></table></div></HomeDisclosure>}
     </section>
     <section className="cd-card cd-chart" aria-label="Callbacks returned within four business hours">
-      <header><h2>Callbacks returned within 4 business hours</h2><p>Monday–Friday, 9am–6pm Eastern · first telephone attempt · {receiptLabel}</p>
+      <header><h2>Callbacks returned within 4 business hours</h2><p>Monday–Friday, 9am–6pm Eastern · first logged phone, email, or text attempt · {receiptLabel}</p>
         {!data && <p role="status">{failed ? 'Chart unavailable: the data request failed. Retry metrics above.' : 'Loading actual callback records…'}</p>}
         {data && !data.callbackWeeks.some(week => week.total) && <p>No eligible callback records in this received window and scope.</p>}
       </header>
@@ -64,11 +64,11 @@ export default function ClaimsDeskHomeCharts({ data, receiptLabel, failed, onSel
         <Bar dataKey="rate" name="Returned on time" fill="#409b8b" onClick={(bar: any) => onSelect(bar.payload.selection)} cursor="pointer" shape={(props: BarProps) => <HomeChartBar {...props} label={row => `Week of ${row.week}: ${row.onTime} on time of ${row.total} eligible callbacks (${row.rate}%); open eligible records`} onSelect={row => onSelect(row.selection)} />} />
       </BarChart></ResponsiveContainer></div>
       <div className="cd-chart-legend"><span><i className="cd-legend-callback" />Returned on time / eligible callbacks</span></div>
-      {data && <HomeDisclosure title="View chart data" label="View callback chart data" className="cd-home-chart-data"><p className="cd-small">Current received-date cohort outcome, not a historical weekly snapshot. On time ÷ on time + late + currently overdue. Pending and closed without a telephone callback are not counted as successes.</p><div className="cd-home-chart-table-scroll"><table className="cd-home-chart-table"><caption>Exact callback counts by received week · {receiptLabel}</caption><thead><tr><th scope="col">Week</th><th scope="col">Eligible</th><th scope="col">On time</th><th scope="col">Late / overdue</th><th scope="col">Rate</th></tr></thead><tbody>{data.callbackWeeks.map(week => <tr key={week.week}><th scope="row">{week.label}<small>{week.week}</small></th>
+      {data && <HomeDisclosure title="View chart data" label="View callback chart data" className="cd-home-chart-data"><p className="cd-small">Current received-date cohort outcome, not a historical weekly snapshot. On time ÷ on time + late + currently overdue. Pending and closed without a contact attempt are not counted as successes.</p><div className="cd-home-chart-table-scroll"><table className="cd-home-chart-table"><caption>Exact callback counts by received week · {receiptLabel}</caption><thead><tr><th scope="col">Week</th><th scope="col">Eligible</th><th scope="col">On time</th><th scope="col">Late / overdue</th><th scope="col">Rate</th></tr></thead><tbody>{data.callbackWeeks.map(week => <tr key={week.week}><th scope="row">{week.label}<small>{week.week}</small></th>
         <td><button type="button" aria-controls="metric-records" aria-label={`Week of ${week.week}: ${week.total} eligible callbacks`} onClick={() => onSelect(week.selection)}>{week.total.toLocaleString()}</button></td>
         <td><button type="button" aria-controls="metric-records" aria-label={`Week of ${week.week}: ${week.onTime} on time callbacks`} onClick={() => onSelect(week.onTimeSelection)}>{week.onTime.toLocaleString()}</button></td>
         <td>{week.late.toLocaleString()} / {week.overdue.toLocaleString()}</td><td>{week.rate === null ? 'No eligible callbacks' : `${week.rate}%`}</td>
-      </tr>)}</tbody></table></div><p className="cd-small">Excluded: {data.callbackWeeks.map(week => `${week.label}: ${week.pending} pending, ${week.excludedClosedWithoutCallback} closed without telephone callback`).join('; ')}.</p></HomeDisclosure>}
+      </tr>)}</tbody></table></div><p className="cd-small">Excluded: {data.callbackWeeks.map(week => `${week.label}: ${week.pending} pending, ${week.excludedClosedWithoutCallback} closed without contact attempt`).join('; ')}.</p></HomeDisclosure>}
       <p className="cd-small">Received-date cohorts · on time ÷ eligible callbacks</p>
     </section>
   </div>;

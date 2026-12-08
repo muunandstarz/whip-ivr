@@ -92,7 +92,7 @@ const WARNING_TEXT: Record<string, string> = {
   receipt_fallback:
     "Linked call receipt time is authoritative; unlinked intake creation is a processing-time fallback.",
   callback_evidence:
-    "First valid telephone attempt determines return time; email/SMS is not a returned call. Closed without callback is excluded from SLA success.",
+    "First valid recorded phone, email or SMS disposition determines return time. Closed without callback is excluded from SLA success.",
   aircall_coverage_unverified:
     "Complete Aircall offered-call coverage is not verified.",
   business_calendar:

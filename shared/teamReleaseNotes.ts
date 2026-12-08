@@ -7,6 +7,18 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-callback-priority-dashboard-20261208', publishedAt: Date.parse('2026-12-08T20:54:00Z'), source: 'release',
+    title: 'Start with the callback queue',
+    message: 'Home puts overdue callbacks above tools, with full-intake links, a persistent overdue badge and daily in-app check-ins. Counts cover the full assigned backlog and refresh every 15 seconds while the app is visible.',
+    actionLabel: 'Open callback queue', actionHref: '/?callbacks=1',
+  },
+  {
+    id: 'release-callback-email-text-dispositions-20261208', publishedAt: Date.parse('2026-12-08T20:53:59Z'), source: 'release',
+    title: 'Email and text count as callback responses',
+    message: 'Log phone, email or text in the intake’s callback window using the matching disposition. All three count toward the unchanged four-business-hour response SLA, Monday–Friday, 9 a.m.–6 p.m. Eastern.',
+    actionLabel: 'Open your intakes', actionHref: '/intake?return=1',
+  },
+  {
     id: 'release-tl-required-field-checkpoint-20261208', publishedAt: Date.parse('2026-12-08T19:55:00Z'), source: 'release',
     title: 'Stop at Place fields before final Total Loss review',
     message: 'Step 2 is required for everyone: add the suggested fields, check any extras, then save fields and generate the final preview. The server validates and records that exact field-ready version before sending; preview and signing require no browser-setting changes.',

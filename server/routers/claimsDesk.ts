@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { protectedProcedure, router } from "../_core/trpc";
-import { getClaimsDeskFocus, getClaimsDeskSnapshot } from "../claimsDeskMetrics";
+import {
+  getClaimsDeskCallbackQueue,
+  getClaimsDeskFocus,
+  getClaimsDeskSnapshot,
+} from "../claimsDeskMetrics";
 
 const calendarDay = z
   .string()
@@ -54,6 +58,7 @@ export const claimsDeskSnapshotInputSchema = z
         "focus_overdue",
         "focus_due_soon",
         "focus_outside_hours",
+        "focus_callbacks",
       ])
       .default("overdue"),
     day: calendarDay.optional(),
@@ -104,6 +109,15 @@ export const claimsDeskFocusInputSchema = z
   .default({});
 
 export const claimsDeskRouter = router({
+  callbackQueue: protectedProcedure
+    .input(claimsDeskFocusInputSchema)
+    .query(({ input, ctx }) =>
+      getClaimsDeskCallbackQueue(
+        input,
+        ctx.user,
+        ctx.req.headers["x-impersonate-handler-id"]
+      )
+    ),
   focus: protectedProcedure
     .input(claimsDeskFocusInputSchema)
     .query(({ input, ctx }) =>

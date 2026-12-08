@@ -8,7 +8,8 @@ export type ClaimsDeskCardKey =
 export type ClaimsDeskFocusSelection =
   | "focus_overdue"
   | "focus_due_soon"
-  | "focus_outside_hours";
+  | "focus_outside_hours"
+  | "focus_callbacks";
 export type ClaimsDeskSelection =
   | ClaimsDeskCardKey
   | ClaimsDeskFocusSelection
@@ -83,6 +84,21 @@ export type ClaimsDeskFocus = {
   outsideHoursMissed: number;
   dueSoonBusinessMinutes: 60;
   outsideHoursWindowHours: 24;
+};
+export type ClaimsDeskCallbackQueue = {
+  now: Date;
+  scope: ClaimsDeskScope;
+  overdue: number;
+  dueSoon: number;
+  totalOpen: number;
+  rows: ClaimsDeskRecord[];
+  handlerSummary: {
+    handlerId: number | null;
+    handlerName: string | null;
+    overdue: number;
+    dueSoon: number;
+    totalOpen: number;
+  }[];
 };
 export type ClaimsDeskPeriod = {
   key: string;

@@ -15,7 +15,9 @@ vi.mock('@/contexts/ImpersonationContext', () => ({ useImpersonation: () => ({ i
 vi.mock('@/contexts/SoftphoneContext', () => ({ useSoftphone: () => ({ sdkReady: false, sdkError: null, callState: 'idle' }) }));
 vi.mock('@/components/WhipLayout', () => ({ default: ({ children }: any) => children }));
 vi.mock('@/components/ClaimsDeskAnnouncements', () => ({ default: () => null }));
+vi.mock('@/components/ClaimsDeskCallbackPriority', () => ({ default: () => null }));
 vi.mock('@/lib/trpc', () => ({ trpc: {
+  handlers: { list: { useQuery: () => ({ data: [], error: null }) } },
   claimsDesk: { snapshot: { useQuery: mocks.snapshot }, focus: { useQuery: () => ({ data: undefined, refetch: vi.fn() }) } },
   training: { academySummary: { useQuery: () => ({ data: undefined, refetch: vi.fn() }) } },
   announcements: { getDashboardMessage: { useQuery: () => ({ data: undefined, refetch: vi.fn() }) } },

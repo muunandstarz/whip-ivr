@@ -68,11 +68,11 @@ export function IntakeCallbackStatus({
 }) {
   const state = record.reportingSlaState ?? "unavailable";
   const label = {
-    on_time: "Telephone attempt · within SLA",
-    late: "Telephone attempt · late",
+    on_time: "Contact attempt · within SLA",
+    late: "Contact attempt · late",
     overdue: "Overdue · 4 business hours",
     pending: "Callback due · pending",
-    closed_without_callback: "Closed without telephone attempt · excluded",
+    closed_without_callback: "Closed without contact attempt · excluded",
     not_applicable: "SLA not applicable",
     unavailable: "Callback SLA unavailable",
   }[state];
@@ -497,7 +497,8 @@ function IntakeRecordView({
             <p className="intake-definition">
               Four business hours, Monday–Friday 9 a.m.–6 p.m. Eastern. Priority
               cards are independent of the filters below; each opens its exact
-              matching records. Closing a record is not a telephone callback.
+              matching records. Log phone, email, or text with the matching disposition.
+              Closing a record alone does not count as a returned contact.
             </p>
             <nav className="intake-cohorts" aria-label="Intake history">
               {(
@@ -551,7 +552,7 @@ function IntakeRecordView({
               {cohort === "closed" && (
                 <p className="intake-notice">
                   Closed records remain available with their internal notes and
-                  callback audit history. “Closed without telephone attempt”
+                  callback audit history. “Closed without contact attempt”
                   never means “returned.”
                 </p>
               )}

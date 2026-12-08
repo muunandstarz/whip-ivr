@@ -108,7 +108,7 @@ export default function CallbackLog({ embedded = false, active = true }: IntakeV
             All callback attempts logged by handlers — {total.toLocaleString()} total entries
           </p>
           <p className="text-xs text-muted-foreground mt-1">
-            SLA: first valid telephone attempt within 4 business hours, Monday–Friday 9am–6pm Eastern. Email/SMS do not satisfy SLA. Received and attempt times shown in Eastern.
+            SLA: first valid logged phone, email, or text response within 4 business hours, Monday–Friday 9am–6pm Eastern. Use the matching disposition. Received and attempt times shown in Eastern.
           </p>
         </div>
 

@@ -15,6 +15,7 @@ vi.mock('@/contexts/SoftphoneContext', () => ({ useSoftphone: () => ({ sdkReady:
 vi.mock('@/components/WhipLayout', () => ({ default: ({ children }: any) => children }));
 vi.mock('@/components/ClaimsDeskAnnouncements', () => ({ default: () => null }));
 vi.mock('@/components/ClaimsDeskRecordsTable', () => ({ default: () => null, deskWait: () => 'Unavailable' }));
+vi.mock('@/components/ClaimsDeskCallbackPriority', () => ({ default: () => null }));
 vi.mock('@/lib/trpc', () => ({ trpc: {
   claimsDesk: { snapshot: { useQuery: mocks.snapshot }, focus: { useQuery: () => ({ data: undefined, refetch: vi.fn() }) } },
   training: { academySummary: { useQuery: () => ({ data: undefined, refetch: vi.fn() }) } },
