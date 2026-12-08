@@ -7,6 +7,12 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-avowprint-completion-attachments-20261207', publishedAt: Date.parse('2026-12-08T05:25:00Z'), source: 'release',
+    title: 'Signed AvowPrint PDFs: locked and attached',
+    message: 'Completed packets have no editable signing fields and a no-changes-allowed digital seal. Signers, copy recipients and the requesting handler receive that same PDF by email (20 MB limit); the saved copy and audit remain in AvowPrint.',
+    actionLabel: 'Open AvowPrint', actionHref: '/avowprint',
+  },
+  {
     id: 'release-avowprint-brand-20261207', publishedAt: Date.parse('2026-12-08T01:55:00Z'), source: 'release',
     title: 'A polished AvowPrint workspace',
     message: 'AvowPrint now uses its official black logo, a clearer document library and cleaner desktop and phone signing layouts. Document content, signing requirements and version history are unchanged.',

@@ -362,6 +362,8 @@ export type SharedNotificationGmailInput = {
   subject: string;
   text: string;
   html?: string;
+  /** One server-authorized PDF only; validated and copied before credential awaits. */
+  pdfAttachment?: { filename: string; bytes: Buffer };
 };
 export type SharedNotificationGmailReadiness = {
   ready: boolean;
@@ -390,6 +392,26 @@ function notificationSubject(value: unknown): string {
   }
   words.push(`=?UTF-8?B?${Buffer.from(part, "utf8").toString("base64")}?=`);
   return words.join("\r\n ");
+}
+
+function notificationPdfAttachment(value: unknown): SharedNotificationGmailInput["pdfAttachment"] {
+  if (value === undefined) return undefined;
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw new Error("A valid notification PDF attachment is required.");
+  const { filename, bytes } = value as { filename?: unknown; bytes?: unknown };
+  // Exactly 5–160 ASCII characters, beginning alphanumeric and ending in .pdf.
+  // No paths, whitespace, quotes, header controls or RFC 2231 parameters. Explicit
+  // control rejection also prevents JavaScript's $ anchor accepting a final LF.
+  if (typeof filename !== "string" || /[\x00-\x1f\x7f]/.test(filename) ||
+      !/^[A-Za-z0-9][A-Za-z0-9._-]{0,155}\.pdf$/.test(filename))
+    throw new Error("A safe notification PDF attachment filename of 5–160 ASCII characters is required.");
+  if (!Buffer.isBuffer(bytes) || bytes.length < 5 ||
+      bytes.length > RENTAL_GMAIL_MAX_PDF_BYTES ||
+      !bytes.subarray(0, 5).equals(Buffer.from("%PDF-", "ascii")))
+    throw new Error("A notification PDF attachment no larger than 20 MiB with a %PDF- signature is required.");
+  // Never parse/reserialize the PDF or retain caller-owned mutable bytes across
+  // an await. Validation failure must not fall back to sending an invitation.
+  return { filename, bytes: Buffer.from(bytes) };
 }
 
 /** Dependency-injected factory for fully offline tests; production exports below. */
@@ -770,22 +792,43 @@ export function createRentalSenderGmail(deps: {
     const subject = notificationSubject(input.subject);
     if (typeof input.text !== "string" || !input.text || Buffer.byteLength(input.text, "utf8") > 128 * 1024)
       throw new Error("A notification text body of 1–128 KB is required.");
+    const text = input.text;
+    const pdfAttachment = notificationPdfAttachment(input.pdfAttachment);
     const token = await accessForOwner(
       RENTAL_SHARED_GMAIL_OWNER,
       "The shared Gmail account must be connected before sending notifications."
     );
     // Ignore optional HTML intentionally: invitations/completions always retain
     // their explicit text fallback, with no HTML rendering or remote asset fetch.
+    const boundary = pdfAttachment ? `avowprint_${randomBytes(18).toString("hex")}` : undefined;
     const mime = [
       `From: AvowPrint by Whip <${token.email}>`,
       `To: ${recipient}`,
       `Subject: ${subject}`,
       "MIME-Version: 1.0",
-      "Content-Type: text/plain; charset=UTF-8",
-      "Content-Transfer-Encoding: base64",
-      "",
-      chunkBase64(Buffer.from(input.text, "utf8")),
-      "",
+      ...(pdfAttachment ? [
+        `Content-Type: multipart/mixed; boundary="${boundary}"`,
+        "",
+        `--${boundary}`,
+        "Content-Type: text/plain; charset=UTF-8",
+        "Content-Transfer-Encoding: base64",
+        "",
+        chunkBase64(Buffer.from(text, "utf8")),
+        `--${boundary}`,
+        "Content-Type: application/pdf",
+        "Content-Transfer-Encoding: base64",
+        `Content-Disposition: attachment; filename="${pdfAttachment.filename}"`,
+        "",
+        chunkBase64(pdfAttachment.bytes),
+        `--${boundary}--`,
+        "",
+      ] : [
+        "Content-Type: text/plain; charset=UTF-8",
+        "Content-Transfer-Encoding: base64",
+        "",
+        chunkBase64(Buffer.from(text, "utf8")),
+        "",
+      ]),
     ].join("\r\n");
     const result = await jsonRequest(
       SEND_URL,

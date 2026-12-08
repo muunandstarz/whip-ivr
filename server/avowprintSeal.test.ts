@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createHash, X509Certificate } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -12,10 +12,12 @@ import {
   PDFHexString,
   PDFName,
   PDFNumber,
+  PDFRef,
   PDFString,
   StandardFonts,
   degrees,
 } from "pdf-lib";
+import { SignPdf } from "@signpdf/signpdf";
 import {
   assembleAvowCompletion,
   makeSelfIssuedAvowCertificate,
@@ -340,6 +342,188 @@ describe("AvowPrint organizational final seal", () => {
     expect(externalVerify(rewritten)).toBe(false);
   });
 
+  it("certifies P=1 with one catalog-bound signature, a read-only locked widget and no editable human fields", async () => {
+    const input = await fixture();
+    input.fields.push(
+      field({ id: "text", type: "text", y: 60, height: 5 }),
+      field({ id: "checkbox", type: "checkbox", y: 75, width: 4, height: 3 })
+    );
+    Object.assign(input.submissions[0].values, {
+      text: "Static human field content",
+      checkbox: true,
+    });
+    const result = await assembleAvowCompletion(input);
+    const doc = await PDFDocument.load(result.bytes, { updateMetadata: false });
+    const acroForm = doc.catalog.lookup(PDFName.of("AcroForm"), PDFDict);
+    const fields = acroForm.lookup(PDFName.of("Fields"), PDFArray);
+    expect(fields.size()).toBe(1);
+    const fieldRef = fields.get(0);
+    expect(fieldRef).toBeInstanceOf(PDFRef);
+    const widget = fields.lookup(0, PDFDict);
+    expect(widget.lookup(PDFName.of("FT"), PDFName).decodeText()).toBe("Sig");
+    expect(widget.lookup(PDFName.of("Ff"), PDFNumber).asNumber() & 1).toBe(1);
+    // PRINT remains set; Locked and LockedContents protect the invisible widget.
+    expect(widget.lookup(PDFName.of("F"), PDFNumber).asNumber()).toBe(
+      4 | 128 | 512
+    );
+    expect(
+      widget.lookup(PDFName.of("Rect"), PDFArray).asArray().map(String)
+    ).toEqual(["0", "0", "0", "0"]);
+    expect(acroForm.lookup(PDFName.of("SigFlags"), PDFNumber).asNumber()).toBe(
+      3
+    );
+    const signatureRef = widget.get(PDFName.of("V"));
+    expect(signatureRef).toBeInstanceOf(PDFRef);
+    const permissions = doc.catalog.lookup(PDFName.of("Perms"), PDFDict);
+    // Certification MUST point to the same signed dictionary, not a second seal.
+    expect(permissions.get(PDFName.of("DocMDP"))).toBe(signatureRef);
+    const signature = doc.context.lookup(signatureRef, PDFDict);
+    expect(signature.lookup(PDFName.of("Type"), PDFName).decodeText()).toBe(
+      "Sig"
+    );
+    const references = signature.lookup(PDFName.of("Reference"), PDFArray);
+    expect(references.size()).toBe(1);
+    const reference = references.lookup(0, PDFDict);
+    expect(reference.lookup(PDFName.of("Type"), PDFName).decodeText()).toBe(
+      "SigRef"
+    );
+    expect(
+      reference.lookup(PDFName.of("TransformMethod"), PDFName).decodeText()
+    ).toBe("DocMDP");
+    const parameters = reference.lookup(PDFName.of("TransformParams"), PDFDict);
+    expect(parameters.lookup(PDFName.of("Type"), PDFName).decodeText()).toBe(
+      "TransformParams"
+    );
+    expect(parameters.lookup(PDFName.of("P"), PDFNumber).asNumber()).toBe(1);
+    // /V /1.2 is a name; a numeric 1.2 is not a conforming transform version.
+    expect(parameters.lookup(PDFName.of("V"), PDFName).decodeText()).toBe(
+      "1.2"
+    );
+    const indirect = doc.context.enumerateIndirectObjects();
+    expect(
+      indirect.filter(
+        ([, object]) =>
+          object instanceof PDFDict && object.has(PDFName.of("ByteRange"))
+      )
+    ).toHaveLength(1);
+    expect(
+      indirect.filter(
+        ([, object]) =>
+          object instanceof PDFDict && object.has(PDFName.of("FT"))
+      )
+    ).toHaveLength(1);
+    expect(
+      doc
+        .getForm()
+        .getFields()
+        .map(f => [f.constructor.name, f.isReadOnly()])
+    ).toEqual([["PDFSignature", true]]);
+    const certificatePage = doc.getPage(1);
+    expect(widget.get(PDFName.of("P"))).toBe(certificatePage.ref);
+    expect(
+      certificatePage.node.lookup(PDFName.of("Annots"), PDFArray).asArray()
+    ).toEqual([fieldRef]);
+    expect(doc.isEncrypted).toBe(false);
+    expect(doc.context.trailerInfo.Encrypt).toBeUndefined();
+    expect(extract(result.bytes)).toContain("Static human field content");
+    // The certification graph and field/annotation flags are already inside the
+    // signed ranges: independent OpenSSL verification succeeds after locking.
+    expect(externalVerify(result.bytes)).toBe(true);
+  });
+
+  it("detects an in-place relaxation of signed DocMDP P=1 to P=2 or P=3", async () => {
+    const { bytes } = await assembleAvowCompletion(await fixture());
+    const policy =
+      /\/Type\s*\/TransformParams\s*\/P\s+(1)\s*\/V\s*\/1\.2\b/.exec(
+        bytes.toString("latin1")
+      );
+    expect(policy).not.toBeNull();
+    const offset =
+      policy!.index +
+      policy![0].indexOf("/P") +
+      /\/P\s+/.exec(policy![0])![0].length;
+    for (const relaxed of [2, 3]) {
+      const tampered = Buffer.from(bytes);
+      tampered[offset] = String(relaxed).charCodeAt(0);
+      expect(tampered.length).toBe(bytes.length);
+      const doc = await PDFDocument.load(tampered, { updateMetadata: false });
+      const signature = doc.catalog
+        .lookup(PDFName.of("Perms"), PDFDict)
+        .lookup(PDFName.of("DocMDP"), PDFDict);
+      const params = signature
+        .lookup(PDFName.of("Reference"), PDFArray)
+        .lookup(0, PDFDict)
+        .lookup(PDFName.of("TransformParams"), PDFDict);
+      expect(params.lookup(PDFName.of("P"), PDFNumber).asNumber()).toBe(
+        relaxed
+      );
+      expect(externalVerify(tampered, false)).toBe(false);
+      expect(externalVerify(tampered)).toBe(false);
+    }
+    expect(externalVerify(bytes)).toBe(true);
+  });
+
+  it("rejects a valid appended incremental catalog revision under the whole-artifact check", async () => {
+    const { bytes } = await assembleAvowCompletion(await fixture());
+    const doc = await PDFDocument.load(bytes, { updateMetadata: false });
+    const root = doc.context.trailerInfo.Root as PDFRef;
+    const previous = Array.from(
+      bytes.toString("latin1").matchAll(/startxref\s+(\d+)\s+%%EOF/g)
+    ).at(-1)![1];
+    doc.catalog.set(PDFName.of("Lang"), PDFString.of("unauthorized-update"));
+    // A genuine incremental update: replace only the catalog via a new xref
+    // and /Prev chain, leaving the earlier CMS and signed revision untouched.
+    const objectOffset = bytes.length + 1;
+    const revision = `\n${root.objectNumber} ${root.generationNumber} obj\n${doc.catalog.toString()}\nendobj\n`;
+    const xrefOffset = bytes.length + Buffer.byteLength(revision, "latin1");
+    const tail = `xref\n${root.objectNumber} 1\n${String(objectOffset).padStart(10, "0")} ${String(root.generationNumber).padStart(5, "0")} n \ntrailer\n<< /Size ${doc.context.largestObjectNumber + 1} /Root ${root.toString()} /Prev ${previous} >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
+    const appended = Buffer.concat([
+      bytes,
+      Buffer.from(revision + tail, "latin1"),
+    ]);
+    const changed = await PDFDocument.load(appended, { updateMetadata: false });
+    expect(
+      changed.catalog.lookup(PDFName.of("Lang"), PDFString).decodeText()
+    ).toBe("unauthorized-update");
+    expect(externalVerify(appended, false)).toBe(true);
+    expect(externalVerify(appended)).toBe(false);
+    expect(sha(appended)).not.toBe(sha(bytes));
+  });
+
+  it("saves and locks before signing, then returns the exact signed Buffer without rewriting it", async () => {
+    const input = await fixture();
+    const save = vi.spyOn(PDFDocument.prototype, "save");
+    const sign = vi.spyOn(SignPdf.prototype, "sign");
+    try {
+      const result = await assembleAvowCompletion(input);
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(sign).toHaveBeenCalledTimes(1);
+      expect(save.mock.invocationCallOrder[0]).toBeLessThan(
+        sign.mock.invocationCallOrder[0]
+      );
+      const prepared = sign.mock.calls[0][0] as Buffer;
+      const unsigned = await PDFDocument.load(prepared, {
+        updateMetadata: false,
+      });
+      const signature = unsigned.catalog
+        .lookup(PDFName.of("Perms"), PDFDict)
+        .lookup(PDFName.of("DocMDP"), PDFDict);
+      const params = signature
+        .lookup(PDFName.of("Reference"), PDFArray)
+        .lookup(0, PDFDict)
+        .lookup(PDFName.of("TransformParams"), PDFDict);
+      expect(params.lookup(PDFName.of("P"), PDFNumber).asNumber()).toBe(1);
+      expect(unsigned.getForm().getFields()[0].isReadOnly()).toBe(true);
+      const signed = await sign.mock.results[0].value;
+      expect(result.bytes).toBe(signed);
+      expect(result.sha256).toBe(sha(signed));
+      expect(externalVerify(result.bytes)).toBe(true);
+    } finally {
+      save.mockRestore();
+      sign.mockRestore();
+    }
+  });
+
   it("renders all completed signer records, every supported field type and missing evidence without inventing identity proof", async () => {
     const input = await fixture();
     input.recipients.push(
@@ -563,7 +747,9 @@ describe("AvowPrint organizational final seal", () => {
     expect(externalVerify(result.bytes)).toBe(true);
     const text = extract(result.bytes);
     expect(text).toContain("Synthetic event 179");
-    expect(text.replace(/\s+/g, " ")).toContain("One organizational PKCS7 seal covers the assembled document and every page of this completion certificate.");
+    expect(text.replace(/\s+/g, " ")).toContain(
+      "One organizational PKCS7 seal covers the assembled document and every page of this completion certificate."
+    );
     const bbox = extract(result.bytes, ["-bbox"]);
     const pages = Array.from(bbox.matchAll(/<page[^>]*>([\s\S]*?)<\/page>/g));
     for (const p of pages.slice(1)) {

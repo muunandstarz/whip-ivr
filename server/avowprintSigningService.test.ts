@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { randomBytes, randomUUID } from "node:crypto";
-import { PDFDocument } from "pdf-lib";
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber } from "pdf-lib";
 import express from "express";
 import { createServer } from "node:http";
 import {
@@ -280,7 +280,7 @@ async function fixture(
     [sourceKey, encryptAvowBytes(original, versionId, secret)],
   ]);
   const notify = vi.fn(
-    async (_input: { to: string; subject: string; text: string }) => ({
+    async (_input: Parameters<AvowSigningDependencies["notify"]>[0]) => ({
       messageId: randomUUID(),
     })
   );
@@ -589,6 +589,12 @@ describe("routing and private CC access", () => {
       expect(
         f.notify.mock.calls.filter(([m]) => m.to === "copy@example.test")
       ).toHaveLength(1);
+      const completions = f.notify.mock.calls.filter(([m]) => m.pdfAttachment);
+      expect(completions.map(([m]) => m.to).sort()).toEqual([
+        "copy@example.test", "owner@example.test", "signer0@example.test",
+        "signer1@example.test", "signer2@example.test",
+      ]);
+      expect(completions.every(([m]) => m.pdfAttachment!.bytes.equals(f.sealed))).toBe(true);
     }
   );
   it("orders equal sequential stages by stable signer index", async () => {
@@ -601,6 +607,157 @@ describe("routing and private CC access", () => {
       (await f.service.requests(owner, { documentId: f.doc.id }))[0]
         .nextRecipientIds
     ).toEqual(["r2"]);
+  });
+});
+
+describe("completed packet email attachments", () => {
+  it("emails an admin requester using the server-resolved account without moving document ownership", async () => {
+    const f = await fixture();
+    const lookup = vi.spyOn(f.repo, "ownerEmail").mockImplementation(async id => id === admin.user.id ? "requesting.admin@example.test" : "owner@example.test");
+    const row = await f.service.send(admin, f.sendInput);
+    expect(lookup).toHaveBeenCalledWith(admin.user.id);
+    expect(f.state().requests[0].snapshot.senderEmail).toBe("requesting.admin@example.test");
+    expect(f.state().requests[0].ownerUserId).toBe(owner.user.id);
+    await f.service.submit(access, f.submit("r0"));
+    const copies = f.notify.mock.calls.filter(([m]) => m.pdfAttachment);
+    expect(copies.map(([m]) => m.to).sort()).toEqual(["requesting.admin@example.test", "signer0@example.test"]);
+    expect(copies.every(([m]) => m.pdfAttachment!.bytes.equals(f.sealed))).toBe(true);
+    expect((await f.service.ownerArtifact(owner, { id: row.id, kind: "completed" })).bytes).toEqual(f.sealed);
+    await expect(f.service.ownerArtifact({ ...owner, user: { id: 71, role: "user" } }, { id: row.id, kind: "completed" })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  it("sends no unfinished attachment, then emails the same retained final sealed PDF to all signers, copy recipients and requesting owner", async () => {
+    const f = await fixture({ orders: [1, 2], cc: true });
+    const row = await f.service.send(owner, f.sendInput);
+    expect(f.notify).toHaveBeenCalledTimes(1);
+    expect(f.notify.mock.calls[0][0]).not.toHaveProperty("pdfAttachment");
+    await f.service.submit(access, f.submit("r0"));
+    expect(f.state().requests[0].status).toBe("active");
+    expect(f.notify.mock.calls.every(([m]) => !m.pdfAttachment)).toBe(true);
+    await f.service.submit(access, f.submit("r1"));
+    const final = await f.service.ownerArtifact(owner, { id: row.id, kind: "completed" });
+    const completions = f.notify.mock.calls.filter(([m]) => m.pdfAttachment);
+    expect(completions.map(([m]) => m.to).sort()).toEqual([
+      "copy@example.test", "owner@example.test", "signer0@example.test", "signer1@example.test",
+    ]);
+    for (const [message] of completions) {
+      expect(message.pdfAttachment!.filename).toBe(`AvowPrint-${row.avowId}-completed.pdf`);
+      expect(message.pdfAttachment!.bytes).toEqual(final.bytes);
+      expect(message.pdfAttachment!.bytes).not.toEqual(f.original);
+      expect(sha256(message.pdfAttachment!.bytes)).toBe(final.sha256);
+      expect(message.text).toContain("attached");
+      expect(message.text).toContain("https://synthetic.test/avowprint/");
+      expect(message.text).not.toContain("AVOWENC1");
+    }
+    expect(completions.find(([m]) => m.to === "owner@example.test")![0].text).toContain("audit");
+    expect(completions.some(([m]) => m.to === "sender@example.test")).toBe(false);
+    const attempts = f.notify.mock.calls.length;
+    await Promise.all([
+      f.service.retryDelivery(owner, { id: row.id }),
+      f.service.retryDelivery(owner, { id: row.id }),
+      f.service.submit(access, f.submit("r1")),
+    ]);
+    expect(f.notify).toHaveBeenCalledTimes(attempts);
+    expect(f.assemble).toHaveBeenCalledTimes(1);
+    expect((await f.service.ownerArtifact(owner, { id: row.id, kind: "completed" })).bytes).toEqual(final.bytes);
+  });
+
+  it("keeps completed files and evidence when a PDF exceeds the attachment limit, with no link-only success or send attempt", async () => {
+    const f = await fixture();
+    const large = Buffer.alloc(20 * 1024 * 1024 + 1, 32);
+    large.write("%PDF-");
+    f.assemble.mockResolvedValueOnce({ bytes: large, pages: 2, sha256: sha256(large), certificateFingerprint: "a".repeat(64) });
+    const row = await f.service.send(owner, f.sendInput);
+    const completed = await f.service.submit(access, f.submit("r0"));
+    expect(completed.status).toBe("completed");
+    expect(f.notify).toHaveBeenCalledTimes(1); // Original invitation only.
+    expect(f.state().submissions).toHaveLength(1);
+    expect(f.state().deliveries.filter(d => d.kind !== "invitation").every(d => d.status === "failed")).toBe(true);
+    expect(f.state().recipients[0].signer.deliveryError).toMatch(/20 MB/);
+    expect(f.state().events.filter(e => e.type === "notification_failed").every(e => /20 MB/.test(e.description))).toBe(true);
+    expect((await f.service.ownerArtifact(owner, { id: row.id, kind: "completed" })).bytes.equals(large)).toBe(true);
+    await f.service.retryDelivery(owner, { id: row.id });
+    expect(f.notify).toHaveBeenCalledTimes(1);
+    expect(f.assemble).toHaveBeenCalledTimes(1);
+  });
+
+  it("blocks corrupt retained artifacts before email and allows an explicit safe retry after storage recovery without re-signing", async () => {
+    let corrupt = true;
+    let f!: Awaited<ReturnType<typeof fixture>>;
+    f = await fixture({ dependencies: { read: async key => {
+      const bytes = Buffer.from(f.storage.get(key)!);
+      if (corrupt && key === f.state().requests[0]?.completed?.key) bytes[bytes.length - 1] ^= 1;
+      return bytes;
+    } } });
+    const row = await f.service.send(owner, f.sendInput);
+    await f.service.submit(access, f.submit("r0"));
+    expect(f.notify).toHaveBeenCalledTimes(1);
+    expect(f.state().requests[0].status).toBe("completed");
+    expect(f.state().events.filter(e => e.type === "notification_failed").every(e => /could not be verified/.test(e.description))).toBe(true);
+    expect(f.state().deliveries.filter(d => d.kind !== "invitation").every(d => d.status === "failed")).toBe(true);
+    const evidence = copy(f.state().submissions);
+    corrupt = false;
+    await f.service.retryDelivery(owner, { id: row.id });
+    expect(f.notify.mock.calls.filter(([m]) => m.pdfAttachment)).toHaveLength(2);
+    expect(f.notify.mock.calls.filter(([m]) => m.pdfAttachment).every(([m]) => m.pdfAttachment!.bytes.equals(f.sealed))).toBe(true);
+    expect(f.state().submissions).toEqual(evidence);
+    expect(f.assemble).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["missing metadata", "missing object", "invalid metadata"])("fails closed on %s without email fallback or resealing", async mode => {
+    const f = await fixture();
+    const row = await f.service.send(owner, f.sendInput);
+    f.notify.mockRejectedValueOnce(new Error("definite rejection"));
+    f.notify.mockRejectedValueOnce(new Error("definite rejection"));
+    await f.service.submit(access, f.submit("r0"));
+    const saved = copy(f.state().requests[0].completed!);
+    const encrypted = Buffer.from(f.storage.get(saved.key)!);
+    const evidence = copy(f.state().submissions);
+    const attempts = f.notify.mock.calls.length;
+    if (mode === "missing metadata") f.state().requests[0].completed = null;
+    if (mode === "missing object") f.storage.delete(saved.key);
+    if (mode === "invalid metadata") f.state().requests[0].completed!.size = -1;
+    await f.service.retryDelivery(owner, { id: row.id });
+    expect(f.notify).toHaveBeenCalledTimes(attempts);
+    expect(f.state().requests[0].status).toBe("completed");
+    expect(f.state().deliveries.filter(d => d.kind !== "invitation").every(d => d.status === "failed")).toBe(true);
+    expect(f.state().recipients[0].signer.deliveryError).toMatch(/could not be verified/);
+    expect(f.state().submissions).toEqual(evidence);
+    f.state().requests[0].completed = saved;
+    f.storage.set(saved.key, encrypted);
+    await f.service.retryDelivery(owner, { id: row.id });
+    expect(f.notify).toHaveBeenCalledTimes(attempts + 2);
+    expect(f.notify.mock.calls.slice(attempts).every(([m]) => m.pdfAttachment!.bytes.equals(f.sealed))).toBe(true);
+    expect(f.assemble).toHaveBeenCalledTimes(1);
+  });
+
+  it("retries a definitively rejected completion with unchanged bytes and leaves accepted recipient copies alone", async () => {
+    const f = await fixture();
+    const row = await f.service.send(owner, f.sendInput);
+    f.notify.mockRejectedValueOnce(new Error("isolated definitive rejection"));
+    await f.service.submit(access, f.submit("r0"));
+    expect(f.state().deliveries.find(d => d.kind === "completion")!.status).toBe("failed");
+    expect(f.state().deliveries.find(d => d.kind === "sender_completion")!.status).toBe("accepted");
+    await f.service.retryDelivery(owner, { id: row.id });
+    const copies = f.notify.mock.calls.filter(([m]) => m.pdfAttachment);
+    expect(copies.filter(([m]) => m.to === "signer0@example.test")).toHaveLength(2);
+    expect(copies.filter(([m]) => m.to === "owner@example.test")).toHaveLength(1);
+    expect(copies.every(([m]) => m.pdfAttachment!.bytes.equals(f.sealed))).toBe(true);
+    expect(f.assemble).toHaveBeenCalledTimes(1);
+  });
+
+  it("never blindly retries an uncertain completion attachment or duplicates the owner's accepted email", async () => {
+    const f = await fixture();
+    const row = await f.service.send(owner, f.sendInput);
+    f.notify.mockRejectedValueOnce(Object.assign(new Error("isolated network interruption"), { deliveryUncertain: true }));
+    await f.service.submit(access, f.submit("r0"));
+    expect(f.state().deliveries.find(d => d.kind === "completion")!.status).toBe("uncertain");
+    expect(f.state().deliveries.find(d => d.kind === "sender_completion")!.status).toBe("accepted");
+    const attempts = f.notify.mock.calls.length;
+    await Promise.all([f.service.retryDelivery(owner, { id: row.id }), f.service.retryDelivery(owner, { id: row.id })]);
+    expect(f.notify).toHaveBeenCalledTimes(attempts);
+    expect(f.notify.mock.calls.filter(([m]) => m.pdfAttachment)).toHaveLength(2);
+    expect(f.assemble).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -1005,7 +1162,15 @@ describe("integration review and real production appearance checks", () => {
     });
     expect(a.bytes.toString("latin1")).toContain("/ByteRange");
     expect(a.sha256).toBe(sha256(a.bytes));
-    expect((await PDFDocument.load(a.bytes)).getPageCount()).toBeGreaterThan(1);
+    const pdf = await PDFDocument.load(a.bytes);
+    expect(pdf.getPageCount()).toBeGreaterThan(1);
+    const seal = pdf.catalog.lookup(PDFName.of("Perms"), PDFDict).lookup(PDFName.of("DocMDP"), PDFDict);
+    const reference = seal.lookup(PDFName.of("Reference"), PDFArray).lookup(0, PDFDict);
+    expect(reference.get(PDFName.of("TransformMethod"))).toEqual(PDFName.of("DocMDP"));
+    expect(reference.lookup(PDFName.of("TransformParams"), PDFDict).lookup(PDFName.of("P"), PDFNumber).asNumber()).toBe(1);
+    const copies = f.notify.mock.calls.filter(([m]) => m.pdfAttachment);
+    expect(copies.map(([m]) => m.to).sort()).toEqual(["owner@example.test", "signer0@example.test"]);
+    expect(copies.every(([m]) => m.pdfAttachment!.bytes.equals(a.bytes))).toBe(true);
   }, 30000);
   it("rejects signature overflow before immutable evidence commit", async () => {
     const f = await fixture();

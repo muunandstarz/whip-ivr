@@ -4,6 +4,7 @@ import {
   getSharedNotificationGmailReadiness,
   sendSharedNotificationGmail,
   RENTAL_SHARED_GMAIL_OWNER,
+  RENTAL_GMAIL_MAX_PDF_BYTES,
   type RentalSenderStore,
 } from "./rentalHandoffGmail";
 import {
@@ -97,6 +98,36 @@ function mime() {
   expect(raw).toMatch(/^[A-Za-z0-9_-]+$/);
   return Buffer.from(raw, "base64url").toString("utf8");
 }
+function attachedMime() {
+  const raw = mime();
+  expect(raw.replace(/\r\n/g, "")).not.toMatch(/[\r\n]/);
+  const headerEnd = raw.indexOf("\r\n\r\n");
+  expect(headerEnd).toBeGreaterThan(0);
+  const headers = raw.slice(0, headerEnd);
+  const boundary = /Content-Type: multipart\/mixed; boundary="([A-Za-z0-9_]+)"/.exec(headers)![1];
+  const sections = raw.slice(headerEnd + 4).split(`--${boundary}`);
+  expect(sections).toHaveLength(4);
+  expect(sections[0]).toBe("");
+  expect(sections[3]).toBe("--\r\n");
+  const parts = sections.slice(1, 3).map(section => {
+    expect(section.startsWith("\r\n")).toBe(true);
+    expect(section.endsWith("\r\n")).toBe(true);
+    const part = section.slice(2, -2);
+    const split = part.indexOf("\r\n\r\n");
+    expect(split).toBeGreaterThan(0);
+    const headers = part.slice(0, split);
+    const encoded = part.slice(split + 4);
+    expect(headers).toContain("Content-Transfer-Encoding: base64");
+    expect(encoded.split("\r\n").every(line => line.length > 0 && line.length <= 76 && /^[A-Za-z0-9+/=]+$/.test(line))).toBe(true);
+    return { headers, bytes: Buffer.from(encoded.replace(/\r\n/g, ""), "base64") };
+  });
+  return { raw, headers, text: parts[0], pdf: parts[1] };
+}
+const binaryPdf = () => Buffer.concat([
+  Buffer.from("%PDF-1.7\r\n% signed fixture; do not normalize\n", "ascii"),
+  Buffer.from(Array.from({ length: 256 }, (_, i) => i)),
+  Buffer.from("\r\n/ByteRange [0 17 23 99]\n%%EOF\n\x00\xff", "latin1"),
+]);
 beforeEach(() => {
   vi.stubEnv("GMAIL_CLIENT_ID", "notification-test.apps.googleusercontent.com");
   vi.stubEnv("GMAIL_CLIENT_SECRET", "notification-test-secret");
@@ -129,6 +160,17 @@ describe("AvowPrint adapter contract", () => {
     expect(await sendAvowNotification(message)).toEqual({ messageId: "accepted-test-id" });
     expect(sendSharedNotificationGmail).toHaveBeenCalledTimes(1);
     expect(sendSharedNotificationGmail).toHaveBeenCalledWith(message);
+  });
+  it("passes the optional PDF and original binary buffer through without reserialization", async () => {
+    const attachment = { filename: "AvowPrint-completed.pdf", bytes: binaryPdf() };
+    const message = input({ pdfAttachment: attachment });
+    vi.mocked(sendSharedNotificationGmail).mockResolvedValueOnce({ messageId: "attached-adapter-id" });
+    await expect(sendAvowNotification(message)).resolves.toEqual({ messageId: "attached-adapter-id" });
+    expect(sendSharedNotificationGmail).toHaveBeenCalledTimes(1);
+    const actual = vi.mocked(sendSharedNotificationGmail).mock.calls[0][0];
+    expect(actual).toBe(message);
+    expect(actual.pdfAttachment).toBe(attachment);
+    expect(actual.pdfAttachment!.bytes).toBe(attachment.bytes);
   });
   it("preserves the original deliveryUncertain marker and never retries", async () => {
     const error = Object.assign(new Error("reconcile before resend"), { deliveryUncertain: true });
@@ -244,6 +286,180 @@ describe("transactional notification MIME and bounds", () => {
     await seed();
     http.mockResolvedValueOnce(response({ id: "boundary-test" }));
     await expect(gmail.sharedNotification(input({ subject: "😀".repeat(256), text: "é".repeat(64 * 1024) }))).resolves.toEqual({ messageId: "boundary-test" });
+  });
+});
+
+describe("bounded additive notification PDF attachments", () => {
+  it.each([{}, { pdfAttachment: undefined }])("preserves exact legacy text-only MIME with attachment input %j", async extra => {
+    await seed();
+    http.mockResolvedValueOnce(response({ id: "legacy-wire-id" }));
+    const message = input({ subject: "Please sign", text: "Hello café 😀\nPlease sign.", ...extra });
+    await gmail.sharedNotification(message);
+    expect(mime()).toBe([
+      `From: AvowPrint by Whip <${mailbox}>`,
+      `To: ${message.to}`,
+      `Subject: =?UTF-8?B?${Buffer.from(message.subject, "utf8").toString("base64")}?=`,
+      "MIME-Version: 1.0",
+      "Content-Type: text/plain; charset=UTF-8",
+      "Content-Transfer-Encoding: base64",
+      "",
+      Buffer.from(message.text, "utf8").toString("base64"),
+      "",
+    ].join("\r\n"));
+  });
+  it("round-trips exact binary PDF and Unicode text in two closed MIME parts using only the verified shared sender", async () => {
+    await seed();
+    http.mockResolvedValueOnce(response({ id: "attached-test-id" }));
+    const bytes = binaryPdf();
+    const message = input({
+      to: "  Recipient+completed@EXAMPLE.test  ",
+      subject: "Signé — 文件 — 😀 " + "Completed ".repeat(16),
+      text: "Signed 😀 café\r\n请保留文件\nBcc: body-only@example.test\n--not-a-boundary--",
+      html: '<img src="https://ignored.example.test/tracking">',
+      pdfAttachment: { filename: "AvowPrint-completed_2026-12.07.pdf", bytes },
+    });
+    await expect(gmail.sharedNotification({ ...message,
+      from: "spoof@example.test", cc: "extra@example.test", bcc: "hidden@example.test",
+      attachmentUrl: "https://never-fetch.example.test/document.pdf",
+    } as any)).resolves.toEqual({ messageId: "attached-test-id" });
+    expect(http).toHaveBeenCalledTimes(1);
+    expect(http.mock.calls[0][0]).toBe("https://gmail.googleapis.com/gmail/v1/users/me/messages/send");
+    expect(http.mock.calls[0][1]).toMatchObject({ method: "POST", redirect: "error", headers: {
+      Authorization: "Bearer test-cached-access", "Content-Type": "application/json",
+    } });
+    expect(store.reads).toEqual([RENTAL_SHARED_GMAIL_OWNER, RENTAL_SHARED_GMAIL_OWNER]);
+    const sent = attachedMime();
+    expect(sent.headers).toContain(`From: AvowPrint by Whip <${mailbox}>\r\n`);
+    expect(sent.headers).toContain("To: Recipient+completed@example.test\r\n");
+    expect(sent.headers).not.toMatch(/Cc:|Bcc:|spoof|Metrocars/);
+    const words = sent.headers.match(/=\?UTF-8\?B\?([A-Za-z0-9+/=]+)\?=/g)!;
+    expect(words.every(word => word.length <= 75)).toBe(true);
+    expect(words.map(word => Buffer.from(word.slice(10, -2), "base64").toString("utf8")).join("")).toBe(message.subject);
+    expect(sent.text.headers).toBe("Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64");
+    expect(sent.text.bytes.toString("utf8")).toBe(message.text);
+    expect(sent.pdf.headers).toBe('Content-Type: application/pdf\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename="AvowPrint-completed_2026-12.07.pdf"');
+    expect(sent.pdf.bytes.equals(bytes)).toBe(true);
+    expect(sent.raw).not.toMatch(/ignored\.example|never-fetch|tracking|spoof|extra@example|hidden@example/);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+  it.each(["a.pdf", "A".repeat(156) + ".pdf"])("accepts allowlisted filename bound %s", async filename => {
+    await seed();
+    http.mockResolvedValueOnce(response({ id: "filename-bound-id" }));
+    await gmail.sharedNotification(input({ pdfAttachment: { filename, bytes: Buffer.from("%PDF-") } }));
+    expect(attachedMime().pdf.headers).toContain(`filename="${filename}"`);
+  });
+  it.each([
+    "", ".pdf", "-file.pdf", ".hidden.pdf", "../file.pdf", "/tmp/file.pdf", "dir/file.pdf", "dir\\file.pdf",
+    "file.pdf\r\nBcc: hidden@example.test", "file.pdf\n", "file.pdf\r", "file\x00.pdf", "file\t.pdf", "file\x7f.pdf",
+    'file".pdf', "file;.pdf", "file name.pdf", "é.pdf", "file.PDF", "file.txt", "A".repeat(157) + ".pdf",
+  ])("rejects unsafe attachment filename %j before credential reads or network", async filename => {
+    await expect(gmail.sharedNotification(input({ pdfAttachment: { filename, bytes: binaryPdf() } }))).rejects.toThrow(/notification PDF attachment filename/);
+    expect(store.reads).toEqual([]);
+    expect(store.writes).toBe(0);
+    expect(http).not.toHaveBeenCalled();
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+  it.each([
+    ["null", null], ["remote URL", "https://never-fetch.example.test/file.pdf"], ["array", []], ["missing fields", {}],
+    ["nonstring filename", { filename: 123, bytes: Buffer.from("%PDF-") }],
+    ["missing bytes", { filename: "file.pdf" }], ["string bytes", { filename: "file.pdf", bytes: "%PDF-" }],
+    ["non-Buffer bytes", { filename: "file.pdf", bytes: new Uint8Array([37, 80, 68, 70, 45]) }],
+    ["empty bytes", { filename: "file.pdf", bytes: Buffer.alloc(0) }],
+    ["short signature", { filename: "file.pdf", bytes: Buffer.from("%PDF") }],
+    ["wrong signature", { filename: "file.pdf", bytes: Buffer.from("not a PDF") }],
+    ["offset signature", { filename: "file.pdf", bytes: Buffer.from(" %PDF-1.7") }],
+    ["high-bit signature", { filename: "file.pdf", bytes: Buffer.from([0xa5, 0xd0, 0xc4, 0xc6, 0xad]) }],
+  ])("rejects invalid attachment %s without silently sending text or reading credentials", async (_label, pdfAttachment) => {
+    await expect(gmail.sharedNotification(input({ pdfAttachment } as any))).rejects.toThrow(/notification PDF attachment/);
+    expect(store.reads).toEqual([]);
+    expect(store.writes).toBe(0);
+    expect(http).not.toHaveBeenCalled();
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+  it("accepts exactly 20 MiB and rejects one byte over before credentials, reusing one large allocation", async () => {
+    expect(RENTAL_GMAIL_MAX_PDF_BYTES).toBe(20 * 1024 * 1024);
+    const bytes = Buffer.alloc(RENTAL_GMAIL_MAX_PDF_BYTES + 1, 0xa5);
+    bytes.write("%PDF-", "ascii");
+    await expect(gmail.sharedNotification(input({ pdfAttachment: { filename: "file.pdf", bytes } }))).rejects.toThrow(/20 MiB/);
+    expect(store.reads).toEqual([]);
+    expect(http).not.toHaveBeenCalled();
+    await seed();
+    const exact = bytes.subarray(0, RENTAL_GMAIL_MAX_PDF_BYTES);
+    http.mockResolvedValueOnce(response({ id: "max-pdf-id" }));
+    await expect(gmail.sharedNotification(input({ pdfAttachment: { filename: "file.pdf", bytes: exact } }))).resolves.toEqual({ messageId: "max-pdf-id" });
+    const sent = attachedMime();
+    expect(sent.pdf.bytes.length).toBe(RENTAL_GMAIL_MAX_PDF_BYTES);
+    expect(sent.pdf.bytes.equals(exact)).toBe(true);
+    expect(http).toHaveBeenCalledTimes(1);
+  });
+  it("snapshots attachment bytes and metadata before asynchronous credential lookup", async () => {
+    await seed();
+    const original = binaryPdf();
+    const attachment = { filename: "original.pdf", bytes: Buffer.from(original) };
+    const message = input({ pdfAttachment: attachment });
+    const originalText = message.text;
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const lookup = store.findToken.bind(store);
+    const find = vi.spyOn(store, "findToken").mockImplementationOnce(async key => {
+      await gate;
+      return lookup(key);
+    });
+    http.mockResolvedValueOnce(response({ id: "snapshot-id" }));
+    const pending = gmail.sharedNotification(message);
+    expect(find).toHaveBeenCalledTimes(1);
+    attachment.bytes.fill(0);
+    attachment.filename = "mutated.pdf";
+    attachment.bytes = Buffer.from("%PDF-replacement");
+    message.pdfAttachment = undefined;
+    message.text = "mutated text";
+    release();
+    await expect(pending).resolves.toEqual({ messageId: "snapshot-id" });
+    const sent = attachedMime();
+    expect(sent.pdf.headers).toContain('filename="original.pdf"');
+    expect(sent.pdf.bytes.equals(original)).toBe(true);
+    expect(sent.text.bytes.toString("utf8")).toBe(originalText);
+    expect(http).toHaveBeenCalledTimes(1);
+  });
+  it("snapshots text-only notification text before asynchronous credential lookup", async () => {
+    await seed();
+    const message = input();
+    const originalText = message.text;
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const lookup = store.findToken.bind(store);
+    const find = vi.spyOn(store, "findToken").mockImplementationOnce(async key => {
+      await gate;
+      return lookup(key);
+    });
+    http.mockResolvedValueOnce(response({ id: "text-snapshot-id" }));
+    const pending = gmail.sharedNotification(message);
+    expect(find).toHaveBeenCalledTimes(1);
+    message.text = "mutated text";
+    release();
+    await expect(pending).resolves.toEqual({ messageId: "text-snapshot-id" });
+    const raw = mime();
+    expect(raw).not.toContain("multipart/mixed");
+    expect(Buffer.from(raw.split("\r\n\r\n")[1].replace(/\r\n/g, ""), "base64").toString("utf8")).toBe(originalText);
+    expect(http).toHaveBeenCalledTimes(1);
+  });
+  it("uses existing refresh identity and CAS protections with an attachment", async () => {
+    await seed({ expiresAt: instant - 1 });
+    const bytes = binaryPdf();
+    http.mockResolvedValueOnce(refreshed()).mockResolvedValueOnce(identity()).mockResolvedValueOnce(response({ id: "attached-refresh-id" }));
+    await gmail.sharedNotification(input({ pdfAttachment: { filename: "file.pdf", bytes } }));
+    expect(http).toHaveBeenCalledTimes(3);
+    expect(http.mock.calls[2][1].headers.Authorization).toBe("Bearer test-fresh-access");
+    expect(attachedMime().pdf.bytes.equals(bytes)).toBe(true);
+  });
+  it("preserves deliveryUncertain and makes exactly one POST for failed attachment delivery", async () => {
+    await seed();
+    http.mockResolvedValueOnce(response({ error: "private provider details" }, 503));
+    await expect(gmail.sharedNotification(input({ pdfAttachment: { filename: "file.pdf", bytes: binaryPdf() } }))).rejects.toMatchObject({
+      code: "RENTAL_GMAIL_DELIVERY_UNCERTAIN", deliveryUncertain: true, message: "delivery status uncertain — reconcile before resend",
+    });
+    expect(http).toHaveBeenCalledTimes(1);
+    expect(attachedMime().pdf.headers).toContain('filename="file.pdf"');
   });
 });
 

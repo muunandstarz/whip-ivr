@@ -12,11 +12,14 @@ import {
   PDFDict,
   PDFDocument,
   PDFFont,
+  PDFHexString,
   PDFInvalidObject,
   PDFName,
   PDFNumber,
   PDFObject,
+  PDFObjectParser,
   PDFPage,
+  PDFRef,
   PDFStream,
   StandardFonts,
   rgb,
@@ -1052,11 +1055,83 @@ export async function validateAvowFieldValues(raw: {
   await renderFields(doc, font, input);
 }
 
+/** Native no-change certification, applied ONLY to the unsigned placeholder.
+ * Certification-aware readers enforce DocMDP P=1; malicious editors can ignore
+ * permissions or strip the seal, but cannot preserve its signed-byte integrity.
+ * No password/encryption scheme can make a recipient's copied bytes uneditable.
+ */
+function certifyNoChanges(doc: PDFDocument) {
+  const acroForm = doc.catalog.lookup(PDFName.of("AcroForm"), PDFDict);
+  const fields = acroForm.lookup(PDFName.of("Fields"), PDFArray);
+  if (fields.size() !== 1 || doc.catalog.has(PDFName.of("Perms")))
+    return fail(
+      "Final certification requires exactly one new signature field."
+    );
+  const widget = fields.lookup(0, PDFDict);
+  const signatureRef = widget.get(PDFName.of("V"));
+  if (
+    widget.lookup(PDFName.of("FT"), PDFName).decodeText() !== "Sig" ||
+    !(signatureRef instanceof PDFRef)
+  )
+    return fail(
+      "Final certification requires an indirect signature dictionary."
+    );
+  const signatureObject = doc.context.lookup(signatureRef);
+  let signature: PDFObject | undefined = signatureObject;
+  // @signpdf/placeholder-pdf-lib 4.1.0 wraps the unsigned dictionary in a
+  // PDFInvalidObject solely to keep it out of object streams. Parse its bytes
+  // with pdf-lib (never string-splice a dictionary), then replace at SAME ref.
+  if (signatureObject instanceof PDFInvalidObject) {
+    const unsigned = new Uint8Array(signatureObject.sizeInBytes());
+    signatureObject.copyBytesInto(unsigned, 0);
+    signature = PDFObjectParser.forBytes(unsigned, doc.context).parseObject();
+  }
+  if (
+    !(signature instanceof PDFDict) ||
+    signature.lookup(PDFName.of("Type"), PDFName).decodeText() !== "Sig" ||
+    signature.lookup(PDFName.of("ByteRange"), PDFArray).size() !== 4 ||
+    !(signature.lookup(PDFName.of("Contents")) instanceof PDFHexString)
+  )
+    return fail(
+      "Unsupported unsigned signature placeholder; no seal was produced."
+    );
+
+  // P is explicit: omitting it defaults to P=2 (form filling/signing allowed).
+  // V is a PDF NAME /1.2, not a number. Replace any library default Reference
+  // rather than accidentally retaining a second, weaker DocMDP permission.
+  signature.set(
+    PDFName.of("Reference"),
+    doc.context.obj([
+      {
+        Type: "SigRef",
+        TransformMethod: "DocMDP",
+        TransformParams: { Type: "TransformParams", P: 1, V: "1.2" },
+      },
+    ])
+  );
+  const certified = new Uint8Array(signature.sizeInBytes());
+  signature.copyBytesInto(certified, 0);
+  doc.context.assign(signatureRef, PDFInvalidObject.of(certified));
+  doc.catalog.set(
+    PDFName.of("Perms"),
+    doc.context.obj({ DocMDP: signatureRef })
+  );
+  // Ff ReadOnly is the form-field control; annotation ReadOnly is ignored for
+  // widgets. Also lock widget deletion, geometry and contents (F bits 8/10).
+  const fieldFlags = widget.lookupMaybe(PDFName.of("Ff"), PDFNumber);
+  widget.set(PDFName.of("Ff"), PDFNumber.of((fieldFlags?.asNumber() ?? 0) | 1));
+  const annotationFlags = widget.lookupMaybe(PDFName.of("F"), PDFNumber);
+  widget.set(
+    PDFName.of("F"),
+    PDFNumber.of((annotationFlags?.asNumber() ?? 0) | 128 | 512)
+  );
+}
+
 /**
  * Upstream owns immutable originals, field snapshots and evidence receipts. This
  * pure assembly boundary performs no DB/network/key-persistence side effects.
- * Render every record and certificate FIRST, save once, then seal ONCE. Never
- * load/save/append the returned PDF: ordinary pdf-lib rewrites break PKI seals.
+ * Render every record and certificate and certify no changes FIRST, save once,
+ * then seal ONCE. Never load/save/append the returned PDF: rewrites break seals.
  * Human stamps are flattened native PDF graphics, not individual PKI signatures.
  */
 export async function assembleAvowCompletion(
@@ -1112,6 +1187,7 @@ export async function assembleAvowCompletion(
     appName: "AvowPrint",
     widgetRect: [0, 0, 0, 0],
   });
+  certifyNoChanges(doc);
   const prepared = Buffer.from(
     await doc.save({
       useObjectStreams: false,

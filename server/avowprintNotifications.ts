@@ -21,6 +21,8 @@ export type AvowNotificationInput = {
   text: string;
   /** Intentionally ignored: notifications are UTF-8 plain text, not HTML. */
   html?: string;
+  /** One server-authorized PDF; the shared transport validates and snapshots it. */
+  pdfAttachment?: { filename: string; bytes: Buffer };
 };
 
 /**

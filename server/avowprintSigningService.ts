@@ -3,6 +3,8 @@ import { isIP as netIsIP } from "node:net";
 import { TRPCError } from "@trpc/server";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { z } from "zod";
+import type { AvowNotificationInput } from "./avowprintNotifications";
+import { RENTAL_GMAIL_MAX_PDF_BYTES } from "./rentalHandoffGmail";
 import {
   validateSigningFields,
   workspaceDraftSchema,
@@ -228,12 +230,7 @@ export interface AvowSigningDependencies {
     email: string | null;
     reason?: string;
   }>;
-  notify(input: {
-    to: string;
-    subject: string;
-    text: string;
-    html?: string;
-  }): Promise<{ messageId: string }>;
+  notify(input: AvowNotificationInput): Promise<{ messageId: string }>;
   validatePdf(bytes: Uint8Array): Promise<unknown>;
   validateValues(input: {
     original: Uint8Array;
@@ -858,7 +855,7 @@ export function createAvowPrintSigningService(
         let text: string;
         if (delivery.kind === "sender_completion") {
           to = row.snapshot.senderEmail;
-          text = `AvowPrint ${row.snapshot.avowId} — ${row.snapshot.title} is complete. Sign in to download the retained sealed PDF and audit: ${deps.origin()}/avowprint/${encodeURIComponent(row.documentId)}\nThe self-issued seal provides integrity, not independent identity or public Adobe trust.`;
+          text = `AvowPrint ${row.snapshot.avowId} — ${row.snapshot.title} is complete. The final signed PDF, including the Certificate of Completion and document seal, is attached. Sign in to access the retained sealed PDF and audit: ${deps.origin()}/avowprint/${encodeURIComponent(row.documentId)}\nThe self-issued seal provides integrity, not independent identity or public Adobe trust.`;
         } else {
           if (!recipient || recipient.revokedAt) return null;
           const token = decryptSmall(
@@ -868,7 +865,7 @@ export function createAvowPrintSigningService(
             43
           ).toString();
           to = recipient.signer.email;
-          text = `${delivery.kind === "invitation" ? "Review and electronically sign" : "Your completed document is available"}: ${row.snapshot.title}\nAvowPrint ${row.snapshot.avowId}\n${deps.origin()}/avowprint/sign#token=${token}\nThis private link expires ${new Date(row.expiresAt).toISOString()}. Do not forward it. Email-link possession is not independent identity verification. The document seal is self-issued, not public Adobe trust.`;
+          text = `${delivery.kind === "invitation" ? "Review and electronically sign" : "Your completed signed PDF is attached"}: ${row.snapshot.title}\nAvowPrint ${row.snapshot.avowId}\n${deps.origin()}/avowprint/sign#token=${token}\nThis private link expires ${new Date(row.expiresAt).toISOString()}. Do not forward it. Email-link possession is not independent identity verification. The document seal is self-issued, not public Adobe trust.`;
         }
         await tx.patchDelivery(delivery.id, {
           status: "uncertain",
@@ -882,18 +879,39 @@ export function createAvowPrintSigningService(
           "Gmail API notification attempt started; acceptance or inbox delivery is not yet established.",
           delivery.recipientId === "sender" ? undefined : delivery.recipientId
         );
-        return { delivery, recipient, to, text, title: row.snapshot.title };
+        return {
+          delivery, recipient, to, text, title: row.snapshot.title,
+          isCompletion: delivery.kind !== "invitation",
+          completed: row.completed,
+          filename: `AvowPrint-${row.snapshot.avowId.replace(/[^A-Za-z0-9_-]/g, "_")}-completed.pdf`,
+        };
       });
       if (!job) continue;
       let status: DeliveryRow["status"] = "accepted";
       let messageId: string | null = null;
+      let preparationError: string | undefined;
       try {
+        let pdfAttachment: AvowNotificationInput["pdfAttachment"];
+        if (job.isCompletion) {
+          preparationError = "The retained completed PDF could not be verified for email. No attachment email was sent; the saved signing evidence is unchanged.";
+          if (!job.completed) throw new Error("Missing retained completion");
+          if (job.completed.size > RENTAL_GMAIL_MAX_PDF_BYTES) {
+            preparationError = "The completed PDF exceeds the 20 MB email attachment limit. No attachment email was sent; download the retained completed PDF from this file.";
+            throw new Error("Completion exceeds attachment limit");
+          }
+          // Authenticate/decrypt the persisted FINAL artifact, never regenerate,
+          // append, optimize or re-save a digitally sealed PDF for email.
+          const bytes = await readArtifact(job.completed);
+          pdfAttachment = { filename: job.filename, bytes };
+          preparationError = undefined;
+        }
         const result = await deps.notify({
           to: job.to,
           subject: `AvowPrint: ${job.title}`
             .replace(/[\r\n\x00-\x1f\x7f]/g, " ")
             .slice(0, 256),
           text: job.text,
+          ...(pdfAttachment ? { pdfAttachment } : {}),
         });
         if (!result.messageId)
           throw Object.assign(new Error("Unconfirmed acceptance"), {
@@ -922,7 +940,7 @@ export function createAvowPrintSigningService(
             signer.deliveryError =
               status === "uncertain"
                 ? "Gmail acceptance is uncertain. No automatic resend; review sender mail history before any new invitation."
-                : "Gmail rejected the notification before acceptance. Retry is available.";
+                : preparationError ?? "Gmail rejected the notification before acceptance. Retry is available.";
           await tx.patchRecipient(recipient.id, {
             signer,
             revokedAt: recipient.revokedAt,
@@ -939,7 +957,7 @@ export function createAvowPrintSigningService(
           status === "accepted"
             ? "Gmail API accepted the notification; this is not confirmation of inbox delivery."
             : status === "failed"
-              ? "Notification failed before Gmail API acceptance; pending/failed delivery can be retried."
+              ? preparationError ?? "Notification failed before Gmail API acceptance; pending/failed delivery can be retried."
               : "Notification acceptance is uncertain; automatic resend is blocked to avoid duplicate delivery.",
           recipient?.recipientId
         );
@@ -1325,11 +1343,13 @@ export function createAvowPrintSigningService(
         );
         if (errors.length) return fail("BAD_REQUEST", errors.join(" "));
         validateRectangles(draft.fields);
-        const senderEmail = await tx.ownerEmail(doc.ownerUserId);
+        // Resolve the authenticated requester from server storage, not a browser
+        // address or the shared From mailbox. Document ownership/ACL stays intact.
+        const senderEmail = await tx.ownerEmail(actor.id);
         if (!senderEmail || !z.string().email().safeParse(senderEmail).success)
           return fail(
             "PRECONDITION_FAILED",
-            "The document owner needs a valid account email for completion notifications."
+            "The requesting handler needs a valid account email for completion notifications."
           );
         const requestId = deps.id();
         if (!z.string().uuid().safeParse(requestId).success)
