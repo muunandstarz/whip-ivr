@@ -54,6 +54,8 @@ const mocks = vi.hoisted(() => ({
   setup: vi.fn(),
   void: vi.fn(),
   retry: vi.fn(),
+  resend: vi.fn(),
+  deleteDraft: vi.fn(),
   refetch: vi.fn(),
   invalidate: vi.fn(),
   fetch: vi.fn(),
@@ -145,6 +147,7 @@ vi.mock("@/lib/trpc", () => {
           () => mocks.listFetched
         ),
         readCccValuation: mutation(vi.fn()),
+        deleteDraft: mutation(mocks.deleteDraft),
         save: mutation(mocks.save),
         generate: mutation(mocks.generate),
         create: mutation(mocks.create, () => mocks.createPending),
@@ -160,6 +163,7 @@ vi.mock("@/lib/trpc", () => {
         initializeSeal: mutation(mocks.setup),
         void: mutation(mocks.void),
         retryDelivery: mutation(mocks.retry),
+        resendSigner: mutation(mocks.resend),
       },
     },
   };
@@ -1341,5 +1345,111 @@ describe("Total Loss source-first and saved-copy navigation", () => {
     await click(button("Total Loss file library"));
     expect(onBack).toHaveBeenCalledOnce();
     expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.send).not.toHaveBeenCalled();
+  });
+});
+
+describe("AvowPrint library scope query wiring", () => {
+  it.each(["total_loss", "standalone"] as const)("selects Team completed explicitly while preserving My files in %s", async kind => {
+    await act(async () => root.render(<AvowWorkspace kind={kind} onOpen={mocks.open} onBack={() => {}} />));
+    expect(mocks.queries.list).toHaveBeenLastCalledWith({ kind, query: undefined, scope: "my_files" }, { retry: false });
+    await click(button("Team completed"));
+    expect(mocks.queries.list).toHaveBeenLastCalledWith({ kind, query: undefined, scope: "team_completed" }, { retry: false });
+    expect(container.textContent).toContain("Team completed files");
+    expect(container.querySelector('[aria-label="Search team completed files"]')).not.toBeNull();
+    await click(button("My files"));
+    expect(mocks.queries.list).toHaveBeenLastCalledWith({ kind, query: undefined, scope: "my_files" }, { retry: false });
+    expect(container.querySelector('[aria-label="Filter files by status"]')).not.toBeNull();
+    expect(mocks.open).not.toHaveBeenCalled();
+    expect(mocks.queries.get).not.toHaveBeenCalled();
+    for (const mutation of [mocks.create, mocks.save, mocks.generate, mocks.send, mocks.void, mocks.retry]) expect(mutation).not.toHaveBeenCalled();
+  });
+});
+
+describe("draft deletion and selected-signer resend", () => {
+  it("shows Delete draft only with the server capability, requires confirmation, and supports safe retry", async () => {
+    await render(); expect(button("Delete draft")).toBeUndefined();
+    mocks.data = { ...sample(), canDeleteDraft: true, currentVersion: null, versions: [], status: "draft" };
+    await render(OTHER);
+    const trigger = button("Delete draft"); await click(trigger);
+    expect(document.body.textContent).toContain("Delete this draft?"); expect(mocks.deleteDraft).not.toHaveBeenCalled();
+    expect(document.activeElement?.textContent).toBe("Cancel");
+    await click(button("Cancel")); expect(mocks.deleteDraft).not.toHaveBeenCalled();
+    await click(trigger);
+    mocks.deleteDraft.mockRejectedValueOnce(new Error("The draft changed. Reload before deleting."));
+    await click(Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find(b => b.textContent === "Delete draft")!);
+    expect(document.body.textContent).toContain("The draft changed. Reload before deleting.");
+    mocks.deleteDraft.mockResolvedValueOnce({ id: ID, deleted: true });
+    await click(button("Retry delete draft"));
+    expect(mocks.deleteDraft).toHaveBeenLastCalledWith({ id: ID, revision: mocks.data!.revision });
+  });
+  it("locks draft operations and the dialog while a confirmed deletion is pending", async () => {
+    mocks.data = { ...sample(), canDeleteDraft: true, currentVersion: null, versions: [], status: "draft" };
+    await render(); await click(button("Delete draft")); const d = deferred<{ id: string; deleted: true }>(); mocks.deleteDraft.mockReturnValueOnce(d.promise);
+    await click(Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find(b => b.textContent === "Delete draft")!);
+    expect(button("Deleting…").disabled).toBe(true); expect(button("Cancel").disabled).toBe(true); expect(button("Generate & preview").disabled).toBe(true);
+    await act(async () => d.resolve({ id: ID, deleted: true }));
+  });
+  it("confirms exactly one eligible unsigned signer and reports uncertain delivery without blind resend", async () => {
+    const r = request(); r.status = "active"; r.expiresAt = Date.now() + 600000;
+    r.recipients = [{ ...sample().draft.recipients[0], status: "invited", resend: { allowed: true, invitationAttempts: 3 } }, { ...sample().draft.recipients[0], id: "later", name: "Later signer", status: "waiting", resend: { allowed: false, invitationAttempts: 0, reason: "Waiting for an earlier signer." } }, { ...sample().draft.recipients[0], id: "signed", name: "Already signed", status: "signed" }, { ...sample().draft.recipients[0], id: "copy", name: "Copy only", role: "cc", status: "cc" }];
+    mocks.history = [r]; await render();
+    const trigger = document.querySelector<HTMLButtonElement>('button[aria-label="Resend signing link to Synthetic Claimant"]')!;
+    expect(trigger.disabled).toBe(false); expect(document.querySelector<HTMLButtonElement>('button[aria-label="Resend signing link to Later signer"]')!.disabled).toBe(true);
+    expect(document.querySelector('button[aria-label="Resend signing link to Already signed"]')).toBeNull(); expect(document.querySelector('button[aria-label="Resend signing link to Copy only"]')).toBeNull();
+    expect(document.body.textContent).toContain("create a new version and collect fresh signatures");
+    await click(trigger); expect(document.body.textContent).toContain("Resend to this signer?"); expect(mocks.resend).not.toHaveBeenCalled();
+    await click(button("Cancel")); expect(mocks.resend).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(trigger);
+    await click(trigger);
+    const updated = structuredClone(r); updated.recipients[0].delivery = "pending"; updated.recipients[0].deliveryError = "Email acceptance is uncertain. No automatic resend."; updated.recipients[0].resend = { allowed: false, invitationAttempts: 4, reason: "Email acceptance is uncertain." };
+    mocks.resend.mockImplementationOnce(async () => { mocks.history = [updated]; return updated; });
+    await click(Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find(b => b.textContent === "Resend signing link")!);
+    expect(mocks.resend).toHaveBeenCalledWith({ id: r.id, recipientId: "signer", invitationAttempts: 3 });
+    expect(document.body.textContent).toContain("Email acceptance is uncertain"); expect(trigger.isConnected ? trigger.disabled : document.querySelector<HTMLButtonElement>('button[aria-label="Resend signing link to Synthetic Claimant"]')!.disabled).toBe(true);
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(button("Refresh").disabled).toBe(false);
+    expect(document.activeElement).toBe(button("Refresh"));
+    expect(mocks.resend).toHaveBeenCalledTimes(1);
+  });
+  it("restores focus to enabled Refresh after accepted resend cooldown and pending history cleanup", async () => {
+    const r = request(); r.status = "active"; r.expiresAt = Date.now() + 600000;
+    r.recipients[0].resend = { allowed: true, invitationAttempts: 3 };
+    mocks.history = [r]; await render();
+    const trigger = document.querySelector<HTMLButtonElement>('button[aria-label="Resend signing link to Synthetic Claimant"]')!;
+    await click(trigger);
+    const refresh = button("Refresh");
+    const focusTrigger = vi.spyOn(trigger, "focus");
+    const focusRefresh = vi.spyOn(refresh, "focus");
+    const updated = structuredClone(r);
+    updated.recipients[0].resend = { allowed: false, invitationAttempts: 4, reason: "Wait before resending this invitation again." };
+    mocks.resend.mockImplementationOnce(async () => { mocks.history = [updated]; return updated; });
+    const cleanup = deferred<{ data: AvowRequest[] }>();
+    mocks.refetch.mockReturnValueOnce(cleanup.promise);
+    await click(Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find(b => b.textContent === "Resend signing link")!);
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(trigger.disabled).toBe(true); expect(refresh.disabled).toBe(true);
+    expect(button("Void request").disabled).toBe(true);
+    expect(focusTrigger).not.toHaveBeenCalled(); expect(focusRefresh).not.toHaveBeenCalled();
+    await act(async () => cleanup.resolve({ data: [updated] }));
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(trigger.disabled).toBe(true); expect(refresh.disabled).toBe(false);
+    expect(document.activeElement).toBe(refresh);
+    expect(focusTrigger).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("Email accepted by Gmail; inbox delivery not confirmed.");
+    expect(mocks.resend).toHaveBeenCalledTimes(1);
+    expect(mocks.resend).toHaveBeenCalledWith({ id: r.id, recipientId: "signer", invitationAttempts: 3 });
+  });
+  it("locks resend actions during delivery and keeps the dialog available after a server error", async () => {
+    const r = request(); r.status = "active"; r.expiresAt = Date.now() + 600000;
+    r.recipients[0] = { ...sample().draft.recipients[0], status: "invited", resend: { allowed: true, invitationAttempts: 1 } };
+    mocks.history = [r]; await render(); await click(document.querySelector<HTMLButtonElement>('button[aria-label="Resend signing link to Synthetic Claimant"]')!);
+    const d = deferred<AvowRequest>(); mocks.resend.mockReturnValueOnce(d.promise); await click(Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find(b => b.textContent === "Resend signing link")!);
+    expect(button("Resending…").disabled).toBe(true); expect(button("Cancel").disabled).toBe(true); expect(button("Void request").disabled).toBe(true);
+    await act(async () => d.resolve(r));
+    await click(document.querySelector<HTMLButtonElement>('button[aria-label="Resend signing link to Synthetic Claimant"]')!);
+    mocks.resend.mockRejectedValueOnce(new Error("Invitation delivery changed. Refresh signing history.")); await click(Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find(b => b.textContent === "Resend signing link")!);
+    expect(document.body.textContent).toContain("Invitation delivery changed"); expect(button("Retry selected signer").disabled).toBe(false);
   });
 });

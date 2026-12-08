@@ -626,7 +626,7 @@ describe("completed packet email attachments", () => {
     expect(copies.map(([m]) => m.to).sort()).toEqual(["requesting.admin@example.test", "signer0@example.test"]);
     expect(copies.every(([m]) => m.pdfAttachment!.bytes.equals(f.sealed))).toBe(true);
     expect((await f.service.ownerArtifact(owner, { id: row.id, kind: "completed" })).bytes).toEqual(f.sealed);
-    await expect(f.service.ownerArtifact({ ...owner, user: { id: 71, role: "user" } }, { id: row.id, kind: "completed" })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect((await f.service.ownerArtifact({ ...owner, user: { id: 71, role: "user" } }, { id: row.id, kind: "completed" })).bytes).toEqual(f.sealed);
   });
 
   it("sends no unfinished attachment, then emails the same retained final sealed PDF to all signers, copy recipients and requesting owner", async () => {
@@ -871,7 +871,7 @@ describe("immutable evidence and completion", () => {
     expect(f.state().submissions[0]).toEqual(earlier);
     expect(f.assemble.mock.calls[1][0].submissions).toHaveLength(2);
   });
-  it("retains encrypted exact completion/audit with owner/admin ACL independent of link expiry", async () => {
+  it("retains encrypted exact completion/audit with native shared-completed ACL independent of link expiry", async () => {
     const f = await fixture();
     const row = await f.service.send(owner, f.sendInput);
     await f.service.submit(access, f.submit("r0"));
@@ -895,12 +895,12 @@ describe("immutable evidence and completion", () => {
     expect(audit.completedSha256).toBe(out.sha256);
     expect(audit.trustNotice).toMatch(/not public Adobe trust/);
     expect(JSON.stringify(audit)).not.toContain(f.token("r0"));
-    await expect(
-      f.service.ownerArtifact(
+    expect(
+      (await f.service.ownerArtifact(
         { ...owner, user: { id: 71, role: "user" } },
         { id: row.id, kind: "audit" }
-      )
-    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+      )).bytes
+    ).toEqual(Buffer.from(JSON.stringify(audit, null, 2)));
     f.clock(stored.expiresAt + 1);
     await expect(
       f.service.publicDocument(access, {
@@ -1015,14 +1015,15 @@ describe("honest outbox and bounded rate limit", () => {
   });
 });
 async function withApi(
-  run: (origin: string, f: Awaited<ReturnType<typeof fixture>>) => Promise<void>
+  run: (origin: string, f: Awaited<ReturnType<typeof fixture>>) => Promise<void>,
+  nativeUser: { id: number; name?: string; role: string; handlerProfileId?: number | null } | null = owner.user
 ) {
   const f = await fixture(),
     app = express();
   app.use(express.json({ limit: "20kb" }));
   registerAvowPrintSigningApi(app, {
     service: f.service,
-    authenticate: async () => owner.user,
+    authenticate: async () => nativeUser,
   });
   const server = createServer(app);
   await new Promise<void>(r => server.listen(0, "127.0.0.1", r));
@@ -1386,4 +1387,189 @@ describe("real co-owner packet completion", () => {
       }
     } finally { rmSync(temp, { recursive: true, force: true }); }
   }, 30000);
+});
+
+describe("shared completed artifacts never grant ownership", () => {
+  const teammate = { user: { id: 71, name: "Other native handler", role: "user", handlerProfileId: 99 }, req: { headers: {} } };
+  it("allows both exact completed artifacts but denies request details, send, void and retry across owners", async () => {
+    const f = await fixture();
+    const row = await f.service.send(owner, f.sendInput);
+    await f.service.submit(access, f.submit("r0"));
+    f.notify.mockClear(); f.assemble.mockClear();
+    const completed = await f.service.ownerArtifact(teammate, { id: row.id, kind: "completed" });
+    expect(completed.bytes).toEqual(f.sealed);
+    expect(completed.sha256).toBe(sha256(f.sealed));
+    const audit = await f.service.ownerArtifact(teammate, { id: row.id, kind: "audit" });
+    expect(JSON.parse(audit.bytes.toString()).completedSha256).toBe(completed.sha256);
+    for (const privateValue of [f.token("r0"), f.state().requests[0].completed!.key, f.version.storageKey, secret]) expect(audit.bytes.toString()).not.toContain(privateValue);
+    expect(f.state().events.filter(e => e.type === "team_completed_access")).toHaveLength(2);
+    expect(f.state().events.filter(e => e.type === "team_completed_access").every(e => e.description.includes("71"))).toBe(true);
+    for (const call of [
+      () => f.service.requests(teammate, { documentId: f.doc.id }),
+      () => f.service.send(teammate, f.sendInput),
+      () => f.service.void(teammate, { id: row.id, reason: "Not owner" }),
+      () => f.service.retryDelivery(teammate, { id: row.id }),
+    ]) await expect(call()).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(f.notify).not.toHaveBeenCalled();
+    expect(f.assemble).not.toHaveBeenCalled();
+    expect(f.state().requests[0].ownerUserId).toBe(owner.user.id);
+    expect(f.state().requests[0].status).toBe("completed");
+  });
+  it("denies every non-completed state even with retained bytes, and rejects missing artifacts before storage", async () => {
+    const f = await fixture();
+    const row = await f.service.send(owner, f.sendInput);
+    await f.service.submit(access, f.submit("r0"));
+    const read = vi.spyOn(f.storage, "get");
+    const retained = f.state().requests[0];
+    for (const status of ["active", "completing", "declined", "voided"] as const) {
+      retained.status = status;
+      for (const kind of ["completed", "audit"] as const)
+        await expect(f.service.ownerArtifact(teammate, { id: row.id, kind })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    }
+    retained.status = "completed"; retained.completed = null; retained.audit = null;
+    for (const kind of ["completed", "audit"] as const)
+      await expect(f.service.ownerArtifact(teammate, { id: row.id, kind })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(f.service.ownerArtifact(teammate, { id: randomUUID(), kind: "audit" })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(read).not.toHaveBeenCalled();
+    expect(f.state().events.some(e => e.type === "team_completed_access")).toBe(false);
+  });
+  it("denies anonymous/signing-token/preview/impersonation/cron before repository lookup for both internal artifacts", async () => {
+    const repository = vi.fn();
+    const service = createAvowPrintSigningService({ repository });
+    const invalid = [
+      { user: null }, { user: null, req: { headers: { authorization: `Bearer ${"x".repeat(43)}` } } },
+      { user: { id: 0 } }, { user: { id: 1.5 } }, { user: { id: 1, isCron: true } },
+      { user: { id: 1, impersonating: true } }, { user: { id: 1, isImpersonating: true } },
+      { user: { id: 9, role: "admin", handlerProfileId: 99 } },
+      { ...teammate, req: { headers: { "X-Impersonate-Handler-ID": "" } } },
+      { ...teammate, req: { headers: { Cookie: "session=x; whip_handler_preview=1" } } },
+    ];
+    for (const context of invalid) for (const kind of ["completed", "audit"] as const)
+      await expect(service.ownerArtifact(context, { id: randomUUID(), kind })).rejects.toBeDefined();
+    expect(repository).not.toHaveBeenCalled();
+  });
+  it("verifies and decrypts retained bytes before returning a shared completion", async () => {
+    const f = await fixture();
+    const row = await f.service.send(owner, f.sendInput);
+    await f.service.submit(access, f.submit("r0"));
+    const artifact = f.state().requests[0].completed!;
+    const bytes = Buffer.from(f.storage.get(artifact.key)!); bytes[bytes.length - 1] ^= 1;
+    f.storage.set(artifact.key, bytes);
+    await expect(f.service.ownerArtifact(teammate, { id: row.id, kind: "completed" })).rejects.toMatchObject({ code: "INTERNAL_SERVER_ERROR" });
+  });
+});
+
+describe("shared completed binary API authentication", () => {
+  it("serves the same completed PDF and audit to another native handler, but not previews or cross-site callers", async () =>
+    withApi(async (origin, f) => {
+      const row = await f.service.send(owner, f.sendInput);
+      for (const kind of ["completed", "audit"] as const) expect((await fetch(`${origin}/api/avowprint/requests/${row.id}/${kind}`)).status).toBe(404);
+      await f.service.submit(access, f.submit("r0"));
+      for (const kind of ["completed", "audit"] as const) {
+        const url = `${origin}/api/avowprint/requests/${row.id}/${kind}`;
+        const result = await fetch(url);
+        expect(result.status).toBe(200);
+        expect(result.headers.get("cache-control")).toContain("private, no-store");
+        expect(result.headers.get("referrer-policy")).toBe("no-referrer");
+        expect(result.headers.get("cross-origin-resource-policy")).toBe("same-origin");
+        expect(result.headers.get("location")).toBeNull();
+        if (kind === "completed") expect(Buffer.from(await result.arrayBuffer())).toEqual(f.sealed);
+        else expect((await result.json()).completedSha256).toBe(sha256(f.sealed));
+        for (const headers of [{ Cookie: "whip_handler_preview=1" }, { "x-impersonate-handler-id": "7" }, { "sec-fetch-site": "cross-site" }]) {
+          const denied = await fetch(url, { headers });
+          expect(denied.status).toBe(403);
+          expect(denied.headers.get("cache-control")).toContain("no-store");
+        }
+      }
+    }, { id: 71, role: "user", handlerProfileId: 99 }));
+  it("never upgrades an accountless signer bearer to internal completed or audit access", async () =>
+    withApi(async (origin, f) => {
+      const row = await f.service.send(owner, f.sendInput);
+      await f.service.submit(access, f.submit("r0"));
+      for (const kind of ["completed", "audit"] as const) for (const headers of [{}, { Authorization: `Bearer ${f.token("r0")}` }]) {
+        const response = await fetch(`${origin}/api/avowprint/requests/${row.id}/${kind}`, { headers });
+        expect(response.status).toBe(401);
+        expect(response.headers.get("cache-control")).toContain("no-store");
+        const body = await response.text();
+        expect(body).not.toContain(f.token("r0"));
+        expect(body).not.toContain("avowprint-private");
+      }
+    }, null));
+});
+
+describe("selected unsigned signer resend", () => {
+  const input = (row: { id: string }, recipientId = "r0", invitationAttempts = 1) => ({ id: row.id, recipientId, invitationAttempts });
+  it("resends only the selected signer with the same private link and frozen request; never retries other failed recipients", async () => {
+    const f = await fixture({ routing: "parallel", orders: [1, 1], cc: true });
+    f.notify.mockResolvedValueOnce({ messageId: "first" }).mockRejectedValueOnce(new Error("definite rejection"));
+    const row = await f.service.send(owner, f.sendInput);
+    const snapshot = copy(f.state().requests[0]); const tokens = f.state().recipients.map(r => [r.tokenHash, r.tokenEncrypted]);
+    expect(row.recipients[0].resend?.allowed).toBe(false);
+    f.clock(f.now() + 60_001); f.notify.mockClear();
+    const result = await f.service.resendSigner(owner, input(row));
+    expect(f.notify).toHaveBeenCalledTimes(1); expect(f.notify.mock.calls[0][0].to).toBe("signer0@example.test");
+    expect(f.notify.mock.calls[0][0].text).toContain(f.token("r0"));
+    expect(f.state().requests[0]).toEqual(snapshot); expect(f.state().recipients.map(r => [r.tokenHash, r.tokenEncrypted])).toEqual(tokens);
+    expect(f.state().deliveries.find(d => d.recipientId === "r1")!.status).toBe("failed");
+    expect(result.recipients[0].resend?.invitationAttempts).toBe(2);
+    expect(JSON.stringify(result)).not.toContain(f.token("r0")); expect(JSON.stringify(result)).not.toContain("tokenEncrypted");
+    expect(f.state().events.filter(e => e.type === "signer_resend_requested")).toHaveLength(1);
+    expect(f.assemble).not.toHaveBeenCalled();
+  });
+  it("permits native admin, denies other accounts and impersonation, and fences duplicate or stale clicks", async () => {
+    const f = await fixture(); const row = await f.service.send(owner, f.sendInput); f.clock(f.now() + 60_001); f.notify.mockClear();
+    await expect(f.service.resendSigner({ user: { id: 8, role: "user" } }, input(row))).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(f.service.resendSigner({ ...owner, user: { ...owner.user, isImpersonating: true } }, input(row))).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(f.service.resendSigner(owner, input(row, "unknown"))).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(f.service.resendSigner(owner, input(row, "r0", 0))).rejects.toMatchObject({ code: "CONFLICT" });
+    const results = await Promise.allSettled([f.service.resendSigner(admin, input(row)), f.service.resendSigner(owner, input(row))]);
+    expect(results.filter(r => r.status === "fulfilled")).toHaveLength(1); expect(f.notify).toHaveBeenCalledTimes(1);
+    f.clock(f.now() + 60_001);
+    await expect(f.service.resendSigner(owner, input(row))).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(f.notify).toHaveBeenCalledTimes(1);
+  });
+  it("retries a definite failure for one signer but never resets uncertainty or pending delivery", async () => {
+    const f = await fixture(); f.notify.mockRejectedValueOnce(new Error("rejected"));
+    const row = await f.service.send(owner, f.sendInput); expect(row.recipients[0].resend?.allowed).toBe(true);
+    f.notify.mockRejectedValueOnce(Object.assign(new Error("network ambiguity"), { deliveryUncertain: true }));
+    const result = await f.service.resendSigner(owner, input(row));
+    expect(result.recipients[0].resend?.allowed).toBe(false); expect(result.recipients[0].resend?.reason).toMatch(/uncertain/);
+    expect(f.state().deliveries[0].status).toBe("uncertain"); const attempts = f.notify.mock.calls.length;
+    for (const status of ["uncertain", "pending"] as const) {
+      f.state().deliveries[0].status = status;
+      await expect(f.service.resendSigner(owner, input(row, "r0", 2))).rejects.toMatchObject({ code: "CONFLICT" });
+    }
+    f.state().deliveries[0].status = "uncertain";
+    await f.service.retryDelivery(owner, { id: row.id });
+    expect(f.notify).toHaveBeenCalledTimes(attempts);
+  });
+  it.each(["sequential", "mixed"] as const)("respects %s eligibility, CC, existing signed evidence and revoked links", async routing => {
+    const f = await fixture({ routing, orders: routing === "mixed" ? [1, 1, 2] : [1, 2], cc: true });
+    const row = await f.service.send(owner, f.sendInput); f.clock(f.now() + 60_001);
+    const waiting = routing === "mixed" ? "r2" : "r1";
+    await expect(f.service.resendSigner(owner, input(row, waiting, 0))).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(f.service.resendSigner(owner, input(row, "copy", 0))).rejects.toMatchObject({ code: "CONFLICT" });
+    await f.service.submit(access, f.submit("r0"));
+    const evidence = copy(f.state().submissions); const frozen = copy(f.state().requests[0]);
+    await expect(f.service.resendSigner(owner, input(row))).rejects.toMatchObject({ code: "CONFLICT", message: expect.stringContaining("new version") });
+    if (routing === "sequential") f.clock(f.now() + 60_001);
+    await f.service.resendSigner(owner, input(row, "r1"));
+    expect(f.state().submissions).toEqual(evidence); expect(f.state().requests[0]).toEqual(frozen);
+    f.state().recipients.find(r => r.recipientId === "r1")!.revokedAt = f.now();
+    await expect(f.service.resendSigner(owner, input(row, "r1", 2))).rejects.toMatchObject({ code: "CONFLICT" });
+  });
+  it.each(["voided", "declined", "completed", "completing", "expired"])("rejects %s without sending or rewriting anything", async status => {
+    const f = await fixture(); const row = await f.service.send(owner, f.sendInput); f.clock(f.now() + 60_001);
+    if (status === "expired") f.clock(f.state().requests[0].expiresAt + 1);
+    else f.state().requests[0].status = status as AvowSigningRequestRow["status"];
+    const before = copy(f.state()); f.notify.mockClear();
+    await expect(f.service.resendSigner(owner, input(row))).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(f.notify).not.toHaveBeenCalled(); expect(f.state()).toEqual(before);
+  });
+  it("preserves submitted signatures when a resend races a signer submission", async () => {
+    const f = await fixture({ routing: "parallel", orders: [1, 1] }); const row = await f.service.send(owner, f.sendInput); f.clock(f.now() + 60_001);
+    await Promise.allSettled([f.service.resendSigner(owner, input(row)), f.service.submit(access, f.submit("r0"))]);
+    expect(f.state().submissions).toHaveLength(1); expect(f.state().recipients.find(r => r.recipientId === "r0")!.signer.status).toBe("signed");
+    expect(f.state().requests[0].snapshot.source.sha256).toBe(f.version.sha256);
+  });
 });

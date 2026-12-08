@@ -50,8 +50,14 @@ describe("Active Klutch Risk Retention Group branding", () => {
     const output = render(kind);
     expect(output).toContain(issuer);
     expect(output).not.toMatch(/Klutch Insurance Company|Klutch Insurance/);
-    expect(output).toContain("Morgan Ellis");
-    expect(output).toContain("Liability Claims Specialist");
+    expect(output).not.toContain("Prepared by");
+    if (kind === "dec" || kind === "end") {
+      expect(output).not.toContain("Morgan Ellis");
+      expect(output).not.toContain("Liability Claims Specialist");
+    } else {
+      expect(output).toContain("Morgan Ellis");
+      expect(output).toContain("Liability Claims Specialist");
+    }
     expect(output).not.toContain("Forged Signer");
   });
   it("uses the approved logo and retains all non-branding identifiers and contact data", () => {

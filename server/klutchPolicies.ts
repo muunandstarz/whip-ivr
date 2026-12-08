@@ -324,6 +324,7 @@ function normalizedTerms(input: { terms: KlutchPolicyTerms; state: KlutchState; 
     weeklyMembershipFee: premium.weeklyMembershipFee,
     coverageWeeks: premium.coverageWeeks,
     pipWaived: Boolean(KLUTCH_COVERAGE_RULES[input.state].pip?.waivable && selection === "waived"),
+    ...(KLUTCH_COVERAGE_RULES[input.state].umIncluded === false ? { umRejected: false } : {}),
   } satisfies KlutchPolicyTerms;
 }
 

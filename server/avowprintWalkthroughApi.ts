@@ -9,7 +9,7 @@ import { validToolAsset } from "./academyToolsAssets";
 import { ACADEMY_IMAGE_CDN_ORIGIN } from "../shared/trainingAcademySecurity";
 import { WALKTHROUGH_ASSETS } from "./avowprintWalkthroughAssets";
 
-const VERSION = "avowprint-20261208-v1";
+const VERSION = "avowprint-20261208-v2";
 const IDS = new Set(["total-loss", "standalone"]);
 const RESOURCES = new Set(["video", "captions", "transcript"]);
 const PREFIX = "/api/avowprint/walkthroughs";

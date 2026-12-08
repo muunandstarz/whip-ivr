@@ -114,6 +114,9 @@ describe("Total Loss file library", () => {
     )!;
     expect(download.textContent).toBe("Download signed PDF");
     expect(download.rel).toBe("noopener noreferrer");
+    expect(download.hasAttribute("download")).toBe(true);
+    expect(download.hasAttribute("target")).toBe(false);
+    expect(host.querySelector('a[href$="/audit"]')?.hasAttribute("download")).toBe(true);
     expect(download.getAttribute("aria-label")).toContain("version 1");
     expect(download.closest("button")).toBeNull();
     expect(host.querySelector("button a, a button")).toBeNull();
@@ -161,7 +164,7 @@ describe("Total Loss file library", () => {
         .map(r => r.textContent)
         .join()
     ).toContain("Synthetic history");
-    expect(host.querySelector('[aria-pressed="true"]')?.textContent).toBe(
+    expect(host.querySelector('[aria-label="Filter files by status"] [aria-pressed="true"]')?.textContent).toBe(
       "Completed"
     );
     await click("Awaiting signatures");
@@ -305,5 +308,56 @@ describe("Total Loss file library", () => {
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
     expect(defaults.onQuery).toHaveBeenCalledWith("claim search");
+  });
+});
+
+describe("Team completed library scope", () => {
+  it.each(["total_loss", "standalone"] as const)("makes shared access prominent and scope explicit in %s", async kind => {
+    const onScope = vi.fn();
+    await render({ kind, files: [], onScope });
+    expect(host.textContent).toContain("Completed signed PDFs and audit records are available to all native AvowPrint handlers and admins");
+    const scope = host.querySelector('[aria-label="File library scope"]')!;
+    expect(scope.querySelector('[aria-pressed="true"]')?.textContent).toBe("My files");
+    await click("Team completed");
+    expect(onScope).toHaveBeenCalledWith("team_completed");
+    expect(defaults.onOpen).not.toHaveBeenCalled();
+  });
+  it.each(["total_loss", "standalone"] as const)("renders all signed versions with owner and downloads but no editable opener in %s", async kind => {
+    const files = [1, 2].map(version => file(`request-${version}`, { status: "completed", viewOnly: true, ownerName: "Jasmine", signing: { awaitingSignatures: false, latestCompleted: { ...completion, id: `request-${version}`, versionNumber: version, completedUrl: `/api/avowprint/requests/request-${version}/completed`, auditUrl: `/api/avowprint/requests/request-${version}/audit` } } }));
+    await render({ kind, scope: "team_completed", files });
+    expect(host.textContent).toContain("Team completed files");
+    expect(host.querySelector('[aria-label="Filter files by status"]')).toBeNull();
+    expect(rows()).toHaveLength(2);
+    for (const [index, row] of Array.from(rows().entries())) {
+      expect(row.textContent).toContain("Owner: Jasmine");
+      expect(row.textContent).toContain("View only");
+      expect(row.textContent).toContain(`Completed · version ${index + 1}`);
+      expect(row.textContent).not.toContain("Current draft");
+      expect(row.querySelector("button")).toBeNull();
+      expect(row.querySelector('a[href$="/completed"]')).not.toBeNull();
+      expect(row.querySelector('a[href$="/audit"]')).not.toBeNull();
+      await act(async () => (row.firstElementChild as HTMLElement).click());
+    }
+    expect(defaults.onOpen).not.toHaveBeenCalled();
+  });
+  it("never opens a view-only row even if returned in My files", async () => {
+    await render({ files: [file("readonly", { viewOnly: true, status: "completed", signing: { awaitingSignatures: false, latestCompleted: completion } })] });
+    expect(rows()[0].querySelector("button")).toBeNull();
+    await act(async () => (rows()[0].firstElementChild as HTMLElement).click());
+    expect(defaults.onOpen).not.toHaveBeenCalled();
+  });
+  it("does not expose cached personal drafts in team scope and gives honest empty/search/loading/error states", async () => {
+    await render({ scope: "team_completed", files: [file("personal-draft")] });
+    expect(rows()).toHaveLength(0);
+    expect(host.textContent).toContain("No team completed files yet");
+    await render({ scope: "team_completed", files: [], query: "none" });
+    expect(host.textContent).toContain("No team completed files match your search");
+    expect(host.querySelector('[aria-label="Search team completed files"]')).not.toBeNull();
+    await render({ scope: "team_completed", files: [], loading: true });
+    expect(host.textContent).toContain("Loading team completed files");
+    expect(host.querySelector(".avow-empty")).toBeNull();
+    await render({ scope: "team_completed", files: [], error: "Team query unavailable" });
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("Team query unavailable");
+    expect(host.querySelector(".avow-empty")).toBeNull();
   });
 });

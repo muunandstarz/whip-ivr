@@ -41,7 +41,7 @@ export type AvowDraft = z.infer<typeof workspaceDraftSchema>;
 export type AvowAsset = { id: string; slot: AttachmentSlot; filename: string; mimeType: string; size: number; pages: number; sha256: string; url: string; createdAt: number };
 export type AvowVersion = { id: string; number: number; sha256: string; size: number; pages: number; filename: string; url: string; revision: number; createdAt: number; build: string; suggestedFields?: Omit<AvowField, "id" | "recipientId">[] };
 export type AvowEvent = { id: string; type: string; description: string; occurredAt: number; actorName: string | null };
-export type AvowDocument = { id: string; avowId: string; kind: "total_loss" | "standalone"; title: string; claimNumber: string | null; revision: number; status: "draft" | "preview_ready"; draft: AvowDraft; assets: AvowAsset[]; versions: AvowVersion[]; currentVersion: AvowVersion | null; events: AvowEvent[]; createdAt: number; updatedAt: number };
+export type AvowDocument = { canDeleteDraft?: boolean; id: string; avowId: string; kind: "total_loss" | "standalone"; title: string; claimNumber: string | null; revision: number; status: "draft" | "preview_ready"; draft: AvowDraft; assets: AvowAsset[]; versions: AvowVersion[]; currentVersion: AvowVersion | null; events: AvowEvent[]; createdAt: number; updatedAt: number };
 export type AvowSummaryRequest = {
   id: string;
   versionNumber: number;
@@ -64,6 +64,7 @@ export type AvowSummarySigning = {
   latestCompleted?: AvowSummaryCompletion;
   awaitingSignatures: boolean;
 };
+export type AvowLibraryScope = "my_files" | "team_completed";
 export type AvowSummary = Pick<
   AvowDocument,
   | "id"
@@ -72,10 +73,15 @@ export type AvowSummary = Pick<
   | "title"
   | "claimNumber"
   | "revision"
-  | "status"
   | "createdAt"
   | "updatedAt"
-> & { signing?: AvowSummarySigning };
+> & {
+  status: "draft" | "preview_ready" | "completed";
+  signing?: AvowSummarySigning;
+  /** Team rows identify a completed request, never an editable document. */
+  viewOnly?: true;
+  ownerName?: string;
+};
 // Draft-only endpoint compatibility. Runtime native signing readiness is reported
 // by avowprintSigning.readiness, not by a hosted-provider selection switch.
 export const signingReadiness = { enabled: false as const, engine: "native" as const, reasons: ["Use the native AvowPrint signing service to check its configured seal and shared email sender.", "The draft-only endpoint never dispatches signing invitations."] };

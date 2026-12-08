@@ -102,11 +102,12 @@ describe("Klutch scoped correspondence spacing and renderer geometry", () => {
     for (const [, code] of source.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)) expect(() => new vm.Script(code)).not.toThrow();
   });
   // Captured from actual buildDoc/buildExistingPoiCorrespondence at 4ad5b717 for the fictional fixture.
+  // DEC alone updated 2026-12-08 for the owner's requested removal of the Prepared by block.
   it.each([
     ["den", "d1352cae290609e406a659b8d5b21bf334baaf2d1d3fc0e3443725be0f894940"],
     ["car", "38311ad8ecf1a4a72c309f81591240cf7fdc5346f588396db7d7cd7c26ebc73f"],
     ["can", "9d065d87f076f94be15a5245026535bd3147db0c3af3ea7ca076a67fed43647e"],
-    ["dec", "d64e024902a41849e02eb9135fa22b07fa80cd4c9333494ad80d363a6a5239fe"],
+    ["dec", "6c75423852d784966bf84a563ac65766874b7461b803ad869da6a8d42c59f912"],
     ["dop", "8366f0be2db5d9a1ecd072411c09ad7068c811bc035400255a605f1ebffcb3bb"],
     ["existing", "32f500e703606159fa2ded8877a9223eaba5ffb14f87b181152f2202a52c5e7d"],
   ])("preserves the original %s rendered text including the exact footer", (id, digest) => {

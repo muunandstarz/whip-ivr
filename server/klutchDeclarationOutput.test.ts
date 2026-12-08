@@ -8,6 +8,8 @@ import { jsPDF } from "jspdf";
 const workspacePath = "client/src/components/KlutchPolicyDocumentsWorkspace.tsx";
 const current = fs.readFileSync(workspacePath, "utf8");
 const baseline = execFileSync("git", ["show", `ab9687eb:${workspacePath}`], { encoding: "utf8" });
+// The owner expressly removed the printed Prepared by block; all other PDF bytes must match.
+const baselineWithoutPreparedBy = baseline.replace(/^\s*writeReferenceLines\(doc, \["Prepared by:", signer, signerTitle\]\.filter\(Boolean\), 15, y \+ 8, 7\.2, 3\.8\);\n/gm, "");
 const transpile = (source: string) => ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText;
 const policy = {
   id: 999998, policyNumber: "KIC-VA-999998", leaseId: "SYNTHETIC RENTAL", state: "VA", effectiveOn: "2025-08-01", expiresOn: "2026-08-01", status: "active", cancelledOn: null, cancellationReason: null,
@@ -28,9 +30,9 @@ function renderer(source: string, claimNumber: string) {
 }
 
 describe("DEC output parity with the pre-repair renderer (synthetic data only)", () => {
-  it("keeps every PDF byte unchanged across baseline/current and multiple source claim contexts, with the same issued terms, coverage and sign-off", async () => {
+  it("keeps every other PDF byte unchanged after owner-requested Prepared by removal across source claim contexts", async () => {
     const before = JSON.stringify(policy);
-    const oldPdf = await renderer(baseline, "SYNTHETIC ORIGINAL FILE").renderDeclaration(policy, approved, "KC-AAAAAA");
+    const oldPdf = await renderer(baselineWithoutPreparedBy, "SYNTHETIC ORIGINAL FILE").renderDeclaration(policy, approved, "KC-AAAAAA");
     const bytes = Buffer.from(oldPdf.output("arraybuffer"));
     expect(bytes.subarray(0, 5).toString()).toBe("%PDF-"); expect(oldPdf.getNumberOfPages()).toBe(2);
     for (const context of ["SYNTHETIC ORIGINAL FILE", "SYNTHETIC FILE MAPPED ELSEWHERE", "SYNTHETIC UNMAPPED FILE"]) {

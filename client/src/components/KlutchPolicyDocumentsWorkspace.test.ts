@@ -73,13 +73,15 @@ describe("Klutch React compatibility workspace", () => {
     }
   });
 
-  it("normalizes current state after approval updates and uses canonical values in document snapshots and printed output", async () => {
+  it("normalizes approved attribution in snapshots without adding a Prepared by block to declarations", async () => {
     await render(); await selectPolicy();
     h.approved = { name: "Approved Owner Update", title: "Approved Shared Title", revision: 2 }; await render();
     expect(host.querySelector<HTMLInputElement>("#klutch-handler-name")?.value).toBe(h.approved.name);
     await act(async () => button("Create record & download").click());
     expect(h.record).toHaveBeenCalledWith(expect.objectContaining({ snapshot: expect.objectContaining({ handlerName: h.approved.name, handlerTitle: h.approved.title, signer: h.approved.name, signerTitle: h.approved.title }) }));
-    expect(h.text).toHaveBeenCalledWith(["Prepared by:", h.approved.name, h.approved.title], 15, expect.any(Number), expect.any(Object));
+    expect(h.text.mock.calls.flat(2)).not.toContain("Prepared by:");
+    expect(h.text.mock.calls.flat(2)).not.toContain(h.approved.name);
+    expect(h.text.mock.calls.flat(2)).not.toContain(h.approved.title);
   });
 
   it("blocks issuance, previews, recording, and preview-download links while approval is unresolved or failed", async () => {

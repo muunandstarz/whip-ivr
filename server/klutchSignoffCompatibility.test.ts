@@ -49,23 +49,23 @@ describe("Klutch printed sign-off compatibility", () => {
     expect(workspace.match(/\["Sincerely,", "", signer, signerTitle,/g)).toHaveLength(3);
   });
 
-  it("adds compact prepared-by text only to declarations page two and the endorsement final page", () => {
+  it("omits prepared-by blocks from declarations and endorsements without changing page counts or terms", () => {
     const declarations = section(workspace, 'if (kind === "declarations")', 'if (kind === "tnc_denial")');
     const declarationsPageOne = declarations.slice(0, declarations.indexOf("doc.addPage();"));
     const declarationsPageTwo = declarations.slice(declarations.indexOf("doc.addPage();"));
     expect(declarationsPageOne).not.toContain('"Prepared by:"');
-    expect(declarationsPageTwo).toContain(preparedBy);
-    expect(declarationsPageTwo.indexOf(preparedBy)).toBeLessThan(declarationsPageTwo.indexOf("addReferenceFooter(doc);"));
+    expect(declarationsPageTwo).not.toContain(preparedBy);
+    expect(declarationsPageTwo).toContain("addReferenceFooter(doc);");
     expect(declarations.match(/doc\.addPage\(\);/g)).toHaveLength(1);
 
     const endorsement = section(workspace, 'doc.text("ENDORSEMENT NO. KIC-END-002"', "function validatePreviewInputs()");
     const finalPage = endorsement.slice(endorsement.indexOf("doc.addPage();"));
     expect(endorsement.slice(0, endorsement.indexOf("doc.addPage();"))).not.toContain('"Prepared by:"');
-    expect(finalPage).toContain(preparedBy);
-    expect(finalPage.indexOf(preparedBy)).toBeLessThan(finalPage.indexOf("referenceFooter(2);"));
+    expect(finalPage).not.toContain(preparedBy);
+    expect(finalPage).toContain("referenceFooter(2);");
     expect(finalPage).toContain('"All other terms, conditions, and exclusions of the policy remain unchanged."');
     expect(endorsement.match(/doc\.addPage\(\);/g)).toHaveLength(1);
-    expect(workspace.match(/"Prepared by:"/g)).toHaveLength(2);
+    expect(workspace).not.toContain('"Prepared by:"');
   });
 
   it("prints Klutch name and title above the existing COI label inside the current box", () => {

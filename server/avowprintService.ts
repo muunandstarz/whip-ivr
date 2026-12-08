@@ -5,7 +5,7 @@ import { PDFDocument, PDFName } from "pdf-lib";
 import sharp from "sharp";
 import {
   AVOWPRINT_BUILD, emptyAttachments, initialTLDraft, signingReadiness, validateTLDraft, workspaceDraftSchema,
-  type AttachmentSlot, type AvowDocument, type AvowDraft, type AvowField, type AvowSummary, type AvowVersion,
+  type AttachmentSlot, type AvowDocument, type AvowDraft, type AvowField, type AvowSummary, type AvowVersion, type AvowLibraryScope,
 } from "../shared/avowprint";
 import {
   avowDocuments, avowAssets, avowVersions, avowEvents,
@@ -142,11 +142,20 @@ export type AvowListSigningRow = {
   hasCompleted: boolean;
   hasAudit: boolean;
 };
+export type AvowCompletedListRow = Pick<AvowListSigningRow, "id" | "documentId" | "versionNumber" | "createdAt" | "completedAt" | "hasCompleted" | "hasAudit"> & {
+  avowId: string;
+  kind: "total_loss" | "standalone";
+  title: string;
+  claimNumber: string | null;
+  ownerName: string | null;
+};
 export interface AvowRepository {
   document(id: string, actor: AvowActor, lock?: boolean): Promise<AvowDocumentRow | undefined>;
   documents(actor: AvowActor, filter: { kind?: "total_loss" | "standalone"; query?: string }): Promise<AvowDocumentRow[]>;
   // Optional for legacy adapters; absence leaves signing metadata unknown.
   listSigningRequests?(ids: string[], actor: AvowActor): Promise<AvowListSigningRow[]>;
+  hasSigningRequests?(id: string): Promise<boolean>;
+  listCompletedRequests?(filter: { kind?: "total_loss" | "standalone"; query?: string }): Promise<AvowCompletedListRow[]>;
   assets(id: string): Promise<AvowAssetRow[]>;
   versions(id: string): Promise<AvowVersionRow[]>;
   events(id: string): Promise<AvowEventRow[]>;
@@ -158,7 +167,8 @@ export interface AvowRepository {
   cas(id: string, revision: number, patch: DocumentPatch): Promise<boolean>;
   transaction<T>(fn: (tx: AvowRepository) => Promise<T>): Promise<T>;
 }
-function mysqlRepository(db: any): AvowRepository {
+function mysqlRepository(db: any, inTransaction = false): AvowRepository {
+  const fresh = (query: any) => inTransaction ? query.for("update") : query;
   return {
     async document(id, actor, lock) {
       const where = actor.role === "admin" ? eq(avowDocuments.id, id) : and(eq(avowDocuments.id, id), eq(avowDocuments.ownerUserId, actor.id));
@@ -167,7 +177,7 @@ function mysqlRepository(db: any): AvowRepository {
     },
     async documents(actor, filter) {
       // List remains personal even for admins; direct native-admin access is audited.
-      const conditions: (SQL | undefined)[] = [eq(avowDocuments.ownerUserId, actor.id)];
+      const conditions: (SQL | undefined)[] = [eq(avowDocuments.ownerUserId, actor.id), sql`not exists (select 1 from ${avowEvents} where ${avowEvents.documentId} = ${avowDocuments.id} and ${avowEvents.type} = 'draft_deleted')`];
       if (filter.kind) conditions.push(eq(avowDocuments.kind, filter.kind));
       if (filter.query) { const term = `%${filter.query.replace(/[\\%_]/g, "\\$&")}%`; conditions.push(or(like(avowDocuments.title, term), like(avowDocuments.claimNumber, term), like(avowDocuments.avowId, term))); }
       return db.select().from(avowDocuments).where(and(...conditions)).orderBy(desc(avowDocuments.updatedAt));
@@ -215,9 +225,40 @@ function mysqlRepository(db: any): AvowRepository {
           desc(avowSigningRequests.id)
         );
     },
+    async listCompletedRequests(filter) {
+      const { users } = await import("../drizzle/schema");
+      // Project scalar frozen metadata only: never fetch snapshots, recipients,
+      // source documents, artifact JSON, storage keys or signer capabilities.
+      const avowId = sql<string>`json_unquote(json_extract(${avowSigningRequests.snapshot}, '$.avowId'))`;
+      const title = sql<string>`json_unquote(json_extract(${avowSigningRequests.snapshot}, '$.title'))`;
+      const claimNumber = sql<string | null>`nullif(json_unquote(json_extract(${avowSigningRequests.snapshot}, '$.claimNumber')), 'null')`;
+      const conditions: (SQL | undefined)[] = [eq(avowSigningRequests.status, "completed")];
+      if (filter.kind) conditions.push(eq(avowDocuments.kind, filter.kind));
+      if (filter.query) {
+        const term = `%${filter.query.replace(/[\\%_]/g, "\\$&")}%`;
+        conditions.push(or(like(title, term), like(claimNumber, term), like(avowId, term), like(users.name, term)));
+      }
+      return db.select({
+        id: avowSigningRequests.id,
+        documentId: avowSigningRequests.documentId,
+        avowId, title, claimNumber,
+        kind: avowDocuments.kind,
+        ownerName: users.name,
+        versionNumber: sql<number>`cast(json_unquote(json_extract(${avowSigningRequests.snapshot}, '$.source.number')) as unsigned)`.mapWith(Number),
+        createdAt: avowSigningRequests.createdAt,
+        completedAt: avowSigningRequests.completedAt,
+        hasCompleted: sql<boolean>`${avowSigningRequests.completed} is not null`.mapWith(Boolean),
+        hasAudit: sql<boolean>`${avowSigningRequests.audit} is not null`.mapWith(Boolean),
+      }).from(avowSigningRequests)
+        .innerJoin(avowDocuments, and(eq(avowSigningRequests.documentId, avowDocuments.id), eq(avowSigningRequests.ownerUserId, avowDocuments.ownerUserId)))
+        .leftJoin(users, eq(users.id, avowSigningRequests.ownerUserId))
+        .where(and(...conditions))
+        .orderBy(desc(avowSigningRequests.completedAt), desc(avowSigningRequests.createdAt), desc(avowSigningRequests.id));
+    },
+    async hasSigningRequests(id) { return (await fresh(db.select({ id: avowSigningRequests.id }).from(avowSigningRequests).where(eq(avowSigningRequests.documentId, id)).limit(1))).length > 0; },
     assets: id => db.select().from(avowAssets).where(eq(avowAssets.documentId, id)).orderBy(asc(avowAssets.createdAt)),
-    versions: id => db.select().from(avowVersions).where(eq(avowVersions.documentId, id)).orderBy(desc(avowVersions.number)),
-    events: id => db.select().from(avowEvents).where(eq(avowEvents.documentId, id)).orderBy(desc(avowEvents.occurredAt)),
+    versions: id => fresh(db.select().from(avowVersions).where(eq(avowVersions.documentId, id)).orderBy(desc(avowVersions.number))),
+    events: id => fresh(db.select().from(avowEvents).where(eq(avowEvents.documentId, id)).orderBy(desc(avowEvents.occurredAt))),
     async artifact(id) { return (await db.select().from(avowAssets).where(eq(avowAssets.id, id)).limit(1))[0] ?? (await db.select().from(avowVersions).where(eq(avowVersions.id, id)).limit(1))[0]; },
     async insertDocument(row) { await db.insert(avowDocuments).values(row); },
     async insertAssets(rows) { if (rows.length) await db.insert(avowAssets).values(rows); },
@@ -225,7 +266,7 @@ function mysqlRepository(db: any): AvowRepository {
     async event(row) { await db.insert(avowEvents).values(row); },
     async cas(id, revision, patch) { const result = await db.update(avowDocuments).set(patch).where(and(eq(avowDocuments.id, id), eq(avowDocuments.revision, revision))); return Number(result[0]?.affectedRows) === 1; },
     // Use TiDB/MySQL-supported defaults, never request SERIALIZABLE.
-    transaction: fn => db.transaction((tx: any) => fn(mysqlRepository(tx))),
+    transaction: fn => db.transaction((tx: any) => fn(mysqlRepository(tx, true))),
   };
 }
 export type RenderedPacket = { bytes: Uint8Array; pages: number; suggestedFields: Omit<AvowField, "id" | "recipientId">[] };
@@ -259,7 +300,7 @@ const artifactUrl = (id: string) => `/api/avowprint/artifacts/${encodeURICompone
 function versionDto(v: AvowVersionRow): AvowVersion {
   return { id: v.id, number: v.number, sha256: v.sha256, size: v.size, pages: v.pages, filename: v.filename, url: artifactUrl(v.id), revision: v.revision, createdAt: v.createdAt, build: v.manifest.build, suggestedFields: v.manifest.suggestedFields ?? [] };
 }
-function summary(d: AvowDocumentRow): AvowSummary {
+function summary(d: AvowDocumentRow): AvowSummary & { status: AvowDocument["status"] } {
   return { id: d.id, avowId: d.avowId, kind: d.kind, title: d.title, claimNumber: d.claimNumber, revision: d.revision, status: d.currentVersionId ? "preview_ready" : "draft", createdAt: d.createdAt, updatedAt: d.updatedAt };
 }
 export function validateSelection(doc: AvowDocumentRow, draft: AvowDraft, assets: AvowAssetRow[]): AvowAssetRow[] {
@@ -282,11 +323,15 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
   function event(doc: AvowDocumentRow, actor: AvowActor, type: string, description: string): AvowEventRow {
     return { id: deps.id(), documentId: doc.id, type, description, actorUserId: actor.id, actorName: actor.name?.slice(0, 256) ?? null, occurredAt: deps.now() };
   }
-  async function owned(repo: AvowRepository, id: string, actor: AvowActor, lock = false) { const doc = await repo.document(id, actor, lock); assertDocumentAccess(actor, doc); return doc; }
-  async function detail(repo: AvowRepository, doc: AvowDocumentRow): Promise<AvowDocument> {
+  async function owned(repo: AvowRepository, id: string, actor: AvowActor, lock = false) { const doc = await repo.document(id, actor, lock); assertDocumentAccess(actor, doc); if ((await repo.events(id)).some(e => e.type === "draft_deleted")) missing(); return doc; }
+  async function deletable(repo: AvowRepository, doc: AvowDocumentRow, actor: AvowActor) {
+    if (doc.ownerUserId !== actor.id || doc.currentVersionId || !repo.hasSigningRequests) return false;
+    return (await repo.versions(doc.id)).length === 0 && !await repo.hasSigningRequests(doc.id) && !(await repo.events(doc.id)).some(e => ["version_frozen", "draft_deleted"].includes(e.type));
+  }
+  async function detail(repo: AvowRepository, doc: AvowDocumentRow, actor?: AvowActor): Promise<AvowDocument> {
     const [assets, versions, events] = await Promise.all([repo.assets(doc.id), repo.versions(doc.id), repo.events(doc.id)]);
     const dtoVersions = versions.map(versionDto);
-    return { ...summary(doc), draft: clone(doc.draft), assets: assets.map(a => ({ id: a.id, slot: a.slot, filename: a.filename, mimeType: a.mimeType, size: a.size, pages: a.pages, sha256: a.sha256, url: artifactUrl(a.id), createdAt: a.createdAt })), versions: dtoVersions, currentVersion: dtoVersions.find(v => v.id === doc.currentVersionId) ?? null, events: events.map(e => ({ id: e.id, type: e.type, description: e.description, occurredAt: e.occurredAt, actorName: e.actorName })) };
+    return { ...summary(doc), canDeleteDraft: !!actor && await deletable(repo, doc, actor), draft: clone(doc.draft), assets: assets.map(a => ({ id: a.id, slot: a.slot, filename: a.filename, mimeType: a.mimeType, size: a.size, pages: a.pages, sha256: a.sha256, url: artifactUrl(a.id), createdAt: a.createdAt })), versions: dtoVersions, currentVersion: dtoVersions.find(v => v.id === doc.currentVersionId) ?? null, events: events.map(e => ({ id: e.id, type: e.type, description: e.description, occurredAt: e.occurredAt, actorName: e.actorName })) };
   }
   async function writeBytes(id: string, bytes: Buffer) {
     const container = encryptAvowBytes(bytes, id, deps.secret());
@@ -308,10 +353,28 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
     async authorize(context: AvowContext, id: string) { const actor = assertAvowActor(context); const repo = await deps.repository(); await owned(repo, id, actor); },
     async list(
       context: AvowContext,
-      filter: { kind?: "total_loss" | "standalone"; query?: string } = {}
+      filter: { kind?: "total_loss" | "standalone"; query?: string; scope?: AvowLibraryScope } = {}
     ): Promise<AvowSummary[]> {
       const actor = assertAvowActor(context);
       const repo = await deps.repository();
+      if (filter.scope === "team_completed") {
+        if (!repo.listCompletedRequests) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Team completed files are unavailable. Retry when the library connection is ready." });
+        const rows = await repo.listCompletedRequests({ kind: filter.kind, query: filter.query });
+        // One read-only row per immutable completion, not just the most recent
+        // request or current draft. Request IDs cannot open editable documents.
+        return rows.map(row => ({
+          id: row.id, avowId: row.avowId, kind: row.kind, title: row.title,
+          claimNumber: row.claimNumber, revision: 0, status: "completed" as const,
+          viewOnly: true as const, ownerName: row.ownerName?.trim() || "Handler",
+          createdAt: row.createdAt, updatedAt: row.completedAt ?? row.createdAt,
+          signing: { awaitingSignatures: false, latestCompleted: {
+            id: row.id, versionNumber: row.versionNumber,
+            ...(row.completedAt != null ? { completedAt: row.completedAt } : {}),
+            ...(row.hasCompleted ? { completedUrl: `/api/avowprint/requests/${encodeURIComponent(row.id)}/completed` } : {}),
+            ...(row.hasAudit ? { auditUrl: `/api/avowprint/requests/${encodeURIComponent(row.id)}/audit` } : {}),
+          } },
+        }));
+      }
       const docs = await repo.documents(actor, filter);
       if (!docs.length || !repo.listSigningRequests) return docs.map(summary);
       const rows = await repo.listSigningRequests(
@@ -388,9 +451,24 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
       const tl = input.kind === "total_loss" ? initialTLDraft() : null; if (tl) tl.claimNumber = input.claimNumber?.trim() ?? "";
       const doc: AvowDocumentRow = { id, avowId: `AVOW-${id.toUpperCase()}`, ownerUserId: actor.id, kind: input.kind, title: input.title?.trim() || (tl ? "Total Loss Settlement" : "Untitled document"), claimNumber: input.claimNumber?.trim() || null, revision: 1, draft: { tl, recipients: [], fields: [], routing: "sequential", attachments: emptyAttachments() }, currentVersionId: null, createdAt: now, updatedAt: now };
       await repo.transaction(async tx => { await tx.insertDocument(doc); await tx.event(event(doc, actor, "created", "Local user-owned file created. Claim references are metadata only; no claim lookup or signing occurred.")); });
-      return detail(repo, doc);
+      return detail(repo, doc, actor);
     },
-    async get(context: AvowContext, input: { id: string }) { const actor = assertAvowActor(context); const repo = await deps.repository(); const doc = await owned(repo, input.id, actor); if (doc.ownerUserId !== actor.id) await repo.event(event(doc, actor, "admin_access", "Native administrator accessed another user's local document.")); return detail(repo, doc); },
+    async get(context: AvowContext, input: { id: string }) { const actor = assertAvowActor(context); const repo = await deps.repository(); const doc = await owned(repo, input.id, actor); if (doc.ownerUserId !== actor.id) await repo.event(event(doc, actor, "admin_access", "Native administrator accessed another user's local document.")); return detail(repo, doc, actor); },
+    async deleteDraft(context: AvowContext, input: { id: string; revision: number }) {
+      const actor = assertAvowActor(context); const repo = await deps.repository();
+      return repo.transaction(async tx => {
+        // Same document lock as save/upload/generate/native send. A deletion is a
+        // retained audit tombstone, never a SQL DELETE or storage cleanup.
+        const doc = await tx.document(input.id, actor, true);
+        if (!doc || doc.ownerUserId !== actor.id) return missing();
+        if ((await tx.events(doc.id)).some(e => e.type === "draft_deleted")) return { id: doc.id, deleted: true as const };
+        assertRevision(doc, input.revision);
+        if (!await deletable(tx, doc, actor)) throw new TRPCError({ code: "CONFLICT", message: "Only your never-generated, never-sent draft can be deleted. Created PDFs and all signing history must be retained." });
+        if (!await tx.cas(doc.id, input.revision, { revision: doc.revision + 1, updatedAt: deps.now() })) conflict();
+        await tx.event(event(doc, actor, "draft_deleted", "Owner deleted a never-generated, never-sent draft from the workspace. Draft metadata, uploaded originals and audit history are retained privately; no storage objects were removed."));
+        return { id: doc.id, deleted: true as const };
+      });
+    },
     async save(context: AvowContext, input: { id: string; revision: number; draft: AvowDraft; title?: string; claimNumber?: string | null }) {
       const actor = assertAvowActor(context); const draft = workspaceDraftSchema.parse(input.draft); const repo = await deps.repository();
       const doc = await repo.transaction(async tx => {
@@ -399,7 +477,7 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
         if (input.title !== undefined) patch.title = input.title.trim() || (current.kind === "total_loss" ? "Total Loss Settlement" : "Untitled document");
         if (!await tx.cas(current.id, input.revision, patch)) conflict();
         await tx.event(event(current, actor, "draft_saved", "Draft and signing configuration saved; previous frozen PDF is no longer current.")); return { ...current, ...patch } as AvowDocumentRow;
-      }); return detail(repo, doc);
+      }); return detail(repo, doc, actor);
     },
     async upload(context: AvowContext, input: { id: string; revision: number; slot: AttachmentSlot; files: { filename: string; bytes: Buffer }[] }) {
       const actor = assertAvowActor(context); const repo = await deps.repository(); const originalDoc = await owned(repo, input.id, actor); assertRevision(originalDoc, input.revision);
@@ -418,7 +496,7 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
         const patch: DocumentPatch = { draft, currentVersionId: null, revision: current.revision + 1, updatedAt: deps.now() };
         if (!await tx.cas(current.id, input.revision, patch)) conflict(); await tx.insertAssets(rows);
         await tx.event(event(current, actor, "assets_uploaded", `${rows.length} original file(s) retained in ${input.slot}; only that slot's selection replaced. No signing occurred.`)); return { ...current, ...patch } as AvowDocumentRow;
-      }); return detail(repo, doc);
+      }); return detail(repo, doc, actor);
     },
     async generate(context: AvowContext, input: { id: string; revision: number }) {
       const actor = assertAvowActor(context); const repo = await deps.repository(); const source = await owned(repo, input.id, actor); assertRevision(source, input.revision);
@@ -458,7 +536,7 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
         const patch: DocumentPatch = { currentVersionId: id, revision: version.revision, updatedAt: deps.now() };
         if (!await tx.cas(current.id, input.revision, patch)) conflict(); await tx.insertVersion(version);
         await tx.event(event(current, actor, "version_frozen", `Immutable preview PDF version ${number} frozen with exact bytes, recipients and field snapshot. Not sent, signed or completed.`)); return { ...current, ...patch } as AvowDocumentRow;
-      }); return detail(repo, doc);
+      }); return detail(repo, doc, actor);
     },
     async send(context: AvowContext, input: { id: string; revision: number; versionId: string; sha256: string }): Promise<never> {
       const actor = assertAvowActor(context); const repo = await deps.repository();

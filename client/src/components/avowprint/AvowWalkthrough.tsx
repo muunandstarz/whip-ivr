@@ -5,8 +5,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 
 export type AvowWalkthroughKind = "total_loss" | "standalone";
 const walkthroughs = {
-  total_loss: { id: "total-loss", title: "Total Loss Settlement & AvowPrint", duration: "4:55", description: "Follow the packet from preparation and preview through sending, signing and retrieving the completed copy." },
-  standalone: { id: "standalone", title: "Standalone AvowPrint", duration: "3:39", description: "Upload a PDF, add recipients, place signing fields and follow the request through completion." },
+  total_loss: { id: "total-loss", title: "Total Loss Settlement & AvowPrint", duration: "5:38", description: "Collect sources first, review CCC values, add both owners and follow the signed packet into Team completed." },
+  standalone: { id: "standalone", title: "Standalone AvowPrint", duration: "3:25", description: "Upload a PDF, place fields, complete signing and retrieve the signed PDF and audit record as another handler." },
 } as const;
 
 /** Quick help only: no navigation, draft changes, signing calls or Academy credit. */

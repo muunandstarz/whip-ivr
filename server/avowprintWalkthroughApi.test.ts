@@ -69,7 +69,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   for (const id of Object.keys(mocks.registry)) delete mocks.registry[id];
   for (const id of ids) {
-    mocks.registry[id] = { version: "avowprint-20261208-v1" } as ToolAssetSet;
+    mocks.registry[id] = { version: "avowprint-20261208-v2" } as ToolAssetSet;
     for (const resource of resources) mocks.registry[id][resource] = {
       key: `private/synthetic/${id}/${resource}`,
       bytes: bytes[resource].length,

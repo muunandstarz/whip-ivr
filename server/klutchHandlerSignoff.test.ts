@@ -84,9 +84,10 @@ describe("Klutch designated handler attribution", () => {
     expect(refresh).not.toContain('F.hn = ""');
     expect(refresh).not.toContain("currentUser.name");
   });
-  it("attributes declarations and both endorsements, and uses the real handler block for cancellation", () => {
+  it("omits prepared-by attribution from policy summaries and preserves the real cancellation closing", () => {
     const renderer = html.slice(html.indexOf("function buildDoc("), html.indexOf("function ask("));
-    expect((renderer.match(/\$\{preparedBy\(\)\}/g) ?? []).length).toBe(3);
+    expect(renderer).toContain('const preparedBy=()=>"";');
+    expect(renderer).not.toContain('Prepared by<br>');
     const cancellation = renderer.slice(renderer.indexOf('if(d==="can")'));
     expect(cancellation).toContain("${hand()}");
     expect(cancellation).not.toContain('${L("Policy Services")}');

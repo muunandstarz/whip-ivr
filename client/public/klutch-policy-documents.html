@@ -250,7 +250,7 @@ const WEEKLY=35;
 const RULES={
  MD:{n:"Maryland",bi:[30000,60000],pd:15000,pip:{lim:2500,waive:true},umReject:false},
  GA:{n:"Georgia",bi:[25000,50000],pd:25000,pip:null,umReject:true},
- FL:{n:"Florida",bi:[10000,20000],pd:10000,pip:{lim:10000,waive:false},umReject:true},
+ FL:{n:"Florida",bi:[10000,20000],pd:10000,pip:{lim:10000,waive:false},umReject:true,umIncluded:false},
  IL:{n:"Illinois",bi:[25000,50000],pd:20000,pip:null,umReject:false},
  VA:{n:"Virginia",bi:[50000,100000],pd:25000,pip:null,umReject:false},
  PA:{n:"Pennsylvania",bi:[15000,30000],pd:5000,pip:{lim:5000,waive:false},umReject:true},
@@ -343,9 +343,10 @@ function hydrateMdPip(r){const h=r.mdPipHistory||r.raw?.terms?.marylandPipHistor
 /* ---- derive coverage, limits and premiums from the intake ---- */
 function derive(F){
  const R=RULES[F.st];if(!R)return null;
- const pipSelection=F.st==="MD"?mdPipAt(F,F.eff):(F.pip==="a"?"elected":"waived");const pipOn=!!(R.pip&&pipSelection!=="waived"),umOn=!(R.umReject&&F.um==="r");
+ const pipSelection=F.st==="MD"?mdPipAt(F,F.eff):(F.pip==="a"?"elected":"waived");const pipOn=!!(R.pip&&pipSelection!=="waived"),umOn=R.umIncluded!==false&&!(R.umReject&&F.um==="r");
  const bi=usd(R.bi[0])+" each person / "+usd(R.bi[1])+" each accident";
- const cov={bi,pd:usd(R.pd)+" each accident",um:umOn?usd(R.bi[0])+" each person / "+usd(R.bi[1])+" each accident":"REJECTED",uim:umOn?usd(R.bi[0])+" each person / "+usd(R.bi[1])+" each accident":"REJECTED",comp:"",coll:"",compD:F.compD||"$500",collD:F.collD||"$500"};
+ const umLimit=umOn?bi:R.umIncluded===false?"Not included":"REJECTED";
+ const cov={bi,pd:usd(R.pd)+" each accident",um:umLimit,uim:umLimit,comp:"",coll:"",compD:F.compD||"$500",collD:F.collD||"$500"};
  if(R.pip)cov.pip=pipOn?(pipSelection==="limited"?"Limited election — "+(mdPipDetailsAt(F,F.eff)||"see signed form"):usd(R.pip.lim)+" each person"):"Waived";
  const wk=weeks(F.eff,F.exp),tot=Math.round(WEEKLY*wk*100);
  const act=["bi","pd","coll","comp"].concat(umOn?["um","uim"]:[]).concat(pipOn?["pip"]:[]);
@@ -373,18 +374,22 @@ function applyKlutchHandlerDefaults(s){
  return s;
 }
 let F,K;
+const normalizePoiLessor=value=>value==="sunbeam"?"sunbeam":"metrocars";
 function load(){try{F=JSON.parse(localStorage.getItem("klutch_form_v3"))}catch(e){}try{K=JSON.parse(localStorage.getItem("klutch_nums_v3"))}catch(e){}
- F=F||{};
+ F=F||{};if(F.sourceMode==="existing"||F.sourceMode==="poi")reusePoiFacts(F);
  F=Object.assign({set:"liab",ptype:"n",sourceMode:"new",sel:"dec",st:"MD",stateConfirmed:false,confirmedState:"",term:"6",pip:"w",um:"a",lease:"a",guideFocus:"opening",date:today(),tnc:"Uber",period:"2",eff:today()},F);
+ F.poiLessor=normalizePoiLessor(F.poiLessor);
  if(F.stateConfirmed!==true||F.confirmedState!==F.st){F.stateConfirmed=false;F.confirmedState=""}
- if(F.sourceMode==="existing"){F.poiAttested=false;F.poiPositionConfirmed=false}
+ if(F.sourceMode==="existing"||F.sourceMode==="poi"){reusePoiFacts(F);F.poiAttested=false;F.poiPositionConfirmed=false;F.poiCoverageReviewed=false}
+ if(F.sourceMode==="poi")F.poiExistingKlutch=true;
+ if(F.sourceMode==="poi"&&!F.poiExistingKlutch&&F.pn&&!/^KIC-[A-Z]{2}-\d{6}$/.test(F.pn)){F.poiNumber=F.poiNumber||F.pn;F.pn=""}
  applyKlutchHandlerDefaults(F);
  if(Object.prototype.hasOwnProperty.call(F,"dopSignerContact")){delete F.dopSignerContact;try{localStorage.setItem("klutch_form_v3",JSON.stringify(F))}catch(e){}}
  if(F.set==="dec")F.set="liab";if(F.term!=="12")F.term="6";K=K||{counter:100100,map:{}};K.pols=K.pols||{};K.clms=K.clms||[];if(K.counter<100100)K.counter=100100}
 function upsert(){if(!F.pn)return;const r=K.pols[F.pn]||(K.pols[F.pn]={pn:F.pn,terms:[]});
  ["st","mno","member","address","city","cst","zip","vehicle","vin","pip","um","lease","cdate","compD","collD"].forEach(k=>r[k]=F[k]||"");
  if(F.eff){const t=r.terms.find(x=>x.eff===F.eff);if(t){t.term=F.term;t.exp=F.exp}else r.terms.push({eff:F.eff,exp:F.exp,term:F.term});r.terms.sort((a,b)=>a.eff<b.eff?-1:1)}r.upd=Date.now()}
-function save(){try{upsert();localStorage.setItem("klutch_form_v3",JSON.stringify(F));localStorage.setItem("klutch_nums_v3",JSON.stringify(K))}catch(e){}}
+function save(){F.poiLessor=normalizePoiLessor(F.poiLessor);try{upsert();localStorage.setItem("klutch_form_v3",JSON.stringify(F));localStorage.setItem("klutch_nums_v3",JSON.stringify(K))}catch(e){}}
 load();
 const isStateConfirmed=()=>F.stateConfirmed===true&&F.confirmedState===F.st&&!!RULES[F.st];
 const A="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -464,14 +469,45 @@ Whip Claims Management`;
  if(F.emailSubject===undefined)F.emailSubject=defaultSubject;if(F.emailBody===undefined)F.emailBody=defaultBody;
  return `<div class="f">${sec("Carrier Coverage Request Email")}<div class="s6 note" style="margin-top:-2px">Use this editable communication when requesting the adverse carrier’s comprehensive and collision coverage information. It is a non-PDF working email: Copy Email does not issue a policy, create a document record, or send anything.</div>${fld("emailRecipient","Carrier recipient email",3,{t:"email"})}${fld("emailAdjuster","Carrier adjuster / claims contact",3)}${fld("emailSubject","Subject",6)}<div class="s6"><label>Email body</label><textarea data-k="emailBody" style="min-height:250px;width:100%;resize:vertical">${esc(F.emailBody||defaultBody)}</textarea></div><div class="s6"><details class="note"><summary style="cursor:pointer;font-weight:700">Handler guide — carrier coverage verification</summary><ul style="margin:8px 0 0 18px;line-height:1.5"><li>Identify Whip Claims Management and Metrocars Leasing Corp.’s owner/lessor interest.</li><li>Request confirmation of comprehensive and collision coverage, including conditions, limits, deductible, and required records.</li><li>Review and tailor the recipient, subject, and facts before copying the email into the approved claim delivery workflow.</li><li>Attach only the records appropriate for the claim. This email template and the Carrier Communication Guide are not PDF packet documents.</li></ul></details></div><div class="s6"><button type="button" class="b" data-act="copyCarrierCoverageEmail">Copy Email</button></div></div>`;
 }
+// POI supplies reusable identity / vehicle / term facts only. Klutch owns its own number and coverage.
+function reusePoiFacts(s=F){
+ const aliases={member:"poiMember",mno:"poiMemberNumber",vin:"poiVin",eff:"poiEffective",exp:"poiExpires"};
+ for(const [key,legacy] of Object.entries(aliases)){
+  if(String(s[legacy]||"").trim()&&String(s[key]||"").trim()!==String(s[legacy]).trim()){
+   s.poiFactReview=s.poiFactReview||{};s.poiFactReview[key]=s[legacy];
+  }
+  if(!String(s[key]||"").trim()&&String(s[legacy]||"").trim())s[key]=s[legacy];
+ }
+ if(s.eff&&s.exp){const matched=[6,12].find(months=>addMonths(s.eff,months)===s.exp);if(matched)s.term=String(matched)}
+ // Remove duplicate legacy values: all subsequent edits and output read the canonical fields.
+ for(const legacy of Object.values(aliases))delete s[legacy];delete s.poiState;
+ return s;
+}
+function choosePolicySource(next){
+ if(next===F.sourceMode)return;
+ if(next==="poi"){
+  reusePoiFacts();
+  // Never turn an outside carrier's policy number into a Klutch number.
+  const foreignIssuer=F.poiIssuer&&F.poiIssuer!=="Klutch Risk Retention Group";
+  F.poiExistingKlutch=!K.pols[F.pn];
+  if(K.pols[F.pn]){}
+  else if(foreignIssuer){F.poiNumber=F.poiNumber||F.pn||"";F.pn=""}
+  else if(F.poiExistingKlutch)F.pn=F.poiNumber||F.pn||"";
+  const rules=RULES[F.st];if(rules?.pip&&!rules.pip.waive)F.pip="a";if(rules&&!rules.umReject)F.um="a";
+  F.poiCoverageReviewed=false;F.sel="dec";
+ }
+ else {F.pn="";F.poiExistingKlutch=false}
+ F.sourceMode=next;F.ptype="n";F.annualIssueRequestKey="";F.rq="";F.poiAttested=false;F.poiPositionConfirmed=false;
+ save();buildForm();preview();
+}
 function existingPoiFacts(){return {policyNumber:String(F.pn||"").trim(),memberName:String(F.member||"").trim(),memberNumber:String(F.mno||"").trim(),vin:String(F.vin||"").trim().toUpperCase(),state:F.st,effectiveOn:F.eff,expiresOn:F.exp}}
-function existingPoiSource(){const text=value=>String(value||"").trim();return {kind:F.poiKind||"external",policyNumber:text(F.poiNumber),memberName:text(F.poiMember),memberNumber:text(F.poiMemberNumber),vin:text(F.poiVin).toUpperCase(),state:F.poiState||"",effectiveOn:F.poiEffective||"",expiresOn:F.poiExpires||"",issuer:text(F.poiIssuer),reference:text(F.poiReference),issuedOn:F.poiIssuedOn||"",attested:F.poiAttested===true}}
+function existingPoiSource(){const text=value=>String(value||"").trim();return {...existingPoiFacts(),kind:F.poiKind||"external",issuer:text(F.poiIssuer)||"Klutch Risk Retention Group",reference:text(F.poiReference),issuedOn:F.poiIssuedOn||"",attested:F.poiAttested===true}}
 function existingPoiForm(){
- return sec("Actual existing policy")+fld("pn","Actual existing policy number",6)+fld("eff","Document policy term begins (from POI)",3,{t:"date"})+fld("exp","Exact policy term expires (from POI)",3,{t:"date"})+sec("Original POI source — verify against this document")+
- fld("poiKind","Source type",6,{sel:[["external","Existing POI issued outside this register"],["recorded","Exact existing issued shared-register policy"]]})+
- fld("poiNumber","Policy number exactly as shown on POI",6)+fld("poiMember","Member name on POI",3)+fld("poiMemberNumber","Member number on POI",3)+fld("poiVin","Full VIN on POI",6)+fld("poiState","Garaging state on POI",3,{sel:[["","Choose source state"],...Object.keys(RULES).map(k=>[k,k])]})+
- fld("poiIssuer","Actual issuer on POI",6)+fld("poiEffective","POI effective date",3,{t:"date"})+fld("poiExpires","POI expiration date",3,{t:"date"})+fld("poiIssuedOn","Original POI issuance / document date",3,{t:"date"})+fld("poiReference","Retained POI file ID / source reference",6)+
- `<div class="s6">${chk("poiAttested","I confirm this member already has authentic issued Klutch POI; I reviewed the original retained source and matched the actual number, member, VIN, state and exact term. No historical coverage or renewal is inferred.")}</div><div class="s6"><button type="button" class="b ghost" data-act="verifyPoi">Verify existing POI source</button><p class="note" style="margin-top:8px">This validates source facts and operator attestation, not issuer authenticity independently. Keep the original issued records in the claim file. Editing source facts clears verification. Verification expires after 30 minutes and is not restored from a saved draft.</p></div>`;
+ return sec("Retained issued Klutch POI — correspondence only")+fld("pn","Actual issued Klutch policy number",6)+fld("eff","Exact POI effective date",3,{t:"date"})+fld("exp","Exact POI expiration date",3,{t:"date"})+
+ fld("poiKind","Source type",6,{sel:[["external","Existing Klutch POI issued outside this register"],["recorded","Exact existing issued shared-register policy"]]})+
+ `<div class="s6 note">Issuer: <b>Klutch Risk Retention Group</b>. The member, VIN, state and exact dates above are reused here; enter each fact only once. For another insurer’s POI, choose Member already has POI to prepare a separate Klutch declaration.</div>`+
+ fld("poiIssuedOn","Original POI issuance / document date",3,{t:"date"})+fld("poiReference","Retained POI file ID / source reference",6)+
+ `<div class="s6">${chk("poiAttested","I confirm this member already has authentic issued Klutch POI; I reviewed the original retained source and checked the member, VIN, state, policy number and exact term above. No coverage or renewal is inferred.")}</div><div class="s6"><button type="button" class="b ghost" data-act="verifyPoi">Verify existing POI source</button><p class="note" style="margin-top:8px">Source attestation is required only for this retained-POI correspondence. Verification expires after 30 minutes; editing the facts clears verification.</p></div>`;
 }
 function buildExistingPoiCorrespondence(pol,s){
  const miss=[];for(const [k,label] of [["pn","actual existing policy number"],["member","named insured"],["mno","member number"],["vin","VIN"],["vehicle","vehicle"],["dol","date of loss"],["carrier","carrier name"],["attn","adjuster name and title"],["caddr","carrier address"],["ccity","carrier city, state ZIP"],["cclm","carrier claim number"],["poiPosition","reviewed coverage position"],["poiPositionRef","determination source reference"]])if(!String(s[k]||"").trim())miss.push(label);
@@ -495,24 +531,27 @@ function buildForm(){
   h+=`<div class="s6" role="status" style="border:1px solid #9b6b20;background:#fff8e8;color:#50370d;border-radius:9px;padding:12px 14px;line-height:1.45"><b>Confirm garaging state to continue.</b> The rest of the policy form, draft-policy number, and Print / Save PDF remain unavailable until you confirm the state above. This prevents a state-specific policy number or coverage package from being prepared for the wrong state.</div>`;
   $("#form").innerHTML=h+"</div>";return;
  }
- h+=`<div class="s6 note">All forms are available above the preview. Use the packet checklist to include optional letters. Printing declarations automatically includes the standard endorsement, TNC denial, and any applicable cancellation or Maryland PIP change endorsement. For an existing policy, <b>Copy issued DEC only</b> retrieves one issued term without creating a denial, changing coverage, or moving a SnapSheet claim association. Open the policy from the Register first.</div>`;
+ h+=`<div class="s6 note">The preview and <b>current document</b> action use only the form selected above. A declaration does not require denial or carrier-letter details. Use the packet checklist when you want companion documents; only checked documents print. For an existing shared policy, <b>Copy issued DEC only</b> retrieves one issued term without changing coverage or moving a SnapSheet claim association.</div>`;
  if(d==="dec"||d==="can"){
   h+=sec("Lease status");
   h+=`<div class="s3"><label>Is the member still in the lease?</label>${seg("lease",[["a","Still in the lease"],["t","Lease terminated"]])}</div>`;
   h+=F.lease==="t"?fld("cdate","Date the lease ended",3,{t:"date"}):`<div class="s3 note" style="align-self:end">No cancellation notice needed.</div>`;
   h+=F.lease==="t"?`<div class="s6 note" style="margin-top:-4px">The policy cancels on this date at 11:59 p.m. This works mid-term or at the end of a term. For a long lease, open the most recent renewal first.</div>`:"";
  }
- h+=sec("Policy number source");
- h+=`<div class="s6"><label>Choose one</label>${seg("sourceMode",[["new","Create a number"],["existing","Member already has POI"]])}</div>`;
- h+=`<div class="s6 note">${F.sourceMode==="existing"?"Use only the actual number on an authentic existing Klutch POI. This is source-backed correspondence, not a new policy or a replacement coverage document. Nothing is registered, renewed, cancelled or sent.":"Create a number uses the authoritative shared-register issuance rules. Complete policy details and confirm issuance; choosing a letter does not limit you to a draft."}</div>`;
+ h+=sec("Policy workflow");
+ h+=`<div class="s6"><label>Choose one</label>${seg("sourceMode",[["new","New Klutch policy"],["poi","Member already has POI"],["existing","Retained Klutch correspondence"]])}</div>`;
+ h+=`<div class="s6 note">${F.sourceMode==="existing"?"Retained issued Klutch POI supports source-backed correspondence only. To prepare a Klutch declaration using reusable facts, choose Member already has POI.":F.sourceMode==="poi"?"Use the member, vehicle and exact policy dates once below. Enter the actual issued Klutch policy number; no new policy is issued. Another insurer’s number and coverages are not copied. For a shared-register policy, open it from the register and use Copy issued DEC only.":"Complete the Klutch policy details once. A policy number is assigned through the shared register; previews do not issue or send anything."}</div>`;
+ h+=`<div class="s6"><label>Issuing insurer</label><input value="Klutch Risk Retention Group" readonly aria-readonly="true"></div>`;
+ if(F.sourceMode==="poi"&&F.poiFactReview&&Object.keys(F.poiFactReview).length)h+=`<div class="s6 warn"><b>Saved POI facts differ from the document:</b><ul style="margin:6px 0 6px 18px">${Object.entries(F.poiFactReview).map(([key,value])=>`<li>${esc({member:"Named insured",mno:"Member number",vin:"VIN",eff:"Effective date",exp:"Expiration date"}[key]||key)}: document ${esc(F[key]||"blank")} / POI ${esc(value)}</li>`).join("")}</ul><button type="button" class="b ghost" data-act="poiUseSource">Use these retained POI facts</button><button type="button" class="b ghost" data-act="poiKeepDocument">Keep the document facts after review</button></div>`;
+ if(F.sourceMode==="poi"&&F.poiExistingKlutch)h+=`<div class="s6 note">Existing issued Klutch policy: exact number and dates are retained. No new policy, renewal or register entry is created.</div>`;
  h+=sec("Policy");
- if(d==="dec"&&F.sourceMode!=="existing")h+=`<div class="s6"><label>Policy type</label>${seg("ptype",[["n","New policy"],["r","Renewal"],["c","Correction"]],undefined,"policy-type")}</div>`;
+ if(d==="dec"&&F.sourceMode!=="existing"&&!F.poiExistingKlutch)h+=`<div class="s6"><label>Policy type</label>${seg("ptype",[["n","New policy"],["r","Renewal"],["c","Correction"]],undefined,"policy-type")}</div>`;
  if(d!=="dec"||F.ptype==="r"||F.ptype==="c")h+=`<div class="s6"><label>${d==="dec"?"Find the existing policy":"Find a saved policy"}</label><input id="rsq" placeholder="Member name, member number or policy number" value="${esc(F.rq||"")}"><div id="rsr" style="margin-top:6px"></div>${d==="dec"&&F.ptype==="r"?`<div class="note" style="margin-top:4px">A renewal keeps the policy number. The new term starts when the last term ends.</div>`:""}${d==="dec"&&F.ptype==="c"?`<div class="note" style="margin-top:4px">A correction keeps the policy number and the same term dates. Fix what was wrong and print the corrected dec page.</div>`:""}</div>`;
  if(d!=="dop"&&F.sourceMode!=="existing"){
   h+=fld("eff","Effective date",3,{t:"date"});
-  h+=`<div class="s3"><label>Term</label>${seg("term",[["6","6 months"],["12","12 months"]])}<div class="note" style="margin-top:4px">In the lease more than 6 months: select 12 months. In the lease less than 6 months: select 6 months.</div></div>`;
-  if(F.ptype==="n")h+=`<div class="s6 note" style="margin-top:-4px">If today falls after the original term ends, Print / Save PDF automatically creates the original declaration plus each needed contiguous renewal declaration under the same policy number. No separate renewal form is required.</div>`;
-  h+=`<div class="s3"><label>Expires</label><input id="expv" disabled></div>`;
+  if(!F.poiExistingKlutch)h+=`<div class="s3"><label>Term</label>${seg("term",[["6","6 months"],["12","12 months"]])}<div class="note" style="margin-top:4px">In the lease more than 6 months: select 12 months. In the lease less than 6 months: select 6 months.</div></div>`;
+  if(F.ptype==="n"&&!F.poiExistingKlutch)h+=`<div class="s6 note" style="margin-top:-4px">If today falls after the original term ends, Print / Save PDF automatically creates the original declaration plus each needed contiguous renewal declaration under the same policy number. No separate renewal form is required.</div>`;
+  h+=F.sourceMode==="poi"?fld("exp","Expiration date",3,{t:"date"}):`<div class="s3"><label>Expires</label><input id="expv" disabled></div>`;
  }
  if(d!=="dop"){
   h+=sec("Member and vehicle");
@@ -520,17 +559,19 @@ function buildForm(){
   if(full){h+=fld("address","Street address",6)+fld("city","City",3)+fld("cst","State",1)+fld("zip","ZIP",2)}
   h+=`<div class="s6"><label>VIN</label><div class="pb"><input data-k="vin" value="${esc(F.vin||"")}" maxlength="17" style="text-transform:uppercase"><button class="b ghost" data-act="decode">Decode</button></div><div id="vinmsg" class="note" style="margin-top:4px"></div></div>`;
   h+=fld("vehicle","Year, make, model",6);
+  if(d==="dec"&&F.sourceMode==="poi")h+=`<div class="s6"><label for="poiLessor">Vehicle lessor</label><select id="poiLessor" data-k="poiLessor"><option value="metrocars" ${F.poiLessor!=="sunbeam"?"selected":""}>MetroCars Leasing Corp</option><option value="sunbeam" ${F.poiLessor==="sunbeam"?"selected":""}>Sunbeam Fleet</option></select><div class="note" style="margin-top:4px">Used only on this existing-POI declaration. Sunbeam Fleet prints by name only; no address was supplied. Issued policy records and other documents are unchanged.</div></div>`;
  }
  if(d!=="dop"&&F.sourceMode!=="existing"){
   h+=sec("Coverage elections");
   if(R.pip&&!(F.st==="MD"&&F.mdPipSame==="no"))h+=`<div class="s3"><label>PIP</label>${seg("pip",F.st==="MD"?[["a","Elected"],["l","Limited election"],["w","Waived"]]:[["a","Accepted"],["w","Waived"]],R.pip&&!R.pip.waive?["w"]:[])}</div>`;
-  h+=`<div class="s3"><label>UM / UIM</label>${seg("um",[["a","Accepted"],["r","Rejected"]],R.umReject?[]:["r"])}</div>`;
+  h+=R.umIncluded===false?`<div class="s3"><label>UM / UIM</label><div class="note">Not included in the Florida preset.</div></div>`:`<div class="s3"><label>UM / UIM</label>${seg("um",[["a","Accepted"],["r","Rejected"]],R.umReject?[]:["r"])}</div>`;
   if(F.st==="MD")h+=mdPipForm();
   if(F.st==="MD"&&F.mdPipSame==="yes"&&F.pip==="l")h+=fld("mdPipInitialDetails","Limited election — scope from signed form",6);
   h+=`<div class="s6" id="calc"></div>`;
+  if(F.sourceMode==="poi"&&F.poiExistingKlutch)h+=`<div class="s6">${chk("poiCoverageReviewed","I reviewed the displayed Klutch coverages, elections, deductibles and $35-per-week premium allocation against this member’s issued Klutch records. These are not another insurer’s coverages.")}</div>`;
   h+=`<div class="s6"><details><summary>Adjust deductibles</summary><div class="f" style="margin-top:8px">${fld("compD","Comprehensive deductible",3)+fld("collD","Collision deductible",3)}</div></details></div>`;
   h+=sec("Policy number");
-  h+=`<div class="s6"><label>Policy number</label><div class="pb"><input data-k="pn" value="${esc(F.pn||"")}" readonly>${F.ptype==="n"&&!/^KIC-[A-Z]{2}-\d{6}$/.test(F.pn||"")?`<button class="b ghost" data-act="genpol">Create policy number</button>`:""}</div><div class="note" style="margin-top:4px">${/^KIC-[A-Z]{2}-\d{6}$/.test(F.pn||"")?"Policy number assigned in the shared register.":"Create policy number works on declarations and letter tabs after the required policy inputs are complete. If details are missing, review them or prepare a marked draft without issuance."}</div></div>`;
+  h+=`<div class="s6"><label>${F.poiExistingKlutch?"Actual issued Klutch policy number":"Policy number"}</label><div class="pb"><input data-k="pn" value="${esc(F.pn||"")}" ${F.poiExistingKlutch?"":"readonly"}>${!F.poiExistingKlutch&&F.ptype==="n"&&!/^KIC-[A-Z]{2}-\d{6}$/.test(F.pn||"")?`<button class="b ghost" data-act="genpol">Create policy number</button>`:""}</div><div class="note" style="margin-top:4px">${F.poiExistingKlutch?"The actual issued number is retained. Preparing this DEC does not issue or register a policy.":/^KIC-[A-Z]{2}-\d{6}$/.test(F.pn||"")?"Policy number assigned in the shared register.":"Create policy number works on declarations and letter tabs after the required policy inputs are complete. If details are missing, review them or prepare a marked draft without issuance."}</div></div>`;
  }
  if(F.sourceMode==="existing"&&d!=="dop")h+=existingPoiForm();
  if(d==="den"||d==="car"){
@@ -579,18 +620,22 @@ function buildForm(){
  if(d==="end")h+=sec("Endorsement")+`<div class="s6 note">This form is available for preview and creation without a manager-approval or carrier-evidence field.</div>`;
  $("#form").innerHTML=h+"</div>";calc();rsearch()}
 function calc(){
- const d=derive(F);if(!d)return;if(F.sourceMode!=="existing")F.exp=addMonths(F.eff,+F.term);const dd=derive(F);
+ const d=derive(F);if(!d)return;if(F.sourceMode!=="existing"&&(F.sourceMode!=="poi"||!F.exp))F.exp=addMonths(F.eff,+F.term);const dd=derive(F);
  const e=$("#expv");if(e)e.value=ld(F.exp);
  const c=$("#calc");if(!c)return;
  const rows=COVS.filter(([k])=>k!=="pip"||dd.pipOn).filter(([k])=>(k!=="um"&&k!=="uim")||dd.umOn);
  c.innerHTML=`<table class="tbl">${rows.map(([k,l])=>`<tr><td>${l}</td><td>${money(dd.cov[k+"P"])}</td></tr>`).join("")}<tr><td><b>${dd.wk} weeks × $${WEEKLY}</b></td><td><b>${money(dd.tot)}</b></td></tr></table>`}
 function ctx(){
- const dd=derive(F);if(dd&&F.sourceMode!=="existing")F.exp=addMonths(F.eff,+F.term);
+ const dd=derive(F);if(dd&&F.sourceMode!=="existing"&&(F.sourceMode!=="poi"||!F.exp))F.exp=addMonths(F.eff,+F.term);
  const d2=derive(F);
  const pol={number:F.pn||"",member:F.member||"",address:F.address||"",city:[F.city,F.cst?", "+String(F.cst).toUpperCase():"",F.zip?" "+F.zip:""].join("").replace(/^, /,""),vehicle:F.vehicle||"",vin:F.vin||"",terms:[{eff:F.eff,exp:F.exp,cov:d2?d2.cov:{}}]};
  const claim=(F.kc&&F.dol&&F.tnc&&F.period!=null&&F.period!=="")?{kc:F.kc,dol:F.dol,tnc:F.tnc,period:+F.period}:null;
  return{pol,claim}}
-  function result(d){const{pol,claim}=ctx();if(F.sourceMode==="existing"){if(d==="car")return buildExistingPoiCorrespondence(pol,F);if(isPrintablePdf(d))return {html:"",miss:["Use original issued source documents; existing POI mode cannot create replacement policy documents."]}}return buildDoc(d,pol,claim,Object.assign({},F))}
+  function result(d){const{pol,claim}=ctx();if(F.sourceMode==="existing"){if(d==="car")return buildExistingPoiCorrespondence(pol,F);if(isPrintablePdf(d))return {html:"",miss:["Use original issued source documents; existing POI mode cannot create replacement policy documents."]}}const output=buildDoc(d,pol,claim,Object.assign({},F));if(d==="dec"&&F.sourceMode==="poi"){
+    if(!validMdDate(F.eff)||!validMdDate(F.exp)||F.eff>=F.exp)output.miss.push("valid effective and expiration dates");
+    else if(!F.poiExistingKlutch&&F.exp!==addMonths(F.eff,+(F.term||6)))output.miss.push("a Klutch 6- or 12-month term matching the entered dates");
+    if(!/^[A-HJ-NPR-Z0-9]{17}$/.test(String(F.vin||"").trim().toUpperCase()))output.miss.push("valid full 17-character VIN");
+  }return output}
   function declarationResultForIssuedTerm(entry){
     const t=entry.terms||{}, cov={}, keyByLabel={"Bodily Injury Liability":"bi","Property Damage Liability":"pd","Personal Injury Protection":"pip","Uninsured Motorist":"um","Underinsured Motorist":"uim","UMPD":"umpd","Comprehensive":"comp","Collision":"coll"};
     (t.coverages||[]).forEach(coverage=>{const key=keyByLabel[coverage.label];if(!key)return;cov[key]=coverage.limit||"";cov[key+"P"]=Number(coverage.premium||0);if(coverage.deductible)cov[key+"D"]=coverage.deductible});
@@ -657,9 +702,11 @@ function preview(){
  const rs={};DOCS.forEach(([k])=>rs[k]=result(k));
  renderDocs(rs);
  const r=rs[F.sel];
+ const currentMissing=r.miss.filter(detail=>!(F.sel==="dec"&&F.sourceMode!=="existing"&&!F.poiExistingKlutch&&detail==="policy number"&&F.ptype==="n"&&!/^KIC-[A-Z]{2}-\d{6}$/.test(F.pn||"")));
+ if(F.sel==="dec"&&F.sourceMode==="poi"&&F.poiExistingKlutch){if(F.poiFactReview&&Object.keys(F.poiFactReview).length)currentMissing.push("review the saved POI / document fact differences");if(!F.poiCoverageReviewed)currentMissing.push("review and confirm the displayed issued Klutch coverages")}
  const dv=dupVin();
  const vk=(F.vin||"").trim().toUpperCase(),dvBlock=F.sourceMode!=="existing"&&!!(dv&&dv.pn!==F.pn&&F.ack!==vk);
- $("#ban").innerHTML=(F.sourceMode!=="existing"&&dv&&dv.pn!==F.pn?(dvBlock?`<div class="warn err">This vehicle already has policy <b>${dv.pn}</b> (${esc(dv.member)}). One policy per lease. Choose one before you can print:<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap"><button class="b" style="padding:5px 12px" data-act="loadren" data-v="${dv.pn}">Renew that policy</button><button class="b ghost" style="padding:5px 12px" data-act="loadcor" data-v="${dv.pn}">Correct that policy</button><button class="b ghost" style="padding:5px 12px" data-act="ackdup">This is a new lease. Issue a new policy.</button></div></div>`:`<div class="warn">New lease acknowledged. Existing policy on this vehicle: <b>${dv.pn}</b> (${esc(dv.member)}).</div>`):"")+`<div class="note" style="margin-bottom:8px">${DOCNOTE[F.sel]}</div>`+(r.err?`<div class="warn err">${r.err}</div>`:(r.miss.length?`<div class="warn">Still needed: ${[...new Set(r.miss)].join(", ")}.</div>`:""));
+ $("#ban").innerHTML=(F.sourceMode!=="existing"&&dv&&dv.pn!==F.pn?(dvBlock?`<div class="warn err">This vehicle already has policy <b>${dv.pn}</b> (${esc(dv.member)}). One policy per lease. Choose one before you can print:<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap"><button class="b" style="padding:5px 12px" data-act="loadren" data-v="${dv.pn}">Renew that policy</button><button class="b ghost" style="padding:5px 12px" data-act="loadcor" data-v="${dv.pn}">Correct that policy</button><button class="b ghost" style="padding:5px 12px" data-act="ackdup">This is a new lease. Issue a new policy.</button></div></div>`:`<div class="warn">New lease acknowledged. Existing policy on this vehicle: <b>${dv.pn}</b> (${esc(dv.member)}).</div>`):"")+`<div class="note" style="margin-bottom:8px">${DOCNOTE[F.sel]}</div>`+(r.err?`<div class="warn err">${r.err}</div>`:(currentMissing.length?`<div class="warn" role="status">Current document needs: ${[...new Set(currentMissing)].join(", ")}.</div>`:F.sel==="dec"&&F.sourceMode!=="existing"?`<div class="note" role="status">Declaration preview ready. Current-document output does not require the other packet forms.</div>`:""));
  const selectedIsNonPdf=!isPrintablePdf(F.sel);renderPacketPicker(rs);
  const printing=Boolean(window.isKlutchPrinting?.()),signoffPending=!klutchSignoffAccess.ready;$("#form").inert=printing;$("#packetpicker").inert=printing;
  $("#prt").style.display=selectedIsNonPdf?"none":"";$("#prt").disabled=selectedIsNonPdf||dvBlock||!isStateConfirmed()||printing||signoffPending||(F.sourceMode==="existing"&&F.sel!=="car");$("#prt").setAttribute("aria-busy",String(printing));
@@ -726,7 +773,8 @@ function buildDoc(d,pol,claim,s){
  const dt=ld((d==="den"?s.dden:s.date)||today());
  const hand=()=>{if(!s.hn)miss.push("handler name");if(!s.ht)miss.push("handler title");
   return L(esc(s.hn||"")||"&nbsp;")+L(esc(s.ht||"")||"&nbsp;")+L("Klutch Risk Retention Group")+L("claims@klutchinsurance.com")};
- const preparedBy=()=>`<div style="margin-top:14px;font-size:12px;line-height:1.4">Prepared by<br>${esc(s.hn||"")}<br>${esc(s.ht||"")}</div>`;
+ // Policy summaries and endorsements have no prepared-by attribution; letter closings remain separate.
+ const preparedBy=()=>"";
  const sheet=(inner,cls)=>`<div class="sheet ${cls}">${inner}</div>`;
  if(d==="carrier_guide"){
   const g=carrierGuideData(s),{entries,active}=activeCarrierGuideEntry(g),index=entries.findIndex(entry=>entry.id===active.id),previous=entries[index-1],next=entries[index+1];
@@ -740,6 +788,7 @@ function buildDoc(d,pol,claim,s){
  }
  if(d==="dec"){
   const c=T.cov;
+  const showUmRows=RULES[s.st]?.umIncluded!==false||s.issuedTermRendering&&!!(c.um||c.uim);
   const rowv=(k,l)=>{const lim=c[k]||"";const p=parseFloat(c[k+"P"]);if(!lim)miss.push(l+" limit");
    return`<div class="row"><div class="l"><b>${l} *</b>${p?"Premium: "+money(p):""}</div><div class="r">${esc(lim).replace(" / ","<br>")}</div></div>`};
   const ded=(k,l)=>{const dd=c[k+"D"]||"";if(!dd)miss.push(l+" deductible");const p=parseFloat(c[k+"P"]);return`<div class="row"><div class="l"><b>${l} *</b>${p?"Premium: "+money(p):""}</div><div class="r">${esc(dd)} deductible. Limit of actual cash value.</div></div>`};
@@ -748,13 +797,13 @@ function buildDoc(d,pol,claim,s){
    <div class="term">Your coverage begins on ${ld(T.eff)} at 12:01am. It expires on ${ld(T.exp)} at 12:01am.</div>
    <div class="two"><div><h2>Named insured</h2>${esc(nm)}<br>${esc(pol.address)}<br>${esc(pol.city)}</div><div><h2>Vehicles</h2>${esc(pol.vehicle)}<br>${esc(pol.vin)}</div></div>
    <div class="secx"><h2>Coverage premiums, limits and deductibles</h2><div class="subx">The following coverages apply to the vehicle shown unless otherwise noted.</div>
-   ${rowv("bi","Bodily injury liability")}${rowv("pd","Property damage liability")}${RULES[s.st]?.pip?rowv("pip","Personal injury protection"):""}${rowv("um","Uninsured motorist bodily injury")}${rowv("uim","Underinsured motorist bodily injury")}
+   ${rowv("bi","Bodily injury liability")}${rowv("pd","Property damage liability")}${RULES[s.st]?.pip?rowv("pip","Personal injury protection"):""}${showUmRows?rowv("um","Uninsured motorist bodily injury")+rowv("uim","Underinsured motorist bodily injury"):""}
    <div class="row"><div class="l"><b>Uninsured motorist property damage</b></div><div class="r">Not included</div></div>
    ${ded("comp","Comprehensive")}${ded("coll","Collision")}
    <div class="row last"><div class="l"><b>Total premium for policy period</b></div><div class="r"><b>${money(total(c))}</b></div></div></div>
    ${FOOT}</div>`;
   const p2=`<div class="dec"><div class="top"><div></div><div style="font-size:12px;font-weight:700">Policy number ${pol.number}<br><span style="font-weight:400">${esc(nm)}</span></div></div>
-   <div class="secx" style="margin-top:24px"><h2>Vehicle lessor</h2><div class="two" style="margin-top:4px"><div>${esc(pol.vehicle)}<br>${esc(pol.vin)}</div><div>Metrocars Leasing Corp<br>14670 Southlawn Lane<br>Rockville, MD 20850</div></div></div>
+   <div class="secx" style="margin-top:24px"><h2>Vehicle lessor</h2><div class="two" style="margin-top:4px"><div>${esc(pol.vehicle)}<br>${esc(pol.vin)}</div><div>${s.sourceMode==="poi"&&!s.issuedTermRendering&&s.poiLessor==="sunbeam"?"Sunbeam Fleet":"Metrocars Leasing Corp<br>14670 Southlawn Lane<br>Rockville, MD 20850"}</div></div></div>
    <div class="secx"><h2>Policy Documents</h2><div class="fine">These declarations summarize your coverage. Refer to your policy for complete terms, conditions, limits, and exclusions. For policy documents or to report a claim, email claims@klutchinsurance.com.</div></div>
    <div style="margin-top:24px;font-size:9px;line-height:1.5;color:#777">Coverage applies to the vehicle(s) listed in these declarations during the applicable policy period, subject to the terms of the lessor’s agreement and the policy’s terms and conditions.</div>${preparedBy()}${FOOT}</div>`;
   return{html:sheet(p1)+sheet(p2),miss:[...new Set(miss)]};
@@ -879,14 +928,16 @@ async function clearFlow(){if(!await ask("Reset the form? This clears everything
 document.addEventListener("click",e=>{
  const sg=e.target.closest("[data-seg]");
  if(sg?.dataset.seg==="sourceMode"){
-  const next=sg.dataset.v;if(next!==F.sourceMode){F.sourceMode=next;F.pn="";F.ptype="n";F.annualIssueRequestKey="";F.rq="";F.poiAttested=false;F.poiPositionConfirmed=false;if(next==="existing")F.sel="car";save();buildForm();preview()}return;
+  const next=sg.dataset.v;choosePolicySource(next);return;
  }
- if(sg){const k=sg.dataset.seg;const prevPt=F.ptype;F[k]=sg.dataset.v;save();if(k==="ptype"&&F.ptype==="n"&&(prevPt==="r"||prevPt==="c")){F.pn="";F.rq=""}if(k==="set"&&!setDocs().includes(F.sel))F.sel=setDocs()[0];if(k==="set"||k==="term"||k==="pip"||k==="um"||k==="lease"||k==="ptype"||k==="dopSignatureMode"||k==="mdPipSame"){if(k==="dopSignatureMode"){F.dopSignatureData="";clearDopCertification()}buildForm();if(k==="ptype")rsearch()}preview();return}
+ if(sg){const k=sg.dataset.seg;const prevPt=F.ptype;F[k]=sg.dataset.v;if(["pip","um"].includes(k))F.poiCoverageReviewed=false;if(k==="term"&&F.sourceMode==="poi")F.exp=addMonths(F.eff,+F.term);save();if(k==="ptype"&&F.ptype==="n"&&(prevPt==="r"||prevPt==="c")){F.pn="";F.rq=""}if(k==="set"&&!setDocs().includes(F.sel))F.sel=setDocs()[0];if(k==="set"||k==="term"||k==="pip"||k==="um"||k==="lease"||k==="ptype"||k==="dopSignatureMode"||k==="mdPipSame"){if(k==="dopSignatureMode"){F.dopSignatureData="";clearDopCertification()}buildForm();if(k==="ptype")rsearch()}preview();return}
  const b=e.target.closest("[data-act]");if(!b)return;const a=b.dataset.act;
  if(a==="mdPipAdd"){F.mdPipChanges=F.mdPipChanges||[];if(F.mdPipChanges.length<10)F.mdPipChanges.push({selection:"",effectiveOn:"",signedOn:"",sourceReference:"",electionDetails:"",confirmed:false});save();buildForm();preview()}
  else if(a==="mdPipRemove"){F.mdPipChanges.splice(+b.dataset.v,1);save();buildForm();preview()}
  else if(a==="guideFocus"){F.guideFocus=b.dataset.v;save();buildForm();preview();setTimeout(()=>document.querySelector("#guideScript")?.focus(),0)}
- else if(a==="doc"){F.sel=b.dataset.v;save();buildForm();preview()}
+ else if(a==="doc"){if(b.dataset.v==="dec"&&F.sourceMode==="existing"){choosePolicySource("poi");return}F.sel=b.dataset.v;save();buildForm();preview()}
+ else if(a==="poiUseSource"){Object.assign(F,F.poiFactReview||{});delete F.poiFactReview;F.poiCoverageReviewed=false;save();buildForm();preview()}
+ else if(a==="poiKeepDocument"){delete F.poiFactReview;F.poiCoverageReviewed=false;save();buildForm();preview()}
  else if(a==="packetReset"||a==="packetDefaults"){if(window.isKlutchPrinting?.())return;resetPacketSelection(a==="packetDefaults");save();preview();document.querySelector(`[data-act="${a}"]`)?.focus({preventScroll:true})}
  else if(a==="genpol"){genpolFlow()}
  else if(a==="genclm"){const sn=(F.snap||"").trim();if(!sn){say("Enter the Snapsheet claim number first.");return}if(!K.map[sn])K.map[sn]=newClaim();F.kc=K.map[sn];if(!K.clms.some(c=>c.kc===F.kc))K.clms.push({kc:F.kc,snap:sn,pn:F.pn||"",dol:F.dol||""});save();buildForm();preview()}
@@ -908,6 +959,7 @@ document.addEventListener("click",e=>{
 function inputMdPip(e){if(e.target.dataset.pipIndex===undefined)return false;const c=F.mdPipChanges?.[+e.target.dataset.pipIndex],k=e.target.dataset.pipKey;if(!c)return true;c[k]=e.target.type==="checkbox"?e.target.checked:e.target.value;if(k!=="confirmed"){c.confirmed=false;const box=document.querySelector(`[data-pip-index="${e.target.dataset.pipIndex}"][data-pip-key="confirmed"]`);if(box)box.checked=false}save();if(k==="selection")buildForm();preview();return true}
 document.addEventListener("input",e=>{if(e.target.dataset.signoffField){if(klutchSignoffAccess.canEdit&&klutchSignoffAccess.ready){klutchSignoffEdit=klutchSignoffEdit||{...klutchSignoffAccess.signoff};klutchSignoffEdit[e.target.dataset.signoffField]=e.target.value}return}if(["hn","ht"].includes(e.target.dataset.k)){applyKlutchHandlerDefaults(F);e.target.value=F[e.target.dataset.k];return}if(inputMdPip(e))return;if(e.target.id==="rsq"){F.rq=e.target.value;rsearch();return}if(e.target.id==="regq"){$("#regb").innerHTML=(regTab==="p"?regHtml:logHtml)(e.target.value);return}const k=e.target.dataset.k;if(!k)return;F[k]=e.target.type==="checkbox"?e.target.checked:(k==="cst"?e.target.value.toUpperCase().slice(0,2):(k==="vin"?e.target.value.toUpperCase():e.target.value));
  if(["mdPipInitial","mdPipInitialDetails","mdPipRentalStart","eff","lease","cdate","st","member","mno","vin"].includes(k)){for(const c of F.mdPipChanges||[])c.confirmed=false;document.querySelectorAll('[data-pip-key="confirmed"]').forEach(box=>box.checked=false)}
+ if(["pn","member","mno","vin","st","eff","exp","pip","um","compD","collD"].includes(k))F.poiCoverageReviewed=false;
  if(["dol","tnc","period","pn","member","vin","st"].includes(k)){F.tncEvidenceConfirmed=false;const reviewed=document.querySelector('[data-k="tncEvidenceConfirmed"]');if(reviewed)reviewed.checked=false}
  if(k==="stateConfirmed"){F.confirmedState=F.stateConfirmed?F.st:"";save();buildForm();preview();return}
  if(["dopSignerName","dopSignerTitle","dopSignerDate"].includes(k)&&F.dopSignatureAccepted)clearDopCertification();
@@ -984,6 +1036,7 @@ go(location.hash==="#coverage"?"#coverage":"#home");
     if (!isStateConfirmed()) throw new Error("Confirm the garaging state before creating or printing a policy document.");
     if(F.st==="MD"&&mdPipErrors(F).length)throw new Error(mdPipErrors(F).join("; "));
     const d = derive(F); if (!d) throw new Error("Choose a supported garaging state and complete the policy dates.");
+    if(F.sourceMode==="poi"&&!F.poiExistingKlutch&&F.exp!==addMonths(F.eff,+(F.term||6)))throw new Error("The reused policy dates must match a Klutch 6- or 12-month term. Review the effective date, expiration date and term above; no date was changed automatically.");
     F.exp = addMonths(F.eff, +(F.term || 6));
     const z = derive(F);
     const required=[["leaseId",F.leaseId||F.mno],["member name",F.member],["member number",F.mno],["vehicle",F.vehicle],["street address",F.address],["city",F.city],["member state",F.cst],["ZIP",F.zip]].filter(([,v])=>!clean(v)).map(([k])=>k);
@@ -992,8 +1045,8 @@ go(location.hash==="#coverage"?"#coverage":"#home");
     if(!validMdDate(F.eff)||!validMdDate(F.exp)||![6,12].includes(Number(F.term))||F.eff>today())throw new Error("Enter valid effective dates and a 6- or 12-month term beginning on or before today.");
     const limits = {
       "Bodily Injury Liability": z.cov.bi, "Property Damage Liability": z.cov.pd,
-      ...(z.R.pip ? { "Personal Injury Protection": z.cov.pip } : {}), "Uninsured Motorist": z.cov.um,
-      "Underinsured Motorist": z.cov.uim, "UMPD": "Not included",
+      ...(z.R.pip ? { "Personal Injury Protection": z.cov.pip } : {}),
+      ...(z.R.umIncluded!==false ? { "Uninsured Motorist": z.cov.um, "Underinsured Motorist": z.cov.uim } : {}), "UMPD": "Not included",
       "Comprehensive": "Actual Cash Value", "Collision": "Actual Cash Value",
     };
     const premiumKey = { "Bodily Injury Liability":"bi", "Property Damage Liability":"pd", "Personal Injury Protection":"pip", "Uninsured Motorist":"um", "Underinsured Motorist":"uim", "UMPD":"umpd", "Comprehensive":"comp", "Collision":"coll" };
@@ -1005,7 +1058,7 @@ go(location.hash==="#coverage"?"#coverage":"#home");
       coverages: Object.entries(limits).map(([label, limit]) => ({ label, limit, deductible: label === "Comprehensive" ? (F.compD || "$500") : label === "Collision" ? (F.collD || "$500") : undefined, premium: Number(z.cov[(premiumKey[label] || "") + "P"] || 0) })),
       totalPremium: z.tot, weeklyMembershipFee: 35, coverageWeeks: z.wk,
       marylandPipHistory: mdPipHistory(F), pipSelection: F.st==="MD"?mdPipAt(F,F.eff):undefined, pipSelectionDetails: F.st==="MD"&&mdPipAt(F,F.eff)==="limited"?mdPipDetailsAt(F,F.eff):undefined,
-      pipWaived: F.st==="MD"?mdPipAt(F,F.eff)==="waived":F.pip === "w", umRejected: F.um === "r", comprehensiveDeductible: F.compD || "$500", collisionDeductible: F.collD || "$500",
+      pipWaived: F.st==="MD"?mdPipAt(F,F.eff)==="waived":F.pip === "w", umRejected: z.R.umIncluded!==false&&F.um === "r", comprehensiveDeductible: F.compD || "$500", collisionDeductible: F.collD || "$500",
       leaseStatus: F.lease === "t" ? "terminated" : "active", cancellationDate: F.cdate || undefined,
       tncUseNote: clean(F.rec),
     };
@@ -1055,6 +1108,7 @@ go(location.hash==="#coverage"?"#coverage":"#home");
   document.addEventListener("input",invalidatePoiSource);
   document.addEventListener("change",invalidatePoiSource);
   function saveDraft() {
+    F.poiLessor=normalizePoiLessor(F.poiLessor);
     try { localStorage.setItem("klutch_form_v3", JSON.stringify(F)); } catch (_) {}
     clearTimeout(draftTimer);
     if(F.sourceMode!=="existing")draftTimer = setTimeout(() => plain("/draft", { method: "POST", body: JSON.stringify({ draft: F }) }).catch(() => {}), 800);
@@ -1077,7 +1131,7 @@ go(location.hash==="#coverage"?"#coverage":"#home");
     const binding=correspondenceBinding();
     const data=await plain("/existing-poi/output",{method:"POST",body:JSON.stringify({...poiPayload(),verificationToken:poiVerification.token,documentType:"car",lossOn:F.dol,position:F.poiPosition,positionReference:F.poiPositionRef,positionConfirmed:F.poiPositionConfirmed})});
     if(binding!==correspondenceBinding())throw new Error("Correspondence or POI facts changed during output validation. Review and verify the source again.");
-    const output=buildExistingPoiCorrespondence(ctx().pol,{...F,pn:data.facts.policyNumber,poiPosition:data.position,poiPositionRef:data.positionReference});
+    const output=buildExistingPoiCorrespondence(ctx().pol,{...F,pn:data.facts.policyNumber,poiPosition:data.position,poiPositionRef:data.positionReference,poiIssuer:data.source.issuer});
     if(output.miss.length)throw new Error(output.miss.join("; "));
     const box=document.createElement("div");box.style.cssText="position:fixed;left:-30000px;top:0;visibility:hidden;width:816px";box.innerHTML=output.html;document.body.appendChild(box);
     try{const sheet=box.querySelector(".sheet"),body=sheet.querySelector(".ltr"),footer=body.querySelector(".foot");if([...body.children].filter(el=>el!==footer).some(el=>el.getBoundingClientRect().bottom>footer.getBoundingClientRect().top-8))throw new Error("The reviewed correspondence is too long for its page. Shorten the quoted position and retain the full determination at its source reference; no clipped document was generated.")}finally{box.remove()}
@@ -1250,6 +1304,15 @@ go(location.hash==="#coverage"?"#coverage":"#home");
     finally{klutchPrintBusy=false;preview()}
   }
   const markDraft=html=>{const box=document.createElement("div");box.innerHTML=html;box.querySelectorAll(".sheet").forEach(sheet=>{sheet.classList.add("klutch-draft");const stamp=document.createElement("div");stamp.className="klutch-draft-stamp";stamp.textContent="DRAFT — INCOMPLETE / NOT ISSUED — DO NOT USE AS COVERAGE OR SIGNATURE CONFIRMATION";sheet.prepend(stamp)});return box.innerHTML};
+  async function outputExistingKlutchDeclaration(all){
+    if(all||F.sel!=="dec")throw new Error("For an already-issued Klutch POI, choose the current declaration only. Other policy changes must use their recorded policy workflows.");
+    if(F.poiFactReview&&Object.keys(F.poiFactReview).length)throw new Error("Review the conflicting saved POI and document facts shown in the form first.");
+    if(!F.poiCoverageReviewed)throw new Error("Review and confirm the displayed Klutch coverages, elections and deductibles against the issued records before final output.");
+    if(!/^[A-Za-z0-9][A-Za-z0-9./-]{2,63}$/.test(String(F.pn||""))||/^(DRAFT|TEST|SAMPLE|PENDING|UNKNOWN)/i.test(F.pn))throw new Error("Enter the actual issued Klutch policy number from the retained POI.");
+    const output=result("dec");if(output.err||output.miss.length)throw new Error([output.err,...output.miss].filter(Boolean).join("; "));
+    const fileName=await outputKlutchHtml(output.html,["dec"],false);
+    say("Existing Klutch declaration prepared: "+fileName+". Actual policy number and exact dates retained; no policy, claim association, audit or delivery was created.");
+  }
   async function durablePrint(all) {
     if(klutchPrintBusy){say("A document output is already being prepared.");return}
     const label=all?"document packet":(DOCS.find(([id])=>id===F.sel)?.[1]||"Klutch document");
@@ -1258,7 +1321,7 @@ go(location.hash==="#coverage"?"#coverage":"#home");
       const candidates=packetDocumentIds(all);
       if(!candidates.length)throw new Error("Select at least one printable PDF document. Email templates and communication scripts are not included in print packets.");
       if(!isStateConfirmed())throw new Error("Confirm the garaging state before creating or printing a policy document.");
-      klutchPrintBusy=true;preview();await refreshApprovedSignoff();applyKlutchHandlerDefaults(F);if(F.sourceMode==="existing"){await printExistingPoi(all);return}let rs=preview();
+      klutchPrintBusy=true;preview();await refreshApprovedSignoff();applyKlutchHandlerDefaults(F);if(F.sourceMode==="poi"&&F.poiExistingKlutch){await outputExistingKlutchDeclaration(all);return}if(F.sourceMode==="existing"){await printExistingPoi(all);return}let rs=preview();
       const dv=dupVin(),vk=(F.vin||"").trim().toUpperCase();if(dv&&dv.pn!==F.pn&&F.ack!==vk)throw new Error("Resolve the existing policy on this vehicle before preparing another policy packet.");
       const issues=candidates.flatMap(id=>{const item=rs[id];return [...(item?.err?[item.err]:[]),...(item?.miss||[])].filter(detail=>!(detail==="policy number"&&F.sourceMode!=="existing"&&F.ptype==="n"&&!isIssuedPolicyNumber(F.pn))).map(detail=>(DOCS.find(([k])=>k===id)?.[1]||id)+": "+detail)});
       try{policyTerms()}catch(error){issues.push("Policy record: "+(error.message||"Complete the policy details."))}

@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { ShieldCheck, Plus, Trash2, CheckCircle2, Clock3, Mail } from "lucide-react";
 import type { AvowDraft, AvowVersion } from "@shared/avowprint";
@@ -25,6 +26,24 @@ export function AvowRequestHistory({ documentId, enabled, refreshKey = 0 }: { do
   const requests = trpc.avowprintSigning.requests.useQuery({ documentId }, { enabled, retry: false, refetchInterval: enabled ? 30000 : false });
   const voidMutation = trpc.avowprintSigning.void.useMutation();
   const retry = trpc.avowprintSigning.retryDelivery.useMutation();
+  const resend = trpc.avowprintSigning.resendSigner.useMutation();
+  const [selected, setSelected] = useState<{ request: AvowRequest; recipientId: string } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [working, setWorking] = useState(false);
+  const cancelResend = useRef<HTMLButtonElement>(null);
+  const resendTrigger = useRef<HTMLButtonElement | null>(null);
+  const refreshHistory = useRef<HTMLButtonElement>(null);
+  const historyHeading = useRef<HTMLHeadingElement>(null);
+  const selectedRequest = requests.data?.find(r => r.id === selected?.request.id) ?? selected?.request;
+  const selectedRecipient = selectedRequest?.recipients.find(r => r.id === selected?.recipientId);
+  const pending = working || resend.isPending || retry.isPending || voidMutation.isPending;
+  const restoreResendFocus = useCallback(() => {
+    if (selected || pending || !resendTrigger.current) return;
+    if (resendTrigger.current.isConnected && !resendTrigger.current.disabled) resendTrigger.current.focus();
+    else if (refreshHistory.current?.isConnected && !refreshHistory.current.disabled) refreshHistory.current.focus();
+    else if (historyHeading.current?.isConnected) historyHeading.current.focus();
+  }, [selected, pending]);
+  useEffect(() => { restoreResendFocus(); }, [restoreResendFocus]);
   const [error, setError] = useState<string | null>(null);
   const live = useRef(true); const lock = useRef(false);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
@@ -32,25 +51,38 @@ export function AvowRequestHistory({ documentId, enabled, refreshKey = 0 }: { do
   void refreshKey;
   async function action(request: AvowRequest, kind: "void" | "retry") {
     if (!live.current || lock.current) return;
-    lock.current = true; setError(null);
+    lock.current = true; setWorking(true); setError(null); setNotice(null);
     try {
       if (kind === "void") { const reason = window.prompt(`Void ${request.avowId}? Previous signatures and audit history will be retained. Enter a reason:`); if (!reason?.trim()) return; await voidMutation.mutateAsync({ id: request.id, reason: reason.trim() }); }
       else await retry.mutateAsync({ id: request.id });
       if (live.current) await requests.refetch();
     } catch (e) { if (live.current) setError(e instanceof Error ? e.message : "The request could not be updated."); }
-    finally { lock.current = false; }
+    finally { lock.current = false; if (live.current) setWorking(false); }
+  }
+  async function resendSelected() {
+    if (!selectedRequest || !selectedRecipient?.resend?.allowed || lock.current || !live.current) return;
+    lock.current = true; setWorking(true); setError(null); setNotice(null);
+    try {
+      const result = await resend.mutateAsync({ id: selectedRequest.id, recipientId: selectedRecipient.id, invitationAttempts: selectedRecipient.resend.invitationAttempts });
+      const recipient = result.recipients.find(r => r.id === selectedRecipient.id);
+      if (live.current) { setSelected(null); setNotice(recipient?.delivery === "accepted" ? `Signing link resent to ${selectedRecipient.email}. Email accepted by Gmail; inbox delivery not confirmed.` : recipient?.deliveryError || "Invitation delivery is pending. Refresh signing history before another attempt."); }
+    } catch (e) { if (live.current) setError(e instanceof Error ? e.message : "Could not resend the signing link. Refresh status before trying again."); }
+    finally { try { if (live.current) await requests.refetch(); } catch { if (live.current) setError("Could not refresh signing history. Refresh before another resend."); } finally { lock.current = false; if (live.current) setWorking(false); } }
   }
   return <section className="rounded-xl border border-border bg-card p-4 text-card-foreground space-y-4" aria-label="Signing request history">
-    <div className="flex flex-wrap justify-between items-center gap-2"><div><h3 className="font-semibold flex items-center gap-2"><ShieldCheck className="h-4 w-4 text-teal-600" />Signing requests</h3><p className="text-xs text-muted-foreground">Every sent version and its earlier signatures stay with this file.</p></div><Button variant="outline" size="sm" onClick={() => void requests.refetch()} disabled={requests.isFetching}>Refresh</Button></div>
+    <div className="flex flex-wrap justify-between items-center gap-2"><div><h3 ref={historyHeading} tabIndex={-1} className="font-semibold flex items-center gap-2"><ShieldCheck className="h-4 w-4 text-teal-600" />Signing requests</h3><p className="text-xs text-muted-foreground">Every sent version and its earlier signatures stay with this file.</p></div><Button ref={refreshHistory} variant="outline" size="sm" onClick={() => void requests.refetch()} disabled={requests.isFetching || pending}>Refresh</Button></div>
+    <p className="text-xs text-muted-foreground">If someone already signed incorrectly, create a new version and collect fresh signatures. Signed records cannot be changed or reopened.</p>
+    {notice && <p role="status" className="text-sm">{notice}</p>}
     {requests.isLoading && <p role="status" className="text-sm text-muted-foreground">Loading signing history…</p>}
     {(requests.error || error) && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error || requests.error?.message}</p>}
     {(requests.isFetchedAfterMount ? requests.data : undefined)?.length === 0 && <p className="text-sm text-muted-foreground">No signing requests have been sent from this file.</p>}
     {(requests.isFetchedAfterMount ? requests.data : undefined)?.map(request => <article key={request.id} className="rounded-lg border border-border bg-background p-4 space-y-3">
       <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="font-semibold text-sm">{request.avowId}</p><p className="text-xs text-muted-foreground">Version {request.versionNumber} · {new Date(request.createdAt).toLocaleString()}</p></div><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${request.status === "completed" ? "bg-teal-100 text-teal-900" : "bg-slate-100 text-slate-800"}`}>{request.status}</span></div>
-      <div className="space-y-2">{request.recipients.map(recipient => <div key={recipient.id} className="flex items-start gap-2 text-sm">{recipient.status === "signed" ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-teal-600" /> : <Clock3 className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />}<div className="min-w-0"><p className="break-words">{recipient.name} <span className="text-muted-foreground">· {recipient.role === "cc" ? "copy only" : recipient.status}{request.nextRecipientIds.includes(recipient.id) ? " · up next" : ""}</span></p><p className="text-xs text-muted-foreground break-all">{recipient.email}</p>{recipient.signedAt && <p className="text-xs text-muted-foreground">Signed {new Date(recipient.signedAt).toLocaleString()}</p>}{recipient.delivery === "accepted" && <p className="text-xs text-muted-foreground">Email accepted by Gmail; inbox delivery not confirmed.</p>}{recipient.delivery === "pending" && recipient.deliveryError && <p className="text-xs text-amber-800 dark:text-amber-200">{recipient.deliveryError}</p>}{recipient.delivery === "failed" && <p className="text-xs text-red-700 dark:text-red-300">{recipient.deliveryError || "Invitation email failed."}</p>}</div></div>)}</div>
-      <div className="flex flex-wrap gap-2">{request.completedUrl && <a className="rounded-md bg-teal-700 px-3 py-2 text-xs font-semibold text-white focus-visible:ring-2" href={request.completedUrl} download>Download signed PDF</a>}{request.auditUrl && <a className="rounded-md border border-border px-3 py-2 text-xs font-medium focus-visible:ring-2" href={request.auditUrl} download>Audit history</a>}{request.status === "active" && <><Button variant="outline" size="sm" disabled={voidMutation.isPending || retry.isPending} onClick={() => void action(request, "retry")}>Retry failed delivery</Button><Button variant="outline" size="sm" disabled={voidMutation.isPending || retry.isPending} onClick={() => void action(request, "void")}>Void request</Button></>}</div>
+      <div className="space-y-2">{request.recipients.map(recipient => <div key={recipient.id} className="flex items-start gap-2 text-sm">{recipient.status === "signed" ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-teal-600" /> : <Clock3 className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" />}<div className="min-w-0"><p className="break-words">{recipient.name} <span className="text-muted-foreground">· {recipient.role === "cc" ? "copy only" : recipient.status}{request.nextRecipientIds.includes(recipient.id) ? " · up next" : ""}</span></p><p className="text-xs text-muted-foreground break-all">{recipient.email}</p>{recipient.signedAt && <p className="text-xs text-muted-foreground">Signed {new Date(recipient.signedAt).toLocaleString()}</p>}{recipient.delivery === "accepted" && <p className="text-xs text-muted-foreground">Email accepted by Gmail; inbox delivery not confirmed.</p>}{recipient.delivery === "pending" && recipient.deliveryError && <p className="text-xs text-amber-800 dark:text-amber-200">{recipient.deliveryError}</p>}{recipient.delivery === "failed" && <p className="text-xs text-red-700 dark:text-red-300">{recipient.deliveryError || "Invitation email failed."}</p>}{recipient.role === "signer" && recipient.status !== "signed" && request.status === "active" && <div className="mt-2 space-y-1"><Button variant="outline" size="sm" aria-label={`Resend signing link to ${recipient.name}`} disabled={pending || !recipient.resend?.allowed} onClick={event => { resendTrigger.current = event.currentTarget; setError(null); setSelected({ request, recipientId: recipient.id }); }}>Resend signing link</Button>{recipient.resend?.reason && <p className="text-xs text-muted-foreground">{recipient.resend.reason}</p>}</div>}</div></div>)}</div>
+      <div className="flex flex-wrap gap-2">{request.completedUrl && <a className="rounded-md bg-teal-700 px-3 py-2 text-xs font-semibold text-white focus-visible:ring-2" href={request.completedUrl} download>Download signed PDF</a>}{request.auditUrl && <a className="rounded-md border border-border px-3 py-2 text-xs font-medium focus-visible:ring-2" href={request.auditUrl} download>Audit history</a>}{request.status === "active" && <><Button variant="outline" size="sm" disabled={pending} onClick={() => void action(request, "retry")}>Retry failed delivery</Button><Button variant="outline" size="sm" disabled={pending} onClick={() => void action(request, "void")}>Void request</Button></>}</div>
       <details className="text-xs"><summary className="cursor-pointer font-medium">Audit events & seal</summary><div className="mt-2 space-y-2"><p className="break-all text-muted-foreground">Original SHA-256: {request.sourceSha256}</p>{request.completedSha256 && <p className="break-all text-muted-foreground">Signed SHA-256: {request.completedSha256}</p>}{request.certificateFingerprint && <p className="break-all text-muted-foreground">Seal certificate: {request.certificateFingerprint}</p>}<p className="text-muted-foreground">{request.trust === "self-issued" ? "Whip self-issued integrity certificate; not automatically Adobe/public-CA trusted." : "Organization-configured signing certificate."}</p>{request.events.map(event => <p key={event.id}><time>{new Date(event.occurredAt).toLocaleString()}</time> · {event.description}</p>)}</div></details>
     </article>)}
+    <Dialog open={!!selected} onOpenChange={open => { if (!pending && !open) setSelected(null); }}><DialogContent onOpenAutoFocus={event => { event.preventDefault(); cancelResend.current?.focus(); }} onCloseAutoFocus={event => { event.preventDefault(); restoreResendFocus(); }}><DialogHeader><DialogTitle>Resend to this signer?</DialogTitle><DialogDescription>Email the existing private signing link only to {selectedRecipient?.name} at {selectedRecipient?.email}. No other signer will receive this resend.</DialogDescription></DialogHeader><p className="text-sm text-muted-foreground">The frozen PDF, earlier signatures and audit evidence stay unchanged. This cannot correct a signature already submitted; that requires a new version and fresh signatures.</p>{error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}{selectedRecipient?.resend?.reason && <p role="status" className="text-sm">{selectedRecipient.resend.reason}</p>}<DialogFooter><Button ref={cancelResend} variant="outline" disabled={pending} onClick={() => setSelected(null)}>Cancel</Button><Button disabled={pending || !selectedRecipient?.resend?.allowed} onClick={() => void resendSelected()}>{pending ? "Resending…" : error ? "Retry selected signer" : "Resend signing link"}</Button></DialogFooter></DialogContent></Dialog>
   </section>;
 }
 

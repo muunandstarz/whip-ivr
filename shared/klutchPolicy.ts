@@ -33,6 +33,7 @@ type KlutchCoverageRule = {
   pd: string;
   pip?: { limit: string; waivable: boolean };
   umRejectable: boolean;
+  umIncluded?: boolean;
 };
 
 /**
@@ -42,7 +43,7 @@ type KlutchCoverageRule = {
 export const KLUTCH_COVERAGE_RULES: Record<KlutchState, KlutchCoverageRule> = {
   MD: { bi: "$30,000 / $60,000", pd: "$15,000", pip: { limit: "$2,500", waivable: true }, umRejectable: false },
   GA: { bi: "$25,000 / $50,000", pd: "$25,000", umRejectable: true },
-  FL: { bi: "$10,000 / $20,000", pd: "$10,000", pip: { limit: "$10,000", waivable: false }, umRejectable: true },
+  FL: { bi: "$10,000 / $20,000", pd: "$10,000", pip: { limit: "$10,000", waivable: false }, umRejectable: true, umIncluded: false },
   IL: { bi: "$25,000 / $50,000", pd: "$20,000", umRejectable: false },
   VA: { bi: "$50,000 / $100,000", pd: "$25,000", umRejectable: false },
   PA: { bi: "$15,000 / $30,000", pd: "$5,000", pip: { limit: "$5,000", waivable: false }, umRejectable: true },
@@ -142,13 +143,18 @@ export function calculateKlutchPremium(input: {
   const coverageWeeks = calculateKlutchCoverageWeeks(input.effectiveOn, input.expiresOn);
   const totalCents = Math.round(DEFAULT_KLUTCH_WEEKLY_MEMBERSHIP_FEE * coverageWeeks * 100);
   const pipWaived = Boolean(input.pipWaived && rule.pip?.waivable);
-  const umRejected = Boolean(input.umRejected && rule.umRejectable);
+  const umIncluded = rule.umIncluded !== false;
+  const umRejected = Boolean(umIncluded && input.umRejected && rule.umRejectable);
+  const umLimit = !umIncluded ? "Not included" : umRejected ? "Rejected" : rule.bi;
+  const umOn = umIncluded && !umRejected;
   const raw: Array<Omit<KlutchCoverageAllocation, "premium"> & { weight: number; order: number }> = [
     { label: "Bodily Injury Liability", limit: rule.bi, weight: 30, order: 0 },
     { label: "Property Damage Liability", limit: rule.pd, weight: 12, order: 1 },
     ...(rule.pip ? [{ label: "Personal Injury Protection", limit: pipWaived ? "Waived" : rule.pip.limit, weight: pipWaived ? 0 : 8, order: 2 }] : []),
-    { label: "Uninsured Motorist", limit: umRejected ? "Rejected" : rule.bi, weight: umRejected ? 0 : 7, order: 3 },
-    { label: "Underinsured Motorist", limit: umRejected ? "Rejected" : rule.bi, weight: umRejected ? 0 : 5, order: 4 },
+    ...(umIncluded ? [
+      { label: "Uninsured Motorist", limit: umLimit, weight: umOn ? 7 : 0, order: 3 },
+      { label: "Underinsured Motorist", limit: umLimit, weight: umOn ? 5 : 0, order: 4 },
+    ] : []),
     { label: "UMPD", limit: "Not included", weight: 0, order: 5 },
     { label: "Comprehensive", limit: "Actual Cash Value", deductible: input.comprehensiveDeductible || "$500", weight: 13, order: 6 },
     { label: "Collision", limit: "Actual Cash Value", deductible: input.collisionDeductible || "$500", weight: 25, order: 7 },

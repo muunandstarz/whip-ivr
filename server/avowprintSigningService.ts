@@ -23,6 +23,7 @@ import {
 } from "../shared/avowprintNative";
 import {
   avowDocuments,
+  avowEvents,
   avowVersions,
   type AvowDocumentRow,
   type AvowVersionRow,
@@ -110,7 +111,15 @@ function mysqlSigningRepository(
   return {
     transaction: fn =>
       db.transaction((tx: any) => fn(mysqlSigningRepository(tx, true))),
-    document: (id, lock) => one(avowDocuments, eq(avowDocuments.id, id), lock),
+    async document(id, lock) {
+      const doc = await one(avowDocuments, eq(avowDocuments.id, id), lock);
+      if (!doc) return undefined;
+      const tombstone = db.select({ id: avowEvents.id }).from(avowEvents).where(and(eq(avowEvents.documentId, id), eq(avowEvents.type, "draft_deleted"))).limit(1);
+      // Current read after the same document lock used by draft deletion; do not
+      // let a repeatable-read snapshot reopen a concurrently tombstoned draft.
+      if ((await (lock ? tombstone.for("update") : tombstone)).length) return undefined;
+      return doc;
+    },
     version: (id, lock) => one(avowVersions, eq(avowVersions.id, id), lock),
     async ownerEmail(id) {
       const { users } = await import("../drizzle/schema");
@@ -607,14 +616,27 @@ export function createAvowPrintSigningService(
       ...(key ? { certificateUrl: "/api/avowprint/seal/certificate" } : {}),
     };
   }
+  function resendBlocked(row: RequestRow, recipient: RecipientRow, delivery: DeliveryRow | undefined, rr: RecipientRow[], ss: SubmissionRow[]) {
+    if (row.status !== "active" || row.expiresAt <= deps.now()) return "Only an active, unexpired signing request can be resent.";
+    if (recipient.signer.role !== "signer") return "Copy recipients are not signers.";
+    if (recipient.signer.status === "signed" || ss.some(s => s.recipientId === recipient.recipientId)) return "Already signed. Corrections require a new version and fresh signatures.";
+    if (recipient.revokedAt || recipient.signer.declinedAt) return "This signer link was revoked or declined.";
+    if (!eligible(row, rr).includes(recipient.recipientId) || !["invited", "viewed"].includes(recipient.signer.status)) return "This signer is waiting for an earlier signer or stage.";
+    if (!delivery || delivery.status === "pending") return "Invitation delivery is pending. Refresh before resending.";
+    if (delivery.status === "uncertain") return "Email acceptance is uncertain. Resend is blocked; review sender mail history before taking further action.";
+    if (delivery.status === "accepted" && delivery.lastAttemptAt != null && deps.now() - delivery.lastAttemptAt < 60_000) return "Wait one minute after the last accepted invitation, then refresh before resending.";
+    return null;
+  }
   async function requestDto(
     repo: AvowSigningRepository,
     row: RequestRow
   ): Promise<AvowRequest> {
-    const [rr, ee, kk] = await Promise.all([
+    const [rr, ee, kk, dd, ss] = await Promise.all([
       repo.recipients(row.id),
       repo.events(row.id),
       repo.key(row.keyId),
+      repo.deliveries(row.id),
+      repo.submissions(row.id),
     ]);
     return {
       id: row.id,
@@ -627,9 +649,12 @@ export function createAvowPrintSigningService(
       sourceSha256: row.snapshot.source.sha256,
       status: row.status,
       routing: row.snapshot.routing,
-      recipients: row.snapshot.recipients.map(r =>
-        clone(rr.find(s => s.recipientId === r.id)!.signer)
-      ),
+      recipients: row.snapshot.recipients.map(r => {
+        const recipient = rr.find(s => s.recipientId === r.id)!;
+        const delivery = dd.find(d => d.recipientId === r.id && d.kind === "invitation");
+        const reason = resendBlocked(row, recipient, delivery, rr, ss);
+        return { ...clone(recipient.signer), resend: { allowed: !reason, invitationAttempts: delivery?.attempts ?? 0, ...(reason ? { reason } : {}) } };
+      }),
       fields: clone(row.snapshot.fields),
       events: ee.map(publicAvowEvent),
       createdAt: row.createdAt,
@@ -821,10 +846,10 @@ export function createAvowPrintSigningService(
       await queueDelivery(repo, row, id, "invitation");
     }
   }
-  async function flushDeliveries(requestId: string) {
+  async function flushDeliveries(requestId: string, onlyDeliveryId?: string) {
     const repo = await deps.repository();
     const candidates = (await repo.deliveries(requestId)).filter(
-      d => d.status === "pending" || d.status === "failed"
+      d => (!onlyDeliveryId || d.id === onlyDeliveryId) && (d.status === "pending" || d.status === "failed")
     );
     for (const candidate of candidates) {
       // Commit a conservative uncertain marker BEFORE network. A worker crash or
@@ -835,7 +860,7 @@ export function createAvowPrintSigningService(
         const delivery = (await tx.deliveries(requestId)).find(
           d => d.id === candidate.id
         );
-        if (!delivery || !["pending", "failed"].includes(delivery.status))
+        if (!delivery || delivery.attempts !== candidate.attempts || !["pending", "failed"].includes(delivery.status))
           return null;
         const recipient = (await tx.recipients(requestId)).find(
           r => r.recipientId === delivery.recipientId
@@ -1701,6 +1726,33 @@ export function createAvowPrintSigningService(
       });
       return requestDto(repo, (await repo.request(input.id))!);
     },
+    async resendSigner(
+      context: AvowContext,
+      input: { id: string; recipientId: string; invitationAttempts: number }
+    ): Promise<AvowRequest> {
+      const actor = assertNativeAvowActor(context);
+      const repo = await deps.repository();
+      const deliveryId = await repo.transaction(async tx => {
+        const row = await owned(tx, input.id, actor, true);
+        const rr = await tx.recipients(row.id);
+        const recipient = rr.find(r => r.recipientId === input.recipientId);
+        if (!recipient) return fail("NOT_FOUND", "Signing recipient not found.");
+        const delivery = (await tx.deliveries(row.id)).find(d => d.recipientId === input.recipientId && d.kind === "invitation");
+        const reason = resendBlocked(row, recipient, delivery, rr, await tx.submissions(row.id));
+        if (reason) return fail("CONFLICT", reason);
+        if (!delivery || delivery.attempts !== input.invitationAttempts) return fail("CONFLICT", "Invitation delivery changed. Refresh signing history before resending.");
+        // Reuse the existing encrypted token, frozen request and unique outbox row.
+        // Pending/uncertain cannot be reset. Concurrent clicks share the attempt fence.
+        await tx.patchDelivery(delivery.id, { status: "pending", messageId: null });
+        const signer = clone(recipient.signer); signer.delivery = "pending"; delete signer.deliveryError;
+        await tx.patchRecipient(recipient.id, { signer, revokedAt: recipient.revokedAt });
+        await addEvent(tx, row.id, "signer_resend_requested", `Native account ${actor.id} (${actor.role === "admin" ? "administrator" : "owner"}) explicitly requested another invitation for this unsigned signer. Frozen bytes, private link, prior signatures and evidence are unchanged.`, recipient.recipientId);
+        return delivery.id;
+      });
+      // Never flush other failed signers or completion emails as a side effect.
+      await flushDeliveries(input.id, deliveryId);
+      return requestDto(repo, (await repo.request(input.id))!);
+    },
     async retryDelivery(
       context: AvowContext,
       input: { id: string }
@@ -1759,17 +1811,21 @@ export function createAvowPrintSigningService(
     ) {
       const actor = assertNativeAvowActor(context);
       const repo = await deps.repository();
-      const row = await owned(repo, input.id, actor);
+      // Shared-completed is a separate read-only capability. Do not reuse it
+      // in owned(): source access, request details and all mutations keep ACLs.
+      const row = await repo.request(input.id);
+      if (!row || row.status !== "completed")
+        return fail("NOT_FOUND", "Completed artifact is unavailable.");
       const artifact = input.kind === "completed" ? row.completed : row.audit;
-      if (row.status !== "completed" || !artifact)
+      if (!artifact)
         return fail("NOT_FOUND", "Completed artifact is unavailable.");
       await addEvent(
         repo,
         row.id,
         actor.id === row.ownerUserId
           ? "completed_access"
-          : "admin_completed_access",
-        `Authorized native account accessed retained ${input.kind} artifact.`
+          : actor.role === "admin" ? "admin_completed_access" : "team_completed_access",
+        `Authorized native account ${actor.id} accessed retained ${input.kind} artifact (read only).`
       );
       return {
         bytes: await readArtifact(artifact),

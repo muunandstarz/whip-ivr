@@ -283,7 +283,7 @@ export default function KlutchPolicyDocumentsWorkspace({ initialState = "MD" }: 
       weeklyMembershipFee: premiumCalculation.weeklyMembershipFee,
       coverageWeeks: premiumCalculation.coverageWeeks,
       pipWaived: issueForm.pipWaived,
-      umRejected: issueForm.umRejected,
+      umRejected: KLUTCH_COVERAGE_RULES[issueForm.state].umIncluded !== false && issueForm.umRejected,
       tncUseNote: "",
     },
   });
@@ -316,7 +316,7 @@ export default function KlutchPolicyDocumentsWorkspace({ initialState = "MD" }: 
         weeklyMembershipFee: premiumCalculation.weeklyMembershipFee,
         coverageWeeks: premiumCalculation.coverageWeeks,
         pipWaived: issueForm.pipWaived,
-        umRejected: issueForm.umRejected,
+        umRejected: KLUTCH_COVERAGE_RULES[issueForm.state].umIncluded !== false && issueForm.umRejected,
         tncUseNote: "This policy applies during permitted Transportation Network Company use, subject to its terms, conditions, and endorsements.",
       };
       const issued = await issueMutation.mutateAsync({ issueRequestKey: issueKey, leaseId: issueForm.leaseId, state: issueForm.state, effectiveOn: issueForm.effectiveOn, expiresOn, referenceOn: new Date().toISOString().slice(0, 10), terms });
@@ -375,12 +375,15 @@ export default function KlutchPolicyDocumentsWorkspace({ initialState = "MD" }: 
       y += 7;
       doc.setFont("helvetica", "normal"); doc.setFontSize(7.7); doc.text("The following coverages apply to the vehicle shown unless otherwise noted.", 15, y);
       y += 10;
+      const showUmRows = policy.state !== "FL" || terms.coverages.some((entry) => ["Uninsured Motorist", "Underinsured Motorist"].includes(entry.label));
       const rows: Array<{ label: string; detail: string; premium?: number }> = [
         { label: "Bodily injury liability *", detail: coverage("Bodily Injury Liability").limit, premium: coverage("Bodily Injury Liability").premium },
         { label: "Property damage liability *", detail: coverage("Property Damage Liability").limit, premium: coverage("Property Damage Liability").premium },
         { label: "Personal injury protection *", detail: coverage("Personal Injury Protection").limit },
-        { label: "Uninsured motorist bodily injury *", detail: coverage("Uninsured Motorist").limit, premium: coverage("Uninsured Motorist").premium },
-        { label: "Underinsured motorist bodily injury *", detail: coverage("Underinsured Motorist").limit, premium: coverage("Underinsured Motorist").premium },
+        ...(showUmRows ? [
+          { label: "Uninsured motorist bodily injury *", detail: coverage("Uninsured Motorist").limit, premium: coverage("Uninsured Motorist").premium },
+          { label: "Underinsured motorist bodily injury *", detail: coverage("Underinsured Motorist").limit, premium: coverage("Underinsured Motorist").premium },
+        ] : []),
         { label: "Uninsured motorist property damage", detail: "Not included" },
         { label: "Comprehensive *", detail: `${coverage("Comprehensive").deductible || "$500"} deductible. Limit of actual cash value.`, premium: coverage("Comprehensive").premium },
         { label: "Collision *", detail: `${coverage("Collision").deductible || "$500"} deductible. Limit of actual cash value.`, premium: coverage("Collision").premium },
@@ -409,7 +412,6 @@ export default function KlutchPolicyDocumentsWorkspace({ initialState = "MD" }: 
       doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.text("Policy Documents", 15, y);
       y += 8;
       y = writeReferenceParagraph(doc, "These declarations summarize your coverage. Refer to your policy for complete terms, conditions, limits, and exclusions. For policy documents or to report a claim, email claims@klutchinsurance.com.", 15, y, 185, 8, 5.1);
-      writeReferenceLines(doc, ["Prepared by:", signer, signerTitle].filter(Boolean), 15, y + 8, 7.2, 3.8);
       doc.setTextColor("#9CA3AF"); doc.setFontSize(5.8); doc.text("Coverage applies to the vehicle(s) listed in these declarations during the applicable policy period, subject to the terms of the lessor’s agreement and the policy’s terms, conditions, and endorsements.", 15, 258, { maxWidth: 180 }); doc.setTextColor("#111827");
       doc.setDrawColor("#D1D5DB"); doc.line(15, 275, 200, 275);
       addReferenceFooter(doc);
@@ -532,7 +534,6 @@ export default function KlutchPolicyDocumentsWorkspace({ initialState = "MD" }: 
     y += 3;
     doc.setFont("helvetica", "bold"); doc.setFontSize(8.5); doc.text("D. All Other Terms", 15, y); y += 8;
     y = writeReferenceParagraph(doc, "All other terms, conditions, and exclusions of the policy remain unchanged.", 15, y, 185, 8.3, 5);
-    writeReferenceLines(doc, ["Prepared by:", signer, signerTitle].filter(Boolean), 15, y + 8, 7.2, 3.8);
     referenceFooter(2);
     return doc;
   };
@@ -623,7 +624,7 @@ export default function KlutchPolicyDocumentsWorkspace({ initialState = "MD" }: 
               <div className="rounded-md border border-[#0B5458]/15 bg-white px-3 py-2"><p className="text-xs font-semibold uppercase tracking-wide text-[#0B5458]">Coverage weeks</p><p className="mt-1 text-lg font-semibold text-slate-900">{premiumCalculation.coverageWeeks || "—"} weeks</p><p className="text-xs text-slate-500">Calculated from {prettyDate(issueForm.effectiveOn)} through {prettyDate(expiresOn)}.</p></div>
               <div className="rounded-md border border-[#0B5458]/15 bg-white px-3 py-2"><p className="text-xs font-semibold uppercase tracking-wide text-[#0B5458]">Policy-period premium</p><p className="mt-1 text-lg font-semibold text-slate-900">{money(premiumCalculation.totalPremium)}</p><p className="text-xs text-slate-500">{money(premiumCalculation.weeklyMembershipFee)} × {premiumCalculation.coverageWeeks || 0} weeks</p></div>
             </div>
-            <div className="mt-4 grid gap-3 md:grid-cols-2"><div className="flex items-center gap-2"><Checkbox id="klutch-pip-waived" checked={issueForm.pipWaived} onCheckedChange={(checked) => setIssue("pipWaived", Boolean(checked))} disabled={issueForm.state !== "MD"} /><Label htmlFor="klutch-pip-waived" className="text-sm">PIP waived (MD only)</Label></div><div className="flex items-center gap-2"><Checkbox id="klutch-um-rejected" checked={issueForm.umRejected} onCheckedChange={(checked) => setIssue("umRejected", Boolean(checked))} disabled={!KLUTCH_COVERAGE_RULES[issueForm.state].umRejectable} /><Label htmlFor="klutch-um-rejected" className="text-sm">UM / UIM rejected where eligible</Label></div></div>
+            <div className="mt-4 grid gap-3 md:grid-cols-2"><div className="flex items-center gap-2"><Checkbox id="klutch-pip-waived" checked={issueForm.pipWaived} onCheckedChange={(checked) => setIssue("pipWaived", Boolean(checked))} disabled={issueForm.state !== "MD"} /><Label htmlFor="klutch-pip-waived" className="text-sm">PIP waived (MD only)</Label></div>{KLUTCH_COVERAGE_RULES[issueForm.state].umIncluded === false ? <p className="text-sm">UM / UIM: Not included in the Florida preset.</p> : <div className="flex items-center gap-2"><Checkbox id="klutch-um-rejected" checked={issueForm.umRejected} onCheckedChange={(checked) => setIssue("umRejected", Boolean(checked))} disabled={!KLUTCH_COVERAGE_RULES[issueForm.state].umRejectable} /><Label htmlFor="klutch-um-rejected" className="text-sm">UM / UIM rejected where eligible</Label></div>}</div>
             <p className="mt-3 text-xs text-slate-600">The policy-period total is apportioned across elected coverages using the prior declaration weights: BI 30, PD 12, Collision 25, Comprehensive 13, PIP 8, UM 7, and UIM 5. Unavailable, waived, or rejected coverages receive no allocation and the remaining elected coverages are rebalanced.</p>
           </div>
           <div className="overflow-x-auto rounded-md border border-slate-200 bg-white"><table className="w-full min-w-[650px] text-left text-sm"><thead className="bg-[#003B40] text-white"><tr><th className="px-3 py-2 font-semibold">Coverage</th><th className="px-3 py-2 font-semibold">Limit / election</th><th className="px-3 py-2 font-semibold">Deductible</th><th className="px-3 py-2 text-right font-semibold">Policy-period premium</th></tr></thead><tbody>{issueCoverages.map((coverage) => <tr key={coverage.label} className="border-t border-slate-100"><td className="px-3 py-2">{coverage.label}</td><td className="px-3 py-2">{coverage.limit}</td><td className="px-3 py-2">{coverage.deductible || "—"}</td><td className="px-3 py-2 text-right">{coverage.premium ? money(coverage.premium) : "—"}</td></tr>)}<tr className="border-t-2 border-[#003B40] font-semibold"><td colSpan={3} className="px-3 py-2 text-right">Total policy-period premium</td><td className="px-3 py-2 text-right">{money(premiumCalculation.totalPremium)}</td></tr></tbody></table></div>

@@ -55,6 +55,9 @@ export const avowprintSigningRouter = router({
       z.object({ id, reason: z.string().trim().min(1).max(1000) }).strict()
     )
     .mutation(({ ctx, input }) => avowPrintSigningService.void(ctx, input)),
+  resendSigner: native
+    .input(z.object({ id, recipientId: z.string().min(1).max(80), invitationAttempts: z.number().int().min(0).max(2_147_483_646) }).strict())
+    .mutation(({ ctx, input }) => avowPrintSigningService.resendSigner(ctx, input)),
   retryDelivery: native
     .input(z.object({ id }).strict())
     .mutation(({ ctx, input }) =>

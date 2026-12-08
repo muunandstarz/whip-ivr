@@ -7,6 +7,36 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-avowprint-current-walkthroughs-20261208', publishedAt: Date.parse('2026-12-08T18:05:00Z'), source: 'release',
+    title: 'Updated AvowPrint and Total Loss walkthroughs',
+    message: 'Watch walkthrough now demonstrates the source-first Total Loss process, co-owner signing and Team completed retrieval in the current workspace. The standalone video shows upload, field placement, phone signing and completed-file downloads.',
+    actionLabel: 'Watch from AvowPrint', actionHref: '/avowprint',
+  },
+  {
+    id: 'release-klutch-florida-no-um-20261208', publishedAt: Date.parse('2026-12-08T17:54:00Z'), source: 'release',
+    title: 'Florida Klutch preset excludes UM coverage',
+    message: 'New Florida declarations exclude UM/UIM coverage and premiums, while UMPD stays marked Not included. Policy summaries and endorsements no longer print a prepared-by block; stored policy terms remain unchanged.',
+    actionLabel: 'Open Klutch Policy Documents', actionHref: '/kb/klutch-policy-documents',
+  },
+  {
+    id: 'release-klutch-poi-declarations-20261208', publishedAt: Date.parse('2026-12-08T18:14:00Z'), source: 'release',
+    title: 'Prepare a Klutch DEC from existing POI',
+    message: 'Use Member already has POI to reuse member, vehicle and exact policy dates for the DEC. Choose MetroCars or Sunbeam Fleet as lessor, then preview or print without completing unrelated denial letters.',
+    actionLabel: 'Open Klutch Policy Documents', actionHref: '/kb/klutch-policy-documents',
+  },
+  {
+    id: 'release-avowprint-team-completed-20261208', publishedAt: Date.parse('2026-12-08T17:18:00Z'), source: 'release',
+    title: 'Find completed AvowPrint files across the team',
+    message: 'Choose Team completed in AvowPrint or the Total Loss file library to search completed files from every handler and download signed PDFs and audit records. Shared entries are view-only; private drafts stay in My files.',
+    actionLabel: 'Open AvowPrint files', actionHref: '/avowprint',
+  },
+  {
+    id: 'release-avowprint-draft-delete-signer-resend-20261208', publishedAt: Date.parse('2026-12-08T17:18:01Z'), source: 'release',
+    title: 'Delete unused drafts or resend one signing link',
+    message: 'Delete draft is available only for your never-generated, never-sent work. Signing history lets you resend to one eligible unsigned signer; correcting a submitted signature requires a new version and fresh signatures.',
+    actionLabel: 'Open AvowPrint', actionHref: '/avowprint',
+  },
+  {
     id: 'release-tl-source-first-library-20261208', publishedAt: Date.parse('2026-12-08T16:35:00Z'), source: 'release',
     title: 'Total Loss: sources first, signed copies easy to find',
     message: 'Collect packet source documents first, then review and apply the CCC values before completing the settlement details. The Total Loss file library shows signing status and signed-PDF downloads; each file keeps its earlier signed copies and audit history.',

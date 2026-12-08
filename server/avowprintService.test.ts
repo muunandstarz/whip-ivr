@@ -16,7 +16,8 @@ function mockBackend() {
   let casFailure = false;
   const repo: AvowRepository = {
     document: vi.fn(async (id, actor: AvowActor) => copy(state.docs.find(d => d.id === id && (d.ownerUserId === actor.id || actor.role === "admin")))),
-    documents: vi.fn(async (actor, filter) => copy(state.docs.filter(d => d.ownerUserId === actor.id && (!filter.kind || d.kind === filter.kind) && (!filter.query || `${d.title} ${d.claimNumber} ${d.avowId}`.includes(filter.query))))),
+    documents: vi.fn(async (actor, filter) => copy(state.docs.filter(d => !state.events.some(e => e.documentId === d.id && e.type === "draft_deleted") && d.ownerUserId === actor.id && (!filter.kind || d.kind === filter.kind) && (!filter.query || `${d.title} ${d.claimNumber} ${d.avowId}`.includes(filter.query))))),
+    hasSigningRequests: vi.fn(async () => false),
     assets: vi.fn(async id => copy(state.assets.filter(a => a.documentId === id))),
     versions: vi.fn(async id => copy(state.versions.filter(v => v.documentId === id))),
     events: vi.fn(async id => copy(state.events.filter(e => e.documentId === id))),
@@ -58,6 +59,7 @@ describe("AvowPrint positive native identity boundary", () => {
       await expect(b.service.authorize(ctx, randomUUID())).rejects.toBeDefined();
       await expect(b.service.save(ctx, { id: randomUUID(), revision: 1, draft: {} as any })).rejects.toBeDefined();
       await expect(b.service.generate(ctx, { id: randomUUID(), revision: 1 })).rejects.toBeDefined();
+      await expect(b.service.deleteDraft(ctx, { id: randomUUID(), revision: 1 })).rejects.toBeDefined();
       await expect(b.service.upload(ctx, { id: randomUUID(), revision: 1, slot: "document", files: [] })).rejects.toBeDefined();
       await expect(b.service.artifact(ctx, { id: randomUUID() })).rejects.toBeDefined();
       await expect(b.service.send(ctx, { id: randomUUID(), revision: 1, versionId: randomUUID(), sha256: "0".repeat(64) })).rejects.toBeDefined();
@@ -188,5 +190,75 @@ describe("AvowPrint encrypted container and legacy namespace guard", () => {
     await expect(readBoundedResponse(new Response("x", { headers: { "content-length": "100" } }), 10)).rejects.toThrow();
     await expect(readBoundedResponse(new Response("x", { status: 500 }), 10)).rejects.toThrow();
     expect(await readBoundedResponse(new Response("test"), 4)).toEqual(Buffer.from("test"));
+  });
+});
+
+
+describe("owner-only never-generated draft deletion", () => {
+  it("tombstones a draft with retained encrypted originals and audit, hides it and denies all reads and writes", async () => {
+    const b = await standalone(); const before = copy(b.state); const objects = new Map(b.objects);
+    expect((await b.service.get(user(), { id: b.doc.id })).canDeleteDraft).toBe(true);
+    expect(await b.service.deleteDraft(user(), { id: b.doc.id, revision: b.doc.revision })).toEqual({ id: b.doc.id, deleted: true });
+    expect(b.state.docs).toHaveLength(1); expect(b.state.assets).toEqual(before.assets); expect(b.objects).toEqual(objects);
+    expect(b.state.events.slice(0, -1)).toEqual(before.events); expect(b.state.events.at(-1)?.type).toBe("draft_deleted");
+    expect(await b.service.list(user())).toEqual([]);
+    b.read.mockClear();
+    for (const ctx of [user(), admin]) {
+      await expect(b.service.get(ctx, { id: b.doc.id })).rejects.toMatchObject({ code: "NOT_FOUND" });
+      await expect(b.service.authorize(ctx, b.doc.id)).rejects.toMatchObject({ code: "NOT_FOUND" });
+      await expect(b.service.artifact(ctx, { id: b.doc.assets[0].id })).rejects.toMatchObject({ code: "NOT_FOUND" });
+      await expect(b.service.save(ctx, { id: b.doc.id, revision: b.doc.revision, draft: b.doc.draft })).rejects.toMatchObject({ code: "NOT_FOUND" });
+      await expect(b.service.generate(ctx, { id: b.doc.id, revision: b.doc.revision })).rejects.toMatchObject({ code: "NOT_FOUND" });
+      await expect(b.service.upload(ctx, { id: b.doc.id, revision: b.doc.revision, slot: "document", files: [{ filename: "test.pdf", bytes: b.bytes }] })).rejects.toMatchObject({ code: "NOT_FOUND" });
+      await expect(b.service.send(ctx, { id: b.doc.id, revision: b.doc.revision, versionId: randomUUID(), sha256: "0".repeat(64) })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    }
+    expect(b.read).not.toHaveBeenCalled();
+    await expect(b.service.deleteDraft(user(), { id: b.doc.id, revision: b.doc.revision })).resolves.toEqual({ id: b.doc.id, deleted: true });
+    expect(b.state.events.filter(e => e.type === "draft_deleted")).toHaveLength(1);
+  });
+  it("does not grant native admins or matching claim users deletion of another owner's draft", async () => {
+    const b = await standalone();
+    for (const ctx of [user(2), admin]) {
+      await expect(b.service.deleteDraft(ctx, { id: b.doc.id, revision: b.doc.revision })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    }
+    expect((await b.service.get(admin, { id: b.doc.id })).canDeleteDraft).toBe(false);
+    expect(b.state.events.some(e => e.type === "draft_deleted")).toBe(false);
+  });
+  it("permanently disqualifies all retained previews even after editing back to draft", async () => {
+    const b = await standalone(); const frozen = await b.service.generate(user(), { id: b.doc.id, revision: b.doc.revision });
+    await expect(b.service.deleteDraft(user(), { id: frozen.id, revision: frozen.revision })).rejects.toMatchObject({ code: "CONFLICT" });
+    const saved = await b.service.save(user(), { id: frozen.id, revision: frozen.revision, draft: frozen.draft, title: "New draft" });
+    expect(saved.status).toBe("draft"); expect(saved.canDeleteDraft).toBe(false);
+    await expect(b.service.deleteDraft(user(), { id: saved.id, revision: saved.revision })).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(b.state.versions).toHaveLength(1);
+  });
+  it.each(["active", "completing", "completed", "voided", "declined"])("denies any prior %s request even without a current PDF", async () => {
+    const b = mockBackend(); const doc = await b.service.create(user(), { kind: "standalone" });
+    vi.mocked(b.repo.hasSigningRequests!).mockResolvedValue(true);
+    expect((await b.service.get(user(), { id: doc.id })).canDeleteDraft).toBe(false);
+    await expect(b.service.deleteDraft(user(), { id: doc.id, revision: doc.revision })).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(b.state.events.some(e => e.type === "draft_deleted")).toBe(false);
+  });
+  it("fails closed without a signing-history adapter and rolls back on audit failure", async () => {
+    const b = mockBackend(); const doc = await b.service.create(user(), { kind: "standalone" });
+    const history = b.repo.hasSigningRequests; delete b.repo.hasSigningRequests;
+    await expect(b.service.deleteDraft(user(), { id: doc.id, revision: doc.revision })).rejects.toMatchObject({ code: "CONFLICT" });
+    b.repo.hasSigningRequests = history;
+    vi.mocked(b.repo.event).mockRejectedValueOnce(new Error("audit unavailable"));
+    await expect(b.service.deleteDraft(user(), { id: doc.id, revision: doc.revision })).rejects.toThrow("audit unavailable");
+    expect(b.state.docs[0].revision).toBe(doc.revision); expect(await b.service.list(user())).toHaveLength(1);
+  });
+  it("fences stale saves/deletions and rejects in-flight generation after tombstoning", async () => {
+    const b = await standalone(); const saved = await b.service.save(user(), { id: b.doc.id, revision: b.doc.revision, draft: b.doc.draft, title: "Saved next" });
+    await expect(b.service.deleteDraft(user(), { id: b.doc.id, revision: b.doc.revision })).rejects.toMatchObject({ code: "CONFLICT" });
+    const originalRead = b.read.getMockImplementation()!;
+    let reached!: () => void, release!: () => void;
+    const waiting = new Promise<void>(r => { reached = r; }); const resume = new Promise<void>(r => { release = r; });
+    b.read.mockImplementationOnce(async key => { reached(); await resume; return originalRead(key); });
+    const generate = b.service.generate(user(), { id: saved.id, revision: saved.revision });
+    await waiting;
+    await b.service.deleteDraft(user(), { id: saved.id, revision: saved.revision });
+    release(); await expect(generate).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(b.state.versions).toHaveLength(0); expect(b.state.docs[0].currentVersionId).toBeNull();
   });
 });

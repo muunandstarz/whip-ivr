@@ -11,14 +11,16 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import type { AvowSummary } from "@shared/avowprint";
+import type { AvowSummary, AvowLibraryScope } from "@shared/avowprint";
 
 type LibraryFile = Pick<
   AvowSummary,
-  "id" | "title" | "claimNumber" | "avowId" | "status" | "updatedAt" | "signing"
+  "id" | "title" | "claimNumber" | "avowId" | "status" | "updatedAt" | "signing" | "viewOnly" | "ownerName"
 >;
 type Props = {
   kind: "total_loss" | "standalone";
+  scope?: AvowLibraryScope;
+  onScope?: (scope: AvowLibraryScope) => void;
   files?: LibraryFile[];
   query: string;
   onQuery: (value: string) => void;
@@ -64,6 +66,8 @@ function retainedUrl(
 /** Presentation only: ownership, mount freshness and all operations stay in the workspace. */
 export function AvowLibrary({
   kind,
+  scope = "my_files",
+  onScope,
   files,
   query,
   onQuery,
@@ -75,8 +79,9 @@ export function AvowLibrary({
   error,
 }: Props) {
   const standalone = kind === "standalone";
+  const team = scope === "team_completed";
   const [filter, setFilter] = useState<StatusFilter>("All");
-  const visibleFiles = files?.filter(file => matchesStatus(file, filter));
+  const visibleFiles = files?.filter(file => team ? file.viewOnly === true : matchesStatus(file, filter));
   const showEmpty = !loading && !error && visibleFiles?.length === 0;
   const emptyFilterLabel =
     filter === "Drafts"
@@ -186,23 +191,30 @@ export function AvowLibrary({
         )}
       </section>
       <section className="avow-library rounded-2xl border border-border bg-card text-card-foreground">
+        <div className="space-y-3 border-b border-border bg-blue-50/60 p-5 dark:bg-blue-950/20">
+          <div role="group" aria-label="File library scope" className="flex flex-wrap gap-2">
+            {([['my_files', 'My files'], ['team_completed', 'Team completed']] as const).map(([value, label]) => (
+              <Button key={value} type="button" variant={scope === value ? "default" : "outline"} aria-pressed={scope === value} onClick={() => { setFilter("All"); onScope?.(value); }}>{label}</Button>
+            ))}
+          </div>
+          <p className="text-xs leading-5 text-muted-foreground">Completed signed PDFs and audit records are available to all native AvowPrint handlers and admins. Drafts stay in My files.</p>
+        </div>
         <div className="avow-library__toolbar">
           <div>
-            <h2 className="text-base font-semibold">Your saved files</h2>
+            <h2 className="text-base font-semibold">{team ? "Team completed files" : "Your saved files"}</h2>
             <p className="mt-1 text-xs text-muted-foreground">
-              Reopen a file to review every signing request and completed
-              version.
+              {team ? "View-only signed copies across all handlers. Every completed version stays available; drafts and source files are not shared." : "Reopen a file to review every signing request and completed version."}
             </p>
           </div>
           <Input
-            aria-label="Search saved files"
-            placeholder="Search title, claim or AvowPrint ID"
+            aria-label={team ? "Search team completed files" : "Search saved files"}
+            placeholder={team ? "Search title, claim, ID or owner" : "Search title, claim or AvowPrint ID"}
             className="w-full sm:max-w-xs"
             value={query}
             onChange={event => onQuery(event.target.value)}
           />
         </div>
-        <div
+        {!team && <div
           role="group"
           aria-label="Filter files by status"
           className="flex flex-wrap gap-2 border-b border-border px-5 pb-4"
@@ -219,7 +231,7 @@ export function AvowLibrary({
               {value}
             </Button>
           ))}
-        </div>
+        </div>}
         {error && (
           <p
             role="alert"
@@ -233,7 +245,7 @@ export function AvowLibrary({
         )}
         {loading && (
           <p role="status" className="px-5 py-6 text-sm text-muted-foreground">
-            Loading your files…
+            {team ? "Loading team completed files…" : "Loading your files…"}
           </p>
         )}
         {showEmpty && (
@@ -242,14 +254,14 @@ export function AvowLibrary({
               <FolderOpen className="h-7 w-7" aria-hidden="true" />
             </div>
             <p className="mt-5 text-base font-semibold">
-              {filter !== "All"
+              {team ? (query.trim() ? "No team completed files match your search." : "No team completed files yet.") : filter !== "All"
                 ? `${emptyFilterLabel}${query.trim() ? " match your search" : ""}.`
                 : query.trim()
                   ? "No matching files."
                   : "Your next signature starts here."}
             </p>
             <p className="mt-2 max-w-sm text-sm leading-6 text-muted-foreground">
-              {filter !== "All"
+              {team ? "Completed signed PDFs and audit records appear here for all native handlers and admins, including earlier versions. Drafts and pending requests stay in My files." : filter !== "All"
                 ? filter === "Completed"
                   ? "Completed versions appear here, even when a file has a newer draft. Try All to see your other saved files."
                   : filter === "Awaiting signatures"
@@ -266,6 +278,8 @@ export function AvowLibrary({
             const signing = file.signing;
             const request = signing?.latestRequest;
             const completed = signing?.latestCompleted;
+            const viewOnly = team || file.viewOnly === true;
+            const RowHeader = viewOnly ? "div" : "button";
             const completedUrl =
               completed &&
               retainedUrl(completed.id, completed.completedUrl, "completed");
@@ -279,11 +293,9 @@ export function AvowLibrary({
                 : requestLabels[request.status]);
             return (
               <div key={file.id} className="avow-file-row flex-wrap">
-                <button
-                  type="button"
-                  onClick={() => onOpen(file.id)}
+                <RowHeader
+                  {...(!viewOnly ? { type: "button" as const, onClick: () => onOpen(file.id), "aria-label": `Open file: ${file.title}` } : {})}
                   className="flex min-w-0 flex-1 items-center gap-3 rounded-md text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
-                  aria-label={`Open file: ${file.title}`}
                 >
                   <span className="avow-file-row__icon">
                     <FileText className="h-5 w-5" aria-hidden="true" />
@@ -293,9 +305,10 @@ export function AvowLibrary({
                       {file.title}
                     </span>
                     <span className="mt-1 block text-xs leading-5 text-muted-foreground">
-                      {file.claimNumber || "Independent document"} · Updated{" "}
+                      {file.claimNumber || "Independent document"} · {viewOnly ? "Completed" : "Updated"}{" "}
                       {new Date(file.updatedAt).toLocaleString()}
                     </span>
+                    {viewOnly && <span className="mt-1 block text-xs text-muted-foreground">Owner: {file.ownerName || "Handler"}</span>}
                     <span className="mt-1 block break-all text-[11px] text-muted-foreground">
                       {file.avowId}
                     </span>
@@ -304,27 +317,27 @@ export function AvowLibrary({
                     {file.status === "preview_ready" && (
                       <Check className="h-3 w-3" aria-hidden="true" />
                     )}
-                    {request?.isCurrentVersion &&
+                    {viewOnly ? "View only" : request?.isCurrentVersion &&
                     file.status === "preview_ready"
                       ? requestStatus
                       : file.status === "preview_ready"
                         ? "PDF generated"
                         : "Draft"}
                   </span>
-                  <ArrowRight
+                  {!viewOnly && <ArrowRight
                     className="hidden h-4 w-4 shrink-0 text-muted-foreground sm:block"
                     aria-hidden="true"
-                  />
-                </button>
+                  />}
+                </RowHeader>
                 {signing && (
                   <div className="w-full space-y-2 text-xs leading-5 text-muted-foreground">
-                    <p>
+                    {!viewOnly && <p>
                       {file.status === "draft"
                         ? "Current draft · not sent"
                         : !request?.isCurrentVersion
                           ? "Current PDF · not sent"
                           : "Current PDF · signing request created"}
-                    </p>
+                    </p>}
                     {request && requestStatus && (
                       <p>
                         Latest request · version {request.versionNumber} ·{" "}
@@ -350,7 +363,7 @@ export function AvowLibrary({
                         {completedUrl && (
                           <a
                             href={completedUrl}
-                            target="_blank"
+                            download
                             rel="noopener noreferrer"
                             className="font-semibold text-blue-700 underline underline-offset-2 dark:text-blue-300"
                             aria-label={`Download signed PDF, version ${completed.versionNumber}, ${file.title}`}
@@ -361,7 +374,7 @@ export function AvowLibrary({
                         {auditUrl && (
                           <a
                             href={auditUrl}
-                            target="_blank"
+                            download
                             rel="noopener noreferrer"
                             className="underline underline-offset-2"
                             aria-label={`Download audit record, version ${completed.versionNumber}, ${file.title}`}
@@ -371,7 +384,7 @@ export function AvowLibrary({
                         )}
                         {!completedUrl && (
                           <span>
-                            Reopen file for completed request details.
+                            {viewOnly ? "Signed PDF unavailable. Retry or contact the file owner." : "Reopen file for completed request details."}
                           </span>
                         )}
                       </div>
