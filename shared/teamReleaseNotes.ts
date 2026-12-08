@@ -7,6 +7,18 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-sidebar-grouped-tools-20261208', publishedAt: Date.parse('2026-12-08T16:05:00Z'), source: 'release',
+    title: 'A simpler sidebar for tools and references',
+    message: 'Open Claims Academy, Document Generator, Calculators or Reference Hub by click or hover to see their options. Calculators are grouped together, and Reference Hub shortcuts open the selected category directly.',
+    actionLabel: 'Open Reference Hub', actionHref: '/reference-hub',
+  },
+  {
+    id: 'release-avowprint-walkthrough-help-20261208', publishedAt: Date.parse('2026-12-08T16:05:01Z'), source: 'release',
+    title: 'Watch AvowPrint help without leaving your file',
+    message: 'Use Watch walkthrough on AvowPrint or Total Loss Settlement & Release to play the approved video over your current page. Close it to return to the same file with your unsaved work intact.',
+    actionLabel: 'Open AvowPrint', actionHref: '/avowprint',
+  },
+  {
     id: 'release-tl-co-owner-20261208', publishedAt: Date.parse('2026-12-08T15:00:00Z'), source: 'release',
     title: 'Total Loss packets support a co-owner',
     message: 'Select the co-owner option to enter their legal name, email and mailing address. Both owners must sign the settlement letter, release and power of attorney before AvowPrint completes the packet.',

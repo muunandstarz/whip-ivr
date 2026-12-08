@@ -34,8 +34,9 @@ describe("Klutch policy documents source integration", () => {
     expect(documentNavigation).toContain('aria-label="Policy documents and certificates"');
     expect(documentNavigation).toContain('href="/kb/klutch-policy-documents"');
     expect(documentNavigation).toContain('Klutch Policy Documents');
-    expect(sidebar).toContain('item.icon === "document" && documentsOpen');
-    expect(sidebar).toContain('<DocumentWorkspaceNavigation sidebar onNavigate={onNavigate} />');
+    expect(sidebar).toContain('const documents = item.href === "/doc-generator";');
+    expect(sidebar).toContain('{documents &&');
+    expect(sidebar).toMatch(/<DocumentWorkspaceNavigation\s+sidebar\s+onNavigate=\{onNavigate\}\s*\/>/);
     for (const [admin, isImpersonating] of [[true, false], [true, true], [false, false]]) {
       const paths = claimsDeskGroups(admin, isImpersonating).flatMap(group => group.items).map(item => item.href);
       expect(paths).toContain("/doc-generator");

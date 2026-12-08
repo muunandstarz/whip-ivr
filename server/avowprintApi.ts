@@ -4,6 +4,7 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { attachmentSlots } from "../shared/avowprint";
 import { assertAvowActor, avowPrintService, MAX_FILE_BYTES, MAX_UPLOAD_BYTES, type AvowActor, type AvowContext } from "./avowprintService";
+import { registerWalkthroughApi } from "./avowprintWalkthroughApi";
 
 const idSchema = z.string().uuid();
 const multipartSchema = z.object({ slot: z.enum(attachmentSlots), revision: z.string().regex(/^[1-9]\d*$/).transform(Number).refine(n => Number.isSafeInteger(n) && n <= 2_147_483_646) }).strict();
@@ -52,6 +53,7 @@ export type AvowApiDependencies = {
   service: typeof avowPrintService;
 };
 export function registerAvowPrintApi(app: Express, overrides: Partial<AvowApiDependencies> = {}) {
+  registerWalkthroughApi(app);
   const deps: AvowApiDependencies = {
     async authenticate(req) { const { sdk } = await import("./_core/sdk"); return sdk.authenticateRequest(req).catch(() => null); },
     service: avowPrintService, ...overrides,

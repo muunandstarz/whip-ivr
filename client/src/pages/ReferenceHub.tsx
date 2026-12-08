@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { Link } from "wouter";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useLocation, useSearch } from "wouter";
 import { ArrowUpRight, BarChart3, BookOpen, Calculator, Car, FileText, Link2, MapPin, NotebookPen, Search, Settings, X } from "lucide-react";
 import WhipLayout from "@/components/WhipLayout";
 import ResourcePageFrame from "@/components/ResourcePageFrame";
@@ -12,6 +12,17 @@ export { filterReferenceResources } from "@/lib/referenceResourceSearch";
 
 const icons: Record<ReferenceResource["icon"], typeof BookOpen> = { document: FileText, map: MapPin, book: BookOpen, car: Car, links: Link2, workspace: NotebookPen, performance: BarChart3, settings: Settings, calculator: Calculator };
 const groups = ["Featured calculators", "Liability & recovery", "Knowledge & policies", "Workspaces", "Administration"] as const;
+type ReferenceCategory = "All" | (typeof groups)[number];
+
+function categoryPath(path: string, query: string, category: ReferenceCategory) {
+  const params = new URLSearchParams(query);
+  params.delete("category");
+  if (category !== "All") params.set("category", category);
+  const search = params.toString();
+  const hash = typeof window === "undefined" ? "" : window.location.hash;
+  return `${path}${search ? `?${search}` : ""}${hash}`;
+}
+
 const groupPresentation = {
   "Featured calculators": { tone: "teal", description: "Calculations and supporting documents for the claim at hand." },
   "Liability & recovery": { tone: "lavender", description: "Evidence, sourced legal references and escalation guidance." },
@@ -22,14 +33,31 @@ const groupPresentation = {
 
 /** Index only. Actual tools keep their source facts, persistence and authorization. */
 export default function ReferenceHub() {
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
   const { isImpersonating } = useImpersonation();
+  const [location, navigate] = useLocation();
+  const urlSearch = useSearch();
   const [search, setSearch] = useState("");
-  const [category, setCategory] = useState("All");
   const resources = useMemo(() => referenceResources({ authenticated: !!user, admin: user?.role === "admin", isImpersonating }), [user, isImpersonating]);
-  const visibleCategory = category === "Administration" && !resources.some(item => item.group === "Administration") ? "All" : category;
+  const requestedCategories = new URLSearchParams(urlSearch).getAll("category");
+  const requestedCategory = requestedCategories.length === 1 ? requestedCategories[0] : undefined;
+  const visibleCategory: ReferenceCategory = groups.find(group => group === requestedCategory && (loading || resources.some(item => item.group === group))) ?? "All";
+
+  // Invalid, ambiguous and unavailable selections never linger in the URL.
+  // Wait for authentication before deciding whether a valid group is available.
+  useEffect(() => {
+    if (!loading && visibleCategory === "All" && new URLSearchParams(urlSearch).has("category")) {
+      navigate(categoryPath(location, urlSearch, "All"), { replace: true });
+    }
+  }, [loading, visibleCategory, location, urlSearch, navigate]);
+
+  const selectCategory = (category: ReferenceCategory) => {
+    const next = categoryPath(location, urlSearch, category);
+    const current = `${location}${urlSearch ? `?${urlSearch}` : ""}${typeof window === "undefined" ? "" : window.location.hash}`;
+    if (next !== current) navigate(next);
+  };
   const filtered = searchReferenceResources(resources, search, visibleCategory);
-  const reset = () => { setSearch(""); setCategory("All"); };
+  const reset = () => { setSearch(""); selectCategory("All"); };
   return (
     <WhipLayout>
       {user && <ResourcePageFrame className="reference-resource-hub" title="Reference Hub" description="Find a policy reference, a claim tool or a working space. Search resource names and indexed reference content, then open the page for full details and sources." icon={BookOpen} backHref={user.role === "admin" && !isImpersonating ? "/" : "/my-dashboard"} backLabel="Home">
@@ -47,7 +75,7 @@ export default function ReferenceHub() {
           </div>
           <p id="reference-hub-search-help" className="resource-result-count text-xs leading-5 text-muted-foreground">Searches static local page content, definitions, calculator labels and help, plus recorded reference snapshots. Matching excerpts are previews; review the full page, sources and applicability before relying on them. Legal matches use verified selected records, not live-law certification; unverified coverage remains an internal baseline. Workspaces contribute static help only: private notes, caller records, uploaded documents and external app content are not searched. External tools match name and description only.</p>
           <div className="flex flex-wrap gap-2" role="group" aria-label="Resource categories">
-            {["All", ...groups.filter(group => resources.some(item => item.group === group))].map(group => <button key={group} type="button" aria-pressed={visibleCategory === group} onClick={() => setCategory(group)} className={`resource-category-button min-h-9 rounded-lg border px-3 py-1.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${visibleCategory === group ? "border-foreground/30 bg-accent text-accent-foreground" : "border-border bg-card text-card-foreground hover:bg-muted"}`}>{group}</button>)}
+            {(["All", ...groups.filter(group => resources.some(item => item.group === group))] as ReferenceCategory[]).map(group => <button key={group} type="button" aria-pressed={visibleCategory === group} onClick={() => selectCategory(group)} className={`resource-category-button min-h-9 rounded-lg border px-3 py-1.5 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${visibleCategory === group ? "border-foreground/30 bg-accent text-accent-foreground" : "border-border bg-card text-card-foreground hover:bg-muted"}`}>{group}</button>)}
           </div>
         </section>
         {groups.map(group => {

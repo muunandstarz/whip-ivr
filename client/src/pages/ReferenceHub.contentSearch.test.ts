@@ -6,9 +6,10 @@ const fixture = vi.hoisted(() => ({ user: { id: 123, role: "admin" } as any, pre
 vi.mock("@/_core/hooks/useAuth", () => ({ useAuth: () => ({ user: fixture.user }) }));
 vi.mock("@/contexts/ImpersonationContext", () => ({ useImpersonation: () => ({ isImpersonating: fixture.preview }) }));
 vi.mock("@/components/WhipLayout", () => ({ default: ({ children }: any) => React.createElement("main", null, children) }));
-vi.mock("wouter", () => ({ Link: ({ href, children, ...props }: any) => React.createElement("a", { href, ...props }, children) }));
+vi.mock("wouter", async importOriginal => ({ ...await importOriginal<typeof import("wouter")>(), Link: ({ href, children, ...props }: any) => React.createElement("a", { href, ...props }, children) }));
 import ReferenceHub from "./ReferenceHub";
 import { NEGLIGENCE_RESOURCE_HREF, TRAFFIC_RESOURCE_HREF } from "@/lib/referenceResourceSearch";
+import { referenceResources } from "@shared/claimsDeskNavigation";
 let root: Root, host: HTMLDivElement, network: ReturnType<typeof vi.fn>;
 async function search(value: string) {
   await act(async () => {
@@ -20,6 +21,7 @@ async function search(value: string) {
 async function click(text: string) { await act(async () => { [...host.querySelectorAll("button")].find(button => button.textContent === text)!.click(); }); }
 const card = (title: string) => [...host.querySelectorAll<HTMLAnchorElement>(".resource-card")].find(link => link.querySelector(".resource-card-title")?.textContent === title);
 beforeEach(async () => {
+  window.history.replaceState(null, "", "/reference-hub");
   fixture.user = { id: 123, role: "admin" }; fixture.preview = false;
   vi.stubGlobal("React", React); vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   network = vi.fn(() => { throw new Error("Live network forbidden"); }); vi.stubGlobal("fetch", network);
@@ -96,7 +98,7 @@ describe("Reference Hub sourced content result cards", () => {
     expect(host.querySelector('section[aria-label="Featured calculators"]')?.className).toContain("resource-tone-teal");
     expect(host.querySelector('section[aria-label="Liability & recovery"]')?.className).toContain("resource-tone-lavender");
     expect(host.querySelector('section[aria-label="Knowledge & policies"]')?.className).toContain("resource-tone-blue");
-    expect(host.querySelectorAll(".resource-card")).toHaveLength(19);
+    expect(host.querySelectorAll(".resource-card")).toHaveLength(referenceResources({ authenticated: true, admin: true, isImpersonating: false }).length);
     expect(host.querySelector('a[href="/loss-intake"]')).toBeNull();
     expect(host.querySelector(".resource-filter-panel")).not.toBeNull();
   });

@@ -102,7 +102,7 @@ describe("Claims Desk sidebar navigation", () => {
         "Call Performance",
         "Document Generator",
         "AvowPrint by Whip",
-        "Pro Rata Calculator",
+        "Calculators",
         "Reference Hub",
         "Claims Academy",
       ]);
@@ -127,7 +127,12 @@ describe("Claims Desk sidebar navigation", () => {
         ...(admin && !isImpersonating ? ["/kb/metrocars-coi", "/kb/metrocars-coi-original"] : []),
         "/avowprint",
         "/pro-rata",
+        "/doc-generator?tab=lou-calculator",
+        "https://dvcalc-unkzbfqd.manus.space/agent-login",
+        "/doc-generator?tab=subro-demand",
+        "/doc-generator?tab=tl-settlement",
         "/reference-hub",
+        ...["Liability & recovery", "Knowledge & policies", "Workspaces"].map(label => `/reference-hub?category=${encodeURIComponent(label)}`),
         "/training",
         "/training?collection=tools",
       ]);
@@ -168,11 +173,13 @@ describe("Claims Desk sidebar navigation", () => {
     expect(content).not.toContain("Submit ticket");
   });
   it.each([[true, false, 3], [true, true, 1], [false, false, 1]] as const)(
-    "expands nested documents without broadening certificate permissions for admin=%s preview=%s",
+    "keeps nested documents collapsed without broadening certificate permissions for admin=%s preview=%s",
     (admin, isImpersonating, allowedCount) => {
       const node = sidebar({ admin, isImpersonating });
-      expect(node.querySelector('[aria-controls="claims-desk-document-tools"]')?.getAttribute("aria-expanded")).toBe("true");
-      const documents = node.querySelector("#claims-desk-document-tools")!;
+      const toggle = Array.from(node.querySelectorAll("button[aria-controls]")).find(button => button.textContent === "Document Generator")!;
+      expect(toggle.getAttribute("aria-expanded")).toBe("false");
+      const documents = node.querySelector<HTMLDivElement>(`[id="${toggle.getAttribute("aria-controls")}"]`)!;
+      expect(documents.hidden).toBe(true);
       expect(documents.querySelector('a[href="/kb/klutch-policy-documents"]')).not.toBeNull();
       const certificates = documents.querySelector('nav[aria-label="Certificates of insurance"]')!;
       expect(certificates.querySelectorAll("a")).toHaveLength(allowedCount);

@@ -1265,3 +1265,33 @@ describe("co-owner identity corrections", () => {
     expect(mocks.send).not.toHaveBeenCalled();
   });
 });
+
+
+describe("walkthrough quick help in the actual workspace", () => {
+  it.each([false, true])("keeps the %s workspace mounted with unsaved title and no signing side effects", async totalLoss => {
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+    mocks.data = sample(totalLoss);
+    await act(async () => root.render(<AvowWorkspace kind={totalLoss ? "total_loss" : "standalone"} id={ID} onOpen={mocks.open} onBack={() => {}} />));
+    const title = labelInput("File title");
+    await change(title, "Keep my unsaved title");
+    const trigger = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(node => node.textContent?.includes("Watch walkthrough"))!;
+    await click(trigger);
+    expect(document.querySelector("video")?.getAttribute("src")).toBe(`/api/avowprint/walkthroughs/${totalLoss ? "total-loss" : "standalone"}/video`);
+    await click(button("Close"));
+    expect(labelInput("File title")).toBe(title);
+    expect(title.value).toBe("Keep my unsaved title");
+    expect(button("Save file").disabled).toBe(false);
+    expect(button("Send with AvowPrint").disabled).toBe(true);
+    expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.generate).not.toHaveBeenCalled(); expect(mocks.send).not.toHaveBeenCalled();
+  });
+  it("keeps an already-reviewed source and enabled send gate intact after closing quick help", async () => {
+    vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+    await render(); await readyToSend();
+    const preview = mocks.pdf;
+    const trigger = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(node => node.textContent?.includes("Watch walkthrough"))!;
+    await click(trigger); await click(button("Close"));
+    expect(mocks.pdf).toBe(preview);
+    expect(button("Send with AvowPrint").disabled).toBe(false);
+    expect(mocks.send).not.toHaveBeenCalled(); expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.generate).not.toHaveBeenCalled();
+  });
+});

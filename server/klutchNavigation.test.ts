@@ -24,7 +24,7 @@ describe("Klutch coverage navigation", () => {
     for (const [admin, isImpersonating] of [[true, false], [true, true], [false, false]]) {
       const items = claimsDeskGroups(admin, isImpersonating).flatMap(group => group.items);
       expect(items.map(item => item.href)).not.toContain("/kb/klutch-policy-documents");
-      expect(items).toContainEqual({ href: "/reference-hub", label: "Reference Hub", icon: "reference" });
+      expect(items.find(item => item.href === "/reference-hub")).toMatchObject({ label: "Reference Hub", icon: "reference" });
       expect(referenceResources({ authenticated: true, admin, isImpersonating }).map(item => item.href)).not.toContain("/kb/klutch-policy-documents");
       expect(source).toContain("DocumentWorkspaceNavigation");
     }

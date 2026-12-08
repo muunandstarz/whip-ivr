@@ -1,4 +1,11 @@
-import { useId, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { Link, useSearch } from "wouter";
 import {
   BarChart3,
@@ -36,6 +43,135 @@ const icons: Record<ClaimsDeskNavItem["icon"], typeof Home> = {
 const focusClass =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#0e1330]";
 
+/** A native disclosure, not a menu: Tab follows the ordinary inline links. */
+function SidebarDisclosure({
+  item,
+  active,
+  routeKey,
+  children,
+}: {
+  item: ClaimsDeskNavItem;
+  active: boolean;
+  routeKey: string;
+  children: ReactNode;
+}) {
+  const id = useId();
+  const triggerId = `${id}-trigger`;
+  const childrenId = `${id}-children`;
+  const groupRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const childrenRef = useRef<HTMLDivElement>(null);
+  const pointerInside = useRef(false);
+  const [opening, setOpening] = useState<"closed" | "hover" | "pinned">(
+    "closed"
+  );
+  const open = opening !== "closed";
+  const Icon = icons[item.icon];
+
+  const close = () => {
+    // Never leave keyboard focus inside a subtree that is becoming hidden.
+    if (childrenRef.current?.contains(document.activeElement))
+      triggerRef.current?.focus();
+    setOpening("closed");
+  };
+
+  useEffect(() => {
+    if (childrenRef.current?.contains(document.activeElement))
+      triggerRef.current?.focus();
+    setOpening("closed");
+    pointerInside.current = false;
+  }, [routeKey]);
+
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event: PointerEvent) => {
+      if (
+        event.target instanceof Node &&
+        !groupRef.current?.contains(event.target)
+      )
+        close();
+    };
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [open]);
+
+  return (
+    <div
+      ref={groupRef}
+      onPointerEnter={event => {
+        if (
+          event.pointerType === "touch" ||
+          window.matchMedia("(hover: none) and (pointer: coarse)").matches
+        )
+          return;
+        pointerInside.current = true;
+        setOpening(current => (current === "closed" ? "hover" : current));
+      }}
+      onPointerLeave={() => {
+        pointerInside.current = false;
+        if (
+          opening === "hover" &&
+          !childrenRef.current?.contains(document.activeElement)
+        )
+          setOpening("closed");
+      }}
+      onBlur={event => {
+        if (
+          opening === "hover" &&
+          !pointerInside.current &&
+          !childrenRef.current?.contains(event.relatedTarget)
+        )
+          setOpening("closed");
+      }}
+      onKeyDown={event => {
+        if (event.key === "Escape" && open) {
+          event.preventDefault();
+          event.stopPropagation();
+          close();
+          triggerRef.current?.focus();
+        }
+      }}
+    >
+      <button
+        ref={triggerRef}
+        id={triggerId}
+        type="button"
+        aria-expanded={open}
+        aria-controls={childrenId}
+        aria-current={active ? "location" : undefined}
+        onClick={() => (opening === "pinned" ? close() : setOpening("pinned"))}
+        className={`flex min-h-10 w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium ${focusClass} ${active ? "bg-white/15 text-white" : "text-slate-200 hover:bg-white/10 hover:text-white"}`}
+      >
+        <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+        <span className="flex-1">{item.label}</span>
+        <ChevronDown
+          className={`h-4 w-4 shrink-0 ${open ? "rotate-180" : ""}`}
+          aria-hidden="true"
+        />
+      </button>
+      <div
+        ref={childrenRef}
+        id={childrenId}
+        hidden={!open}
+        aria-labelledby={triggerId}
+        className="ml-5 space-y-1 border-l border-white/15 pl-3 pt-1"
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function documentWorkspaceActive(location: string) {
+  return [
+    "/doc-generator",
+    "/kb/klutch-policy-documents",
+    "/kb/acord-coi",
+    "/kb/metrocars-coi",
+    "/kb/metrocars-coi-original",
+  ].some(href => navItemActive(location, href, ""));
+}
+
 export default function ClaimsDeskSidebar({
   admin,
   isImpersonating,
@@ -54,11 +190,9 @@ export default function ClaimsDeskSidebar({
   countLoading: boolean;
 }) {
   const [search, setSearch] = useState("");
-  // Make certificates discoverable from Home, not only after opening a COI route.
-  const [documentsOpen, setDocumentsOpen] = useState(true);
-  const [academyOpen, setAcademyOpen] = useState(true);
-  const academyChildrenId = useId();
+  const searchId = useId();
   const routeSearch = useSearch();
+  const routeKey = `${location.split("?")[0]}?${routeSearch || location.split("?")[1] || ""}`;
   const { sdkReady, sdkError, callState } = useSoftphone();
   const status = softphoneStatus({ sdkReady, sdkError, callState });
   const submitSearch = (event: FormEvent) => {
@@ -74,7 +208,7 @@ export default function ClaimsDeskSidebar({
         role="search"
         aria-label="Search claims or callers"
       >
-        <label htmlFor="claims-desk-search" className="sr-only">
+        <label htmlFor={searchId} className="sr-only">
           Search claims or callers
         </label>
         <div className="flex items-center gap-2 rounded-xl border border-white/25 bg-white/5 px-3 focus-within:ring-2 focus-within:ring-white">
@@ -83,7 +217,7 @@ export default function ClaimsDeskSidebar({
             aria-hidden="true"
           />
           <input
-            id="claims-desk-search"
+            id={searchId}
             type="search"
             placeholder="Search claims or callers"
             value={search}
@@ -128,7 +262,9 @@ export default function ClaimsDeskSidebar({
           className={`flex min-h-12 w-full items-center justify-between gap-2 rounded-xl border border-teal-400/40 bg-gradient-to-r from-teal-800 to-indigo-800 px-3 py-2 text-white hover:from-teal-700 hover:to-indigo-700 ${focusClass}`}
         >
           <span className="flex items-center gap-2">
-            <span className="rounded-lg bg-white/10 p-1.5"><Phone className="h-4 w-4 shrink-0" aria-hidden="true" /></span>
+            <span className="rounded-lg bg-white/10 p-1.5">
+              <Phone className="h-4 w-4 shrink-0" aria-hidden="true" />
+            </span>
             <span className="text-sm font-medium">Softphone</span>
           </span>
           <span
@@ -154,85 +290,111 @@ export default function ClaimsDeskSidebar({
             <div className="space-y-1">
               {group.items.map(item => {
                 const Icon = icons[item.icon];
-                const active = navItemActive(location, item.href);
                 if (item.children) {
+                  const documents = item.href === "/doc-generator";
+                  const active = documents
+                    ? documentWorkspaceActive(location)
+                    : item.children.some(
+                        child =>
+                          !child.external &&
+                          navItemActive(location, child.href, routeSearch)
+                      ) ||
+                      (item.icon === "calculator" &&
+                        navItemActive(location, item.href, routeSearch)) ||
+                      (item.icon === "reference" &&
+                        navItemActive(location, item.href, ""));
                   return (
-                    <div key={item.href}>
-                      <button
-                        type="button"
-                        aria-expanded={academyOpen}
-                        aria-controls={academyChildrenId}
-                        onClick={() => setAcademyOpen(open => !open)}
-                        className={`flex min-h-10 w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium text-slate-200 hover:bg-white/10 hover:text-white ${focusClass}`}
-                      >
-                        <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                        <span className="flex-1">{item.label}</span>
-                        <ChevronDown className={`h-4 w-4 shrink-0 ${academyOpen ? "rotate-180" : ""}`} aria-hidden="true" />
-                      </button>
-                      <ul
-                        id={academyChildrenId}
-                        hidden={!academyOpen}
-                        className="ml-5 space-y-1 border-l border-white/15 pl-3 pt-1"
-                      >
+                    <SidebarDisclosure
+                      key={item.href}
+                      item={item}
+                      active={active}
+                      routeKey={routeKey}
+                    >
+                      <ul className="space-y-1">
                         {item.children.map(child => {
-                          const childActive = navItemActive(location, child.href, routeSearch);
+                          const childActive =
+                            !child.external &&
+                            navItemActive(location, child.href, routeSearch);
+                          const linkProps = {
+                            href: child.href,
+                            onClick: onNavigate,
+                            "aria-current": childActive
+                              ? ("page" as const)
+                              : undefined,
+                            className: `flex min-h-10 items-center gap-2 rounded-lg px-3 py-2 text-sm ${focusClass} ${childActive ? "bg-white/15 font-medium text-white" : "text-slate-200 hover:bg-white/10 hover:text-white"}`,
+                          };
                           return (
                             <li key={child.href}>
-                              <Link
-                                href={child.href}
-                                onClick={onNavigate}
-                                aria-current={childActive ? "page" : undefined}
-                                className={`flex min-h-10 items-center rounded-lg px-3 py-2 text-sm ${focusClass} ${childActive ? "bg-white/15 font-medium text-white" : "text-slate-200 hover:bg-white/10 hover:text-white"}`}
-                              >
-                                {child.label}
-                              </Link>
+                              {child.external ? (
+                                <a
+                                  {...linkProps}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                >
+                                  <span className="flex-1">{child.label}</span>
+                                  <ExternalLink
+                                    className="h-3.5 w-3.5 shrink-0"
+                                    aria-hidden="true"
+                                  />
+                                  <span className="sr-only">
+                                    Opens in a new tab
+                                  </span>
+                                </a>
+                              ) : (
+                                <Link {...linkProps}>{child.label}</Link>
+                              )}
                             </li>
                           );
                         })}
                       </ul>
-                    </div>
+                      {documents && (
+                        <div className="py-2">
+                          <DocumentWorkspaceNavigation
+                            sidebar
+                            onNavigate={onNavigate}
+                          />
+                        </div>
+                      )}
+                    </SidebarDisclosure>
                   );
                 }
+                const active = navItemActive(location, item.href);
                 return (
                   <div key={item.href}>
-                  <div className="flex items-center gap-1">
-                  <Link
-                    href={item.href}
-                    onClick={onNavigate}
-                    aria-current={active ? "page" : undefined}
-                    className={`flex min-h-10 flex-1 items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium ${focusClass} ${active ? "bg-white/15 text-white" : "text-slate-200 hover:bg-white/10 hover:text-white"}`}
-                  >
-                    <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    <span className="flex-1">{item.label}</span>
-                    {item.icon === "intake" && (
-                      <span
-                        title={
-                          intakeCount === null
+                    <Link
+                      href={item.href}
+                      onClick={onNavigate}
+                      aria-current={active ? "page" : undefined}
+                      className={`flex min-h-10 items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium ${focusClass} ${active ? "bg-white/15 text-white" : "text-slate-200 hover:bg-white/10 hover:text-white"}`}
+                    >
+                      <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span className="flex-1">{item.label}</span>
+                      {item.icon === "intake" && (
+                        <span
+                          title={
+                            intakeCount === null
+                              ? countLoading
+                                ? "Loading records to return"
+                                : "Exact records-to-return count unavailable"
+                              : `${intakeCount} records to return`
+                          }
+                          aria-label={
+                            intakeCount === null
+                              ? countLoading
+                                ? "Loading records to return"
+                                : "Records to return count unavailable"
+                              : `${intakeCount} records to return`
+                          }
+                          className="min-w-6 rounded-md bg-white/15 px-1.5 py-0.5 text-center text-xs tabular-nums"
+                        >
+                          {intakeCount === null
                             ? countLoading
-                              ? "Loading records to return"
-                              : "Exact records-to-return count unavailable"
-                            : `${intakeCount} records to return`
-                        }
-                        aria-label={
-                          intakeCount === null
-                            ? countLoading
-                              ? "Loading records to return"
-                              : "Records to return count unavailable"
-                            : `${intakeCount} records to return`
-                        }
-                        className="min-w-6 rounded-md bg-white/15 px-1.5 py-0.5 text-center text-xs tabular-nums"
-                      >
-                        {intakeCount === null
-                          ? countLoading
-                            ? "…"
-                            : "—"
-                          : intakeCount.toLocaleString()}
-                      </span>
-                    )}
-                  </Link>
-                  {item.href === "/doc-generator" && <button type="button" aria-label="Show policy documents and certificates" aria-expanded={documentsOpen} aria-controls="claims-desk-document-tools" onClick={() => setDocumentsOpen(open => !open)} className={`rounded-lg p-2 text-slate-200 hover:bg-white/10 ${focusClass}`}><ChevronDown className={`h-4 w-4 ${documentsOpen ? "rotate-180" : ""}`} aria-hidden="true" /></button>}
-                  </div>
-                  {item.href === "/doc-generator" && documentsOpen && <div id="claims-desk-document-tools" className="py-2"><DocumentWorkspaceNavigation sidebar onNavigate={onNavigate} /></div>}
+                              ? "…"
+                              : "—"
+                            : intakeCount.toLocaleString()}
+                        </span>
+                      )}
+                    </Link>
                   </div>
                 );
               })}

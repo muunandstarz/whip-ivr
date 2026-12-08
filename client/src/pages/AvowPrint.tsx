@@ -17,6 +17,7 @@ import { trpc } from "@/lib/trpc";
 import { addSuggestedTLOwnerFields, hasTLCoOwner, syncTLOwnerRecipients, validateSigningFields, validateTLCoOwnerSigning, validateTLDraft, type TLDraft } from "@shared/avowprint";
 import { AvowBrand } from "@/components/avowprint/AvowBrand";
 import { AvowLibrary } from "@/components/avowprint/AvowLibrary";
+import { AvowWalkthrough } from "@/components/avowprint/AvowWalkthrough";
 import "./AvowPrint.css";
 
 type Kind = "total_loss" | "standalone";
@@ -128,9 +129,11 @@ export function AvowWorkspace({ kind, id, onOpen, onBack }: { kind: Kind; id?: s
   const blocked = isImpersonating || (user?.role === "admin" && user.handlerProfileId != null);
   if (loading) return <p role="status" className="p-6">Loading your account…</p>;
   if (!user) return <p className="p-6">Sign in to use AvowPrint.</p>;
-  if (blocked) return <div className="rounded-xl border border-border bg-card p-6 text-card-foreground"><h2 className="font-semibold">Exit Handler View to use AvowPrint</h2><p className="mt-2 text-sm text-muted-foreground">Signing files belong to your native account. Return to your own account before opening or sending them.</p></div>;
   const identity = `${user.id}:${user.role}:${user.handlerProfileId ?? "native"}`;
-  return id && uuid.test(id) ? <AvowEditor key={`${identity}:${id}`} id={id} onBack={onBack} nativeAdmin={user.role === "admin"} /> : <AvowList key={`${identity}:${kind}`} kind={kind} onOpen={onOpen} />;
+  return <div className="space-y-4">
+    <div className="flex flex-wrap items-center justify-end gap-2"><AvowWalkthrough key={`${identity}:${kind}:${blocked}`} kind={kind} /></div>
+    {blocked ? <div className="rounded-xl border border-border bg-card p-6 text-card-foreground"><h2 className="font-semibold">Exit Handler View to use AvowPrint</h2><p className="mt-2 text-sm text-muted-foreground">Signing files belong to your native account. Return to your own account before opening or sending them.</p></div> : id && uuid.test(id) ? <AvowEditor key={`${identity}:${id}`} id={id} onBack={onBack} nativeAdmin={user.role === "admin"} /> : <AvowList key={`${identity}:${kind}`} kind={kind} onOpen={onOpen} />}
+  </div>;
 }
 
 export function TotalLossWorkspace() {

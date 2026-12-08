@@ -23,7 +23,8 @@ vi.mock("@/components/CertificateNavigation", () => ({
       "Existing certificates"
     ),
 }));
-vi.mock("wouter", () => ({
+vi.mock("wouter", async importOriginal => ({
+  ...await importOriginal<typeof import("wouter")>(),
   Link: ({ href, children, ...props }: any) =>
     React.createElement("a", { href, ...props }, children),
 }));

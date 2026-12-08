@@ -6,12 +6,12 @@ const f = vi.hoisted(() => ({ user: { id: 123, role: "admin" } as any, preview: 
 vi.mock("@/_core/hooks/useAuth", () => ({ useAuth: () => ({ user: f.user }) }));
 vi.mock("@/contexts/ImpersonationContext", () => ({ useImpersonation: () => ({ isImpersonating: f.preview }) }));
 vi.mock("@/components/WhipLayout", () => ({ default: ({ children }: any) => React.createElement("main", null, children) }));
-vi.mock("wouter", () => ({ Link: ({ href, children, ...props }: any) => React.createElement("a", { href, ...props }, children) }));
+vi.mock("wouter", async importOriginal => ({ ...await importOriginal<typeof import("wouter")>(), Link: ({ href, children, ...props }: any) => React.createElement("a", { href, ...props }, children) }));
 import ReferenceHub, { filterReferenceResources } from "./ReferenceHub";
 import { referenceResources } from "@shared/claimsDeskNavigation";
 const catalogueCount = (preview = false) => referenceResources({ authenticated: true, admin: true, isImpersonating: preview }).length;
 let root: Root, node: HTMLDivElement;
-beforeEach(() => { f.user = { id: 123, role: "admin" }; f.preview = false; vi.stubGlobal("React", React); vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true); node = document.createElement("div"); document.body.append(node); root = createRoot(node); });
+beforeEach(() => { window.history.replaceState(null, "", "/reference-hub"); f.user = { id: 123, role: "admin" }; f.preview = false; vi.stubGlobal("React", React); vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true); node = document.createElement("div"); document.body.append(node); root = createRoot(node); });
 afterEach(async () => { await act(async () => root.unmount()); node.remove(); vi.unstubAllGlobals(); });
 async function render() { await act(async () => root.render(React.createElement(ReferenceHub))); }
 async function click(text: string) { await act(async () => Array.from(node.querySelectorAll("button")).find(b => b.textContent === text)!.click()); }
@@ -24,7 +24,8 @@ describe("Reference Hub practical discovery", () => {
     expect(filterReferenceResources(resources, "not a match")).toEqual([]);
   });
   it("filters resources, announces counts and recovers from an empty result", async () => {
-    await render(); await click("Workspaces"); expect(node.textContent).toContain(`3 of ${catalogueCount()} resources`);
+    const workspaceCount = referenceResources({ authenticated: true, admin: true, isImpersonating: false }).filter(resource => resource.group === "Workspaces").length;
+    await render(); await click("Workspaces"); expect(node.textContent).toContain(`${workspaceCount} of ${catalogueCount()} resources`);
     expect(node.querySelector('a[href="/loss-intake"]')).toBeNull();
     expect(node.querySelector('a[href="/kb/glossary"]')).toBeNull(); await search("zzzzz");
     expect(node.textContent).toContain("No reference resources match"); await click("Reset search and category");

@@ -49,8 +49,9 @@ describe("distinct grouped Klutch, MetroCars ACORD and Native certificates", () 
     expect(hub).toContain('href="/doc-generator"');
     expect(docgen.match(/<DocumentWorkspaceNavigation \/>/g)).toHaveLength(2);
     expect(documentNavigation).toContain('<CertificateNavigation sidebar={sidebar} stacked onNavigate={onNavigate} />');
-    expect(sidebar).toContain('item.icon === "document" && documentsOpen');
-    expect(sidebar).toContain('<DocumentWorkspaceNavigation sidebar onNavigate={onNavigate} />');
+    expect(sidebar).toContain('const documents = item.href === "/doc-generator";');
+    expect(sidebar).toContain('{documents &&');
+    expect(sidebar).toMatch(/<DocumentWorkspaceNavigation\s+sidebar\s+onNavigate=\{onNavigate\}\s*\/>/);
     for (const source of [layout, sidebar]) expect(source).not.toContain("<CertificateNavigation");
     for (const [admin, isImpersonating] of [[true, false], [true, true], [false, false]]) {
       const paths = claimsDeskGroups(admin, isImpersonating).flatMap(group => group.items).map(item => item.href);

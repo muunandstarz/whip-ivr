@@ -17,10 +17,21 @@ export type ClaimsDeskNavItem = {
     | "training"
     | "calculator";
   /** An expandable route family; the parent is a disclosure, not a link. */
-  children?: { href: string; label: string }[];
+  children?: { href: string; label: string; external?: boolean }[];
 };
 
 export function claimsDeskGroups(admin: boolean, isImpersonating: boolean) {
+  const calculators = referenceResources({
+    authenticated: true,
+    admin,
+    isImpersonating,
+  })
+    .filter(resource => resource.group === "Featured calculators")
+    .map(({ href, label, external }) => ({
+      href,
+      label,
+      ...(external ? { external } : {}),
+    }));
   return [
     {
       label: "WORK",
@@ -49,23 +60,50 @@ export function claimsDeskGroups(admin: boolean, isImpersonating: boolean) {
           href: "/doc-generator",
           label: "Document Generator",
           icon: "document",
+          children: [
+            { href: "/doc-generator", label: "Open Document Generator" },
+          ],
         },
         { href: "/avowprint", label: "AvowPrint by Whip", icon: "document" },
-        { href: "/pro-rata", label: "Pro Rata Calculator", icon: "calculator" },
-        { href: REFERENCE_HUB_PATH, label: "Reference Hub", icon: "reference" },
+        {
+          href: `${REFERENCE_HUB_PATH}?category=${encodeURIComponent("Featured calculators")}`,
+          label: "Calculators",
+          icon: "calculator",
+          children: calculators,
+        },
+        {
+          href: REFERENCE_HUB_PATH,
+          label: "Reference Hub",
+          icon: "reference",
+          children: [
+            { href: REFERENCE_HUB_PATH, label: "All resources" },
+            ...(
+              [
+                "Liability & recovery",
+                "Knowledge & policies",
+                "Workspaces",
+              ] as const
+            ).map(label => ({
+              href: `${REFERENCE_HUB_PATH}?category=${encodeURIComponent(label)}`,
+              label,
+            })),
+          ],
+        },
       ],
     },
     {
       label: "LEARN",
-      items: [{
-        href: "/training",
-        label: "Claims Academy",
-        icon: "training",
-        children: [
-          { href: "/training", label: "Training" },
-          { href: "/training?collection=tools", label: "Tools" },
-        ],
-      }],
+      items: [
+        {
+          href: "/training",
+          label: "Claims Academy",
+          icon: "training",
+          children: [
+            { href: "/training", label: "Training" },
+            { href: "/training?collection=tools", label: "Tools" },
+          ],
+        },
+      ],
     },
   ] as { label: string; items: ClaimsDeskNavItem[] }[];
 }
@@ -82,13 +120,26 @@ export function navItemActive(
 ) {
   const path = location.split("?")[0];
   const target = href.split("?")[0];
-  const pathActive = target === "/"
-    ? path === "/"
-    : path === target || path.startsWith(`${target}/`);
-  if (!pathActive || target !== "/training") return pathActive;
+  const pathActive =
+    target === "/"
+      ? path === "/"
+      : path === target || path.startsWith(`${target}/`);
+  if (!pathActive) return false;
+  if (target === "/doc-generator" || target === REFERENCE_HUB_PATH) {
+    const key = target === "/doc-generator" ? "tab" : "category";
+    const current = new URLSearchParams(search).getAll(key);
+    const expected = new URLSearchParams(href.split("?")[1] ?? "").getAll(key);
+    return (
+      current.length === expected.length &&
+      current.every((value, index) => value === expected[index])
+    );
+  }
+  if (target !== "/training") return pathActive;
   // Match the Academy's strict collection parser, including ambiguous queries.
-  return readAcademyToolsNavigation(search).collection ===
-    readAcademyToolsNavigation(href.split("?")[1] ?? "").collection;
+  return (
+    readAcademyToolsNavigation(search).collection ===
+    readAcademyToolsNavigation(href.split("?")[1] ?? "").collection
+  );
 }
 
 export function userInitials(name: string) {
@@ -137,33 +188,41 @@ export type ReferenceResource = {
     | "performance"
     | "settings"
     | "calculator";
-  group: "Featured calculators" | "Liability & recovery" | "Knowledge & policies" | "Workspaces" | "Administration";
+  group:
+    | "Featured calculators"
+    | "Liability & recovery"
+    | "Knowledge & policies"
+    | "Workspaces"
+    | "Administration";
   adminOnly?: boolean;
   external?: boolean;
 };
 
-// All calculators are featured in the Hub; Pro Rata also keeps its sidebar link.
+// The sidebar's Calculators children are derived from this same featured list.
 // Unselected Tickets and Claims QA remain hidden with their code/data retained.
 // Mailroom and Mail Bot stay indefinitely paused, even if old feature flags exist.
 const REFERENCE_RESOURCES: readonly ReferenceResource[] = [
   {
     href: "/pro-rata",
     label: "Pro Rata Calculator",
-    description: "Allocate available limits across claimants and prepare the associated letters.",
+    description:
+      "Allocate available limits across claimants and prepare the associated letters.",
     icon: "calculator",
     group: "Featured calculators",
   },
   {
     href: "/doc-generator?tab=lou-calculator",
     label: "Loss of Use Calculator",
-    description: "Calculate documented loss of use and create the Insurance Direct LOU/DV demand with supporting schedules.",
+    description:
+      "Calculate documented loss of use and create the Insurance Direct LOU/DV demand with supporting schedules.",
     icon: "calculator",
     group: "Featured calculators",
   },
   {
     href: "https://dvcalc-unkzbfqd.manus.space/agent-login",
     label: "Diminished Value Calculator",
-    description: "Open the dedicated DV appraisal system in a new tab, then attach the completed report to Insurance Direct.",
+    description:
+      "Open the dedicated DV appraisal system in a new tab, then attach the completed report to Insurance Direct.",
     icon: "calculator",
     group: "Featured calculators",
     external: true,
@@ -171,14 +230,16 @@ const REFERENCE_RESOURCES: readonly ReferenceResource[] = [
   {
     href: "/doc-generator?tab=subro-demand",
     label: "Subrogation LOU & Demand Calculations",
-    description: "Use the embedded LOU calculator and itemized settlement amounts in the subrogation demand packet.",
+    description:
+      "Use the embedded LOU calculator and itemized settlement amounts in the subrogation demand packet.",
     icon: "calculator",
     group: "Featured calculators",
   },
   {
     href: "/doc-generator?tab=tl-settlement",
     label: "Total Loss Settlement Calculations",
-    description: "Build source-matched total-loss packets, review valuation and salvage-first tax calculations, and track native AvowPrint signing.",
+    description:
+      "Build source-matched total-loss packets, review valuation and salvage-first tax calculations, and track native AvowPrint signing.",
     icon: "calculator",
     group: "Featured calculators",
   },
@@ -222,49 +283,56 @@ const REFERENCE_RESOURCES: readonly ReferenceResource[] = [
   {
     href: "/kb/liability-guide",
     label: "Liability Guide",
-    description: "Organize loss facts, use the if-then evidence matrix and prepare a reviewed liability decision draft.",
+    description:
+      "Organize loss facts, use the if-then evidence matrix and prepare a reviewed liability decision draft.",
     icon: "book",
     group: "Liability & recovery",
   },
   {
     href: "/kb/liability-guide?reference=traffic#liability-traffic-laws",
     label: "Traffic Laws",
-    description: "Search selected state traffic provisions by collision topic, section and duty. Read the sources, conditions and roadway limits before applying them to liability.",
+    description:
+      "Search selected state traffic provisions by collision topic, section and duty. Read the sources, conditions and roadway limits before applying them to liability.",
     icon: "book",
     group: "Liability & recovery",
   },
   {
     href: "/kb/liability-guide?reference=negligence#liability-state-rules",
     label: "Negligence Rules",
-    description: "Compare contributory and comparative negligence references for the ten existing guide states, including thresholds, exceptions and filing-date caveats.",
+    description:
+      "Compare contributory and comparative negligence references for the ten existing guide states, including thresholds, exceptions and filing-date caveats.",
     icon: "book",
     group: "Liability & recovery",
   },
   {
     href: "/kb/denied-escalation",
     label: "Denied Claim Escalation",
-    description: "Use the if-then escalation guide, preserve disputed evidence and find contacts and next steps for a denied claim.",
+    description:
+      "Use the if-then escalation guide, preserve disputed evidence and find contacts and next steps for a denied claim.",
     icon: "links",
     group: "Liability & recovery",
   },
   {
     href: "/kb/total-recon",
     label: "Total Recon Repairs",
-    description: "Find repair shops, compare locations and prepare the claimant repair follow-up email.",
+    description:
+      "Find repair shops, compare locations and prepare the claimant repair follow-up email.",
     icon: "car",
     group: "Knowledge & policies",
   },
   {
     href: "/medical-bill-review",
     label: "Medical / PIP Bill Review",
-    description: "Review medical bills and prepare supported PIP payment or exhaustion letters.",
+    description:
+      "Review medical bills and prepare supported PIP payment or exhaustion letters.",
     icon: "document",
     group: "Workspaces",
   },
   {
     href: "/avowprint",
     label: "AvowPrint by Whip",
-    description: "Prepare a PDF, place each recipient’s fields and manage native signing requests and completed copies.",
+    description:
+      "Prepare a PDF, place each recipient’s fields and manage native signing requests and completed copies.",
     icon: "document",
     group: "Workspaces",
   },
