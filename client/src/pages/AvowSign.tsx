@@ -4,9 +4,9 @@ import {
   Download,
   FileSignature,
   Loader2,
-  LockKeyhole,
   RefreshCw,
 } from "lucide-react";
+import { AvowBrand } from "@/components/avowprint/AvowBrand";
 import DocgenPdfPreview from "@/components/DocgenPdfPreview";
 import { trpc } from "@/lib/trpc";
 import type { AvowField } from "@shared/avowprint";
@@ -18,11 +18,11 @@ import {
 } from "@shared/avowprintNative";
 
 const button =
-  "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition-transform active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50";
-const primary = `${button} bg-violet-700 text-white hover:bg-violet-800`;
-const secondary = `${button} border border-slate-200 bg-white text-slate-700 hover:bg-slate-50`;
+  "inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold leading-snug transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2457eb] focus-visible:ring-offset-2 focus-visible:ring-offset-white disabled:cursor-not-allowed disabled:opacity-50";
+const primary = `${button} border border-transparent bg-[#2457eb] text-white shadow-sm hover:bg-blue-800`;
+const secondary = `${button} border border-slate-300 bg-white text-slate-700 hover:border-slate-400 hover:bg-slate-50`;
 const input =
-  "mt-2 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-base text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 disabled:opacity-60";
+  "mt-2 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-base text-slate-900 shadow-xs placeholder:text-slate-400 focus-visible:border-[#2457eb] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2457eb]/20 disabled:opacity-60";
 type Values = Record<string, string | boolean>;
 type Capability = { token: string; generation: number };
 type PdfState = {
@@ -188,41 +188,30 @@ export default function AvowSign() {
     };
   }, []);
   return (
-    <div className="min-h-screen bg-white text-slate-900 [color-scheme:light]">
-      <header className="border-b border-slate-100 bg-white px-4 py-5 sm:px-8">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <span className="rounded-xl bg-teal-50 p-2.5 text-teal-700">
-              <FileSignature aria-hidden="true" className="h-6 w-6" />
+    <div className="flex min-h-screen flex-col bg-white font-sans text-slate-900 antialiased [color-scheme:light] [--background:#fff] [--foreground:#0f172a] [--border:#e2e8f0] [--muted:#f1f5f9] [--muted-foreground:#64748b] [--ring:#2457eb]">
+      <header className="border-b border-slate-200 bg-white px-4 py-5 sm:px-8">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-6 gap-y-4">
+          <AvowBrand publicMode />
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:flex-col sm:items-end sm:gap-y-1.5">
+            <span className="font-medium text-slate-700">
+              Private invitation
             </span>
-            <div>
-              <p className="text-xl font-bold tracking-tight">
-                AvowPrint{" "}
-                <span className="text-sm font-normal text-slate-500">
-                  by Whip
-                </span>
-              </p>
-              <p className="text-xs text-slate-500">
-                Native electronic signing
-              </p>
-            </div>
+            <span className="text-slate-500">Native electronic signing</span>
           </div>
-          <span className="flex items-center gap-1.5 text-xs text-slate-500">
-            <LockKeyhole aria-hidden="true" className="h-3.5 w-3.5" />
-            Private invitation
-          </span>
         </div>
       </header>
       {!captured ? (
-        <main className="mx-auto max-w-3xl px-5 py-14">
-          <p role="status">Opening invitation…</p>
+        <main className="mx-auto w-full max-w-3xl flex-1 px-5 py-14 sm:py-20">
+          <p role="status" className="text-sm text-slate-600">
+            Opening invitation…
+          </p>
         </main>
       ) : !capability ? (
-        <main className="mx-auto max-w-3xl px-5 py-14">
-          <p className="text-xs font-semibold uppercase tracking-widest text-teal-700">
+        <main className="mx-auto w-full max-w-3xl flex-1 px-5 py-14 sm:py-20">
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-blue-700">
             Your invitation
           </p>
-          <h1 className="mt-3 text-3xl font-semibold">
+          <h1 className="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">
             Open your original signing link
           </h1>
           <p className="mt-4 leading-relaxed text-slate-600">
@@ -244,9 +233,11 @@ export default function AvowSign() {
           }
         />
       )}
-      <footer className="mx-auto max-w-7xl px-5 py-8 text-xs leading-relaxed text-slate-500">
-        AvowPrint by Whip · Your invitation grants access to this document only.
-        Keep the original invitation private.
+      <footer className="border-t border-slate-200 bg-white px-4 py-6 sm:px-8">
+        <p className="mx-auto max-w-7xl text-xs leading-relaxed text-slate-500">
+          AvowPrint by Whip · Your invitation grants access to this document
+          only. Keep the original invitation private.
+        </p>
       </footer>
     </div>
   );
@@ -580,7 +571,7 @@ function SignerSession({
   };
   if (loading && !request)
     return (
-      <main className="mx-auto max-w-7xl px-5 py-14">
+      <main className="mx-auto w-full max-w-7xl flex-1 px-5 py-14 sm:px-8">
         <p role="status" className="flex items-center gap-2 text-slate-600">
           <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
           Opening your invitation…
@@ -589,10 +580,12 @@ function SignerSession({
     );
   if (!request)
     return (
-      <main className="mx-auto max-w-3xl px-5 py-14">
-        <h1 className="text-3xl font-semibold">Invitation unavailable</h1>
+      <main className="mx-auto w-full max-w-3xl flex-1 px-5 py-14 sm:py-20">
+        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+          Invitation unavailable
+        </h1>
         {openError && (
-          <p role="alert" className="my-4 text-slate-600">
+          <p role="alert" className="my-5 leading-relaxed text-slate-600">
             This signing link could not be opened. It may be invalid, expired,
             or no longer available. Ask the sender for help if it continues.
           </p>
@@ -623,42 +616,46 @@ function SignerSession({
             : "Not checked"
           : String(values[field.id] ?? "") || "Not provided";
   return (
-    <main className="mx-auto max-w-7xl px-4 py-7 sm:px-8 sm:py-10">
-      <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="mb-2 text-xs font-semibold uppercase tracking-[0.16em] text-teal-700">
+    <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-7 sm:px-8 sm:py-10">
+      <div className="mb-6 flex flex-col justify-between gap-4 border-b border-slate-200 pb-6 sm:mb-8 sm:flex-row sm:items-end sm:gap-8">
+        <div className="min-w-0 flex-1">
+          <p className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-blue-700">
             {completed ? "Completed document" : "Your document, your decision"}
           </p>
-          <h1 className="break-words text-2xl font-semibold tracking-tight sm:text-3xl">
+          <h1 className="break-words text-2xl font-semibold leading-tight tracking-tight text-slate-950 sm:text-3xl">
             {request.title}
           </h1>
-          <p className="mt-2 text-sm text-slate-500">
+          <p className="mt-3 break-words text-xs text-slate-500">
             AvowID{" "}
             <span className="font-mono text-slate-700">{request.avowId}</span>
           </p>
         </div>
-        <p className="text-sm text-slate-500">
+        <p className="min-w-0 text-sm text-slate-500 sm:max-w-[40%] sm:text-right">
           For{" "}
-          <span className="font-medium text-slate-800">
+          <span className="break-words font-medium text-slate-800">
             {request.recipient.name}
           </span>
-          <span className="mt-1 block break-all text-xs">
+          <span className="mt-1.5 block break-all text-xs">
             {request.recipient.email}
           </span>
         </p>
       </div>
-      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(320px,390px)]">
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(320px,390px)] lg:gap-7">
         <section
           aria-label="Document review"
-          className="min-w-0 rounded-2xl border border-slate-200 bg-slate-50/70 p-3 sm:p-4"
+          className="min-w-0 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:p-4"
         >
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-slate-700">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-800">
+              <FileSignature
+                aria-hidden="true"
+                className="h-4 w-4 text-slate-500"
+              />
               {completed ? "Completed PDF" : "Original PDF"}
             </h2>
             {documentAllowed && (
               <button
-                className={`${secondary} min-h-9 px-3 py-1.5 text-xs`}
+                className={`${secondary} min-h-10 px-3 py-2 text-xs`}
                 onClick={() => void download()}
                 disabled={downloading}
               >
@@ -695,7 +692,7 @@ function SignerSession({
               allowDownload={false}
               onFirstPageRendered={onFirstPageRendered}
               onPreviewError={onPreviewError}
-              className="h-[65vh] min-h-[360px] bg-white text-slate-900 lg:h-[76vh]"
+              className="h-[65vh] min-h-[360px] rounded-lg border-slate-200 bg-slate-100 text-slate-900 lg:h-[76vh]"
             />
           ) : pdf?.status === "unavailable" ? (
             <div
@@ -724,8 +721,8 @@ function SignerSession({
               Loading the actual PDF…
             </p>
           )}
-          <details className="mt-4 text-xs text-slate-500">
-            <summary className="cursor-pointer focus-visible:ring-2 focus-visible:ring-violet-500">
+          <details className="mt-4 border-t border-slate-200 pt-3 text-xs leading-relaxed text-slate-500">
+            <summary className="cursor-pointer rounded font-medium text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2457eb]">
               Document fingerprint & signing information
             </summary>
             <p className="mt-2">Original SHA-256</p>
@@ -744,7 +741,7 @@ function SignerSession({
         </section>
         <aside
           aria-label="Signing details"
-          className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6"
+          className="min-w-0 rounded-xl border border-slate-200 border-t-2 border-t-[#2457eb] bg-white p-5 shadow-[0_2px_8px_rgba(15,23,42,0.04)] sm:p-6"
         >
           {request.status === "voided" ? (
             <Status title="This request was voided">
@@ -816,15 +813,15 @@ function SignerSession({
             </Status>
           ) : (
             <>
-              <p className="text-xs font-semibold uppercase tracking-widest text-violet-700">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-blue-700">
                 {review ? "02 / Review & confirm" : "01 / Your assigned fields"}
               </p>
-              <h2 className="mt-2 text-xl font-semibold">
+              <h2 className="mt-2.5 text-xl font-semibold tracking-tight text-slate-950">
                 {review
                   ? "Ready to make it official?"
                   : "Review. Complete. Sign."}
               </h2>
-              <p className="mt-3 text-sm leading-relaxed text-slate-600">
+              <p className="mt-3 border-b border-slate-200 pb-5 text-sm leading-relaxed text-slate-600">
                 {review
                   ? "Check your entries against the PDF. Nothing is submitted until you select Sign document."
                   : "Read the complete PDF, then fill in only the fields assigned to you. Name and date fields are set by the server."}
@@ -845,11 +842,11 @@ function SignerSession({
                       <div key={field.id}>
                         <label
                           htmlFor={`avow-field-${index}`}
-                          className="block text-sm font-medium text-slate-800"
+                          className="block break-words text-sm font-semibold leading-relaxed text-slate-800"
                         >
                           {field.label ||
                             `${field.type[0].toUpperCase()}${field.type.slice(1)}`}{" "}
-                          <span className="font-normal text-slate-500">
+                          <span className="text-xs font-normal text-slate-500">
                             · page {field.page}{" "}
                             {field.required ? "· required" : "· optional"}
                           </span>
@@ -870,7 +867,7 @@ function SignerSession({
                                   ? `avow-error-${index}`
                                   : undefined
                               }
-                              className="h-5 w-5 accent-violet-700 focus-visible:ring-2 focus-visible:ring-violet-500"
+                              className="h-5 w-5 shrink-0 accent-[#2457eb] focus-visible:ring-2 focus-visible:ring-[#2457eb] focus-visible:ring-offset-2"
                             />
                             <span className="text-sm text-slate-600">
                               Check to confirm this field
@@ -904,7 +901,7 @@ function SignerSession({
                         )}
                         <p
                           id={`avow-hint-${index}`}
-                          className="mt-1.5 text-xs text-slate-500"
+                          className="mt-2 text-xs leading-relaxed text-slate-500"
                         >
                           {field.type === "signature"
                             ? "Type the name you intend to use as your electronic signature."
@@ -917,7 +914,7 @@ function SignerSession({
                                   : "This entry belongs to your assigned field on the PDF."}
                         </p>
                         {field.type === "signature" && (
-                          <label className="mt-3 flex items-start gap-2 text-xs leading-relaxed text-slate-600">
+                          <label className="mt-3 flex items-start gap-2.5 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed text-slate-700">
                             <input
                               type="checkbox"
                               checked={adopted[field.id] === true}
@@ -932,7 +929,7 @@ function SignerSession({
                                   return next;
                                 });
                               }}
-                              className="mt-0.5 h-4 w-4 shrink-0 accent-violet-700 focus-visible:ring-2 focus-visible:ring-violet-500"
+                              className="mt-0.5 h-4 w-4 shrink-0 accent-[#2457eb] focus-visible:ring-2 focus-visible:ring-[#2457eb] focus-visible:ring-offset-2"
                             />
                             I adopt this typed name as my electronic signature
                             for this field.
@@ -972,22 +969,22 @@ function SignerSession({
                 </form>
               ) : (
                 <div className="mt-5">
-                  <dl className="space-y-3 rounded-xl bg-slate-50 p-4">
+                  <dl className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-slate-50 px-4">
                     {assigned.map(field => (
-                      <div key={field.id}>
-                        <dt className="text-xs text-slate-500">
+                      <div key={field.id} className="py-3.5">
+                        <dt className="break-words text-xs font-medium text-slate-500">
                           {field.label || field.type} · page {field.page}
                         </dt>
                         <dd
-                          className={`mt-1 break-words text-sm ${field.type === "signature" ? "font-serif text-lg italic" : ""}`}
+                          className={`mt-1.5 break-words text-sm text-slate-900 ${field.type === "signature" ? "font-serif text-lg italic" : ""}`}
                         >
                           {displayedValue(field)}
                         </dd>
                       </div>
                     ))}
                   </dl>
-                  <fieldset disabled={!!busy} className="mt-5 space-y-4">
-                    <legend className="mb-3 text-sm font-semibold">
+                  <fieldset disabled={!!busy} className="mt-6 space-y-4">
+                    <legend className="mb-3 text-sm font-semibold text-slate-900">
                       Electronic records & signature consent
                     </legend>
                     <label className="flex items-start gap-3 text-sm leading-relaxed text-slate-600">
@@ -996,17 +993,17 @@ function SignerSession({
                         type="checkbox"
                         checked={consent}
                         onChange={event => setConsent(event.target.checked)}
-                        className="mt-1 h-5 w-5 shrink-0 accent-violet-700 focus-visible:ring-2 focus-visible:ring-violet-500"
+                        className="mt-1 h-5 w-5 shrink-0 accent-[#2457eb] focus-visible:ring-2 focus-visible:ring-[#2457eb] focus-visible:ring-offset-2"
                       />
                       {AVOW_CONSENT}
                     </label>
-                    <label className="flex items-start gap-3 text-sm leading-relaxed text-slate-700">
+                    <label className="flex items-start gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm leading-relaxed text-slate-700">
                       <input
                         id="avow-intent"
                         type="checkbox"
                         checked={intent}
                         onChange={event => setIntent(event.target.checked)}
-                        className="mt-1 h-5 w-5 shrink-0 accent-violet-700 focus-visible:ring-2 focus-visible:ring-violet-500"
+                        className="mt-1 h-5 w-5 shrink-0 accent-[#2457eb] focus-visible:ring-2 focus-visible:ring-[#2457eb] focus-visible:ring-offset-2"
                       />
                       I intend to electronically sign this document as{" "}
                       {request.recipient.name}.
@@ -1062,11 +1059,11 @@ function SignerSession({
                   </fieldset>
                 </div>
               )}
-              <div className="mt-6 border-t border-slate-100 pt-4">
+              <div className="mt-6 border-t border-slate-200 pt-4">
                 {!declining ? (
                   <button
                     type="button"
-                    className="min-h-10 text-sm text-slate-500 underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-violet-500 disabled:opacity-50"
+                    className="min-h-10 rounded text-xs font-medium text-slate-600 underline decoration-slate-300 underline-offset-4 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2457eb] focus-visible:ring-offset-2 disabled:opacity-50"
                     disabled={!!busy}
                     onClick={() => {
                       setDeclining(true);
@@ -1134,10 +1131,10 @@ function SignerSession({
               unchanged.
             </p>
           )}
-          <div className="mt-6 border-t border-slate-100 pt-4">
+          <div className="mt-5 border-t border-slate-200 pt-4">
             <button
               type="button"
-              className="inline-flex min-h-10 items-center gap-2 text-xs text-slate-600 focus-visible:ring-2 focus-visible:ring-violet-500 disabled:opacity-50"
+              className="inline-flex min-h-10 items-center gap-2 rounded text-xs font-medium text-slate-700 hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2457eb] focus-visible:ring-offset-2 disabled:opacity-50"
               disabled={loading || !!busy}
               onClick={() => setOpenAttempt(value => value + 1)}
             >
@@ -1167,7 +1164,7 @@ function Status({
   return (
     <section aria-live="polite">
       <span
-        className={`mb-4 inline-flex rounded-full p-2.5 ${success ? "bg-teal-50 text-teal-700" : "bg-slate-100 text-slate-500"}`}
+        className={`mb-4 inline-flex rounded-lg border p-2.5 ${success ? "border-teal-200 bg-teal-50 text-teal-700" : "border-slate-200 bg-slate-50 text-slate-500"}`}
       >
         {success ? (
           <Check aria-hidden="true" className="h-5 w-5" />
@@ -1175,7 +1172,9 @@ function Status({
           <FileSignature aria-hidden="true" className="h-5 w-5" />
         )}
       </span>
-      <h2 className="text-xl font-semibold">{title}</h2>
+      <h2 className="text-xl font-semibold tracking-tight text-slate-950">
+        {title}
+      </h2>
       <div className="mt-3 text-sm leading-relaxed text-slate-600">
         {children}
       </div>

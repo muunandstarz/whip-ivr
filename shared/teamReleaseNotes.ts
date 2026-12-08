@@ -7,6 +7,12 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-avowprint-brand-20261207', publishedAt: Date.parse('2026-12-08T01:55:00Z'), source: 'release',
+    title: 'A polished AvowPrint workspace',
+    message: 'AvowPrint now uses its official black logo, a clearer document library and cleaner desktop and phone signing layouts. Document content, signing requirements and version history are unchanged.',
+    actionLabel: 'Open AvowPrint', actionHref: '/avowprint',
+  },
+  {
     id: 'release-tl-packet-rebuild-20261207', publishedAt: Date.parse('2026-12-08T01:05:00Z'), source: 'release',
     title: 'Total Loss packets: edit, preview and retain each version',
     message: 'Total Loss now builds the supplied letter, release and state POA in the required packet order. Edit wording, check calculated amounts and review the exact PDF; prior sources and versions remain saved.',

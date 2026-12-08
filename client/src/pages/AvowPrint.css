@@ -1,0 +1,355 @@
+/* Product-local, screen-only presentation. No document/PDF/print styles. */
+@media screen {
+  .avow-app {
+    min-width: 0;
+    background: #f5f7fb;
+    color: var(--foreground);
+  }
+  .dark .avow-app {
+    background: #080f20;
+  }
+  .high-contrast .avow-app {
+    background: var(--background);
+  }
+  .avow-masthead {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    min-height: 88px;
+    padding: 24px 32px;
+    border-bottom: 1px solid var(--border);
+    background: var(--card);
+  }
+  .avow-masthead__label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--muted-foreground);
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+  }
+  .avow-masthead__dot {
+    height: 5px;
+    width: 5px;
+    border-radius: 50%;
+    background: #2457eb;
+  }
+  .avow-app__body {
+    max-width: 1500px;
+    margin: 0 auto;
+    padding: 28px 32px 40px;
+  }
+  .avow-intro {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(270px, 0.85fr);
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    background: var(--card);
+    color: var(--card-foreground);
+    box-shadow: 0 3px 16px #14243c04;
+  }
+  .avow-intro__copy {
+    min-width: 0;
+    padding: 32px;
+  }
+  .avow-eyebrow {
+    color: #456095;
+    font-size: 10px;
+    line-height: 1.5;
+    font-weight: 650;
+    letter-spacing: 0.14em;
+  }
+  .dark .avow-eyebrow {
+    color: #a6bce8;
+  }
+  .high-contrast .avow-eyebrow {
+    color: var(--foreground);
+  }
+  .avow-intro__title {
+    margin-top: 14px;
+    font-size: clamp(30px, 3.2vw, 43px);
+    line-height: 1.13;
+    font-weight: 560;
+    letter-spacing: -0.045em;
+  }
+  .avow-primary {
+    min-height: 42px;
+    border-radius: 8px;
+    background: #2457eb;
+    color: #fff;
+    box-shadow: 0 3px 7px #2457eb16;
+  }
+  .avow-primary:hover {
+    background: #1944c7;
+    color: #fff;
+  }
+  .avow-primary:focus-visible {
+    outline: 2px solid #2457eb;
+    outline-offset: 3px;
+  }
+  .avow-intro__workflow {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 21px;
+    padding: 30px;
+    border-left: 1px solid var(--border);
+    background: #f8faff;
+  }
+  .dark .avow-intro__workflow {
+    background: #ffffff03;
+  }
+  .high-contrast .avow-intro__workflow {
+    background: var(--card);
+  }
+  .avow-workflow-step {
+    display: flex;
+    align-items: flex-start;
+    gap: 13px;
+  }
+  .avow-workflow-step__number {
+    display: flex;
+    width: 29px;
+    height: 29px;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid #dbe3f2;
+    border-radius: 8px;
+    background: #fff;
+    color: #2457eb;
+    font-size: 10px;
+    font-weight: 650;
+  }
+  .dark .avow-workflow-step__number {
+    border-color: #334563;
+    background: #14223c;
+    color: #b3caff;
+  }
+  .high-contrast .avow-workflow-step__number {
+    border-color: var(--foreground);
+    background: var(--background);
+    color: var(--foreground);
+  }
+  .avow-library {
+    overflow: hidden;
+    box-shadow: 0 3px 16px #14243c04;
+  }
+  .avow-library__toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    padding: 22px 24px;
+    border-bottom: 1px solid var(--border);
+  }
+  .avow-empty {
+    display: flex;
+    min-height: 250px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 36px 24px;
+    text-align: center;
+  }
+  .avow-empty__icon {
+    display: flex;
+    height: 58px;
+    width: 58px;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid #e0e7f4;
+    border-radius: 16px;
+    background: #f5f8ff;
+    color: #456095;
+  }
+  .dark .avow-empty__icon {
+    background: #14223c;
+    border-color: #334563;
+    color: #b3caff;
+  }
+  .avow-file-row {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    align-items: center;
+    gap: 16px;
+    border-bottom: 1px solid var(--border);
+    background: var(--card);
+    padding: 20px 24px;
+    text-align: left;
+    transition: background 0.16s;
+  }
+  .avow-file-row:last-child {
+    border-bottom: 0;
+  }
+  .avow-file-row:hover {
+    background: #f8faff;
+  }
+  .dark .avow-file-row:hover {
+    background: #ffffff06;
+  }
+  .avow-file-row:focus-visible {
+    outline: 2px solid #2457eb;
+    outline-offset: -3px;
+  }
+  .avow-file-row__icon {
+    display: flex;
+    height: 43px;
+    width: 37px;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    color: var(--muted-foreground);
+  }
+  .avow-file-row__status {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 5px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 4px 7px;
+    color: var(--muted-foreground);
+    font-size: 10px;
+    line-height: 1.3;
+    font-weight: 500;
+  }
+  .avow-library-note {
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    gap: 8px;
+    padding: 0 12px;
+    color: var(--muted-foreground);
+    font-size: 11px;
+    line-height: 1.7;
+  }
+  .avow-app .avow-editor__toolbar {
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--card);
+    padding: 16px 20px 20px;
+  }
+  .avow-app .avow-stepper {
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--card);
+    padding: 6px;
+  }
+  .avow-app .avow-stepper > button {
+    flex: 1;
+    border: 0;
+    border-radius: 7px;
+    padding: 11px 13px;
+  }
+  .avow-app .avow-stepper > button[aria-selected="true"] {
+    background: #edf2ff;
+    color: #1e40a0;
+  }
+  .dark .avow-app .avow-stepper > button[aria-selected="true"] {
+    background: #182b52;
+    color: #c6d7ff;
+  }
+  .avow-app .avow-upload {
+    border: 1.5px dashed #afbdd4;
+    background: var(--card);
+    padding: 40px 24px;
+  }
+  .avow-app .avow-upload > svg {
+    color: #2457eb;
+  }
+  .dark .avow-app .avow-upload {
+    border-color: #425676;
+  }
+  .high-contrast .avow-app .avow-stepper > button[aria-selected="true"] {
+    background: var(--foreground);
+    color: var(--background);
+  }
+  @media (max-width: 900px) {
+    .avow-masthead {
+      padding: 21px 24px;
+    }
+    .avow-app__body {
+      padding: 24px;
+    }
+    .avow-intro {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .avow-intro__copy {
+      padding: 26px;
+    }
+    .avow-intro__workflow {
+      border-left: 0;
+      border-top: 1px solid var(--border);
+      padding: 25px 26px;
+      gap: 18px;
+    }
+  }
+  @media (max-width: 480px) {
+    .avow-masthead {
+      min-height: 76px;
+      padding: 20px 16px;
+      gap: 10px;
+    }
+    .avow-masthead__label {
+      font-size: 10px;
+    }
+    .avow-app__body {
+      padding: 18px 14px 30px;
+    }
+    .avow-intro__copy,
+    .avow-intro__workflow {
+      padding: 23px 20px;
+    }
+    .avow-intro__title {
+      font-size: 34px;
+    }
+    .avow-library__toolbar {
+      padding: 20px;
+      gap: 16px;
+    }
+    .avow-file-row {
+      gap: 10px;
+      padding: 18px 16px;
+      align-items: flex-start;
+    }
+    .avow-file-row__status {
+      max-width: 62px;
+      white-space: normal;
+      text-align: center;
+    }
+    .avow-app .avow-editor__toolbar {
+      padding: 12px 14px 16px;
+    }
+    .avow-app .avow-stepper {
+      gap: 4px;
+    }
+    .avow-app .avow-stepper > button {
+      min-width: 90px;
+      padding: 10px 7px;
+      font-size: 11px;
+    }
+    .avow-masthead__label {
+      display: none;
+    }
+  }
+  @media (forced-colors: active) {
+    .avow-primary,
+    .avow-workflow-step__number,
+    .avow-file-row__status {
+      border: 1px solid ButtonText;
+    }
+    .avow-primary:focus-visible,
+    .avow-file-row:focus-visible {
+      outline-color: Highlight;
+    }
+  }
+}
