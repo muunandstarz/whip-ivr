@@ -7,6 +7,18 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-tl-packet-rebuild-20261207', publishedAt: Date.parse('2026-12-08T01:05:00Z'), source: 'release',
+    title: 'Total Loss packets: edit, preview and retain each version',
+    message: 'Total Loss now builds the supplied letter, release and state POA in the required packet order. Edit wording, check calculated amounts and review the exact PDF; prior sources and versions remain saved.',
+    actionLabel: 'Open Total Loss packets', actionHref: '/doc-generator?tab=tl-settlement',
+  },
+  {
+    id: 'release-avowprint-native-20261207', publishedAt: Date.parse('2026-12-08T01:05:01Z'), source: 'release',
+    title: 'AvowPrint by Whip: native document signing',
+    message: 'AvowPrint adds recipient routing, field placement, phone signing and sealed completed copies with audit history. Sending requires admin native-seal setup and the shared Gmail sender connection.',
+    actionLabel: 'Open AvowPrint', actionHref: '/avowprint',
+  },
+  {
     id: 'release-klutch-packet-selection-20261207', publishedAt: Date.parse('2026-12-08T00:08:00Z'), source: 'release',
     title: 'Choose exactly which Klutch forms to download',
     message: 'Klutch packet checkboxes now control exactly which forms download or print. Reset extras leaves declarations only; Restore default packet brings back the standard selections.',

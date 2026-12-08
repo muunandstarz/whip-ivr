@@ -1,0 +1,192 @@
+import { beforeAll, describe, expect, it, vi } from "vitest";
+import { randomUUID } from "node:crypto";
+import { PDFDocument } from "pdf-lib";
+import sharp from "sharp";
+import { AVOWPRINT_PRODUCTION_ENABLED, initialTLDraft } from "../shared/avowprint";
+import type { AvowAssetRow, AvowDocumentRow, AvowEventRow, AvowVersionRow } from "../drizzle/avowprintSchema";
+import { assertAvowActor, createAvowPrintService, decryptAvowBytes, encryptAvowBytes, inspectUpload, normalizeAttachment, readBoundedResponse, sha256, type AvowActor, type AvowContext, type AvowRepository } from "./avowprintService";
+import { isAvowPrivateStorageKey } from "./_core/storageProxy";
+
+beforeAll(() => { process.env.DATABASE_URL = ""; });
+const user = (id = 1): AvowContext => ({ user: { id, name: `Test user ${id}`, role: "user", handlerProfileId: null }, req: { headers: {} } });
+const admin: AvowContext = { user: { id: 10, name: "Native admin", role: "admin", handlerProfileId: null }, req: { headers: {} } };
+const copy = <T>(x: T): T => x === undefined ? x : JSON.parse(JSON.stringify(x));
+function mockBackend() {
+  const state = { docs: [] as AvowDocumentRow[], assets: [] as AvowAssetRow[], versions: [] as AvowVersionRow[], events: [] as AvowEventRow[] };
+  let casFailure = false;
+  const repo: AvowRepository = {
+    document: vi.fn(async (id, actor: AvowActor) => copy(state.docs.find(d => d.id === id && (d.ownerUserId === actor.id || actor.role === "admin")))),
+    documents: vi.fn(async (actor, filter) => copy(state.docs.filter(d => d.ownerUserId === actor.id && (!filter.kind || d.kind === filter.kind) && (!filter.query || `${d.title} ${d.claimNumber} ${d.avowId}`.includes(filter.query))))),
+    assets: vi.fn(async id => copy(state.assets.filter(a => a.documentId === id))),
+    versions: vi.fn(async id => copy(state.versions.filter(v => v.documentId === id))),
+    events: vi.fn(async id => copy(state.events.filter(e => e.documentId === id))),
+    artifact: vi.fn(async id => { const item = state.assets.find(a => a.id === id) ?? state.versions.find(v => v.id === id); return item ? copy(item) : undefined; }),
+    insertDocument: vi.fn(async row => { state.docs.push(copy(row)); }),
+    insertAssets: vi.fn(async rows => { state.assets.push(...copy(rows)); }),
+    insertVersion: vi.fn(async row => { if (state.versions.some(v => v.documentId === row.documentId && v.number === row.number)) throw new Error("unique version"); state.versions.push(copy(row)); }),
+    event: vi.fn(async row => { state.events.push(copy(row)); }),
+    cas: vi.fn(async (id, revision, patch) => { const doc = state.docs.find(d => d.id === id && d.revision === revision); if (!doc || casFailure) return false; Object.assign(doc, copy(patch)); return true; }),
+    transaction: vi.fn(async fn => { const snapshot = copy(state); try { return await fn(repo); } catch (e) { Object.assign(state, snapshot); throw e; } }),
+  };
+  const objects = new Map<string, Buffer>();
+  const repository = vi.fn(async () => repo);
+  const put = vi.fn(async (key: string, bytes: Buffer, mime: string) => { expect(mime).toBe("application/octet-stream"); objects.set(key, Buffer.from(bytes)); return { key }; });
+  const read = vi.fn(async (key: string) => { const bytes = objects.get(key); if (!bytes) throw new Error("not found"); return Buffer.from(bytes); });
+  const render = vi.fn(async () => ({ bytes: await pdf(), pages: 1, suggestedFields: [{ type: "signature" as const, page: 1, x: 10, y: 10, width: 25, height: 5, required: true, label: "Claimant" }] }));
+  const service = createAvowPrintService({ repository, put, read, render, secret: () => "TEST-ONLY-NOT-A-DEPLOYED-KEY-0001", id: randomUUID, now: () => 1_800_000_000_000 });
+  return { service, state, repo, objects, repository, put, read, render, failCAS() { casFailure = true; } };
+}
+async function pdf(pages = 1) { const doc = await PDFDocument.create(); for (let i = 0; i < pages; i++) doc.addPage([300, 400]); return Buffer.from(await doc.save()); }
+async function standalone(backend = mockBackend()) {
+  const doc = await backend.service.create(user(), { kind: "standalone", claimNumber: "FULL-LOCAL-CLAIM-123" });
+  const bytes = await pdf();
+  const uploaded = await backend.service.upload(user(), { id: doc.id, revision: doc.revision, slot: "document", files: [{ filename: "test-source.pdf", bytes }] });
+  return { ...backend, doc: uploaded, bytes };
+}
+
+describe("AvowPrint positive native identity boundary", () => {
+  it.each([0, -1, NaN, Infinity, 1.5, Number.MAX_SAFE_INTEGER + 1])("rejects invalid auth ID %s", id => { expect(() => assertAvowActor(user(id))).toThrow(); });
+  it("allows an ordinary linked handler but does not use handler identity as owner", async () => { const b = mockBackend(); const ctx = user(); ctx.user!.handlerProfileId = 999; const doc = await b.service.create(ctx, { kind: "total_loss", claimNumber: "2026-FULL-123456" }); expect(b.state.docs[0].ownerUserId).toBe(1); expect(doc.draft.tl?.claimNumber).toBe("2026-FULL-123456"); expect(doc.claimNumber).toBe("2026-FULL-123456"); });
+  it("rejects all impersonation, preview admin pattern, cron and unauthenticated callers before ANY DB/storage", async () => {
+    const b = mockBackend();
+    const invalid: AvowContext[] = [ { user: null }, user(0), { ...user(), req: { headers: { "x-impersonate-handler-id": "" } } }, { ...user(), req: { headers: { "X-Impersonate-Handler-ID": "2" } } }, { user: { ...user().user!, impersonating: true } }, { user: { ...user().user!, isImpersonating: true } }, { user: { ...admin.user!, handlerProfileId: 4 } }, { user: { ...user().user!, isCron: true } } ];
+    for (const ctx of invalid) {
+      expect(() => b.service.readiness(ctx)).toThrow();
+      await expect(b.service.list(ctx)).rejects.toBeDefined();
+      await expect(b.service.get(ctx, { id: randomUUID() })).rejects.toBeDefined();
+      await expect(b.service.create(ctx, { kind: "standalone" })).rejects.toBeDefined();
+      await expect(b.service.authorize(ctx, randomUUID())).rejects.toBeDefined();
+      await expect(b.service.save(ctx, { id: randomUUID(), revision: 1, draft: {} as any })).rejects.toBeDefined();
+      await expect(b.service.generate(ctx, { id: randomUUID(), revision: 1 })).rejects.toBeDefined();
+      await expect(b.service.upload(ctx, { id: randomUUID(), revision: 1, slot: "document", files: [] })).rejects.toBeDefined();
+      await expect(b.service.artifact(ctx, { id: randomUUID() })).rejects.toBeDefined();
+      await expect(b.service.send(ctx, { id: randomUUID(), revision: 1, versionId: randomUUID(), sha256: "0".repeat(64) })).rejects.toBeDefined();
+    }
+    expect(b.repository).not.toHaveBeenCalled(); expect(b.put).not.toHaveBeenCalled(); expect(b.read).not.toHaveBeenCalled();
+  });
+  it("isolates cross-owner get/save/upload/generate/send/artifacts, independent of matching claim label", async () => {
+    const b = await standalone(); const other = user(2); const id = b.doc.id;
+    await b.service.create(other, { kind: "standalone", claimNumber: b.doc.claimNumber! });
+    expect(await b.service.list(other)).toHaveLength(1);
+    await expect(b.service.get(other, { id })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(b.service.save(other, { id, revision: b.doc.revision, draft: b.doc.draft })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(b.service.upload(other, { id, revision: b.doc.revision, slot: "document", files: [{ filename: "a.pdf", bytes: b.bytes }] })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(b.service.generate(other, { id, revision: b.doc.revision })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(b.service.send(other, { id, revision: b.doc.revision, versionId: randomUUID(), sha256: "0".repeat(64) })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    b.read.mockClear(); await expect(b.service.artifact(other, { id: b.doc.assets[0].id })).rejects.toMatchObject({ code: "NOT_FOUND" }); expect(b.read).not.toHaveBeenCalled();
+  });
+  it("permits and audits actual native-admin document/artifact access", async () => { const b = await standalone(); expect((await b.service.get(admin, { id: b.doc.id })).id).toBe(b.doc.id); expect((await b.service.artifact(admin, { id: b.doc.assets[0].id })).bytes).toEqual(b.bytes); expect(b.state.events.map(e => e.type)).toEqual(expect.arrayContaining(["admin_access", "admin_artifact_access"])); expect(await b.service.list(admin)).toEqual([]); });
+});
+
+describe("AvowPrint optimistic lifecycle and immutable PDF identity", () => {
+  it("freezes exact standalone upload bytes without calling the TL renderer; no storage keys leak", async () => {
+    const b = await standalone(); const frozen = await b.service.generate(user(), { id: b.doc.id, revision: b.doc.revision });
+    expect(frozen.revision).toBe(3); expect(frozen.status).toBe("preview_ready"); expect(frozen.currentVersion?.revision).toBe(3);
+    expect(frozen.currentVersion?.sha256).toBe(sha256(b.bytes)); expect(b.render).not.toHaveBeenCalled();
+    expect((await b.service.artifact(user(), { id: frozen.currentVersion!.id })).bytes).toEqual(b.bytes);
+    expect(JSON.stringify(frozen)).not.toContain("storageKey"); expect(JSON.stringify(frozen)).not.toContain("avowprint-private"); expect(JSON.stringify(frozen)).not.toContain("TEST-ONLY");
+    expect(b.state.versions[0].manifest.draft).toEqual(frozen.draft);
+  });
+  it("invalidates current PDF for draft/recipient/field/title/claim changes, retains version history", async () => {
+    const b = await standalone(); const frozen = await b.service.generate(user(), { id: b.doc.id, revision: b.doc.revision });
+    const modified = copy(frozen.draft); modified.recipients = [{ id: "a", name: "Test signer", email: "test@example.test", role: "signer", order: 1, authentication: "email" }];
+    const saved = await b.service.save(user(), { id: frozen.id, revision: frozen.revision, draft: modified, title: "Changed", claimNumber: "NEW-LOCAL-LABEL" });
+    expect(saved.currentVersion).toBeNull(); expect(saved.status).toBe("draft"); expect(saved.versions).toHaveLength(1); expect(saved.claimNumber).toBe("NEW-LOCAL-LABEL"); expect(b.state.versions[0].manifest.draft.recipients).toEqual([]);
+    await expect(b.service.send(user(), { id: saved.id, revision: saved.revision, versionId: frozen.currentVersion!.id, sha256: frozen.currentVersion!.sha256 })).rejects.toMatchObject({ code: "CONFLICT" });
+    const next = await b.service.generate(user(), { id: saved.id, revision: saved.revision }); expect(next.versions).toHaveLength(2); expect(next.currentVersion?.number).toBe(2);
+    const cleared = await b.service.save(user(), { id: next.id, revision: next.revision, draft: next.draft, claimNumber: null }); expect(cleared.claimNumber).toBeNull();
+  });
+  it("detects stale revision before render/storage and rejects failed CAS without appending metadata", async () => {
+    const b = await standalone(); b.put.mockClear();
+    await expect(b.service.generate(user(), { id: b.doc.id, revision: 1 })).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(b.service.upload(user(), { id: b.doc.id, revision: 1, slot: "document", files: [{ filename: "a.pdf", bytes: b.bytes }] })).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(b.service.save(user(), { id: b.doc.id, revision: 1, draft: b.doc.draft })).rejects.toMatchObject({ code: "CONFLICT" }); expect(b.put).not.toHaveBeenCalled();
+    b.failCAS(); await expect(b.service.generate(user(), { id: b.doc.id, revision: b.doc.revision })).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(b.state.versions).toHaveLength(0); expect(b.state.docs[0].currentVersionId).toBeNull(); expect(b.state.docs[0].revision).toBe(2);
+  });
+  it("keeps previous versions if render/storage fails", async () => {
+    const b = await standalone(); const frozen = await b.service.generate(user(), { id: b.doc.id, revision: b.doc.revision }); b.put.mockRejectedValueOnce(new Error("mock storage unavailable"));
+    await expect(b.service.generate(user(), { id: frozen.id, revision: frozen.revision })).rejects.toThrow(); expect(b.state.versions).toHaveLength(1); expect(b.state.docs[0].currentVersionId).toBe(frozen.currentVersion!.id);
+  });
+  it("replaces only a selected upload slot and retains originals and prior audit", async () => {
+    const b = mockBackend(); const doc = await b.service.create(user(), { kind: "total_loss" }); const bytes = await pdf();
+    const ccc = await b.service.upload(user(), { id: doc.id, revision: 1, slot: "ccc", files: [{ filename: "ccc.pdf", bytes }] });
+    const license = await b.service.upload(user(), { id: doc.id, revision: ccc.revision, slot: "license", files: [{ filename: "license.pdf", bytes }] });
+    const replaced = await b.service.upload(user(), { id: doc.id, revision: license.revision, slot: "ccc", files: [{ filename: "new-ccc.pdf", bytes }] });
+    expect(replaced.assets).toHaveLength(3); expect(replaced.draft.attachments.license).toEqual(license.draft.attachments.license); expect(replaced.draft.attachments.ccc).not.toEqual(ccc.draft.attachments.ccc);
+    const selection = copy(replaced.draft); selection.attachments.ccc = ccc.draft.attachments.ccc; const restored = await b.service.save(user(), { id: doc.id, revision: replaced.revision, draft: selection }); expect(restored.draft.attachments.ccc).toEqual(ccc.draft.attachments.ccc);
+    selection.attachments.ccc = license.draft.attachments.license; await expect(b.service.save(user(), { id: doc.id, revision: restored.revision, draft: selection })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    const d2 = await b.service.create(user(), { kind: "total_loss" }); selection.attachments.ccc = ccc.draft.attachments.ccc; await expect(b.service.save(user(), { id: d2.id, revision: d2.revision, draft: selection })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    selection.attachments.ccc = []; selection.tl!.unavailable.ccc = "Unavailable"; selection.attachments.license = license.draft.attachments.license; selection.tl!.unavailable.license = "Unavailable";
+    await expect(b.service.save(user(), { id: doc.id, revision: restored.revision, draft: selection })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+  it("persists TL renderer suggestions in immutable metadata without inventing recipients or mutating draft", async () => {
+    const b = mockBackend(); const doc = await b.service.create(user(), { kind: "total_loss" }); const draft = copy(doc.draft);
+    const source = await PDFDocument.create(); const page = source.addPage([300, 400]);
+    const fixed = source.getForm().createTextField("Approved POA fixed field"); fixed.setText("Taylor Example"); fixed.enableReadOnly(); fixed.addToPage(page, { x: 20, y: 250, width: 200, height: 20 });
+    const original = Buffer.from(await source.save());
+    b.render.mockResolvedValueOnce({ bytes: original, pages: 1, suggestedFields: [{ type: "signature", page: 1, x: 10, y: 10, width: 55, height: 5, required: true, label: "Claimant" }] });
+    Object.assign(draft.tl!, { claimantName: "Test claimant", street: "1 Test Street", city: "Testville", zip: "00000", claimNumber: "FULL-TEST-12345", dateOfLoss: "2026-12-01", vehicle: "Test Vehicle", vin: "1HGCM82633A004352", operatorName: "Test operator", salutation: "Test claimant", adjustedValue: "10000.00", taxRate: "6", unavailable: { ccc: "Not available", license: "Not available", registration: "Not available", title: "Not available" } });
+    const saved = await b.service.save(user(), { id: doc.id, revision: 1, draft, claimNumber: "IGNORED-TL-OVERRIDE" }); expect(saved.claimNumber).toBe("FULL-TEST-12345");
+    const frozen = await b.service.generate(user(), { id: saved.id, revision: saved.revision }); expect(b.render).toHaveBeenCalledOnce(); expect(frozen.currentVersion!.suggestedFields).toHaveLength(1); expect(frozen.draft.recipients).toEqual([]); expect(frozen.draft.fields).toEqual([]); expect(b.state.versions[0].manifest.suggestedFields).toEqual(frozen.currentVersion!.suggestedFields);
+    const artifact = await b.service.artifact(user(), { id: frozen.currentVersion!.id });
+    expect(artifact.bytes).not.toEqual(original); expect(frozen.currentVersion!.sha256).toBe(sha256(artifact.bytes));
+    const { validateAvowSignablePdf } = await import("./avowprintSeal");
+    await expect(validateAvowSignablePdf(original)).rejects.toThrow();
+    await expect(validateAvowSignablePdf(artifact.bytes)).resolves.toEqual({ pages: 1 });
+  });
+  it("always blocks exact valid send with PRECONDITION_FAILED and never marks sent/signed/completed", async () => {
+    const b = await standalone(); const frozen = await b.service.generate(user(), { id: b.doc.id, revision: b.doc.revision }); const version = frozen.currentVersion!;
+    expect(AVOWPRINT_PRODUCTION_ENABLED).toBe(false); expect(b.service.readiness(user()).enabled).toBe(false);
+    await expect(b.service.send(user(), { id: frozen.id, revision: frozen.revision, versionId: version.id, sha256: "f".repeat(64) })).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(b.service.send(user(), { id: frozen.id, revision: frozen.revision, versionId: version.id, sha256: version.sha256 })).rejects.toMatchObject({ code: "PRECONDITION_FAILED", message: expect.stringContaining("Nothing was sent, signed or completed") });
+    expect(b.state.events.some(e => e.type === "send_blocked")).toBe(true); expect(b.state.events.some(e => ["sent", "signed", "completed"].includes(e.type))).toBe(false); expect(b.state.docs[0].currentVersionId).toBe(version.id);
+  });
+});
+
+describe("AvowPrint upload validation", () => {
+  it("sniffs bytes instead of trusting names/MIME, rejects non-PDF-only-slot images and malformed files", async () => {
+    const image = await sharp({ create: { width: 20, height: 10, channels: 3, background: "white" } }).png().toBuffer();
+    expect(await inspectUpload(image, "license")).toEqual({ mimeType: "image/png", pages: 1 });
+    for (const slot of ["ccc", "poa", "document"] as const) await expect(inspectUpload(image, slot)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(inspectUpload(Buffer.from("%PDF-corrupted"), "ccc")).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(inspectUpload(Buffer.from("<svg>unsafe</svg>"), "license")).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(inspectUpload(Buffer.alloc(0), "license")).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(inspectUpload(Buffer.alloc(50 * 1024 * 1024 + 1), "document")).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(inspectUpload(await pdf(251), "document")).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  });
+  it("normalizes images to JPEG with orientation, no crop or stretch", async () => {
+    const image = await sharp({ create: { width: 100, height: 50, channels: 3, background: "white" } }).jpeg().withMetadata({ orientation: 6 }).toBuffer();
+    const normalized = await normalizeAttachment(image, "image/jpeg"); const info = await sharp(normalized.bytes).metadata(); expect(normalized.mimeType).toBe("image/jpeg"); expect(info.width).toBe(50); expect(info.height).toBe(100); expect(info.orientation).toBeUndefined();
+  });
+  it("validates all files before any storage and rejects invalid kind/slot, excessive count/bytes", async () => {
+    const b = mockBackend(); const doc = await b.service.create(user(), { kind: "standalone" }); const bytes = await pdf();
+    for (const slot of ["license", "ccc", "poa"] as const) await expect(b.service.upload(user(), { id: doc.id, revision: 1, slot, files: [{ filename: "x", bytes }] })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(b.service.upload(user(), { id: doc.id, revision: 1, slot: "document", files: [{ filename: "x.pdf", bytes: Buffer.from("no") }] })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(b.service.upload(user(), { id: doc.id, revision: 1, slot: "document", files: Array.from({ length: 21 }, () => ({ filename: "x", bytes })) })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(b.put).not.toHaveBeenCalled(); expect(b.state.assets).toHaveLength(0);
+  });
+});
+
+describe("AvowPrint encrypted container and legacy namespace guard", () => {
+  const secret = "TEST-ONLY-NOT-A-DEPLOYED-KEY-0002";
+  it("stores ciphertext, unique nonces, artifact-ID AAD, and verifies plaintext hash/length", async () => {
+    const bytes = await pdf(); const id = randomUUID(); const a = encryptAvowBytes(bytes, id, secret); const b = encryptAvowBytes(bytes, id, secret);
+    expect(a).not.toEqual(b); expect(a.subarray(0, 5).toString()).not.toBe("%PDF-"); expect(a.length).toBe(bytes.length + 36);
+    expect(decryptAvowBytes(a, id, secret, sha256(bytes), bytes.length)).toEqual(bytes);
+    expect(() => decryptAvowBytes(a, randomUUID(), secret, sha256(bytes), bytes.length)).toThrow();
+    expect(() => decryptAvowBytes(a, id, "TEST-ONLY-DIFFERENT-SECRET-0000", sha256(bytes), bytes.length)).toThrow();
+    expect(() => decryptAvowBytes(a, id, secret, "0".repeat(64), bytes.length)).toThrow();
+    expect(() => decryptAvowBytes(a, id, secret, sha256(bytes), bytes.length + 1)).toThrow();
+    const tampered = Buffer.from(a); tampered[40] ^= 1; expect(() => decryptAvowBytes(tampered, id, secret, sha256(bytes), bytes.length)).toThrow();
+    expect(() => encryptAvowBytes(bytes, id, "")).toThrow();
+  });
+  it.each(["avowprint-private/a", "/avowprint-private/a", "avowprint-private\\a", "avowprint-private%2fa", "%61vowprint-private%252fa", "./avowprint-private/a", "public/../avowprint-private/a", "public%2f..%2favowprint-private%2fa", "public%5c..%5cavowprint-private%5ca", "avowprint-private/../public/a", "/manus-storage/avowprint-private/a", "%2e%2e%2favowprint-private%2fa"]) ("denies private namespace variant %s", key => expect(isAvowPrivateStorageKey(key)).toBe(true));
+  it.each(["docgen-uploads/test.pdf", "existing-public/file.png", "avowprint-private-other/file", "public/avowprint-private-note.pdf"])("does not broadly change legacy public path %s", key => expect(isAvowPrivateStorageKey(key)).toBe(false));
+  it("bounds actual streamed bytes, rejects bad content-length and failed responses", async () => {
+    await expect(readBoundedResponse(new Response(new Uint8Array(10)), 9)).rejects.toThrow();
+    await expect(readBoundedResponse(new Response("x", { headers: { "content-length": "100" } }), 10)).rejects.toThrow();
+    await expect(readBoundedResponse(new Response("x", { status: 500 }), 10)).rejects.toThrow();
+    expect(await readBoundedResponse(new Response("test"), 4)).toEqual(Buffer.from("test"));
+  });
+});

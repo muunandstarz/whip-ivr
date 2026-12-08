@@ -6,7 +6,6 @@ import { createRoot } from "react-dom/client";
 import superjson from "superjson";
 import App from "./App";
 import "./index.css";
-import { PolicyLookupTooltip } from "@/components/PolicyLookupTooltip";
 
 // QueryClient is stable — created once outside any component
 const queryClient = new QueryClient({
@@ -34,6 +33,9 @@ function TrpcProvider({ children }: { children: React.ReactNode }) {
             url: "/api/trpc",
             transformer: superjson,
             fetch(input, init) {
+              if (window.location.pathname === "/avowprint/sign") return globalThis.fetch(input, {
+                ...(init ?? {}), credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer",
+              });
               // Read only the current in-memory preview. A persisted browser key
               // could outlive the visible "Admin View" selection after reload and
               // accidentally scope calls to the wrong handler.
@@ -66,6 +68,5 @@ function TrpcProvider({ children }: { children: React.ReactNode }) {
 createRoot(document.getElementById("root")!).render(
   <TrpcProvider>
     <App />
-    <PolicyLookupTooltip />
   </TrpcProvider>
 );

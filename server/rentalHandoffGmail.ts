@@ -356,6 +356,42 @@ export type RentalPacketGmailInput = {
   requestId: string;
 };
 
+/** Internal transactional mail only. HTML is intentionally ignored; text is required. */
+export type SharedNotificationGmailInput = {
+  to: string;
+  subject: string;
+  text: string;
+  html?: string;
+};
+export type SharedNotificationGmailReadiness = {
+  ready: boolean;
+  email: string | null;
+  reason?: string;
+};
+
+function notificationSubject(value: unknown): string {
+  if (
+    typeof value !== "string" ||
+    !value.trim() ||
+    Array.from(value).length > 256 ||
+    /[\x00-\x1f\x7f]/.test(value)
+  )
+    throw new Error("A notification subject of 1–256 characters without header controls is required.");
+  // RFC 2047 words are at most 75 characters, split only between Unicode code
+  // points. Fold with CRLF + whitespace, never interpolate raw header content.
+  const words: string[] = [];
+  let part = "";
+  for (const character of value) {
+    if (Buffer.byteLength(part + character, "utf8") > 42) {
+      words.push(`=?UTF-8?B?${Buffer.from(part, "utf8").toString("base64")}?=`);
+      part = "";
+    }
+    part += character;
+  }
+  words.push(`=?UTF-8?B?${Buffer.from(part, "utf8").toString("base64")}?=`);
+  return words.join("\r\n ");
+}
+
 /** Dependency-injected factory for fully offline tests; production exports below. */
 export function createRentalSenderGmail(deps: {
   store: RentalSenderStore;
@@ -477,6 +513,22 @@ export function createRentalSenderGmail(deps: {
   async function sharedGmailStatus(actorKey: string) {
     validActorKey(actorKey);
     return { ...await senderStatusForOwner(RENTAL_SHARED_GMAIL_OWNER), provider: "gmail" as const, shared: true as const };
+  }
+  /** Server-internal status: no actor impersonation, refresh, network or writes.
+   * Ready means locally configured, NOT that Google has confirmed current access.
+   * Native service callers must apply their own authorization before exposing it.
+   */
+  async function notificationReadiness(): Promise<SharedNotificationGmailReadiness> {
+    if (!process.env.GMAIL_CLIENT_ID?.trim() || !process.env.GMAIL_CLIENT_SECRET?.trim())
+      return { ready: false, email: null, reason: "Shared Gmail OAuth is not configured." };
+    try {
+      const status = await senderStatusForOwner(RENTAL_SHARED_GMAIL_OWNER);
+      if (!status.connected)
+        return { ready: false, email: null, reason: "The shared Gmail sender is disconnected or unavailable." };
+      return { ready: true, email: status.email };
+    } catch {
+      return { ready: false, email: null, reason: "Shared Gmail credential storage is unavailable." };
+    }
   }
   async function connectRentalSender(actor: RentalActor, baseOrigin: string) {
     validActorKey(actor.key);
@@ -654,34 +706,11 @@ export function createRentalSenderGmail(deps: {
     validActorKey(input.actorKey);
     return sendForOwner(input, RENTAL_SHARED_GMAIL_OWNER);
   }
-  async function sendForOwner(input: RentalPacketGmailInput, tokenOwner: string) {
-    oauthConfig();
-    const renter = emailAddress(input.renterEmail),
-      claim = emailAddress(input.claimEmail);
-    const recipients =
-      renter.toLowerCase() === claim.toLowerCase() ? [renter] : [renter, claim];
-    if (
-      !["handoff", "return"].includes(input.kind) ||
-      typeof input.requestId !== "string" ||
-      !input.requestId ||
-      input.requestId.length > 200 ||
-      /[\r\n]/.test(input.requestId)
-    )
-      throw new Error("A valid rental packet delivery request is required.");
-    if (
-      !Buffer.isBuffer(input.pdf) ||
-      input.pdf.length < 5 ||
-      input.pdf.length > RENTAL_GMAIL_MAX_PDF_BYTES ||
-      input.pdf.subarray(0, 5).toString("ascii") !== "%PDF-"
-    )
-      throw new Error("A rental PDF packet no larger than 20 MB is required.");
+  // Both MIME builders use precisely the same encrypted credential, scope,
+  // verified Google subject/email, refresh CAS, and final disconnect check.
+  async function accessForOwner(tokenOwner: string, missingMessage: string) {
     const row = await persist(() => store.findToken(tokenOwner));
-    if (!row)
-      throw new Error(
-        tokenOwner === RENTAL_SHARED_GMAIL_OWNER
-          ? "A rental Admin must connect the shared Gmail account before sending a rental packet."
-          : "Connect your own Gmail account before sending a rental packet."
-      );
+    if (!row) throw new Error(missingMessage);
     let token = credential(row);
     if (token.expiresAt <= now() + 60_000) {
       const data = await tokenRequest({
@@ -727,6 +756,81 @@ export function createRentalSenderGmail(deps: {
       throw new Error(
         "Rental Gmail connection changed; check the connected sender before sending."
       );
+    return token;
+  }
+  /** Fixed shared owner, actual verified From, exactly one recipient and one POST.
+   * Gmail acceptance is not inbox delivery. Preserve deliveryUncertain errors:
+   * callers must record/reconcile them and must never automatically resend.
+   */
+  async function sharedNotification(input: SharedNotificationGmailInput): Promise<{ messageId: string }> {
+    oauthConfig();
+    if (!input || typeof input.to !== "string" || /[\r\n]/.test(input.to))
+      throw new Error("A single valid notification email address is required.");
+    const recipient = emailAddress(input.to.trim());
+    const subject = notificationSubject(input.subject);
+    if (typeof input.text !== "string" || !input.text || Buffer.byteLength(input.text, "utf8") > 128 * 1024)
+      throw new Error("A notification text body of 1–128 KB is required.");
+    const token = await accessForOwner(
+      RENTAL_SHARED_GMAIL_OWNER,
+      "The shared Gmail account must be connected before sending notifications."
+    );
+    // Ignore optional HTML intentionally: invitations/completions always retain
+    // their explicit text fallback, with no HTML rendering or remote asset fetch.
+    const mime = [
+      `From: AvowPrint by Whip <${token.email}>`,
+      `To: ${recipient}`,
+      `Subject: ${subject}`,
+      "MIME-Version: 1.0",
+      "Content-Type: text/plain; charset=UTF-8",
+      "Content-Transfer-Encoding: base64",
+      "",
+      chunkBase64(Buffer.from(input.text, "utf8")),
+      "",
+    ].join("\r\n");
+    const result = await jsonRequest(
+      SEND_URL,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token.accessToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ raw: Buffer.from(mime, "utf8").toString("base64url") }),
+      },
+      "AvowPrint Gmail notification delivery",
+      true
+    );
+    if (typeof result.id !== "string" || !/^[A-Za-z0-9_-]{1,200}$/.test(result.id))
+      throw new RentalGmailDeliveryUncertainError();
+    return { messageId: result.id };
+  }
+  async function sendForOwner(input: RentalPacketGmailInput, tokenOwner: string) {
+    oauthConfig();
+    const renter = emailAddress(input.renterEmail),
+      claim = emailAddress(input.claimEmail);
+    const recipients =
+      renter.toLowerCase() === claim.toLowerCase() ? [renter] : [renter, claim];
+    if (
+      !["handoff", "return"].includes(input.kind) ||
+      typeof input.requestId !== "string" ||
+      !input.requestId ||
+      input.requestId.length > 200 ||
+      /[\r\n]/.test(input.requestId)
+    )
+      throw new Error("A valid rental packet delivery request is required.");
+    if (
+      !Buffer.isBuffer(input.pdf) ||
+      input.pdf.length < 5 ||
+      input.pdf.length > RENTAL_GMAIL_MAX_PDF_BYTES ||
+      input.pdf.subarray(0, 5).toString("ascii") !== "%PDF-"
+    )
+      throw new Error("A rental PDF packet no larger than 20 MB is required.");
+    const token = await accessForOwner(
+      tokenOwner,
+      tokenOwner === RENTAL_SHARED_GMAIL_OWNER
+        ? "A rental Admin must connect the shared Gmail account before sending a rental packet."
+        : "Connect your own Gmail account before sending a rental packet."
+    );
     const correlation = hash(JSON.stringify([input.actorKey, input.requestId]));
     const boundary = `metrocars_${randomBytes(18).toString("hex")}`;
     const returning = input.kind === "return";
@@ -792,6 +896,8 @@ export function createRentalSenderGmail(deps: {
     finishSharedGmail,
     disconnectSharedGmail,
     sendRentalPacketSharedGmail,
+    notificationReadiness,
+    sharedNotification,
   };
 }
 
@@ -807,3 +913,6 @@ export const finishSharedGmail = production.finishSharedGmail;
 export const disconnectSharedGmail = production.disconnectSharedGmail;
 export const sendRentalPacketSharedGmail = production.sendRentalPacketSharedGmail;
 export type RentalSharedGmailStatus = Awaited<ReturnType<typeof sharedGmailStatus>>;
+/** Internal-only notification seams; no route or arbitrary owner/from/token input. */
+export const getSharedNotificationGmailReadiness = production.notificationReadiness;
+export const sendSharedNotificationGmail = production.sharedNotification;

@@ -1,0 +1,121 @@
+// @vitest-environment happy-dom
+import React, { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { calculateTL, emptyAttachments, initialTLDraft, type AvowDocument, type AvowDraft } from "@shared/avowprint";
+import { parseCccValuationText, type CccValuationFields } from "../../../../server/cccValuation";
+const mocks = vi.hoisted(() => ({ read: vi.fn(), user: { id: 1, role: "user", handlerProfileId: null as number | null } }));
+vi.mock("@/_core/hooks/useAuth", () => ({ useAuth: () => ({ user: mocks.user }) }));
+vi.mock("@/lib/trpc", () => ({ trpc: { avowprint: { readCccValuation: { useMutation: () => ({ mutateAsync: mocks.read }) } } } }));
+import AvowCccPrefill, { applyCccProposals, cccComparison, cccProposals } from "./AvowCccPrefill";
+const ID = "11111111-1111-4111-8111-111111111111";
+const SOURCE = "22222222-2222-4222-8222-222222222222";
+const SOURCE2 = "33333333-3333-4333-8333-333333333333";
+const fields = (patch: Partial<CccValuationFields> = {}): CccValuationFields => ({
+  claimantName: "Taylor Sample", claimantAddress: "10 Example Street\nExample City, VA 00000", claimNumber: "SYNTHETIC-123", dateOfLoss: "2026-11-01",
+  vehicle: "2020 Example Model", vin: "1HGCM82633A004352", market: "VA", reportReference: "SOURCE-123", cccAdjuster: "Synthetic Adjuster",
+  baseVehicleValue: "10000.00", priorDamage: "500.00", adjustedVehicleValue: "9500.00", salesTax: "570.00", taxRateLabel: "(6%)",
+  titleRegFees: "50.00", salvageDeducted: "1000.00", cccTotal: "9120.00", ...patch,
+});
+const draft = (): AvowDraft => ({ tl: { ...initialTLDraft("2026-12-01"), variant: "2", adjustedValue: "11000.00", taxRate: "5", dmvFee: "0", salvage: "0", claimState: "MD", state: "MD", edits: { opening: "Keep this edited prose" } }, recipients: [], fields: [], routing: "sequential", attachments: { ...emptyAttachments(), ccc: [SOURCE, SOURCE2] } });
+function file(value = draft()): AvowDocument {
+  return { id: ID, avowId: "AVOW-SYNTHETIC", kind: "total_loss", title: "Synthetic", claimNumber: "OLD", revision: 1, status: "draft", draft: structuredClone(value),
+    assets: [SOURCE, SOURCE2].map((id, i) => ({ id, slot: "ccc", filename: `synthetic-${i}.pdf`, mimeType: "application/pdf", size: 200, pages: 1, sha256: `synthetic-${i}`, url: `/api/avowprint/artifacts/${id}`, createdAt: 0 })), versions: [], currentVersion: null, events: [], createdAt: 0, updatedAt: 0 };
+}
+function all(f = fields()) { const proposals = cccProposals(f); return applyCccProposals(draft(), proposals, proposals.map(p => p.key)); }
+describe("explicit CCC draft mapping", () => {
+  it("maps adjusted value without double-deducting prior damage, fees and salvage directly", () => {
+    const result = all(); expect(result.tl).toMatchObject({ adjustedValue: "9500.00", taxRate: "6", dmvFee: "50.00", salvage: "1000.00", claimantName: "Taylor Sample", claimNumber: "SYNTHETIC-123", vehicle: "2020 Example Model", street: "10 Example Street", city: "Example City", zip: "00000" });
+    expect(result.tl?.adjustedValue).not.toBe("9000.00"); expect(calculateTL(result.tl!).total).toBe(901000);
+  });
+  it.each(["(6%)", "(6.625%)", "0%"])("maps an explicit percentage %s", taxRateLabel => {
+    expect(all(fields({ taxRateLabel })).tl?.taxRate).toBe(taxRateLabel.replace(/[()%]/g, ""));
+  });
+  it.each(["", "(tax applies)", "6", "(600 dollars)", "(6% or 7%)", "(31%)", "(-6%)", "(6.1234567%)"])("never infers a rate from a nonpercentage label %s", taxRateLabel => {
+    expect(all(fields({ taxRateLabel, salesTax: "570.00" })).tl?.taxRate).toBe("5");
+  });
+  it("preserves zero values while leaving unknown values and existing inputs untouched", () => {
+    const f = fields({ adjustedVehicleValue: "", titleRegFees: "0.00", salvageDeducted: "0", claimantName: "", claimNumber: "", vehicle: "", taxRateLabel: "" });
+    const result = all(f).tl!; expect(result.adjustedValue).toBe("11000.00"); expect(result.dmvFee).toBe("0.00"); expect(result.salvage).toBe("0"); expect(result.claimantName).toBe(""); expect(result.taxRate).toBe("5");
+    const empty = fields(Object.fromEntries(Object.keys(fields()).map(key => [key, ""]))); expect(cccProposals(empty)).toEqual([]);
+    const previous = draft(); expect(applyCccProposals(previous, [], [])).toBe(previous);
+  });
+  it("preserves variant, both states, POA fields, recipients and edited prose despite market/address signals", () => {
+    const original = draft(); const proposals = cccProposals(fields()); const result = applyCccProposals(original, proposals, proposals.map(p => p.key));
+    for (const key of ["variant", "state", "claimState", "poaFormName", "poaFormNumber", "vehicleMake", "modelYear", "salutation", "edits"] as const) expect(result.tl![key]).toEqual(original.tl![key]);
+    expect(result.recipients).toBe(original.recipients); expect(result.attachments).toBe(original.attachments); expect(original.tl?.adjustedValue).toBe("11000.00");
+  });
+  it.each(["10 Example Street, Example City VA 00000", "10 Example Street\nUnit 2\nExample City VA 00000", "Owner Address\nExample City VA 00000", "10 Example Street\nExample City Virginia 00000"])("does not split ambiguous address %s", claimantAddress => {
+    expect(cccProposals(fields({ claimantAddress })).some(p => ["street", "city", "zip"].includes(p.key))).toBe(false);
+  });
+  it.each(["1", "2", "3", "4"] as const)("keeps approved variant %s calculation and source comparisons separate", variant => {
+    const next = all(); next.tl!.variant = variant; expect(calculateTL(next.tl!).total).toBe(variant === "2" ? 901000 : 1012000);
+    expect(cccComparison(next.tl!, fields())).toMatchObject({ differs: true });
+    expect(cccComparison(next.tl!, fields({ cccTotal: variant === "2" ? "9010.00" : "10120.00" }))).toMatchObject({ differs: false });
+    const differentTax = all(fields({ salesTax: "9999.99", cccTotal: "99999.99" })); differentTax.tl!.variant = variant;
+    expect(calculateTL(differentTax.tl!)).toEqual(calculateTL(next.tl!));
+  });
+  it("maps the preserved parser output and never uses a base value/prior damage calculation itself", () => {
+    const parsed = parseCccValuationText("CCC ONE Market Valuation\nBase Vehicle Value $10,000.00\nPrior Damage - $500.00\nAdjusted Vehicle Value $9,500.00\nVehicular Tax (6%) + $570.00")!;
+    expect(cccProposals(parsed).find(p => p.key === "adjustedValue")?.value).toBe("9500.00");
+    expect(cccProposals(fields({ adjustedVehicleValue: "" })).some(p => p.key === "adjustedValue")).toBe(false);
+  });
+});
+let root: Root; let container: HTMLDivElement; let current: AvowDraft; let document: AvowDocument; let disabled = false;
+const change = vi.fn((update: (previous: AvowDraft) => AvowDraft) => { current = update(current); });
+function button(text: string) { return Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(b => b.textContent === text)!; }
+async function render() { await act(async () => { root.render(<AvowCccPrefill document={document} draft={current} change={change} disabled={disabled} />); }); }
+async function choose(value = SOURCE) { await act(async () => { const select = container.querySelector("select")!; select.value = value; select.dispatchEvent(new Event("change", { bubbles: true })); }); }
+async function click(text: string) { await act(async () => { button(text).click(); }); }
+async function check(label: string) { await act(async () => { const item = Array.from(container.querySelectorAll("label")).find(l => l.textContent?.startsWith(label))!; item.querySelector<HTMLInputElement>("input")!.click(); }); }
+function deferred<T>() { let resolve!: (value: T) => void; let reject!: (error: Error) => void; const promise = new Promise<T>((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; }
+beforeEach(() => {
+  (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true; mocks.read.mockReset(); mocks.read.mockResolvedValue(fields()); mocks.user = { id: 1, role: "user", handlerProfileId: null }; change.mockClear();
+  current = draft(); document = file(current); disabled = false; container = window.document.createElement("div"); window.document.body.appendChild(container); root = createRoot(container);
+});
+afterEach(async () => { await act(async () => root.unmount()); container.remove(); });
+describe("rendered retained CCC review and apply", () => {
+  it("makes no automatic request, requires a selected source and explicit per-field review, then uses functional apply", async () => {
+    await render(); expect(mocks.read).not.toHaveBeenCalled(); expect(button("Read CCC valuation").disabled).toBe(true);
+    await choose(); await click("Read CCC valuation"); expect(mocks.read).toHaveBeenCalledOnce(); expect(mocks.read).toHaveBeenCalledWith({ id: ID, assetId: SOURCE }); expect(change).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("Review before applying"); expect(container.textContent).toContain("CCC sales tax: 570.00"); expect(button("Apply reviewed fields to draft").disabled).toBe(true);
+    await check("Adjusted CCC market value:"); await check("Explicit tax percentage:"); await check("Salvage deduction:");
+    expect(container.textContent).toContain("Calculated packet total differs"); await click("Apply reviewed fields to draft");
+    expect(change).toHaveBeenCalledOnce(); expect(typeof change.mock.calls[0][0]).toBe("function"); expect(current.tl).toMatchObject({ adjustedValue: "9500.00", taxRate: "6", salvage: "1000.00", claimantName: "", dmvFee: "0", variant: "2", state: "MD", claimState: "MD", edits: { opening: "Keep this edited prose" } });
+  });
+  it("never reads with no selected CCC or an unsaved new source selection", async () => {
+    current.attachments.ccc = []; await render(); expect(container.textContent).toContain("Upload and select a CCC PDF"); expect(mocks.read).not.toHaveBeenCalled();
+    current.attachments.ccc = [SOURCE]; document.draft.attachments.ccc = []; await render(); await choose(); expect(button("Read CCC valuation").disabled).toBe(true); expect(container.textContent).toContain("Save the changed CCC selection first");
+  });
+  it("permits only one pending extraction even for two clicks in the same event turn", async () => {
+    const wait = deferred<CccValuationFields>(); mocks.read.mockReturnValue(wait.promise); await render(); await choose();
+    await act(async () => { button("Read CCC valuation").click(); button("Read CCC valuation").click(); }); expect(mocks.read).toHaveBeenCalledOnce();
+    await act(async () => wait.resolve(fields())); expect(change).not.toHaveBeenCalled();
+  });
+  it.each(["draft", "source", "selection", "account", "document", "source-away-back"])("fences a stale %s callback and retains all inputs", async mode => {
+    const wait = deferred<CccValuationFields>(); mocks.read.mockReturnValueOnce(wait.promise); await render(); await choose(); await click("Read CCC valuation");
+    if (mode === "draft") current = { ...current, tl: { ...current.tl!, adjustedValue: "12345.67" } };
+    if (mode === "source" || mode === "source-away-back") await choose(SOURCE2);
+    if (mode === "source-away-back") await choose(SOURCE);
+    if (mode === "selection") current = { ...current, attachments: { ...current.attachments, ccc: [] } };
+    if (mode === "account") mocks.user = { ...mocks.user, id: 2 };
+    if (mode === "document") document = { ...document, id: SOURCE2 };
+    await render(); const before = JSON.stringify(current); await act(async () => wait.resolve(fields()));
+    expect(change).not.toHaveBeenCalled(); expect(JSON.stringify(current)).toBe(before); expect(container.textContent).toContain("Nothing was applied"); expect(button("Apply reviewed fields to draft")).toBeUndefined();
+  });
+  it("invalidates ready evidence after draft edits and guards a queued apply against the latest functional draft", async () => {
+    await render(); await choose(); await click("Read CCC valuation"); await check("Adjusted CCC market value:");
+    // A newer parent state can exist before the component receives its next render.
+    current = { ...current, tl: { ...current.tl!, adjustedValue: "12345.67" } }; await click("Apply reviewed fields to draft"); expect(current.tl?.adjustedValue).toBe("12345.67");
+    await render(); await click("Read CCC valuation"); current = { ...current, tl: { ...current.tl!, adjustedValue: "54321.00" } }; await render();
+    expect(container.textContent).toContain("Extracted fields are stale"); expect(button("Apply reviewed fields to draft")).toBeUndefined();
+  });
+  it("failure retains inputs and supports retry without auto-applying", async () => {
+    mocks.read.mockRejectedValueOnce(new Error("Synthetic extraction failure — retry")); const before = JSON.stringify(current); await render(); await choose(); await click("Read CCC valuation");
+    expect(container.textContent).toContain("Synthetic extraction failure"); expect(JSON.stringify(current)).toBe(before); await click("Read CCC valuation"); expect(mocks.read).toHaveBeenCalledTimes(2); expect(change).not.toHaveBeenCalled();
+  });
+  it("ignores completion after unmount", async () => {
+    const wait = deferred<CccValuationFields>(); mocks.read.mockReturnValue(wait.promise); await render(); await choose(); await click("Read CCC valuation");
+    await act(async () => root.render(null)); await act(async () => wait.resolve(fields())); expect(change).not.toHaveBeenCalled(); expect(container.textContent).toBe("");
+  });
+});

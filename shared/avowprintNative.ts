@@ -1,0 +1,15 @@
+import { z } from "zod";
+import type { AvowField, AvowRecipient } from "./avowprint";
+
+export type AvowRequestStatus = "active" | "completing" | "completed" | "declined" | "voided";
+export type AvowSignerStatus = "waiting" | "invited" | "viewed" | "signed" | "cc";
+export type AvowNativeEvent = { id: string; type: string; occurredAt: number; description: string; recipientId?: string; ip?: string | null };
+export type AvowSigner = AvowRecipient & { status: AvowSignerStatus; invitedAt?: number; viewedAt?: number; authenticatedAt?: number; consentedAt?: number; signedAt?: number; declinedAt?: number; authenticationResult?: string; delivery?: "pending" | "accepted" | "failed"; deliveryError?: string };
+export type AvowRequest = { id: string; documentId: string; avowId: string; title: string; claimNumber: string | null; versionId: string; versionNumber: number; sourceSha256: string; status: AvowRequestStatus; routing: "sequential" | "parallel" | "mixed"; recipients: AvowSigner[]; fields: AvowField[]; events: AvowNativeEvent[]; createdAt: number; expiresAt: number; completedAt?: number; completedUrl?: string; auditUrl?: string; completedSha256?: string; certificateFingerprint?: string; trust: "self-issued" | "organization-configured"; nextRecipientIds: string[] };
+export type AvowNativeReadiness = { enabled: boolean; sealReady: boolean; senderReady: boolean; reasons: string[]; trust: "self-issued" | "organization-configured" | null; certificateFingerprint: string | null; certificateUrl?: string; senderEmail?: string | null };
+export type AvowPublicRequest = { id: string; avowId: string; title: string; sourceSha256: string; status: AvowRequestStatus; recipient: Pick<AvowSigner, "id" | "name" | "email" | "status" | "signedAt">; fields: AvowField[]; canSign: boolean; waitingFor: string[]; expiresAt: number; completed: boolean; consentText: string; trust: "self-issued" | "organization-configured" };
+export const AVOW_CONSENT = "I agree to use electronic records and signatures for this document. I have reviewed the complete document, can download and keep a copy, and intend my submitted signature and other field entries to be my electronic signature. I understand this link authenticates access to the addressed email invitation; it does not independently verify my legal identity.";
+export const nativeSendSchema = z.object({ id: z.string().uuid(), revision: z.number().int().positive(), versionId: z.string().uuid(), sha256: z.string().regex(/^[a-f0-9]{64}$/) }).strict();
+export const nativeTokenSchema = z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) }).strict();
+export const nativeSubmitSchema = nativeTokenSchema.extend({ sourceSha256: z.string().regex(/^[a-f0-9]{64}$/), consent: z.literal(true), values: z.record(z.string().max(80), z.union([z.string().max(10000), z.boolean()])), timeZone: z.string().max(100) }).strict();
+export type AvowNativeSubmission = z.infer<typeof nativeSubmitSchema>;

@@ -16,6 +16,8 @@ import { claimsQaRouter } from "./routers/claimsQa";
 import { ticketsRouter } from "./routers/tickets";
 import { klutchPoliciesRouter } from "./routers/klutchPolicies";
 import { claimsDeskRouter } from "./routers/claimsDesk";
+import { avowprintRouter } from "./routers/avowprint";
+import { avowprintSigningRouter } from "./routers/avowprintSigning";
 import { trainingRouter } from "./routers/training";
 import { academyPresenterRouter } from "./academyPresenter";
 import { createClaimsDeskAskRouter } from "./routers/claimsDeskAsk";
@@ -136,6 +138,8 @@ export const appRouter = router({
   kb: kbRouter,
   claimsWorkspace: claimsWorkspaceRouter,
   claimsQa: claimsQaRouter,
+  avowprint: avowprintRouter,
+  avowprintSigning: avowprintSigningRouter,
   tickets: ticketsRouter,
   klutchPolicies: klutchPoliciesRouter,
   rentalHandoff: rentalHandoffRouter,

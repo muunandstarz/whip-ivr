@@ -1,0 +1,1778 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import { isIP as netIsIP } from "node:net";
+import { TRPCError } from "@trpc/server";
+import { and, asc, desc, eq } from "drizzle-orm";
+import { z } from "zod";
+import {
+  validateSigningFields,
+  workspaceDraftSchema,
+  type AvowField,
+} from "../shared/avowprint";
+import {
+  AVOW_CONSENT,
+  nativeSendSchema,
+  nativeSubmitSchema,
+  nativeTokenSchema,
+  type AvowNativeReadiness,
+  type AvowPublicRequest,
+  type AvowRequest,
+  type AvowNativeSubmission,
+} from "../shared/avowprintNative";
+import {
+  avowDocuments,
+  avowVersions,
+  type AvowDocumentRow,
+  type AvowVersionRow,
+} from "../drizzle/avowprintSchema";
+import {
+  avowSigningRequests as requests,
+  avowSigningRecipients as recipients,
+  avowSigningSubmissions as submissions,
+  avowSigningEvents as events,
+  avowSigningKeys as keys,
+  avowSigningDeliveries as deliveries,
+  publicAvowEvent,
+  type AvowSigningRequestRow as RequestRow,
+  type AvowSigningRecipientRow as RecipientRow,
+  type AvowSigningSubmissionRow as SubmissionRow,
+  type AvowSigningEventRow as EventRow,
+  type AvowSigningKeyRow as KeyRow,
+  type AvowSigningDeliveryRow as DeliveryRow,
+  type AvowStoredArtifact,
+} from "../drizzle/avowprintSigningSchema";
+import {
+  assertAvowActor,
+  assertDocumentAccess,
+  assertCurrentVersion,
+  encryptAvowBytes,
+  decryptAvowBytes,
+  sha256,
+  AVOW_PRIVATE_PREFIX,
+  MAX_ARTIFACT_BYTES,
+  readBoundedResponse,
+  type AvowActor,
+  type AvowContext,
+} from "./avowprintService";
+
+type LifecyclePatch = Partial<
+  Pick<
+    RequestRow,
+    "status" | "completedAt" | "completed" | "audit" | "certificateFingerprint"
+  >
+>;
+export interface AvowSigningRepository {
+  transaction<T>(fn: (tx: AvowSigningRepository) => Promise<T>): Promise<T>;
+  document(id: string, lock?: boolean): Promise<AvowDocumentRow | undefined>;
+  version(id: string, lock?: boolean): Promise<AvowVersionRow | undefined>;
+  ownerEmail(id: number): Promise<string | null>;
+  request(id: string, lock?: boolean): Promise<RequestRow | undefined>;
+  requests(documentId: string): Promise<RequestRow[]>;
+  forVersion(
+    documentId: string,
+    versionId: string
+  ): Promise<RequestRow | undefined>;
+  token(hash: string): Promise<RecipientRow | undefined>;
+  recipients(requestId: string): Promise<RecipientRow[]>;
+  submissions(requestId: string): Promise<SubmissionRow[]>;
+  events(requestId: string): Promise<EventRow[]>;
+  deliveries(requestId: string): Promise<DeliveryRow[]>;
+  key(id?: string, lock?: boolean): Promise<KeyRow | undefined>;
+  insertRequest(row: RequestRow): Promise<void>;
+  insertRecipient(row: RecipientRow): Promise<void>;
+  insertSubmission(row: SubmissionRow): Promise<void>;
+  insertEvent(row: EventRow): Promise<void>;
+  insertKey(row: KeyRow): Promise<void>;
+  insertDelivery(row: DeliveryRow): Promise<void>;
+  patchRequest(id: string, patch: LifecyclePatch): Promise<void>;
+  patchRecipient(
+    id: string,
+    patch: Pick<RecipientRow, "signer" | "revokedAt">
+  ): Promise<void>;
+  patchDelivery(
+    id: string,
+    patch: Partial<
+      Pick<DeliveryRow, "status" | "attempts" | "messageId" | "lastAttemptAt">
+    >
+  ): Promise<void>;
+}
+function mysqlSigningRepository(
+  db: any,
+  inTransaction = false
+): AvowSigningRepository {
+  const fresh = (query: any) => (inTransaction ? query.for("update") : query);
+  const one = async (table: any, where: any, lock = false) => {
+    const q = db.select().from(table).where(where).limit(1);
+    return (await (lock ? q.for("update") : q))[0];
+  };
+  return {
+    transaction: fn =>
+      db.transaction((tx: any) => fn(mysqlSigningRepository(tx, true))),
+    document: (id, lock) => one(avowDocuments, eq(avowDocuments.id, id), lock),
+    version: (id, lock) => one(avowVersions, eq(avowVersions.id, id), lock),
+    async ownerEmail(id) {
+      const { users } = await import("../drizzle/schema");
+      return (await one(users, eq(users.id, id)))?.email ?? null;
+    },
+    request: (id, lock) => one(requests, eq(requests.id, id), lock),
+    requests: id =>
+      db
+        .select()
+        .from(requests)
+        .where(eq(requests.documentId, id))
+        .orderBy(desc(requests.createdAt)),
+    forVersion: (doc, version) =>
+      one(
+        requests,
+        and(eq(requests.documentId, doc), eq(requests.versionId, version))
+      ),
+    token: hash => one(recipients, eq(recipients.tokenHash, hash)),
+    recipients: id =>
+      fresh(db.select().from(recipients).where(eq(recipients.requestId, id))),
+    submissions: id =>
+      fresh(
+        db
+          .select()
+          .from(submissions)
+          .where(eq(submissions.requestId, id))
+          .orderBy(asc(submissions.signedAt), asc(submissions.id))
+      ),
+    events: id =>
+      fresh(
+        db
+          .select()
+          .from(events)
+          .where(eq(events.requestId, id))
+          .orderBy(asc(events.occurredAt), asc(events.id))
+      ),
+    deliveries: id =>
+      fresh(db.select().from(deliveries).where(eq(deliveries.requestId, id))),
+    key: (id = SEAL_KEY_ID, lock) => one(keys, eq(keys.id, id), lock),
+    async insertRequest(row) {
+      await db.insert(requests).values(row);
+    },
+    async insertRecipient(row) {
+      await db.insert(recipients).values(row);
+    },
+    async insertSubmission(row) {
+      await db.insert(submissions).values(row);
+    },
+    async insertEvent(row) {
+      await db.insert(events).values(row);
+    },
+    async insertKey(row) {
+      await db.insert(keys).values(row);
+    },
+    async insertDelivery(row) {
+      await db.insert(deliveries).values(row);
+    },
+    async patchRequest(id, patch) {
+      await db.update(requests).set(patch).where(eq(requests.id, id));
+    },
+    async patchRecipient(id, patch) {
+      await db.update(recipients).set(patch).where(eq(recipients.id, id));
+    },
+    async patchDelivery(id, patch) {
+      await db.update(deliveries).set(patch).where(eq(deliveries.id, id));
+    },
+  };
+}
+export type AvowPublicContext = {
+  req?: {
+    ip?: string;
+    socket?: { remoteAddress?: string };
+    headers?: Record<string, unknown>;
+  };
+};
+export type AvowSealInput = {
+  original: Uint8Array;
+  avowId: string;
+  title: string;
+  sourceSha256: string;
+  completedAt: number;
+  recipients: {
+    id: string;
+    name: string;
+    email: string;
+    role: "signer" | "cc";
+    authentication: string;
+    authenticatedAt?: number;
+    consentedAt?: number;
+    signedAt?: number;
+    ip?: string;
+    timeZone?: string;
+  }[];
+  fields: AvowField[];
+  submissions: {
+    recipientId: string;
+    values: Record<string, string | boolean>;
+    signedAt: number;
+    receiptSha256: string;
+  }[];
+  events: { type: string; occurredAt: number; description: string }[];
+  p12: Uint8Array;
+  passphrase: string;
+  certificatePem: string;
+  trust: "self-issued" | "organization-configured";
+};
+export interface AvowSigningDependencies {
+  repository(): Promise<AvowSigningRepository>;
+  put(key: string, bytes: Buffer, mime: string): Promise<{ key: string }>;
+  read(key: string, maximum: number): Promise<Buffer>;
+  secret(): string;
+  now(): number;
+  id(): string;
+  token(): string;
+  origin(): string;
+  notificationReadiness(): Promise<{
+    ready: boolean;
+    email: string | null;
+    reason?: string;
+  }>;
+  notify(input: {
+    to: string;
+    subject: string;
+    text: string;
+    html?: string;
+  }): Promise<{ messageId: string }>;
+  validatePdf(bytes: Uint8Array): Promise<unknown>;
+  validateValues(input: {
+    original: Uint8Array;
+    avowId: string;
+    recipient: AvowSealInput["recipients"][number];
+    fields: AvowField[];
+    values: Record<string, string | boolean>;
+    signedAt: number;
+  }): Promise<void>;
+  assemble(input: AvowSealInput): Promise<{
+    bytes: Uint8Array;
+    pages: number;
+    sha256: string;
+    certificateFingerprint: string;
+  }>;
+  makeCertificate(input: { commonName: string; now?: number }): Promise<{
+    p12: Uint8Array;
+    passphrase: string;
+    certificatePem: string;
+    fingerprint: string;
+    expiresAt: number | Date;
+  }>;
+}
+const fail = (
+  code:
+    | "BAD_REQUEST"
+    | "FORBIDDEN"
+    | "NOT_FOUND"
+    | "CONFLICT"
+    | "PRECONDITION_FAILED"
+    | "TOO_MANY_REQUESTS"
+    | "INTERNAL_SERVER_ERROR",
+  message: string
+): never => {
+  throw new TRPCError({ code, message });
+};
+const invalidToken = (): never =>
+  fail("FORBIDDEN", "This private invitation is invalid, expired or revoked.");
+const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
+const SEAL_KEY_ID = "00000000-0000-4000-8000-000000000001";
+export const AVOW_CONSENT_VERSION = "2026-12-07-v1";
+export function avowPublicOrigin(): string {
+  const value =
+    process.env.AVOWPRINT_PUBLIC_ORIGIN ||
+    process.env.PUBLIC_APP_URL ||
+    "https://whipclaimsivr.com";
+  try {
+    const url = new URL(value);
+    if (
+      url.protocol !== "https:" ||
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash ||
+      url.pathname !== "/"
+    )
+      throw new Error();
+    return url.origin;
+  } catch {
+    return fail(
+      "PRECONDITION_FAILED",
+      "Configure an HTTPS AvowPrint public application origin without path, credentials or query."
+    );
+  }
+}
+export function assertAvowNativeOrigin(
+  headers: Record<string, unknown>,
+  configured = avowPublicOrigin()
+) {
+  if (headers["sec-fetch-site"] === "cross-site")
+    fail("FORBIDDEN", "Cross-site native signing requests are not accepted.");
+  const origin = headers.origin;
+  if (origin === undefined) return; // bearer/non-browser calls have no ambient capability
+  const allowed = new Set([configured]);
+  if (!process.env.AVOWPRINT_PUBLIC_ORIGIN && !process.env.PUBLIC_APP_URL) {
+    allowed.add("https://whipclaimsivr.com");
+    allowed.add("https://www.whipclaimsivr.com");
+    allowed.add("https://whipivr-tyswfku7.manus.space");
+  }
+  if (typeof origin !== "string" || !allowed.has(origin))
+    fail("FORBIDDEN", "Use the configured same-origin AvowPrint application.");
+}
+export function assertNativeAvowActor(ctx: AvowContext): AvowActor {
+  // Deny-only browser marker; never confers access. Includes iframe/downloads.
+  const cookie = ctx.req?.headers?.cookie;
+  if (
+    typeof cookie === "string" &&
+    /(?:^|;\s*)whip_handler_preview=1(?:;|$)/.test(cookie)
+  )
+    fail("FORBIDDEN", "Exit Handler View before using AvowPrint.");
+  return assertAvowActor(ctx);
+}
+const defaults: AvowSigningDependencies = {
+  async repository() {
+    const { getDb } = await import("./db");
+    const db = await getDb();
+    if (!db)
+      return fail(
+        "PRECONDITION_FAILED",
+        "Native signing database is unavailable; apply the reviewed additive migration before use."
+      );
+    return mysqlSigningRepository(db);
+  },
+  async put(key, bytes, mime) {
+    const { storagePut } = await import("./storage");
+    return storagePut(key, bytes, mime);
+  },
+  async read(key, maximum) {
+    if (!key.startsWith(AVOW_PRIVATE_PREFIX))
+      throw new Error("Private namespace required");
+    const { storageGetSignedUrl } = await import("./storage");
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 30_000);
+    try {
+      return await readBoundedResponse(
+        await fetch(await storageGetSignedUrl(key), {
+          redirect: "error",
+          signal: controller.signal,
+        }),
+        maximum
+      );
+    } finally {
+      clearTimeout(timer);
+    }
+  },
+  secret: () => process.env.JWT_SECRET ?? "",
+  now: Date.now,
+  id: randomUUID,
+  token: () => randomBytes(32).toString("base64url"),
+  origin: avowPublicOrigin,
+  async notificationReadiness() {
+    const adapter = await import("./avowprintNotifications");
+    return adapter.getAvowNotificationReadiness();
+  },
+  async notify(input) {
+    const adapter = await import("./avowprintNotifications");
+    return adapter.sendAvowNotification(input);
+  },
+  async validatePdf(bytes) {
+    const seal = await import("./avowprintSeal");
+    return seal.validateAvowSignablePdf(bytes);
+  },
+  async validateValues(input) {
+    const seal = await import("./avowprintSeal");
+    return seal.validateAvowFieldValues(input);
+  },
+  async assemble(input) {
+    const seal = await import("./avowprintSeal");
+    return seal.assembleAvowCompletion(input);
+  },
+  async makeCertificate(input) {
+    const seal = await import("./avowprintSeal");
+    return seal.makeSelfIssuedAvowCertificate(input);
+  },
+};
+// Local abuse control, bounded memory, no timers and no untrusted XFF parsing.
+// A shared reverse-proxy limit remains recommended for multi-instance deployment.
+export function createAvowPublicLimiter(now: () => number = Date.now) {
+  const buckets = new Map<string, { tokens: number; at: number }>();
+  return (context: AvowPublicContext, token: string) => {
+    const rawIp = context.req?.ip || context.req?.socket?.remoteAddress;
+    const ip =
+      typeof rawIp === "string" && netIsIP(rawIp) ? rawIp : "unavailable";
+    for (const [key, capacity, period] of [
+      [`ip:${ip}`, 100, 60_000],
+      [`token:${sha256(token)}`, 50, 60_000],
+    ] as const) {
+      const time = now();
+      const old = buckets.get(key);
+      const available = old
+        ? Math.min(
+            capacity,
+            old.tokens + (Math.max(0, time - old.at) * capacity) / period
+          )
+        : capacity;
+      if (!old && buckets.size >= 10_000)
+        buckets.delete(buckets.keys().next().value!);
+      buckets.set(key, { tokens: Math.max(0, available - 1), at: time });
+      if (available < 1)
+        fail(
+          "TOO_MANY_REQUESTS",
+          "Too many signing requests. Please wait and try again."
+        );
+    }
+  };
+}
+function accessEvidence(ctx: AvowPublicContext) {
+  const raw = ctx.req?.ip || ctx.req?.socket?.remoteAddress;
+  return {
+    ip: typeof raw === "string" && netIsIP(raw) ? raw.slice(0, 128) : null,
+    userAgent:
+      typeof ctx.req?.headers?.["user-agent"] === "string"
+        ? (ctx.req.headers["user-agent"] as string).slice(0, 512)
+        : null,
+  };
+}
+function eligible(request: RequestRow, rows: RecipientRow[]): string[] {
+  if (request.status !== "active") return [];
+  const signers = request.snapshot.recipients.filter(r => r.role === "signer");
+  const pending = signers.filter(
+    s => rows.find(r => r.recipientId === s.id)?.signer.status !== "signed"
+  );
+  if (request.snapshot.routing === "parallel") return pending.map(r => r.id);
+  const ordered = pending
+    .slice()
+    .sort(
+      (a, b) => a.order - b.order || signers.indexOf(a) - signers.indexOf(b)
+    );
+  if (!ordered.length) return [];
+  return request.snapshot.routing === "sequential"
+    ? [ordered[0].id]
+    : ordered.filter(s => s.order === ordered[0].order).map(s => s.id);
+}
+function validateRectangles(fields: AvowField[]) {
+  for (let i = 0; i < fields.length; i++)
+    for (let j = i + 1; j < fields.length; j++) {
+      const a = fields[i],
+        b = fields[j];
+      if (
+        a.page === b.page &&
+        a.x < b.x + b.width &&
+        b.x < a.x + a.width &&
+        a.y < b.y + b.height &&
+        b.y < a.y + a.height
+      )
+        fail(
+          "BAD_REQUEST",
+          "Signing fields must not overlap; an earlier signature appearance must never be covered."
+        );
+    }
+}
+function canonical(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  return `{${Object.keys(value as object)
+    .sort()
+    .map(
+      k =>
+        `${JSON.stringify(k)}:${canonical((value as Record<string, unknown>)[k])}`
+    )
+    .join(",")}}`;
+}
+
+export function createAvowPrintSigningService(
+  overrides: Partial<AvowSigningDependencies> = {}
+) {
+  const deps: AvowSigningDependencies = { ...defaults, ...overrides };
+  const rateLimit = createAvowPublicLimiter(deps.now);
+  async function addEvent(
+    repo: AvowSigningRepository,
+    requestId: string,
+    type: string,
+    description: string,
+    recipientId?: string,
+    ip?: string | null
+  ) {
+    await repo.insertEvent({
+      id: deps.id(),
+      requestId,
+      type,
+      description,
+      occurredAt: deps.now(),
+      recipientId: recipientId ?? null,
+      ip: ip ?? null,
+    });
+  }
+  async function owned(
+    repo: AvowSigningRepository,
+    id: string,
+    actor: AvowActor,
+    lock = false
+  ) {
+    const row = await repo.request(id, lock);
+    if (!row || (row.ownerUserId !== actor.id && actor.role !== "admin"))
+      return fail("NOT_FOUND", "AvowPrint signing request not found.");
+    return row;
+  }
+  function decryptSmall(
+    encoded: string,
+    id: string,
+    hash: string,
+    size: number
+  ) {
+    return decryptAvowBytes(
+      Buffer.from(encoded, "base64"),
+      id,
+      deps.secret(),
+      hash,
+      size
+    );
+  }
+  function keyMaterial(key: KeyRow): { p12: Buffer; passphrase: string } {
+    try {
+      const value = JSON.parse(
+        decryptSmall(
+          key.encrypted,
+          key.id,
+          key.materialSha256,
+          key.materialSize
+        ).toString()
+      );
+      if (typeof value.p12 !== "string" || typeof value.passphrase !== "string")
+        throw new Error();
+      return {
+        p12: Buffer.from(value.p12, "base64"),
+        passphrase: value.passphrase,
+      };
+    } catch {
+      return fail(
+        "PRECONDITION_FAILED",
+        "Native seal key is unavailable or cannot be decrypted with the stable application master secret."
+      );
+    }
+  }
+  async function readiness(context: AvowContext): Promise<AvowNativeReadiness> {
+    assertNativeAvowActor(context);
+    const reasons: string[] = [];
+    let key: KeyRow | undefined;
+    let sealReady = false;
+    try {
+      const repo = await deps.repository();
+      key = await repo.key();
+      if (!key)
+        reasons.push(
+          "Explicit native administrator seal initialization is required."
+        );
+      else if (key.expiresAt <= deps.now())
+        reasons.push("The native document-seal certificate has expired.");
+      else {
+        keyMaterial(key);
+        sealReady = true;
+      }
+    } catch {
+      reasons.push(
+        "Native signing persistence or encrypted seal material is unavailable."
+      );
+    }
+    let sender = {
+      ready: false,
+      email: null as string | null,
+      reason: "Notification sender is unavailable.",
+    };
+    try {
+      sender = { ...sender, ...(await deps.notificationReadiness()) };
+    } catch {
+      /* no provider details or credentials exposed */
+    }
+    if (!sender.ready)
+      reasons.push(
+        sender.reason || "Connect the application's Gmail notification sender."
+      );
+    try {
+      deps.origin();
+      encryptAvowBytes(
+        Buffer.from("readiness"),
+        "avow-readiness",
+        deps.secret()
+      );
+    } catch {
+      sealReady = false;
+      reasons.push(
+        "A valid HTTPS public origin and stable application encryption master are required."
+      );
+    }
+    return {
+      enabled: sealReady && sender.ready,
+      sealReady,
+      senderReady: sender.ready,
+      reasons,
+      trust: key?.trust ?? null,
+      certificateFingerprint: key?.fingerprint ?? null,
+      senderEmail: sender.email,
+      ...(key ? { certificateUrl: "/api/avowprint/seal/certificate" } : {}),
+    };
+  }
+  async function requestDto(
+    repo: AvowSigningRepository,
+    row: RequestRow
+  ): Promise<AvowRequest> {
+    const [rr, ee, kk] = await Promise.all([
+      repo.recipients(row.id),
+      repo.events(row.id),
+      repo.key(row.keyId),
+    ]);
+    return {
+      id: row.id,
+      documentId: row.documentId,
+      avowId: row.snapshot.avowId,
+      title: row.snapshot.title,
+      claimNumber: row.snapshot.claimNumber,
+      versionId: row.versionId,
+      versionNumber: row.snapshot.source.number,
+      sourceSha256: row.snapshot.source.sha256,
+      status: row.status,
+      routing: row.snapshot.routing,
+      recipients: row.snapshot.recipients.map(r =>
+        clone(rr.find(s => s.recipientId === r.id)!.signer)
+      ),
+      fields: clone(row.snapshot.fields),
+      events: ee.map(publicAvowEvent),
+      createdAt: row.createdAt,
+      expiresAt: row.expiresAt,
+      ...(row.completedAt != null ? { completedAt: row.completedAt } : {}),
+      ...(row.completed
+        ? {
+            completedUrl: `/api/avowprint/requests/${row.id}/completed`,
+            completedSha256: row.completed.sha256,
+          }
+        : {}),
+      ...(row.audit
+        ? { auditUrl: `/api/avowprint/requests/${row.id}/audit` }
+        : {}),
+      ...(row.certificateFingerprint
+        ? { certificateFingerprint: row.certificateFingerprint }
+        : {}),
+      trust: kk?.trust ?? "self-issued",
+      nextRecipientIds: eligible(row, rr),
+    };
+  }
+  async function publicDto(
+    repo: AvowSigningRepository,
+    row: RequestRow,
+    recipient: RecipientRow
+  ): Promise<AvowPublicRequest> {
+    const rr = await repo.recipients(row.id);
+    const active = eligible(row, rr);
+    const signer = recipient.signer;
+    const key = await repo.key(row.keyId);
+    return {
+      id: row.id,
+      avowId: row.snapshot.avowId,
+      title: row.snapshot.title,
+      sourceSha256: row.snapshot.source.sha256,
+      status: row.status,
+      recipient: {
+        id: signer.id,
+        name: signer.name,
+        email: signer.email,
+        status: signer.status,
+        ...(signer.signedAt ? { signedAt: signer.signedAt } : {}),
+      },
+      fields:
+        signer.role === "signer"
+          ? clone(row.snapshot.fields.filter(f => f.recipientId === signer.id))
+          : [],
+      canSign:
+        signer.role === "signer" &&
+        active.includes(signer.id) &&
+        !recipient.revokedAt &&
+        row.expiresAt > deps.now(),
+      waitingFor: active
+        .filter(id => id !== signer.id)
+        .map(id => row.snapshot.recipients.find(r => r.id === id)!.name),
+      expiresAt: row.expiresAt,
+      completed: row.status === "completed",
+      consentText: row.snapshot.consent.text,
+      trust: key?.trust ?? "self-issued",
+    };
+  }
+  async function resolveToken(
+    repo: AvowSigningRepository,
+    token: string,
+    lock = true
+  ) {
+    if (!nativeTokenSchema.safeParse({ token }).success) return invalidToken();
+    const found = await repo.token(sha256(token));
+    if (!found) return invalidToken();
+    const row = await repo.request(found.requestId, lock);
+    if (!row) return invalidToken();
+    // Re-read AFTER locking request: void/decline/revocation may have raced lookup.
+    const recipient = (await repo.recipients(row.id)).find(
+      r => r.id === found.id
+    );
+    if (
+      !recipient ||
+      recipient.revokedAt != null ||
+      row.expiresAt <= deps.now() ||
+      ["voided", "declined"].includes(row.status)
+    )
+      return invalidToken();
+    return { row, recipient };
+  }
+  async function readSource(row: RequestRow) {
+    const source = row.snapshot.source;
+    if (
+      source.size <= 0 ||
+      source.size > MAX_ARTIFACT_BYTES ||
+      !source.storageKey.startsWith(AVOW_PRIVATE_PREFIX)
+    )
+      return fail(
+        "INTERNAL_SERVER_ERROR",
+        "Retained source metadata is invalid."
+      );
+    try {
+      return decryptAvowBytes(
+        await deps.read(source.storageKey, source.size + 36),
+        source.id,
+        deps.secret(),
+        source.sha256,
+        source.size
+      );
+    } catch {
+      return fail(
+        "INTERNAL_SERVER_ERROR",
+        "The retained original could not be verified. No bytes released."
+      );
+    }
+  }
+  async function putArtifact(bytes: Buffer): Promise<AvowStoredArtifact> {
+    if (!bytes.length || bytes.length > MAX_ARTIFACT_BYTES)
+      return fail(
+        "INTERNAL_SERVER_ERROR",
+        "Completion artifact exceeds the retained artifact limit."
+      );
+    const id = deps.id();
+    const container = encryptAvowBytes(bytes, id, deps.secret());
+    const stored = await deps.put(
+      `${AVOW_PRIVATE_PREFIX}${id}.avowenc`,
+      container,
+      "application/octet-stream"
+    );
+    if (!stored.key.startsWith(AVOW_PRIVATE_PREFIX))
+      return fail(
+        "INTERNAL_SERVER_ERROR",
+        "Private storage namespace mismatch."
+      );
+    return { id, key: stored.key, sha256: sha256(bytes), size: bytes.length };
+  }
+  async function readArtifact(artifact: AvowStoredArtifact) {
+    if (
+      !artifact.key.startsWith(AVOW_PRIVATE_PREFIX) ||
+      artifact.size <= 0 ||
+      artifact.size > MAX_ARTIFACT_BYTES
+    )
+      return fail("INTERNAL_SERVER_ERROR", "Invalid retained artifact.");
+    try {
+      return decryptAvowBytes(
+        await deps.read(artifact.key, artifact.size + 36),
+        artifact.id,
+        deps.secret(),
+        artifact.sha256,
+        artifact.size
+      );
+    } catch {
+      return fail(
+        "INTERNAL_SERVER_ERROR",
+        "The completed artifact could not be verified. No bytes released."
+      );
+    }
+  }
+  async function queueDelivery(
+    repo: AvowSigningRepository,
+    row: RequestRow,
+    recipientId: string,
+    kind: DeliveryRow["kind"]
+  ) {
+    if (
+      (await repo.deliveries(row.id)).some(
+        d => d.recipientId === recipientId && d.kind === kind
+      )
+    )
+      return;
+    await repo.insertDelivery({
+      id: deps.id(),
+      requestId: row.id,
+      recipientId,
+      kind,
+      status: "pending",
+      attempts: 0,
+      messageId: null,
+      lastAttemptAt: null,
+    });
+  }
+  async function activateStage(repo: AvowSigningRepository, row: RequestRow) {
+    const rr = await repo.recipients(row.id);
+    for (const id of eligible(row, rr)) {
+      const recipient = rr.find(r => r.recipientId === id)!;
+      if (recipient.signer.status === "waiting") {
+        recipient.signer.status = "invited";
+        recipient.signer.invitedAt = deps.now();
+        recipient.signer.delivery = "pending";
+        await repo.patchRecipient(recipient.id, {
+          signer: recipient.signer,
+          revokedAt: recipient.revokedAt,
+        });
+      }
+      await queueDelivery(repo, row, id, "invitation");
+    }
+  }
+  async function flushDeliveries(requestId: string) {
+    const repo = await deps.repository();
+    const candidates = (await repo.deliveries(requestId)).filter(
+      d => d.status === "pending" || d.status === "failed"
+    );
+    for (const candidate of candidates) {
+      // Commit a conservative uncertain marker BEFORE network. A worker crash or
+      // commit loss after Gmail acceptance must never result in blind resend.
+      const job = await repo.transaction(async tx => {
+        const row = await tx.request(requestId, true);
+        if (!row || ["voided", "declined"].includes(row.status)) return null;
+        const delivery = (await tx.deliveries(requestId)).find(
+          d => d.id === candidate.id
+        );
+        if (!delivery || !["pending", "failed"].includes(delivery.status))
+          return null;
+        const recipient = (await tx.recipients(requestId)).find(
+          r => r.recipientId === delivery.recipientId
+        );
+        if (
+          delivery.kind === "invitation" &&
+          (!recipient ||
+            recipient.revokedAt ||
+            row.expiresAt <= deps.now() ||
+            !eligible(row, await tx.recipients(requestId)).includes(
+              delivery.recipientId
+            ))
+        )
+          return null;
+        if (delivery.kind !== "invitation" && row.status !== "completed")
+          return null;
+        let to: string;
+        let text: string;
+        if (delivery.kind === "sender_completion") {
+          to = row.snapshot.senderEmail;
+          text = `AvowPrint ${row.snapshot.avowId} — ${row.snapshot.title} is complete. Sign in to download the retained sealed PDF and audit: ${deps.origin()}/avowprint/${encodeURIComponent(row.documentId)}\nThe self-issued seal provides integrity, not independent identity or public Adobe trust.`;
+        } else {
+          if (!recipient || recipient.revokedAt) return null;
+          const token = decryptSmall(
+            recipient.tokenEncrypted,
+            `token:${recipient.id}`,
+            recipient.tokenHash,
+            43
+          ).toString();
+          to = recipient.signer.email;
+          text = `${delivery.kind === "invitation" ? "Review and electronically sign" : "Your completed document is available"}: ${row.snapshot.title}\nAvowPrint ${row.snapshot.avowId}\n${deps.origin()}/avowprint/sign#token=${token}\nThis private link expires ${new Date(row.expiresAt).toISOString()}. Do not forward it. Email-link possession is not independent identity verification. The document seal is self-issued, not public Adobe trust.`;
+        }
+        await tx.patchDelivery(delivery.id, {
+          status: "uncertain",
+          attempts: delivery.attempts + 1,
+          lastAttemptAt: deps.now(),
+        });
+        await addEvent(
+          tx,
+          row.id,
+          "notification_attempt",
+          "Gmail API notification attempt started; acceptance or inbox delivery is not yet established.",
+          delivery.recipientId === "sender" ? undefined : delivery.recipientId
+        );
+        return { delivery, recipient, to, text, title: row.snapshot.title };
+      });
+      if (!job) continue;
+      let status: DeliveryRow["status"] = "accepted";
+      let messageId: string | null = null;
+      try {
+        const result = await deps.notify({
+          to: job.to,
+          subject: `AvowPrint: ${job.title}`
+            .replace(/[\r\n\x00-\x1f\x7f]/g, " ")
+            .slice(0, 256),
+          text: job.text,
+        });
+        if (!result.messageId)
+          throw Object.assign(new Error("Unconfirmed acceptance"), {
+            deliveryUncertain: true,
+          });
+        messageId = result.messageId.slice(0, 256);
+      } catch (error) {
+        status =
+          (error as { deliveryUncertain?: boolean } | null)
+            ?.deliveryUncertain === true
+            ? "uncertain"
+            : "failed";
+      }
+      await repo.transaction(async tx => {
+        const row = await tx.request(requestId, true);
+        if (!row) return;
+        await tx.patchDelivery(job.delivery.id, { status, messageId });
+        const recipient = (await tx.recipients(requestId)).find(
+          r => r.recipientId === job.delivery.recipientId
+        );
+        if (recipient) {
+          const signer = clone(recipient.signer);
+          signer.delivery = status === "uncertain" ? "pending" : status;
+          if (status === "accepted") delete signer.deliveryError;
+          else
+            signer.deliveryError =
+              status === "uncertain"
+                ? "Gmail acceptance is uncertain. No automatic resend; review sender mail history before any new invitation."
+                : "Gmail rejected the notification before acceptance. Retry is available.";
+          await tx.patchRecipient(recipient.id, {
+            signer,
+            revokedAt: recipient.revokedAt,
+          });
+        }
+        await addEvent(
+          tx,
+          requestId,
+          status === "accepted"
+            ? "notification_accepted"
+            : status === "failed"
+              ? "notification_failed"
+              : "notification_uncertain",
+          status === "accepted"
+            ? "Gmail API accepted the notification; this is not confirmation of inbox delivery."
+            : status === "failed"
+              ? "Notification failed before Gmail API acceptance; pending/failed delivery can be retried."
+              : "Notification acceptance is uncertain; automatic resend is blocked to avoid duplicate delivery.",
+          recipient?.recipientId
+        );
+      });
+    }
+  }
+  async function finalize(requestId: string) {
+    const repo = await deps.repository();
+    await repo.transaction(async tx => {
+      const row = await tx.request(requestId, true);
+      if (!row || row.status !== "active" || row.expiresAt <= deps.now())
+        return;
+      const rr = await tx.recipients(row.id);
+      const ss = await tx.submissions(row.id);
+      const signers = row.snapshot.recipients.filter(r => r.role === "signer");
+      if (
+        ss.length !== signers.length ||
+        signers.some(r => !ss.some(s => s.recipientId === r.id))
+      )
+        return;
+      // Request-row lock held through sealing/storage: concurrent submissions and
+      // retry calls cannot create a second completion. Evidence committed earlier.
+      await tx.patchRequest(row.id, { status: "completing" });
+      let retained: {
+        completed: AvowStoredArtifact;
+        audit: AvowStoredArtifact;
+        completedAt: number;
+        completionEvent: EventRow;
+        fingerprint: string;
+      };
+      try {
+        const key = await tx.key(row.keyId);
+        if (!key || key.expiresAt <= deps.now())
+          fail(
+            "PRECONDITION_FAILED",
+            "Native seal certificate is unavailable or expired."
+          );
+        const material = keyMaterial(key!);
+        const original = await readSource(row);
+        const completedAt = deps.now();
+        const ee = await tx.events(row.id);
+        const completionEvent: EventRow = {
+          id: deps.id(),
+          requestId: row.id,
+          type: "completed",
+          description:
+            "All required immutable electronic signature records assembled with the completion certificate before the final document seal.",
+          occurredAt: completedAt,
+          recipientId: null,
+          ip: null,
+        };
+        const completionRecipients = row.snapshot.recipients.map(r => {
+          const evidence = ss.find(s => s.recipientId === r.id)?.evidence;
+          const signer = rr.find(x => x.recipientId === r.id)!.signer;
+          return {
+            id: r.id,
+            name: r.name,
+            email: r.email,
+            role: r.role,
+            authentication: "email-link-possession",
+            ...(signer.authenticatedAt
+              ? { authenticatedAt: signer.authenticatedAt }
+              : {}),
+            ...(evidence
+              ? {
+                  consentedAt: evidence.consentedAt,
+                  signedAt: evidence.signedAt,
+                  ip: evidence.ip ?? undefined,
+                  timeZone: evidence.timeZone.slice(0, 80),
+                }
+              : {}),
+          };
+        });
+        const output = await deps.assemble({
+          original,
+          avowId: row.snapshot.avowId,
+          title: row.snapshot.title,
+          sourceSha256: row.snapshot.source.sha256,
+          completedAt,
+          recipients: completionRecipients.map(r => ({
+            ...r,
+            authentication: "email-link",
+          })),
+          fields: clone(row.snapshot.fields),
+          submissions: ss.map(s => ({
+            recipientId: s.recipientId,
+            values: clone(s.evidence.values),
+            signedAt: s.signedAt,
+            receiptSha256: s.receiptSha256,
+          })),
+          events: [...ee, completionEvent].map(e => ({
+            type: e.type,
+            occurredAt: e.occurredAt,
+            description: e.description,
+          })),
+          ...material,
+          certificatePem: key!.certificatePem,
+          trust: key!.trust,
+        });
+        const bytes = Buffer.from(output.bytes);
+        if (
+          sha256(bytes) !== output.sha256 ||
+          output.certificateFingerprint !== key!.fingerprint
+        )
+          throw new Error("Completion verification failed");
+        // Never load/rewrite/merge this output. Exact returned sealed bytes retained.
+        const completed = await putArtifact(bytes);
+        const auditBytes = Buffer.from(
+          JSON.stringify(
+            {
+              format: "avowprint-native-audit-v1",
+              requestId: row.id,
+              documentId: row.documentId,
+              avowId: row.snapshot.avowId,
+              title: row.snapshot.title,
+              source: {
+                versionId: row.versionId,
+                sha256: row.snapshot.source.sha256,
+                size: row.snapshot.source.size,
+                pages: row.snapshot.source.pages,
+              },
+              routing: row.snapshot.routing,
+              recipients: completionRecipients,
+              fields: row.snapshot.fields,
+              consent: row.snapshot.consent,
+              submissions: ss.map(s => ({
+                id: s.id,
+                recipientId: s.recipientId,
+                evidence: s.evidence,
+                receiptSha256: s.receiptSha256,
+              })),
+              events: [...ee, completionEvent].map(publicAvowEvent),
+              completedAt,
+              completedSha256: completed.sha256,
+              certificateFingerprint: key!.fingerprint,
+              certificatePem: key!.certificatePem,
+              trust: key!.trust,
+              trustNotice:
+                "The self-issued organizational document seal establishes integrity, not public Adobe trust, independent identity verification or an individual PKI signature. Email-link possession is the recorded access authentication. Client timezone labels are unverified. Application audit is not WORM storage.",
+            },
+            null,
+            2
+          )
+        );
+        const audit = await putArtifact(auditBytes);
+        retained = {
+          completed,
+          audit,
+          completedAt,
+          completionEvent,
+          fingerprint: key!.fingerprint,
+        };
+      } catch {
+        // No evidence deletion/overwrite. Next exact duplicate submit or explicit
+        // owner retryDelivery will attempt final assembly again from originals.
+        await tx.patchRequest(row.id, { status: "active" });
+        await addEvent(
+          tx,
+          row.id,
+          "completion_failed",
+          "Final assembly or private retention failed. All signed evidence is retained unchanged; retry completion safely."
+        );
+        return;
+      }
+      // Persistence failures must escape and roll back this transaction. Never
+      // catch a partial completion/outbox write and reset status to active.
+      await tx.patchRequest(row.id, {
+        status: "completed",
+        completedAt: retained.completedAt,
+        completed: retained.completed,
+        audit: retained.audit,
+        certificateFingerprint: retained.fingerprint,
+      });
+      await tx.insertEvent(retained.completionEvent);
+      for (const recipient of rr)
+        await queueDelivery(tx, row, recipient.recipientId, "completion");
+      await queueDelivery(tx, row, "sender", "sender_completion");
+    });
+  }
+  function submissionValues(
+    row: RequestRow,
+    recipient: RecipientRow,
+    input: AvowNativeSubmission,
+    now: number
+  ) {
+    const fields = row.snapshot.fields.filter(
+      f => f.recipientId === recipient.recipientId
+    );
+    if (Object.keys(input.values).some(id => !fields.some(f => f.id === id)))
+      return fail(
+        "BAD_REQUEST",
+        "Values must match only this signer's assigned frozen fields."
+      );
+    const values: Record<string, string | boolean> = {};
+    for (const field of fields) {
+      const own = Object.hasOwn(input.values, field.id);
+      const value = own ? input.values[field.id] : undefined;
+      if (field.type === "name" || field.type === "date") {
+        const automatic =
+          field.type === "name"
+            ? recipient.signer.name
+            : new Date(now).toISOString().slice(0, 10);
+        if (own && value !== automatic)
+          return fail(
+            "BAD_REQUEST",
+            "Automatic identity and UTC date fields cannot be changed."
+          );
+        values[field.id] = automatic;
+        continue;
+      }
+      if (field.type === "checkbox") {
+        if (value !== undefined && typeof value !== "boolean")
+          fail("BAD_REQUEST", "Checkbox values must be booleans.");
+        if (field.required && value !== true)
+          fail("BAD_REQUEST", "Every required checkbox must be checked.");
+        if (value !== undefined) values[field.id] = value;
+        continue;
+      }
+      if (
+        value !== undefined &&
+        (typeof value !== "string" ||
+          /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(value))
+      )
+        fail("BAD_REQUEST", "Text values must be valid plain text.");
+      const string = typeof value === "string" ? value.trim() : "";
+      if (field.required && !string)
+        fail("BAD_REQUEST", "Complete every required assigned field.");
+      // Native UI uses typed signatures. Drawn-only signatures are intentionally
+      // unsupported at this input boundary: never accept an unchecked PNG/URL.
+      if (
+        string &&
+        (string.startsWith("data:") ||
+          /^(?:https?:|\/\/|<svg|<img|file:|blob:)/i.test(string))
+      )
+        fail(
+          "BAD_REQUEST",
+          "Enter a typed name or text; image and remote signature inputs are not accepted."
+        );
+      if (field.type === "signature" && string.length > 256)
+        fail(
+          "BAD_REQUEST",
+          "Typed signature name must be at most 256 characters."
+        );
+      if (value !== undefined) values[field.id] = string;
+    }
+    return values;
+  }
+  return {
+    readiness,
+    async initializeSeal(context: AvowContext, input: { confirm: true }) {
+      const actor = assertNativeAvowActor(context);
+      if (actor.role !== "admin")
+        return fail(
+          "FORBIDDEN",
+          "Only a native administrator may explicitly initialize the document seal."
+        );
+      if (input.confirm !== true)
+        return fail("BAD_REQUEST", "Explicit confirmation is required.");
+      // Validate master before creating a dedicated key. No import-time keygen.
+      encryptAvowBytes(
+        Buffer.from("seal-setup-check"),
+        "seal-setup-check",
+        deps.secret()
+      );
+      const repo = await deps.repository();
+      const existing = await repo.key();
+      if (!existing) {
+        const generated = await deps.makeCertificate({
+          commonName:
+            "AvowPrint by Whip organizational document seal (self-issued)",
+          now: deps.now(),
+        });
+        const material = Buffer.from(
+          JSON.stringify({
+            p12: Buffer.from(generated.p12).toString("base64"),
+            passphrase: generated.passphrase,
+          })
+        );
+        const row: KeyRow = {
+          id: SEAL_KEY_ID,
+          encrypted: encryptAvowBytes(
+            material,
+            SEAL_KEY_ID,
+            deps.secret()
+          ).toString("base64"),
+          materialSha256: sha256(material),
+          materialSize: material.length,
+          certificatePem: generated.certificatePem,
+          fingerprint: generated.fingerprint,
+          trust: "self-issued",
+          createdAt: deps.now(),
+          expiresAt: Number(generated.expiresAt),
+          createdByUserId: actor.id,
+        };
+        try {
+          await repo.transaction(async tx => {
+            if (!(await tx.key(SEAL_KEY_ID, true))) await tx.insertKey(row);
+          });
+        } catch {
+          if (!(await repo.key()))
+            return fail(
+              "INTERNAL_SERVER_ERROR",
+              "The dedicated seal could not be retained securely. No document was signed."
+            );
+        }
+      }
+      return readiness(context);
+    },
+    async requests(
+      context: AvowContext,
+      input: { documentId: string }
+    ): Promise<AvowRequest[]> {
+      const actor = assertNativeAvowActor(context);
+      const repo = await deps.repository();
+      const doc = await repo.document(input.documentId);
+      assertDocumentAccess(actor, doc);
+      return Promise.all(
+        (await repo.requests(input.documentId)).map(row =>
+          requestDto(repo, row)
+        )
+      );
+    },
+    async send(
+      context: AvowContext,
+      raw: z.infer<typeof nativeSendSchema>
+    ): Promise<AvowRequest> {
+      const actor = assertNativeAvowActor(context);
+      const input = nativeSendSchema.parse(raw);
+      const repo = await deps.repository();
+      const id = await repo.transaction(async tx => {
+        const doc = await tx.document(input.id, true);
+        assertDocumentAccess(actor, doc);
+        // Idempotent duplicate even after source draft changes: it returns the
+        // original request only, never adopts newer configuration or dispatches.
+        const prior = await tx.forVersion(doc.id, input.versionId);
+        if (prior) {
+          if (
+            prior.snapshot.source.sha256 !== input.sha256 ||
+            prior.snapshot.source.revision !== input.revision
+          )
+            fail(
+              "CONFLICT",
+              "The previously sent request does not match this frozen version."
+            );
+          return prior.id;
+        }
+        const source = await tx.version(input.versionId, true);
+        assertCurrentVersion(doc, source, input);
+        const ready = await readiness(context);
+        if (!ready.enabled)
+          return fail("PRECONDITION_FAILED", ready.reasons.join(" "));
+        const key = await tx.key();
+        if (!key || key.expiresAt <= deps.now())
+          return fail(
+            "PRECONDITION_FAILED",
+            "Initialize the native document-seal certificate first."
+          );
+        // MySQL JSON normalizes key order, so a legacy JSON.stringify manifest
+        // digest cannot safely be recomputed after persistence. The immutable
+        // source row/hash is authoritative; compare semantic snapshot to the
+        // locked source metadata and draft instead of trusting key order.
+        if (
+          !source ||
+          source.manifest.title !== doc.title ||
+          source.manifest.claimNumber !== doc.claimNumber ||
+          source.manifest.kind !== doc.kind ||
+          source.manifest.sourceRevision !== source.revision - 1
+        )
+          return fail(
+            "CONFLICT",
+            "Frozen preview manifest does not match the locked source document."
+          );
+        const draft = workspaceDraftSchema.parse(source.manifest.draft);
+        if (canonical(draft) !== canonical(doc.draft))
+          return fail(
+            "CONFLICT",
+            "The signing configuration no longer matches the frozen preview."
+          );
+        const errors = validateSigningFields(
+          draft.recipients,
+          draft.fields,
+          source.pages
+        );
+        if (errors.length) return fail("BAD_REQUEST", errors.join(" "));
+        validateRectangles(draft.fields);
+        const senderEmail = await tx.ownerEmail(doc.ownerUserId);
+        if (!senderEmail || !z.string().email().safeParse(senderEmail).success)
+          return fail(
+            "PRECONDITION_FAILED",
+            "The document owner needs a valid account email for completion notifications."
+          );
+        const requestId = deps.id();
+        if (!z.string().uuid().safeParse(requestId).success)
+          return fail(
+            "INTERNAL_SERVER_ERROR",
+            "Request identity generation failed."
+          );
+        const compactAvowId = `AP${Buffer.from(requestId.replace(/-/g, ""), "hex").toString("base64url")}`;
+        const row: RequestRow = {
+          id: requestId,
+          documentId: doc.id,
+          versionId: source.id,
+          ownerUserId: doc.ownerUserId,
+          snapshot: {
+            avowId: compactAvowId,
+            title: source.manifest.title,
+            claimNumber: source.manifest.claimNumber,
+            source: clone(source),
+            recipients: clone(draft.recipients),
+            fields: clone(draft.fields),
+            routing: draft.routing,
+            senderEmail,
+            consent: {
+              version: AVOW_CONSENT_VERSION,
+              text: AVOW_CONSENT,
+              sha256: sha256(AVOW_CONSENT),
+            },
+          },
+          status: "active",
+          keyId: key.id,
+          createdAt: deps.now(),
+          expiresAt: deps.now() + 30 * 24 * 60 * 60 * 1000,
+          completedAt: null,
+          completed: null,
+          audit: null,
+          certificateFingerprint: null,
+        };
+        const original = await readSource(row);
+        try {
+          await deps.validatePdf(original);
+        } catch {
+          return fail(
+            "BAD_REQUEST",
+            "This PDF is unsupported for native signing: encrypted, active, previously signed, malformed or rotated inputs must be replaced with a reviewed static original."
+          );
+        }
+        // Geometry is in document coordinates. Reject stamp/text overflow before
+        // invitations rather than collecting signatures that cannot be rendered.
+        const { PDFDocument } = await import("pdf-lib");
+        const pdf = await PDFDocument.load(original, { updateMetadata: false });
+        for (const f of draft.fields) {
+          const page = pdf.getPage(f.page - 1).getCropBox();
+          if (
+            f.type === "signature" &&
+            ((f.width * page.width) / 100 < 150 ||
+              (f.height * page.height) / 100 < 15.5)
+          )
+            fail(
+              "BAD_REQUEST",
+              "Signature fields need at least 150 by 15.5 PDF points for a readable AvowPrint record."
+            );
+          if (f.x + f.width > 100 || f.y + f.height > 100)
+            fail(
+              "BAD_REQUEST",
+              "Signing fields must fit fully on the PDF page."
+            );
+        }
+        await tx.insertRequest(row);
+        for (const r of draft.recipients) {
+          const recipientId = deps.id();
+          const token = deps.token();
+          nativeTokenSchema.parse({ token });
+          await tx.insertRecipient({
+            id: recipientId,
+            requestId: row.id,
+            recipientId: r.id,
+            signer: { ...clone(r), status: r.role === "cc" ? "cc" : "waiting" },
+            tokenHash: sha256(token),
+            tokenEncrypted: encryptAvowBytes(
+              Buffer.from(token),
+              `token:${recipientId}`,
+              deps.secret()
+            ).toString("base64"),
+            revokedAt: null,
+          });
+        }
+        await addEvent(
+          tx,
+          row.id,
+          "sent",
+          "Exact frozen preview bytes, source hash, recipient identities, routing, fields and electronic consent text retained for native signing. No identity certification asserted."
+        );
+        await activateStage(tx, row);
+        return row.id;
+      });
+      await flushDeliveries(id);
+      return requestDto(repo, (await repo.request(id))!);
+    },
+    async open(
+      context: AvowPublicContext,
+      raw: { token: string }
+    ): Promise<AvowPublicRequest> {
+      assertAvowNativeOrigin(context.req?.headers ?? {}, deps.origin());
+      rateLimit(context, raw.token);
+      const parsed = nativeTokenSchema.safeParse(raw);
+      if (!parsed.success) return invalidToken();
+      const input = parsed.data;
+      const repo = await deps.repository();
+      return repo.transaction(async tx => {
+        const { row, recipient } = await resolveToken(tx, input.token);
+        const signer = clone(recipient.signer);
+        const now = deps.now();
+        if (!signer.authenticatedAt) {
+          signer.authenticatedAt = now;
+          signer.authenticationResult =
+            "email-link-possession (not independent identity)";
+          await addEvent(
+            tx,
+            row.id,
+            "access_authenticated",
+            "Private email invitation possession validated; no independent identity verification asserted.",
+            signer.id,
+            accessEvidence(context).ip
+          );
+        }
+        if (!signer.viewedAt) {
+          signer.viewedAt = now;
+          if (signer.status === "invited") signer.status = "viewed";
+          await addEvent(
+            tx,
+            row.id,
+            "viewed",
+            "Recipient opened the frozen signing request.",
+            signer.id,
+            accessEvidence(context).ip
+          );
+        }
+        await tx.patchRecipient(recipient.id, {
+          signer,
+          revokedAt: recipient.revokedAt,
+        });
+        return publicDto(tx, row, { ...recipient, signer });
+      });
+    },
+    async submit(
+      context: AvowPublicContext,
+      raw: AvowNativeSubmission
+    ): Promise<AvowPublicRequest> {
+      assertAvowNativeOrigin(context.req?.headers ?? {}, deps.origin());
+      rateLimit(context, raw.token);
+      const input = nativeSubmitSchema.parse(raw);
+      const repo = await deps.repository();
+      const requestId = await repo.transaction(async tx => {
+        const { row, recipient } = await resolveToken(tx, input.token);
+        if (input.sourceSha256 !== row.snapshot.source.sha256)
+          return fail(
+            "CONFLICT",
+            "Submission does not match the reviewed frozen source PDF."
+          );
+        if (recipient.signer.role !== "signer")
+          return fail(
+            "FORBIDDEN",
+            "Copy-only recipients cannot submit signing fields."
+          );
+        const inputSha256 = sha256(
+          canonical({
+            sourceSha256: input.sourceSha256,
+            consent: input.consent,
+            values: input.values,
+            timeZone: input.timeZone,
+          })
+        );
+        const prior = (await tx.submissions(row.id)).find(
+          s => s.recipientId === recipient.recipientId
+        );
+        if (prior) {
+          if (prior.evidence.inputSha256 !== inputSha256)
+            return fail(
+              "CONFLICT",
+              "This signer already submitted an immutable signature. It cannot be replaced."
+            );
+          return row.id;
+        }
+        if (
+          row.status !== "active" ||
+          !eligible(row, await tx.recipients(row.id)).includes(
+            recipient.recipientId
+          )
+        )
+          return fail("FORBIDDEN", "It is not this recipient's signing stage.");
+        const now = deps.now();
+        const values = submissionValues(row, recipient, input, now);
+        try {
+          await deps.validateValues({
+            original: await readSource(row),
+            avowId: row.snapshot.avowId,
+            recipient: {
+              id: recipient.signer.id,
+              name: recipient.signer.name,
+              email: recipient.signer.email,
+              role: recipient.signer.role,
+              authentication: "email-link",
+              authenticatedAt: recipient.signer.authenticatedAt ?? now,
+              consentedAt: now,
+              signedAt: now,
+            },
+            fields: clone(row.snapshot.fields),
+            values,
+            signedAt: now,
+          });
+        } catch {
+          return fail(
+            "BAD_REQUEST",
+            "These entries cannot fit the frozen signing fields or use unsupported characters. Shorten the text/signature, or ask the sender to void and correct the field layout. No signature was recorded."
+          );
+        }
+        const access = accessEvidence(context);
+        const evidence = {
+          values,
+          inputSha256,
+          sourceSha256: row.snapshot.source.sha256,
+          consent: clone(row.snapshot.consent),
+          consentedAt: now,
+          signedAt: now,
+          authentication: "email-link-possession" as const,
+          validatedAt: now,
+          ...access,
+          timeZone: input.timeZone,
+          timeZoneTrust: "client-supplied-unverified" as const,
+        };
+        await tx.insertSubmission({
+          id: deps.id(),
+          requestId: row.id,
+          recipientId: recipient.recipientId,
+          evidence,
+          signedAt: now,
+          receiptSha256: sha256(canonical(evidence)),
+        });
+        const signer = {
+          ...clone(recipient.signer),
+          status: "signed" as const,
+          authenticatedAt: recipient.signer.authenticatedAt ?? now,
+          consentedAt: now,
+          signedAt: now,
+          authenticationResult:
+            "email-link-possession (not independent identity)",
+        };
+        await tx.patchRecipient(recipient.id, {
+          signer,
+          revokedAt: recipient.revokedAt,
+        });
+        await addEvent(
+          tx,
+          row.id,
+          "signed",
+          "Signer explicitly accepted the retained electronic consent and submitted only assigned frozen fields; immutable receipt retained.",
+          recipient.recipientId,
+          access.ip
+        );
+        await activateStage(tx, row);
+        return row.id;
+      });
+      // Signature evidence commits before potentially failing final assembly.
+      await finalize(requestId);
+      await flushDeliveries(requestId);
+      return repo.transaction(async tx => {
+        const { row, recipient } = await resolveToken(tx, input.token);
+        return publicDto(tx, row, recipient);
+      });
+    },
+    async decline(
+      context: AvowPublicContext,
+      raw: { token: string; reason: string }
+    ): Promise<AvowPublicRequest> {
+      assertAvowNativeOrigin(context.req?.headers ?? {}, deps.origin());
+      rateLimit(context, raw.token);
+      const input = nativeTokenSchema
+        .extend({ reason: z.string().trim().min(1).max(1000) })
+        .strict()
+        .parse(raw);
+      const repo = await deps.repository();
+      return repo.transaction(async tx => {
+        const { row, recipient } = await resolveToken(tx, input.token);
+        if (
+          row.status !== "active" ||
+          recipient.signer.role !== "signer" ||
+          recipient.signer.status === "signed" ||
+          !eligible(row, await tx.recipients(row.id)).includes(
+            recipient.recipientId
+          )
+        )
+          return fail(
+            "FORBIDDEN",
+            "This request cannot be declined by this recipient."
+          );
+        await tx.patchRequest(row.id, { status: "declined" });
+        const updated = { ...row, status: "declined" as const };
+        for (const rr of await tx.recipients(row.id)) {
+          const signer = clone(rr.signer);
+          if (rr.id === recipient.id) signer.declinedAt = deps.now();
+          await tx.patchRecipient(rr.id, { signer, revokedAt: deps.now() });
+        }
+        // The reason is user content: retain bounded separately in an event; it
+        // never feeds completion because decline permanently blocks completion.
+        await addEvent(
+          tx,
+          row.id,
+          "declined",
+          `Recipient declined: ${input.reason.replace(/[\r\n\x00-\x1f]/g, " ")}`,
+          recipient.recipientId,
+          accessEvidence(context).ip
+        );
+        return publicDto(tx, updated, {
+          ...recipient,
+          revokedAt: deps.now(),
+          signer: { ...recipient.signer, declinedAt: deps.now() },
+        });
+      });
+    },
+    async void(
+      context: AvowContext,
+      input: { id: string; reason: string }
+    ): Promise<AvowRequest> {
+      const actor = assertNativeAvowActor(context);
+      const reason = z.string().trim().min(1).max(1000).parse(input.reason);
+      const repo = await deps.repository();
+      await repo.transaction(async tx => {
+        const row = await owned(tx, input.id, actor, true);
+        if (row.status === "voided") return;
+        if (row.status === "completed" || row.status === "declined")
+          return fail(
+            "CONFLICT",
+            "A completed or declined request cannot be voided or rewritten."
+          );
+        await tx.patchRequest(row.id, { status: "voided" });
+        for (const r of await tx.recipients(row.id))
+          await tx.patchRecipient(r.id, {
+            signer: r.signer,
+            revokedAt: deps.now(),
+          });
+        await addEvent(
+          tx,
+          row.id,
+          "voided",
+          `Native owner/admin voided this request: ${reason.replace(/[\r\n\x00-\x1f]/g, " ")}`
+        );
+      });
+      return requestDto(repo, (await repo.request(input.id))!);
+    },
+    async retryDelivery(
+      context: AvowContext,
+      input: { id: string }
+    ): Promise<AvowRequest> {
+      const actor = assertNativeAvowActor(context);
+      const repo = await deps.repository();
+      const row = await owned(repo, input.id, actor);
+      if (["voided", "declined"].includes(row.status))
+        return fail("CONFLICT", "Revoked requests cannot be resent.");
+      await finalize(row.id);
+      await flushDeliveries(row.id);
+      return requestDto(repo, (await repo.request(row.id))!);
+    },
+    async publicDocument(
+      context: AvowPublicContext,
+      input: { token: string; completed?: boolean }
+    ) {
+      assertAvowNativeOrigin(context.req?.headers ?? {}, deps.origin());
+      rateLimit(context, input.token);
+      const repo = await deps.repository();
+      return repo.transaction(async tx => {
+        const { row, recipient } = await resolveToken(tx, input.token);
+        // CC-only links grant the completed download, not source or signing.
+        if (
+          recipient.signer.role === "cc" &&
+          (!input.completed || row.status !== "completed")
+        )
+          return fail(
+            "FORBIDDEN",
+            "Copy-only access is available only for the completed document."
+          );
+        if (input.completed) {
+          if (row.status !== "completed" || !row.completed)
+            return fail(
+              "CONFLICT",
+              "The completed document is not yet available."
+            );
+          return {
+            bytes: await readArtifact(row.completed),
+            filename: `${row.snapshot.avowId}-completed.pdf`,
+            mimeType: "application/pdf",
+            sha256: row.completed.sha256,
+          };
+        }
+        return {
+          bytes: await readSource(row),
+          filename: row.snapshot.source.filename,
+          mimeType: "application/pdf",
+          sha256: row.snapshot.source.sha256,
+        };
+      });
+    },
+    async ownerArtifact(
+      context: AvowContext,
+      input: { id: string; kind: "completed" | "audit" }
+    ) {
+      const actor = assertNativeAvowActor(context);
+      const repo = await deps.repository();
+      const row = await owned(repo, input.id, actor);
+      const artifact = input.kind === "completed" ? row.completed : row.audit;
+      if (row.status !== "completed" || !artifact)
+        return fail("NOT_FOUND", "Completed artifact is unavailable.");
+      await addEvent(
+        repo,
+        row.id,
+        actor.id === row.ownerUserId
+          ? "completed_access"
+          : "admin_completed_access",
+        `Authorized native account accessed retained ${input.kind} artifact.`
+      );
+      return {
+        bytes: await readArtifact(artifact),
+        filename: `${row.snapshot.avowId}-${input.kind}.${input.kind === "audit" ? "json" : "pdf"}`,
+        mimeType:
+          input.kind === "audit" ? "application/json" : "application/pdf",
+        sha256: artifact.sha256,
+      };
+    },
+    async certificate(context: AvowContext) {
+      assertNativeAvowActor(context);
+      const repo = await deps.repository();
+      const key = await repo.key();
+      if (!key)
+        return fail(
+          "NOT_FOUND",
+          "Native document-seal certificate not initialized."
+        );
+      return {
+        bytes: Buffer.from(key.certificatePem),
+        filename: "avowprint-self-issued-seal.pem",
+        mimeType: "application/x-pem-file",
+        sha256: sha256(key.certificatePem),
+      };
+    },
+  };
+}
+export const avowPrintSigningService = createAvowPrintSigningService();

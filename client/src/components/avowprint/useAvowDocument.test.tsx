@@ -1,0 +1,388 @@
+// @vitest-environment happy-dom
+import React, { act, StrictMode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { emptyAttachments, type AvowDocument } from "@shared/avowprint";
+
+// All data is synthetic. fetch is always mocked; the upload body contains a tiny
+// in-memory test file, not a real document or customer data.
+const mocks = vi.hoisted(() => ({
+  data: null as AvowDocument | null,
+  fetched: true,
+  query: vi.fn(),
+  save: vi.fn(),
+  generate: vi.fn(),
+  refetch: vi.fn(),
+  fetch: vi.fn(),
+}));
+vi.mock("@/lib/trpc", () => ({
+  trpc: {
+    avowprint: {
+      get: {
+        useQuery: (input: unknown, options: unknown) => {
+          mocks.query(input, options);
+          return {
+            data: mocks.data,
+            isSuccess: true,
+            isFetchedAfterMount: mocks.fetched,
+            error: null,
+            refetch: mocks.refetch,
+          };
+        },
+      },
+      save: { useMutation: () => ({ mutateAsync: mocks.save }) },
+      generate: { useMutation: () => ({ mutateAsync: mocks.generate }) },
+    },
+  },
+}));
+import { useAvowDocument } from "./useAvowDocument";
+
+const ID = "11111111-1111-4111-8111-111111111111";
+function sample(): AvowDocument {
+  return {
+    id: ID,
+    avowId: "AVOW-SYNTHETIC",
+    kind: "standalone",
+    title: "Synthetic original",
+    claimNumber: null,
+    revision: 4,
+    status: "draft",
+    draft: {
+      tl: null,
+      recipients: [],
+      fields: [],
+      routing: "sequential",
+      attachments: { ...emptyAttachments(), document: ["original"] },
+    },
+    assets: [
+      {
+        id: "original",
+        slot: "document",
+        filename: "synthetic-original.pdf",
+        mimeType: "application/pdf",
+        size: 10,
+        pages: 1,
+        sha256: "a".repeat(64),
+        url: "/api/avowprint/artifacts/original",
+        createdAt: 0,
+      },
+    ],
+    versions: [],
+    currentVersion: null,
+    events: [],
+    createdAt: 0,
+    updatedAt: 1,
+  };
+}
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
+  return { promise, resolve, reject };
+}
+let root: Root;
+let container: HTMLDivElement;
+let state: ReturnType<typeof useAvowDocument>;
+let mounted: boolean;
+function Harness() {
+  state = useAvowDocument(ID);
+  return <div>{state.title}</div>;
+}
+async function render(strict = false, key = "initial") {
+  await act(async () =>
+    root.render(
+      strict ? (
+        <StrictMode>
+          <Harness key={key} />
+        </StrictMode>
+      ) : (
+        <Harness key={key} />
+      )
+    )
+  );
+  mounted = true;
+}
+async function unmount() {
+  await act(async () => root.unmount());
+  mounted = false;
+}
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.stubGlobal("React", React);
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("fetch", mocks.fetch);
+  mocks.data = sample();
+  mocks.fetched = true;
+  mocks.fetch.mockRejectedValue(new Error("Unexpected synthetic network call"));
+  mocks.refetch.mockResolvedValue({ data: mocks.data });
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+  mounted = true;
+});
+afterEach(async () => {
+  if (mounted) await unmount();
+  container.remove();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe("useAvowDocument operation safety", () => {
+  it("saves dirty draft/title first, uploads multipart with the resulting revision, and keeps original source metadata", async () => {
+    await render();
+    const original = structuredClone(state.document!);
+    await act(async () => {
+      state.changeTitle("Synthetic edited title");
+      state.changeClaim("SYNTHETIC-CLAIM");
+      state.change(previous => ({ ...previous, routing: "parallel" }));
+    });
+    const draft = structuredClone(state.draft!);
+    const saved = {
+      ...original,
+      revision: 5,
+      title: "Synthetic edited title",
+      claimNumber: "SYNTHETIC-CLAIM",
+      draft,
+    };
+    const saveGate = deferred<AvowDocument>();
+    const uploadGate = deferred<Response>();
+    mocks.save.mockReturnValueOnce(saveGate.promise);
+    mocks.fetch.mockReturnValueOnce(uploadGate.promise);
+    const file = new File(
+      ["synthetic-placeholder-not-a-pdf"],
+      "synthetic-replacement.pdf",
+      { type: "application/pdf" }
+    );
+    let operation!: Promise<void>;
+    await act(async () => {
+      operation = state.upload("document", [file]);
+    });
+    expect(mocks.save).toHaveBeenCalledTimes(1);
+    expect(mocks.save).toHaveBeenCalledWith({
+      id: ID,
+      revision: 4,
+      draft,
+      title: saved.title,
+      claimNumber: saved.claimNumber,
+    });
+    expect(mocks.fetch).not.toHaveBeenCalled();
+    expect(state.busy).toBe(true);
+    await act(async () => saveGate.resolve(saved));
+    expect(mocks.fetch).toHaveBeenCalledTimes(1);
+    const [url, options] = mocks.fetch.mock.calls[0];
+    expect(url).toBe(`/api/avowprint/documents/${ID}/assets`);
+    expect(options).toMatchObject({
+      method: "POST",
+      credentials: "same-origin",
+    });
+    expect(options.body).toBeInstanceOf(FormData);
+    const body = options.body as FormData;
+    expect(body.get("slot")).toBe("document");
+    expect(body.get("revision")).toBe("5");
+    expect(body.getAll("files")).toHaveLength(1);
+    expect((body.get("files") as File).name).toBe(file.name);
+    const uploaded = {
+      ...saved,
+      revision: 6,
+      assets: [
+        ...original.assets,
+        { ...original.assets[0], id: "replacement", filename: file.name },
+      ],
+      draft: {
+        ...draft,
+        attachments: { ...draft.attachments, document: ["replacement"] },
+      },
+    };
+    await act(async () => {
+      uploadGate.resolve({ ok: true, json: async () => uploaded } as Response);
+      await operation;
+    });
+    expect(state.document?.assets).toEqual(uploaded.assets);
+    expect(state.document?.assets[0]).toEqual(original.assets[0]);
+    expect(state.draft?.attachments.document).toEqual(["replacement"]);
+    expect(state.dirty).toBe(false);
+    expect(state.busy).toBe(false);
+    expect(original.assets).toHaveLength(1);
+  });
+
+  it("locks overlapping operations and edits, then preserves dirty input/review invalidation on a CAS failure", async () => {
+    const versionId = "33333333-3333-4333-8333-333333333333";
+    mocks.data!.currentVersion = {
+      id: versionId,
+      number: 1,
+      sha256: "a".repeat(64),
+      size: 10,
+      pages: 1,
+      filename: "synthetic.pdf",
+      url: "/api/avowprint/artifacts/frozen",
+      revision: 4,
+      createdAt: 1,
+      build: "synthetic",
+    };
+    await render();
+    await act(async () => {
+      state.setReviewedId(versionId);
+      expect(state.isCurrentReview(versionId)).toBe(true);
+      state.change(previous => ({ ...previous }));
+      expect(state.isCurrentReview(versionId)).toBe(false);
+      state.setReviewedId(versionId);
+      state.changeClaim("SYNTHETIC-CLAIM");
+      expect(state.isCurrentReview(versionId)).toBe(false);
+      state.changeClaim("");
+      state.setReviewedId(versionId);
+      expect(state.isCurrentReview(versionId)).toBe(true);
+      state.changeTitle("Synthetic unsaved");
+      expect(state.isCurrentReview(versionId)).toBe(false);
+    });
+    expect(state.reviewedId).toBeNull();
+    const gate = deferred<AvowDocument>();
+    mocks.save.mockReturnValueOnce(gate.promise);
+    let first!: ReturnType<typeof state.save>;
+    await act(async () => {
+      first = state.save();
+      void state.save();
+      void state.generate();
+      state.changeTitle("Must be ignored while saving");
+      state.change(previous => ({ ...previous, routing: "parallel" }));
+    });
+    expect(mocks.save).toHaveBeenCalledTimes(1);
+    expect(mocks.generate).not.toHaveBeenCalled();
+    expect(state.busy).toBe(true);
+    expect(state.title).toBe("Synthetic unsaved");
+    expect(state.draft!.routing).toBe("sequential");
+    await act(async () => {
+      gate.reject(new Error("Synthetic revision conflict"));
+      await first;
+    });
+    expect(state.error).toBe("Synthetic revision conflict");
+    expect(state.title).toBe("Synthetic unsaved");
+    expect(state.document!.revision).toBe(4);
+    expect(state.dirty).toBe(true);
+    expect(state.busy).toBe(false);
+    expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+
+  it("ignores stale background query updates and old unmounted generation responses resolved after a new view", async () => {
+    await render();
+    mocks.data = {
+      ...sample(),
+      revision: 99,
+      title: "Out-of-order cached query",
+    };
+    await render();
+    expect(state.document!.revision).toBe(4);
+    expect(state.title).toBe("Synthetic original");
+    const gate = deferred<AvowDocument>();
+    mocks.generate.mockReturnValueOnce(gate.promise);
+    let operation!: ReturnType<typeof state.generate>;
+    await act(async () => {
+      operation = state.generate();
+    });
+    expect(mocks.generate).toHaveBeenCalledWith({ id: ID, revision: 4 });
+    mocks.data = { ...sample(), revision: 6, title: "New view document" };
+    await render(false, "new-view");
+    const newState = state;
+    await act(async () => {
+      gate.resolve({ ...sample(), revision: 100, title: "Retired mutation" });
+      await operation;
+    });
+    expect(state).toBe(newState);
+    expect(state.title).toBe("New view document");
+    expect(state.document!.revision).toBe(6);
+    expect(state.busy).toBe(false);
+    expect(state.error).toBeNull();
+    const retired = state;
+    await unmount();
+    await retired.save();
+    expect(mocks.save).not.toHaveBeenCalled();
+    expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+
+  it("does not upload after an unmounted pending save and ignores an in-flight multipart response after retirement", async () => {
+    await render();
+    await act(async () => state.changeTitle("Synthetic pending upload"));
+    const saveGate = deferred<AvowDocument>();
+    mocks.save.mockReturnValueOnce(saveGate.promise);
+    const file = new File(["synthetic"], "synthetic.pdf", {
+      type: "application/pdf",
+    });
+    let operation!: Promise<void>;
+    await act(async () => {
+      operation = state.upload("document", [file]);
+    });
+    await render(false, "new-after-save");
+    await act(async () => {
+      saveGate.resolve({
+        ...sample(),
+        revision: 5,
+        title: "Retired saved title",
+      });
+      await operation;
+    });
+    expect(mocks.fetch).not.toHaveBeenCalled();
+    expect(state.title).toBe("Synthetic original");
+    const uploadGate = deferred<Response>();
+    mocks.fetch.mockReturnValueOnce(uploadGate.promise);
+    await act(async () => {
+      operation = state.upload("document", [file]);
+    });
+    mocks.data = { ...sample(), title: "Latest active view" };
+    await render(false, "new-after-upload");
+    await act(async () => {
+      uploadGate.resolve({
+        ok: true,
+        json: async () => ({
+          ...sample(),
+          revision: 99,
+          title: "Retired upload title",
+        }),
+      } as Response);
+      await operation;
+    });
+    expect(state.title).toBe("Latest active view");
+    expect(state.document!.revision).toBe(4);
+    expect(state.busy).toBe(false);
+  });
+
+  it("survives StrictMode effect cleanup/restart, waits for a post-mount fetch, and cleans the dirty beforeunload guard", async () => {
+    mocks.fetched = false;
+    const add = vi.spyOn(window, "addEventListener");
+    const remove = vi.spyOn(window, "removeEventListener");
+    await render(true);
+    expect(state.document).toBeNull();
+    expect(state.title).toBe("");
+    mocks.fetched = true;
+    await render(true);
+    expect(state.title).toBe("Synthetic original");
+    await act(async () => state.changeTitle("Synthetic StrictMode edit"));
+    const unloadCall = add.mock.calls.find(
+      ([name]) => name === "beforeunload"
+    )!;
+    expect(unloadCall).toBeTruthy();
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    mocks.save.mockResolvedValueOnce({
+      ...sample(),
+      revision: 5,
+      title: "Synthetic StrictMode edit",
+    });
+    await act(async () => {
+      await state.save();
+    });
+    expect(state.document!.revision).toBe(5);
+    expect(state.dirty).toBe(false);
+    expect(state.busy).toBe(false);
+    expect(
+      remove.mock.calls.some(
+        ([name, listener]) =>
+          name === "beforeunload" && listener === unloadCall[1]
+      )
+    ).toBe(true);
+    expect(mocks.save).toHaveBeenCalledTimes(1);
+  });
+});

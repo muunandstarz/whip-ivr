@@ -1,0 +1,612 @@
+// @vitest-environment happy-dom
+import React, { act, useState } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  calculateTL,
+  emptyAttachments,
+  initialTLDraft,
+  type AttachmentSelection,
+  type AvowAsset,
+  type TLDraft,
+} from "@shared/avowprint";
+import { buildTLContent, tlEditableKeys } from "@shared/tlSettlementContent";
+import TLPacketForm, {
+  privateAssetURL,
+  validateTLUpload,
+  type TLPacketFormProps,
+} from "./TLPacketForm";
+
+// Fictional inputs, in-memory files and callback spies only. No database, provider,
+// storage, email, source PDFs or network requests are used by this suite.
+const sample = (patch: Partial<TLDraft> = {}): TLDraft => ({
+  ...initialTLDraft("2026-12-01"),
+  claimantName: "Synthetic Claimant",
+  street: "10 Example Street",
+  city: "Example City",
+  state: "MD",
+  zip: "00000",
+  claimantEmail: "claimant@example.invalid",
+  salutation: "Ms. Sample",
+  claimNumber: "SYNTHETIC-FULL-000123-2026",
+  dateOfLoss: "2026-11-01",
+  vehicle: "2020 Example Model Trim",
+  vin: "1HGCM82633A004352",
+  operatorName: "Synthetic Operator",
+  adjustedValue: "2557.65",
+  taxRate: "6.625",
+  dmvFee: "50.00",
+  salvage: "700.00",
+  ...patch,
+});
+const asset = (
+  id: string,
+  slot: AvowAsset["slot"] = "license",
+  mimeType = "image/png"
+): AvowAsset => ({
+  id,
+  slot,
+  filename: `${id}.${mimeType === "application/pdf" ? "pdf" : "png"}`,
+  mimeType,
+  size: 2048,
+  pages: mimeType === "application/pdf" ? 3 : 1,
+  sha256: "synthetic-hash",
+  url: `/api/avowprint/artifacts/${id}`,
+  createdAt: 0,
+});
+let root: Root;
+let container: HTMLDivElement;
+let props: TLPacketFormProps;
+let latestDraft: TLDraft;
+let latestAttachments: AttachmentSelection;
+const input = (name: string) =>
+  container.querySelector<HTMLInputElement>(`[name="${name}"]`)!;
+const labelInput = (text: string) => {
+  const label = Array.from(container.querySelectorAll("label")).find(item =>
+    item.textContent?.startsWith(text)
+  );
+  return label?.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+    "input, textarea"
+  )!;
+};
+const button = (name: string) =>
+  Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
+    item => item.textContent?.trim() === name
+  )!;
+const zone = (slot: string) =>
+  container
+    .querySelector<HTMLElement>(`[data-upload-slot="${slot}"]`)!
+    .closest("section")!;
+async function render(controlled = true) {
+  function Harness() {
+    const [value, setValue] = useState(props.value);
+    const [attachments, setAttachments] = useState(props.attachments);
+    latestDraft = value;
+    latestAttachments = attachments;
+    return (
+      <TLPacketForm
+        {...props}
+        value={value}
+        attachments={attachments}
+        onChange={next => {
+          props.onChange(next);
+          setValue(next);
+        }}
+        onAttachmentsChange={next => {
+          props.onAttachmentsChange(next);
+          setAttachments(next);
+        }}
+      />
+    );
+  }
+  await act(async () =>
+    root.render(controlled ? <Harness /> : <TLPacketForm {...props} />)
+  );
+}
+async function change(
+  element: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement,
+  value: string
+) {
+  await act(async () => {
+    const prototype =
+      element.tagName === "SELECT"
+        ? HTMLSelectElement.prototype
+        : element.tagName === "TEXTAREA"
+          ? HTMLTextAreaElement.prototype
+          : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(prototype, "value")!.set!.call(
+      element,
+      value
+    );
+    element.dispatchEvent(
+      new Event(element.tagName === "SELECT" ? "change" : "input", {
+        bubbles: true,
+      })
+    );
+  });
+}
+async function click(element: HTMLElement) {
+  await act(async () => element.click());
+}
+async function drop(slot: string, files: File[]) {
+  await act(async () => {
+    const event = new Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "dataTransfer", { value: { files } });
+    container
+      .querySelector(`[data-upload-slot="${slot}"]`)!
+      .dispatchEvent(event);
+  });
+}
+
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  props = {
+    value: sample(),
+    onChange: vi.fn(),
+    assets: [],
+    attachments: emptyAttachments(),
+    onAttachmentsChange: vi.fn(),
+    onUpload: vi.fn().mockResolvedValue(undefined),
+  };
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  container.remove();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe("TL exact calculation contract", () => {
+  it("subtracts variant 2 salvage before tax and never includes DMV fees", async () => {
+    props.value = sample({ variant: "2", dmvFee: "invalid-but-irrelevant" });
+    expect(calculateTL(props.value)).toMatchObject({
+      value: 255765,
+      salvage: 70000,
+      taxable: 185765,
+      tax: 12307,
+      fee: 0,
+      total: 198072,
+    });
+    await render();
+    const summary = container.querySelector(
+      '[aria-label="Exact settlement summary"]'
+    )!;
+    expect(summary.textContent).toContain("$1,857.65");
+    expect(summary.textContent).toContain("$123.07");
+    expect(summary.textContent).toContain("$1,980.72");
+    expect(summary.textContent).toContain("($700.00)");
+    expect(summary.textContent).not.toContain("DMV fee");
+    expect(input("dmvFee")).toBeNull();
+    expect(input("salvage").type).toBe("text");
+  });
+  it.each(["1", "3", "4"] as const)(
+    "adds value, half-up tax and fee in variant %s",
+    async variant => {
+      props.value = sample({
+        variant,
+        adjustedValue: "0.05",
+        taxRate: "10",
+        dmvFee: "1.00",
+        salvage: "9999999",
+      });
+      expect(calculateTL(props.value)).toMatchObject({
+        taxable: 5,
+        tax: 1,
+        fee: 100,
+        total: 106,
+        salvage: 0,
+      });
+      await render();
+      expect(
+        container.querySelector('[aria-label="Exact settlement summary"]')
+          ?.textContent
+      ).toContain("$1.06");
+      expect(input("dmvFee").type).toBe("text");
+      expect(input("salvage")).toBeNull();
+    }
+  );
+  it.each(["1e3", "-5", "12.345", "12abc", ".50"])(
+    "does not silently parse invalid money %s",
+    async adjustedValue => {
+      props.value = sample({ adjustedValue });
+      await render();
+      expect(
+        container.querySelector('[aria-label="Exact settlement summary"]')
+      ).toBeNull();
+      expect(container.textContent).toContain("at most two decimals");
+      expect(props.onChange).not.toHaveBeenCalled();
+    }
+  );
+  it("does not infer tax when claim state changes", async () => {
+    await render();
+    await change(input("claimState"), "NJ");
+    expect(latestDraft.taxRate).toBe("6.625");
+    expect(container.textContent).toContain("No state tax rate is chosen");
+    expect(labelInput("Reviewed claim-specific tax rate").inputMode).toBe(
+      "decimal"
+    );
+  });
+});
+
+describe("TL controlled fields and variants", () => {
+  it("emits a complete new draft without mutating props or making requests", async () => {
+    await render(false);
+    const before = structuredClone(props.value);
+    await change(input("handlerName"), "Synthetic Handler");
+    expect(props.onChange).toHaveBeenCalledWith({
+      ...before,
+      handlerName: "Synthetic Handler",
+    });
+    expect(props.value).toEqual(before);
+    expect(input("handlerName").value).toBe("Giovanni Cabrera");
+    expect(props.onAttachmentsChange).not.toHaveBeenCalled();
+    expect(props.onUpload).not.toHaveBeenCalled();
+  });
+  it("provides four exact shared variants, distinct release fields, and conditional storage", async () => {
+    await render();
+    const select = input("variant") as unknown as HTMLSelectElement;
+    expect(select.options.length).toBe(4);
+    expect(input("operatorName").value).toBe("Synthetic Operator");
+    expect(input("storageFacility")).toBeNull();
+    await change(select, "4");
+    expect(input("storageFacility")).not.toBeNull();
+    await change(
+      input("storageFacility"),
+      "Synthetic Facility, 20 Example Street"
+    );
+    await change(select, "1");
+    expect(input("storageFacility")).toBeNull();
+    expect(latestDraft.storageFacility).toContain("Synthetic Facility");
+    expect(latestDraft.operatorName).toBe("Synthetic Operator");
+  });
+  it("has visible labels and focusable controls, collapsed advanced sections, and nonblocking errors", async () => {
+    props.value = initialTLDraft("2026-12-01");
+    await render();
+    for (const element of Array.from(
+      container.querySelectorAll<
+        HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
+      >("input, select, textarea")
+    )) {
+      expect(element.id).toBeTruthy();
+      expect(
+        container.querySelector(`label[for="${element.id}"]`)
+      ).not.toBeNull();
+    }
+    input("claimantName").focus();
+    expect(document.activeElement).toBe(input("claimantName"));
+    expect(
+      Array.from(container.querySelectorAll("details")).some(item => !item.open)
+    ).toBe(true);
+    expect(
+      container.querySelector('[aria-label="Packet validation issues"]')
+        ?.textContent
+    ).toContain("Claimant name is required.");
+    await change(input("claimantName"), "Synthetic Name");
+    expect(latestDraft.claimantName).toBe("Synthetic Name");
+    expect(button("Generate")).toBeUndefined();
+  });
+  it("uses authentic Maryland identity and leaves fixed names and title-clerk execution noneditable", async () => {
+    await render();
+    expect(container.textContent).toContain("VR-470 (12-25)");
+    expect(container.textContent).toContain("Whip Inc - Samantha Stone");
+    expect(container.textContent).toContain(
+      "execution capacity and date remain blank"
+    );
+    expect(input("poaFormName")).toBeNull();
+    expect(container.querySelector('[data-upload-slot="poa"]')).toBeNull();
+    expect(container.querySelector('input[value="Samantha Stone"]')).toBeNull();
+    for (const name of [
+      "vehicleMake",
+      "modelYear",
+      "titleNumber",
+      "mileage",
+      "coOwnerName",
+      "coOwnerStreet",
+      "coOwnerCity",
+      "coOwnerState",
+      "coOwnerZip",
+    ])
+      expect(input(name)).not.toBeNull();
+    await click(input("notActualMileage"));
+    expect(latestDraft.notActualMileage).toBe(true);
+    await click(input("excessMileage"));
+    expect(latestDraft.excessMileage).toBe(true);
+  });
+  it("requires an actual state form for non-Maryland, without relabeling Maryland on a state edit", async () => {
+    await render();
+    await change(input("claimState"), "NJ");
+    expect(input("poaFormNumber").value).toBe("VR-470 (12-25)");
+    expect(container.textContent).toContain(
+      "Maryland VR-470 cannot be relabeled"
+    );
+    expect(
+      container
+        .querySelector('[data-upload-slot="poa"] input')
+        ?.getAttribute("multiple")
+    ).toBeNull();
+    expect(container.textContent).toContain(
+      "place appropriate signing/text fields later"
+    );
+    await change(input("poaFormName"), "Synthetic Approved Form");
+    await change(input("poaFormNumber"), "SYNTHETIC-123");
+    expect(latestDraft.poaFormNumber).toBe("SYNTHETIC-123");
+  });
+});
+
+describe("TL independent attachment selection", () => {
+  it("shows four independent zones and metadata, thumbnails and safe PDF links", async () => {
+    const image = asset("license-one"),
+      pdf = asset("ccc-one", "ccc", "application/pdf");
+    props.assets = [image, pdf];
+    props.attachments = {
+      ...emptyAttachments(),
+      license: [image.id],
+      ccc: [pdf.id],
+    };
+    await render();
+    expect(container.querySelectorAll("[data-upload-slot]")).toHaveLength(4);
+    const img = zone("license").querySelector("img")!;
+    expect(img.getAttribute("src")).toBe(image.url);
+    expect(img.alt).toContain(image.filename);
+    expect(zone("ccc").textContent).toContain("3 pages · 2 KB");
+    expect(zone("ccc").textContent).toContain(pdf.id);
+    const link = zone("ccc").querySelector("a")!;
+    expect(link.target).toBe("_blank");
+    expect(link.rel).toContain("noopener");
+    expect(link.getAttribute("href")).toBe(pdf.url);
+    expect(
+      zone("ccc").querySelector("input[type=file]")?.getAttribute("accept")
+    ).not.toContain("image");
+  });
+  it("removes and reselects originals without deleting assets or changing another slot", async () => {
+    const one = asset("license-one"),
+      two = asset("license-two"),
+      title = asset("title-one", "title");
+    props.assets = [one, two, title];
+    props.attachments = {
+      ...emptyAttachments(),
+      license: [one.id],
+      title: [title.id],
+    };
+    await render();
+    await click(
+      zone("license").querySelector<HTMLButtonElement>(
+        `[aria-label="Remove ${one.filename} from packet"]`
+      )!
+    );
+    expect(latestAttachments.license).toEqual([]);
+    expect(latestAttachments.title).toEqual([title.id]);
+    expect(props.assets).toHaveLength(3);
+    expect(zone("license").textContent).toContain("Retained originals (2)");
+    await click(
+      zone("license").querySelector<HTMLButtonElement>(
+        `[aria-label="Select ${one.filename} for packet"]`
+      )!
+    );
+    await click(
+      zone("license").querySelector<HTMLButtonElement>(
+        `[aria-label="Select ${two.filename} for packet"]`
+      )!
+    );
+    expect(latestAttachments.license).toEqual([one.id, two.id]);
+    expect(props.onUpload).not.toHaveBeenCalled();
+  });
+  it("marks unavailable, clears only selection, requires a note, and selecting an original clears the flag/note", async () => {
+    const original = asset("license-one");
+    props.assets = [original];
+    props.attachments.license = [original.id];
+    await render();
+    await click(
+      zone("license").querySelector<HTMLInputElement>('input[type="checkbox"]')!
+    );
+    expect(latestAttachments.license).toEqual([]);
+    expect(props.assets).toEqual([original]);
+    let note = zone("license").querySelector("textarea")!;
+    expect(note.required).toBe(true);
+    expect(note.getAttribute("aria-invalid")).toBe("true");
+    await change(note, "Synthetic source not provided after review");
+    expect(latestDraft.unavailable.license).toContain("not provided");
+    await change(input("claimNumber"), "SYNTHETIC-EDITED");
+    expect(latestDraft.unavailable.license).toContain("not provided");
+    await click(
+      zone("license").querySelector<HTMLButtonElement>(
+        `[aria-label="Select ${original.filename} for packet"]`
+      )!
+    );
+    expect(latestDraft.unavailable.license).toBe("");
+    expect(latestAttachments.license).toEqual([original.id]);
+    expect(zone("license").querySelector("textarea")).toBeNull();
+  });
+  it("passes multiple CCC PDFs to its parent and locks all zones/form controls while upload is pending", async () => {
+    let finish!: () => void;
+    props.onUpload = vi.fn(
+      () =>
+        new Promise<void>(resolve => {
+          finish = resolve;
+        })
+    );
+    await render();
+    const files = [
+      new File(["synthetic-one"], "one.pdf", { type: "application/pdf" }),
+      new File(["synthetic-two"], "two.pdf", { type: "application/pdf" }),
+    ];
+    await drop("ccc", files);
+    expect(props.onUpload).toHaveBeenCalledWith("ccc", files);
+    expect(input("claimNumber").disabled).toBe(true);
+    for (const control of Array.from(
+      container.querySelectorAll<HTMLInputElement>('input[type="file"]')
+    ))
+      expect(control.disabled).toBe(true);
+    await drop("license", [
+      new File(["synthetic"], "license.png", { type: "image/png" }),
+    ]);
+    expect(props.onUpload).toHaveBeenCalledTimes(1);
+    await act(async () => finish());
+    expect(input("claimNumber").disabled).toBe(false);
+    // No optimistic IDs are invented; authoritative replacement is parent-owned.
+    expect(latestAttachments.ccc).toEqual([]);
+  });
+  it("supports file picker and keeps unavailable notes/selections when the parent upload fails", async () => {
+    props.value.unavailable.ccc = "Synthetic reviewed unavailable reason";
+    props.onUpload = vi
+      .fn()
+      .mockRejectedValue(new Error("Synthetic upload failure"));
+    await render();
+    const picker =
+      zone("ccc").querySelector<HTMLInputElement>('input[type="file"]')!;
+    const files = [
+      new File(["synthetic"], "replacement.pdf", { type: "application/pdf" }),
+    ];
+    await act(async () => {
+      Object.defineProperty(picker, "files", {
+        configurable: true,
+        value: files,
+      });
+      picker.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(props.onUpload).toHaveBeenCalledWith("ccc", files);
+    expect(zone("ccc").querySelector('[role="alert"]')?.textContent).toContain(
+      "Synthetic upload failure"
+    );
+    expect(latestDraft.unavailable.ccc).toBe(
+      "Synthetic reviewed unavailable reason"
+    );
+    expect(latestAttachments.ccc).toEqual([]);
+  });
+  it("rejects invalid CCC photos before calling upload, and honors external disabled state", async () => {
+    await render();
+    await drop("ccc", [
+      new File(["synthetic"], "bad.png", { type: "image/png" }),
+    ]);
+    expect(props.onUpload).not.toHaveBeenCalled();
+    expect(zone("ccc").textContent).toContain("PDF files only");
+    props.disabled = true;
+    await render(false);
+    await drop("license", [
+      new File(["synthetic"], "okay.png", { type: "image/png" }),
+    ]);
+    expect(props.onUpload).not.toHaveBeenCalled();
+    expect(input("claimNumber").disabled).toBe(true);
+  });
+  it("does not embed public, javascript or cross-origin URLs", () => {
+    expect(
+      privateAssetURL({ url: "/api/avowprint/artifacts/synthetic-123" })
+    ).toBe("/api/avowprint/artifacts/synthetic-123");
+    for (const url of [
+      "https://foreign.invalid/api/avowprint/artifacts/test",
+      "javascript:alert(1)",
+      "//foreign.invalid/test",
+      "/public/test.png",
+      "/api/avowprint/artifacts/test?token=public",
+    ])
+      expect(privateAssetURL({ url })).toBeNull();
+  });
+});
+
+describe("TL upload limits", () => {
+  const file = (
+    name = "synthetic.pdf",
+    size = 1,
+    type = "application/pdf"
+  ) => ({ name, size, type });
+  it("enforces 50 MB per file, 100 MB per request and 20 files without allocating large data", () => {
+    expect(
+      validateTLUpload("ccc", [file("big.pdf", 50 * 1024 * 1024 + 1)])
+    ).toContain("50 MB");
+    expect(
+      validateTLUpload(
+        "ccc",
+        Array.from({ length: 3 }, () => file("x.pdf", 40 * 1024 * 1024))
+      )
+    ).toContain("100 MB");
+    expect(
+      validateTLUpload(
+        "ccc",
+        Array.from({ length: 21 }, () => file())
+      )
+    ).toContain("20 files");
+    expect(
+      validateTLUpload("ccc", [
+        file("a.pdf", 50 * 1024 * 1024),
+        file("b.pdf", 50 * 1024 * 1024),
+      ])
+    ).toBeNull();
+    expect(
+      validateTLUpload("title", [file("x.webp", 1, "image/webp")])
+    ).toBeNull();
+    expect(
+      validateTLUpload("ccc", [file("x.webp", 1, "image/webp")])
+    ).toContain("PDF files only");
+    expect(validateTLUpload("poa", [file(), file()])).toContain(
+      "exactly one PDF"
+    );
+    expect(
+      validateTLUpload("license", [file("x.svg", 1, "image/svg+xml")])
+    ).toContain("JPEG, PNG or WebP");
+    expect(validateTLUpload("ccc", [file("empty.pdf", 0)])).toContain(
+      "Empty files"
+    );
+  });
+});
+
+describe("TL literal wording overrides", () => {
+  it("shows all full shared defaults without manufacturing overrides", async () => {
+    await render();
+    const defaults = buildTLContent({ ...props.value, edits: {} });
+    for (const key of tlEditableKeys)
+      expect(
+        container.querySelector<HTMLTextAreaElement>(`[name="edits.${key}"]`)!
+          .value
+      ).toBe(defaults[key]);
+    expect(latestDraft.edits).toEqual({});
+    expect(props.onChange).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("explicit overflow check");
+  });
+  it("records only the edited key and keeps it literal when independent math or variant fields change", async () => {
+    await render();
+    const original = buildTLContent(props.value).value;
+    await change(
+      container.querySelector<HTMLTextAreaElement>('[name="edits.value"]')!,
+      `${original} Synthetic reviewed wording.`
+    );
+    expect(Object.keys(latestDraft.edits)).toEqual(["value"]);
+    expect(latestDraft.adjustedValue).toBe("2557.65");
+    await change(input("adjustedValue"), "5000.00");
+    await change(input("variant") as unknown as HTMLSelectElement, "3");
+    expect(latestDraft.edits.value).toBe(
+      `${original} Synthetic reviewed wording.`
+    );
+    expect(
+      container.querySelector<HTMLTextAreaElement>('[name="edits.value"]')!
+        .value
+    ).toContain("$2,557.65");
+    expect(container.textContent).toContain(
+      "does not update automatically with claim data"
+    );
+    expect(
+      container.querySelector('[aria-label="Exact settlement summary"]')!
+        .textContent
+    ).toContain("$5,381.25");
+    await click(button("Reset all wording to built defaults"));
+    expect(latestDraft.edits).toEqual({});
+    expect(
+      container.querySelector<HTMLTextAreaElement>('[name="edits.value"]')!
+        .value
+    ).toContain("$5,000.00");
+    expect(latestDraft.adjustedValue).toBe("5000.00");
+  });
+  it("removes an override when its text is restored to the exact built default", async () => {
+    await render();
+    const area = container.querySelector<HTMLTextAreaElement>(
+      '[name="edits.opening"]'
+    )!;
+    const original = area.value;
+    await change(area, "Synthetic replacement");
+    expect(latestDraft.edits.opening).toBe("Synthetic replacement");
+    await change(area, original);
+    expect(latestDraft.edits).toEqual({});
+  });
+});

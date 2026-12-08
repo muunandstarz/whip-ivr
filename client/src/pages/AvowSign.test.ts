@@ -1,0 +1,766 @@
+// @vitest-environment happy-dom
+import React, { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AvowField } from "@shared/avowprint";
+import {
+  AVOW_CONSENT,
+  nativeSubmitSchema,
+  type AvowPublicRequest,
+} from "@shared/avowprintNative";
+
+const mocks = vi.hoisted(() => ({
+  open: vi.fn(),
+  submit: vi.fn(),
+  decline: vi.fn(),
+  fetch: vi.fn(),
+  options: vi.fn(),
+  autoRender: true,
+  rendered: undefined as undefined | (() => void),
+  previewError: undefined as undefined | (() => void),
+}));
+vi.mock("@/lib/trpc", () => ({
+  trpc: {
+    avowprintSigning: {
+      open: {
+        useMutation: (options: unknown) => {
+          mocks.options(options);
+          return { mutateAsync: mocks.open };
+        },
+      },
+      submit: {
+        useMutation: (options: unknown) => {
+          mocks.options(options);
+          return { mutateAsync: mocks.submit };
+        },
+      },
+      decline: {
+        useMutation: (options: unknown) => {
+          mocks.options(options);
+          return { mutateAsync: mocks.decline };
+        },
+      },
+    },
+  },
+}));
+vi.mock("@/components/DocgenPdfPreview", () => ({
+  default: (props: {
+    src: string;
+    allowDownload: boolean;
+    onFirstPageRendered?: () => void;
+    onPreviewError?: () => void;
+  }) => {
+    React.useEffect(() => {
+      mocks.rendered = props.onFirstPageRendered;
+      mocks.previewError = props.onPreviewError;
+      if (mocks.autoRender) props.onFirstPageRendered?.();
+    }, [props.src, props.onFirstPageRendered]);
+    return React.createElement(
+      "div",
+      {
+        "data-pdf-preview": props.src,
+        "data-download-enabled": String(props.allowDownload),
+      },
+      "Synthetic actual PDF renderer"
+    );
+  },
+}));
+import AvowSign, {
+  assignedSigningFields,
+  fetchSigningPdf,
+  signingValues,
+  takeSigningToken,
+  validateSigningEntries,
+} from "./AvowSign";
+
+const TOKEN_A = "A".repeat(43);
+const TOKEN_B = "B".repeat(43);
+const SHA = "a".repeat(64);
+const field = (
+  id: string,
+  type: AvowField["type"],
+  required = true,
+  recipientId = "synthetic-signer"
+): AvowField => ({
+  id,
+  recipientId,
+  type,
+  page: 1,
+  x: 1,
+  y: 1,
+  width: 35,
+  height: 10,
+  required,
+  label: `Synthetic ${id}`,
+});
+function request(patch: Partial<AvowPublicRequest> = {}): AvowPublicRequest {
+  return {
+    id: "synthetic-request",
+    avowId: "AVOW-SYNTHETIC-1",
+    title: "Synthetic agreement — no customer data",
+    sourceSha256: SHA,
+    status: "active",
+    recipient: {
+      id: "synthetic-signer",
+      name: "Synthetic Signer",
+      email: "synthetic@example.invalid",
+      status: "viewed",
+    },
+    fields: [
+      field("signature", "signature"),
+      field("name", "name"),
+      field("date", "date"),
+    ],
+    canSign: true,
+    waitingFor: [],
+    expiresAt: Date.now() + 3_600_000,
+    completed: false,
+    consentText: AVOW_CONSENT,
+    trust: "self-issued",
+    ...patch,
+  };
+}
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((a, b) => {
+    resolve = a;
+    reject = b;
+  });
+  return { promise, resolve, reject };
+}
+const bytes = new Uint8Array([
+  37, 80, 68, 70, 45, 83, 89, 78, 84, 72, 69, 84, 73, 67,
+]);
+const pdfResponse = () => ({
+  ok: true,
+  headers: new Headers({ "content-type": "application/pdf" }),
+  blob: async () => new Blob([bytes], { type: "application/pdf" }),
+});
+let host: HTMLDivElement;
+let root: Root;
+async function flush() {
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+}
+async function mount(token = TOKEN_A, strict = false) {
+  window.history.replaceState({}, "", `/avowprint/sign#token=${token}`);
+  await act(async () =>
+    root.render(
+      strict
+        ? React.createElement(
+            React.StrictMode,
+            null,
+            React.createElement(AvowSign)
+          )
+        : React.createElement(AvowSign)
+    )
+  );
+  await flush();
+}
+function button(text: string) {
+  const found = Array.from(host.querySelectorAll("button")).find(
+    node => node.textContent?.trim() === text
+  );
+  if (!found) throw new Error(`Missing synthetic test control: ${text}`);
+  return found;
+}
+async function click(node: HTMLElement) {
+  await act(async () => node.click());
+  await flush();
+}
+async function enter(
+  node: HTMLInputElement | HTMLTextAreaElement,
+  value: string
+) {
+  const prototype =
+    node instanceof HTMLTextAreaElement
+      ? HTMLTextAreaElement.prototype
+      : HTMLInputElement.prototype;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(prototype, "value")!.set!.call(node, value);
+    node.dispatchEvent(new Event("input", { bubbles: true }));
+    node.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
+async function reviewSignature() {
+  await enter(
+    host.querySelector<HTMLInputElement>("#avow-field-0")!,
+    "Synthetic Typed Signature"
+  );
+  await click(host.querySelector<HTMLInputElement>('input[type="checkbox"]')!);
+  await click(button("Review your entries"));
+}
+async function confirmConsent() {
+  await click(host.querySelector<HTMLInputElement>("#avow-consent")!);
+  await click(host.querySelector<HTMLInputElement>("#avow-intent")!);
+}
+async function rotate(token = TOKEN_B) {
+  await act(async () => {
+    window.history.replaceState({}, "", `/avowprint/sign#token=${token}`);
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  });
+  await flush();
+}
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  mocks.open.mockReset().mockImplementation(async () => request());
+  mocks.submit.mockReset().mockImplementation(async () =>
+    request({
+      recipient: {
+        ...request().recipient,
+        status: "signed",
+        signedAt: 1_800_000_000_000,
+      },
+      canSign: false,
+    })
+  );
+  mocks.decline
+    .mockReset()
+    .mockImplementation(async () =>
+      request({ status: "declined", canSign: false })
+    );
+  mocks.options.mockReset();
+  mocks.fetch.mockReset().mockImplementation(async () => pdfResponse());
+  mocks.autoRender = true;
+  mocks.rendered = undefined;
+  mocks.previewError = undefined;
+  vi.stubGlobal("fetch", mocks.fetch);
+  let url = 0;
+  vi.spyOn(URL, "createObjectURL").mockImplementation(
+    () => `blob:synthetic-${++url}`
+  );
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  window.history.replaceState({}, "", "/");
+});
+
+describe("native public invitation privacy", () => {
+  it("captures only an exact fragment capability and strips it without reading query parameters", () => {
+    const replaceState = vi.fn();
+    const history = { state: { harmless: true }, replaceState };
+    expect(
+      takeSigningToken(
+        { hash: `#token=${TOKEN_A}`, pathname: "/avowprint/sign", search: "" },
+        history
+      )
+    ).toBe(TOKEN_A);
+    expect(replaceState).toHaveBeenCalledWith(
+      { harmless: true },
+      "",
+      "/avowprint/sign"
+    );
+    for (const hash of [
+      "",
+      "#token=short",
+      `#token=${TOKEN_A}&extra=1`,
+      `#token=${TOKEN_A}=`,
+      "#token=%41".repeat(43),
+    ]) {
+      expect(
+        takeSigningToken(
+          { hash, pathname: "/avowprint/sign", search: `?token=${TOKEN_A}` },
+          history
+        )
+      ).toBeNull();
+    }
+  });
+  it("uses only a public mutation to open, removes the address token, and never persists or renders it", async () => {
+    const local = vi.spyOn(Storage.prototype, "setItem");
+    const consoleError = vi.spyOn(console, "error");
+    const consoleLog = vi.spyOn(console, "log");
+    await mount();
+    expect(window.location.hash).toBe("");
+    expect(mocks.open).toHaveBeenCalledOnce();
+    expect(mocks.open).toHaveBeenCalledWith({ token: TOKEN_A });
+    expect(mocks.options).toHaveBeenCalledWith({ retry: false, gcTime: 0 });
+    expect(local).not.toHaveBeenCalled();
+    expect(host.innerHTML).not.toContain(TOKEN_A);
+    expect(host.querySelector('a[href*="token="]')).toBeNull();
+    expect(consoleError).not.toHaveBeenCalled();
+    expect(consoleLog).not.toHaveBeenCalled();
+    expect(mocks.submit).not.toHaveBeenCalled();
+    expect(mocks.decline).not.toHaveBeenCalled();
+  });
+  it("requires the invitation after a token-free reload and never opens a query token", async () => {
+    window.history.replaceState({}, "", `/avowprint/sign?token=${TOKEN_A}`);
+    await act(async () => root.render(React.createElement(AvowSign)));
+    expect(host.textContent).toContain("Open your original signing link");
+    expect(mocks.open).not.toHaveBeenCalled();
+  });
+  it("survives StrictMode effect replay without losing the captured capability", async () => {
+    await mount(TOKEN_A, true);
+    expect(host.textContent).toContain("Synthetic agreement");
+    expect(window.location.hash).toBe("");
+  });
+  it("enforces no-referrer for the public page and restores the prior meta on cleanup", async () => {
+    const meta = document.createElement("meta");
+    meta.name = "referrer";
+    meta.content = "same-origin";
+    document.head.append(meta);
+    await mount();
+    expect(meta.content).toBe("no-referrer");
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    expect(meta.content).toBe("same-origin");
+    meta.remove();
+    await mount();
+    expect(
+      document.querySelector<HTMLMetaElement>('meta[name="referrer"]')?.content
+    ).toBe("no-referrer");
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    expect(document.querySelector('meta[name="referrer"]')).toBeNull();
+  });
+  it("keeps raw server errors out of the page and permits an explicit open retry", async () => {
+    mocks.open.mockRejectedValueOnce(new Error(`sensitive ${TOKEN_A}`));
+    await mount();
+    expect(host.textContent).toContain("Invitation unavailable");
+    expect(host.textContent).not.toContain(TOKEN_A);
+    await click(button("Try opening again"));
+    expect(host.textContent).toContain("Synthetic agreement");
+  });
+});
+
+describe("assigned fields and intentional native signing", () => {
+  it("filters foreign assignments and serializes only writable assigned values, leaving automatic name/date to the server", () => {
+    const req = request({
+      fields: [
+        field("sig", "signature"),
+        field("name", "name"),
+        field("date", "date"),
+        field("other", "text", true, "other-recipient"),
+      ],
+    });
+    const assigned = assignedSigningFields(req);
+    expect(assigned.map(item => item.id)).toEqual(["sig", "name", "date"]);
+    expect(
+      signingValues(assigned, {
+        sig: "Typed",
+        name: "ATTACK",
+        date: "1900-01-01",
+        other: "PRIVATE",
+      })
+    ).toEqual({ sig: "Typed" });
+    expect(
+      assignedSigningFields({
+        ...req,
+        recipient: { ...req.recipient, status: "cc" },
+      })
+    ).toEqual([]);
+  });
+  it("requires explicit signature adoption and validates every required writable field type", () => {
+    const fields = [
+      field("sig", "signature"),
+      field("init", "initials"),
+      field("text", "text"),
+      field("check", "checkbox"),
+      field("name", "name"),
+      field("date", "date"),
+      field("optional", "signature", false),
+    ];
+    expect(Object.keys(validateSigningEntries(fields, {}, {}))).toEqual([
+      "sig",
+      "init",
+      "text",
+      "check",
+    ]);
+    expect(
+      validateSigningEntries(
+        fields,
+        { sig: "Typed", init: "TS", text: "Answer", check: true },
+        {}
+      )
+    ).toHaveProperty("sig");
+    expect(
+      validateSigningEntries(
+        fields,
+        { sig: "Typed", init: "TS", text: "Answer", check: true },
+        { sig: true }
+      )
+    ).toEqual({});
+    expect(
+      validateSigningEntries(
+        [field("optional", "signature", false)],
+        { optional: "Typed" },
+        {}
+      )
+    ).toHaveProperty("optional");
+  });
+  it("shows server-only name/date and foreign fields never appear", async () => {
+    mocks.open.mockResolvedValue(
+      request({
+        fields: [
+          ...request().fields,
+          field("foreign-secret", "text", true, "other-recipient"),
+        ],
+      })
+    );
+    await mount();
+    expect(host.textContent).not.toContain("foreign-secret");
+    const name = host.querySelector<HTMLInputElement>("#avow-field-1")!;
+    const date = host.querySelector<HTMLInputElement>("#avow-field-2")!;
+    expect(name.readOnly).toBe(true);
+    expect(name.value).toBe("Synthetic Signer");
+    expect(date.readOnly).toBe(true);
+    expect(date.value).toBe("Set by server when you sign (UTC)");
+    await click(button("Review your entries"));
+    expect(host.textContent).toContain("Complete this required field");
+    expect(mocks.submit).not.toHaveBeenCalled();
+  });
+  it("has a review step and exact consent plus final intent before Sign document, then sends the exact frozen hash", async () => {
+    await mount();
+    await reviewSignature();
+    expect(host.textContent).toContain(AVOW_CONSENT);
+    expect(mocks.submit).not.toHaveBeenCalled();
+    expect(button("Sign document").disabled).toBe(true);
+    await click(host.querySelector<HTMLInputElement>("#avow-consent")!);
+    expect(button("Sign document").disabled).toBe(true);
+    await click(host.querySelector<HTMLInputElement>("#avow-intent")!);
+    await click(button("Sign document"));
+    expect(mocks.submit).toHaveBeenCalledOnce();
+    const payload = mocks.submit.mock.calls[0][0];
+    expect(nativeSubmitSchema.parse(payload)).toEqual({
+      token: TOKEN_A,
+      sourceSha256: SHA,
+      consent: true,
+      values: { signature: "Synthetic Typed Signature" },
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    });
+    expect(host.textContent).toContain("Electronically signed via AvowPrint");
+    expect(host.querySelector("time")?.getAttribute("datetime")).toBe(
+      new Date(1_800_000_000_000).toISOString()
+    );
+    expect(host.textContent).toContain("AVOW-SYNTHETIC-1");
+    expect(host.textContent).toContain("completed PDF is not yet available");
+  });
+  it("locks rapid double clicks, retains values on errors, and never surfaces raw mutation errors", async () => {
+    const pending = deferred<AvowPublicRequest>();
+    mocks.submit.mockReturnValue(pending.promise);
+    await mount();
+    await reviewSignature();
+    await confirmConsent();
+    const sign = button("Sign document");
+    await act(async () => {
+      sign.click();
+      sign.click();
+    });
+    expect(mocks.submit).toHaveBeenCalledOnce();
+    expect(button("Submitting signature…").disabled).toBe(true);
+    await act(async () => pending.reject(new Error(`private ${TOKEN_A}`)));
+    expect(host.textContent).toContain("Your signature was not confirmed");
+    expect(host.textContent).not.toContain(TOKEN_A);
+    await click(button("Back to your entries"));
+    expect(host.querySelector<HTMLInputElement>("#avow-field-0")!.value).toBe(
+      "Synthetic Typed Signature"
+    );
+    expect(
+      host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked
+    ).toBe(true);
+  });
+  it("resets field-specific signature adoption when the typed signature changes", async () => {
+    await mount();
+    await enter(
+      host.querySelector<HTMLInputElement>("#avow-field-0")!,
+      "First Name"
+    );
+    await click(
+      host.querySelector<HTMLInputElement>('input[type="checkbox"]')!
+    );
+    await enter(
+      host.querySelector<HTMLInputElement>("#avow-field-0")!,
+      "Different Name"
+    );
+    expect(
+      host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked
+    ).toBe(false);
+    await click(button("Review your entries"));
+    expect(host.textContent).toContain("Confirm that you adopt");
+  });
+  it("never enables signing when server consent does not match the shared exact terms", async () => {
+    mocks.open.mockResolvedValue(request({ consentText: "Unexpected terms" }));
+    await mount();
+    expect(host.textContent).toContain("consent terms could not be verified");
+    expect(button("Review your entries").disabled).toBe(true);
+    expect(mocks.submit).not.toHaveBeenCalled();
+  });
+  it("requires an explicit decline confirmation, retains a failed reason, then applies the confirmed server state", async () => {
+    mocks.decline
+      .mockRejectedValueOnce(new Error(TOKEN_A))
+      .mockResolvedValueOnce(request({ status: "declined", canSign: false }));
+    await mount();
+    await click(button("I do not want to sign"));
+    expect(mocks.decline).not.toHaveBeenCalled();
+    await enter(
+      host.querySelector<HTMLTextAreaElement>("#avow-decline-reason")!,
+      "Synthetic reason"
+    );
+    await click(button("Decline document"));
+    expect(
+      host.querySelector<HTMLTextAreaElement>("#avow-decline-reason")!.value
+    ).toBe("Synthetic reason");
+    expect(host.textContent).not.toContain(TOKEN_A);
+    await click(button("Decline document"));
+    expect(mocks.decline).toHaveBeenLastCalledWith({
+      token: TOKEN_A,
+      reason: "Synthetic reason",
+    });
+    expect(host.textContent).toContain("This request was declined");
+    expect(host.querySelector("form")).toBeNull();
+  });
+  it.each([
+    [
+      "waiting",
+      request({
+        canSign: false,
+        recipient: { ...request().recipient, status: "waiting" },
+        waitingFor: ["Earlier Synthetic Signer"],
+      }),
+      "Waiting for your turn",
+    ],
+    [
+      "cc",
+      request({
+        canSign: false,
+        recipient: { ...request().recipient, status: "cc" },
+      }),
+      "A copy for your records",
+    ],
+    [
+      "voided",
+      request({ canSign: false, status: "voided" }),
+      "This request was voided",
+    ],
+    [
+      "declined",
+      request({ canSign: false, status: "declined" }),
+      "This request was declined",
+    ],
+    [
+      "expired",
+      request({ expiresAt: Date.now() - 1000 }),
+      "This invitation has expired",
+    ],
+    [
+      "completing",
+      request({ canSign: false, status: "completing" }),
+      "Finalizing document",
+    ],
+  ])(
+    "renders honest %s state with no input fields or signing button",
+    async (_kind, req, message) => {
+      mocks.open.mockResolvedValue(req);
+      await mount();
+      expect(host.textContent).toContain(message);
+      expect(host.querySelector("form")).toBeNull();
+      expect(
+        Array.from(host.querySelectorAll("button")).some(
+          item => item.textContent?.trim() === "Sign document"
+        )
+      ).toBe(false);
+      if (["voided", "declined", "expired"].includes(String(_kind)))
+        expect(mocks.fetch).not.toHaveBeenCalled();
+    }
+  );
+});
+
+describe("secure binary PDF lifecycle and generation fences", () => {
+  it("invalidates rendered review and consent after a PDF error, fencing even a same-tick stale submit click", async () => {
+    await mount();
+    await reviewSignature();
+    await confirmConsent();
+    const staleSignButton = button("Sign document");
+    await act(async () => {
+      mocks.previewError?.();
+      staleSignButton.click();
+    });
+    expect(mocks.submit).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("Document unavailable");
+    expect(host.querySelector("#avow-consent")).toBeNull();
+    expect(host.querySelector<HTMLInputElement>("#avow-field-0")?.value).toBe(
+      "Synthetic Typed Signature"
+    );
+    expect(button("Review your entries").disabled).toBe(true);
+    await click(button("Retry PDF"));
+    await click(button("Review your entries"));
+    expect(host.querySelector<HTMLInputElement>("#avow-consent")?.checked).toBe(
+      false
+    );
+    expect(host.querySelector<HTMLInputElement>("#avow-intent")?.checked).toBe(
+      false
+    );
+    expect(button("Sign document").disabled).toBe(true);
+  });
+  it("does not offer review until the actual PDF renderer reports its first page rendered", async () => {
+    mocks.autoRender = false;
+    await mount();
+    expect(host.querySelector("[data-pdf-preview]")).not.toBeNull();
+    expect(button("Review your entries").disabled).toBe(true);
+    await act(async () => mocks.rendered?.());
+    expect(button("Review your entries").disabled).toBe(false);
+  });
+  it("fetches bytes only via authenticated POST, no-store, no-referrer, without a token URL", async () => {
+    const controller = new AbortController();
+    const blob = await fetchSigningPdf(TOKEN_A, false, controller.signal);
+    expect(mocks.fetch).toHaveBeenCalledWith("/api/avowprint/sign/document", {
+      method: "POST",
+      credentials: "omit",
+      cache: "no-store",
+      referrerPolicy: "no-referrer",
+      signal: controller.signal,
+      headers: {
+        Authorization: `Bearer ${TOKEN_A}`,
+        "Content-Type": "application/json",
+        Accept: "application/pdf",
+      },
+      body: JSON.stringify({ completed: false }),
+    });
+    expect(new Uint8Array(await blob.arrayBuffer())).toEqual(bytes);
+  });
+  it("rejects non-PDF success responses and uses an honest retry state with no signing", async () => {
+    mocks.fetch.mockResolvedValueOnce({
+      ok: true,
+      headers: new Headers({ "content-type": "text/html" }),
+      blob: vi.fn(),
+    });
+    await mount();
+    expect(host.textContent).toContain("Document unavailable");
+    expect(button("Review your entries").disabled).toBe(true);
+    await click(button("Retry PDF"));
+    expect(host.querySelector("[data-pdf-preview]")).not.toBeNull();
+    expect(
+      host
+        .querySelector("[data-pdf-preview]")
+        ?.getAttribute("data-download-enabled")
+    ).toBe("false");
+  });
+  it("downloads the exact completed binary using a fresh authenticated POST and blob URL, never an external provider URL", async () => {
+    mocks.open.mockResolvedValue(
+      request({
+        completed: true,
+        status: "completed",
+        canSign: false,
+        recipient: {
+          ...request().recipient,
+          status: "signed",
+          signedAt: 1_800_000_000_000,
+        },
+      })
+    );
+    const clicks: string[] = [];
+    const clickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(function () {
+        clicks.push(this.href);
+      });
+    await mount();
+    expect(mocks.fetch.mock.calls[0][1].body).toBe('{"completed":true}');
+    await click(button("Download completed PDF"));
+    expect(mocks.fetch).toHaveBeenCalledTimes(2);
+    expect(mocks.fetch.mock.calls[1][1].method).toBe("POST");
+    expect(mocks.fetch.mock.calls[1][1].headers.Authorization).toBe(
+      `Bearer ${TOKEN_A}`
+    );
+    expect(clicks).toEqual(["blob:synthetic-2"]);
+    expect(clickSpy).toHaveBeenCalledOnce();
+    const downloaded = vi.mocked(URL.createObjectURL).mock.calls[1][0] as Blob;
+    expect(new Uint8Array(await downloaded.arrayBuffer())).toEqual(bytes);
+    expect(host.querySelector('a[href^="http"]')).toBeNull();
+  });
+  it("retires a late open when the invitation identity changes", async () => {
+    const old = deferred<AvowPublicRequest>();
+    mocks.open
+      .mockReturnValueOnce(old.promise)
+      .mockResolvedValueOnce(request({ title: "New synthetic identity" }));
+    await mount();
+    await rotate();
+    await act(async () => old.resolve(request({ title: "RETIRED IDENTITY" })));
+    expect(host.textContent).toContain("New synthetic identity");
+    expect(host.textContent).not.toContain("RETIRED IDENTITY");
+    expect(mocks.fetch).toHaveBeenCalledOnce();
+    expect(mocks.fetch.mock.calls[0][1].headers.Authorization).toBe(
+      `Bearer ${TOKEN_B}`
+    );
+  });
+  it("aborts a replaced PDF request and never creates a blob for retired bytes", async () => {
+    const old = deferred<ReturnType<typeof pdfResponse>>();
+    mocks.fetch.mockReturnValueOnce(old.promise);
+    await mount();
+    const oldSignal = mocks.fetch.mock.calls[0][1].signal as AbortSignal;
+    await rotate();
+    expect(oldSignal.aborted).toBe(true);
+    await act(async () => old.resolve(pdfResponse()));
+    expect(URL.createObjectURL).toHaveBeenCalledOnce();
+    expect(
+      host.querySelector("[data-pdf-preview]")?.getAttribute("data-pdf-preview")
+    ).toBe("blob:synthetic-1");
+  });
+  it("never applies a retired-token submit completion to a new signer identity", async () => {
+    const old = deferred<AvowPublicRequest>();
+    mocks.submit.mockReturnValue(old.promise);
+    await mount();
+    await reviewSignature();
+    await confirmConsent();
+    await click(button("Sign document"));
+    mocks.open.mockResolvedValueOnce(
+      request({
+        title: "New synthetic invitation",
+        recipient: {
+          ...request().recipient,
+          id: "new-signer",
+          name: "New Synthetic Signer",
+        },
+        fields: [],
+      })
+    );
+    await rotate();
+    await act(async () =>
+      old.resolve(
+        request({
+          completed: true,
+          status: "completed",
+          canSign: false,
+          recipient: {
+            ...request().recipient,
+            status: "signed",
+            signedAt: 1_800_000_000_000,
+          },
+        })
+      )
+    );
+    expect(host.textContent).toContain("New synthetic invitation");
+    expect(host.textContent).not.toContain(
+      "Electronically signed via AvowPrint"
+    );
+    expect(
+      mocks.fetch.mock.calls.every(
+        call => call[1].body === '{"completed":false}'
+      )
+    ).toBe(true);
+  });
+  it("aborts network work and revokes owned blobs on unmount", async () => {
+    await mount();
+    const pdfSignal = mocks.fetch.mock.calls[0][1].signal as AbortSignal;
+    const pending = deferred<ReturnType<typeof pdfResponse>>();
+    mocks.fetch.mockReturnValueOnce(pending.promise);
+    await click(button("Download original PDF"));
+    const downloadSignal = mocks.fetch.mock.calls[1][1].signal as AbortSignal;
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    expect(pdfSignal.aborted).toBe(true);
+    expect(downloadSignal.aborted).toBe(true);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:synthetic-1");
+    await act(async () => pending.resolve(pdfResponse()));
+    expect(URL.createObjectURL).toHaveBeenCalledOnce();
+  });
+});

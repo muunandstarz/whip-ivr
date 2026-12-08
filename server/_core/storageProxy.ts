@@ -1,9 +1,35 @@
 import type { Express } from "express";
 import { ENV } from "./env";
 
+// A narrow new-namespace guard; existing public namespaces retain their behavior.
+// Decode repeatedly to catch encoded separators/dot components and normalize both
+// Windows and URL separators before checking the effective namespace. Deny even
+// when a private segment would later be removed by '..' normalization.
+export function isAvowPrivateStorageKey(input: string): boolean {
+  let decoded = input;
+  for (let pass = 0; pass < 12; pass++) {
+    let next: string;
+    try { next = decodeURIComponent(decoded); } catch { break; }
+    if (next === decoded) break;
+    decoded = next;
+  }
+  const parts = decoded.replace(/\\/g, "/").split("/");
+  const normalized: string[] = [];
+  for (const part of parts) {
+    if (part.toLowerCase() === "avowprint-private") return true;
+    if (!part || part === ".") continue;
+    if (part === "..") normalized.pop(); else normalized.push(part);
+  }
+  return normalized[0]?.toLowerCase() === "avowprint-private";
+}
+
 export function registerStorageProxy(app: Express) {
   app.get("/manus-storage/*", async (req, res) => {
     const key = (req.params as unknown as Record<string, string>)[0];
+    if (isAvowPrivateStorageKey(key ?? "") || isAvowPrivateStorageKey(req.originalUrl.split("?")[0])) {
+      res.set("Cache-Control", "no-store").status(404).send("Storage object not found");
+      return;
+    }
     if (!key) {
       res.status(400).send("Missing storage key");
       return;

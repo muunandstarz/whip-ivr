@@ -10,12 +10,14 @@ export type DocgenPdfPreviewProps = {
   style?: React.CSSProperties;
   filename?: string;
   allowDownload?: boolean;
+  onFirstPageRendered?: () => void;
+  onPreviewError?: () => void;
 };
 
 type LoadedPdf = { src: string; document: PDFDocumentProxy };
 
-function PdfPage({ pdf, number, width, zoom, onError }: {
-  pdf: PDFDocumentProxy; number: number; width: number; zoom: number; onError: () => void;
+function PdfPage({ pdf, number, width, zoom, onError, onRendered }: {
+  pdf: PDFDocumentProxy; number: number; width: number; zoom: number; onError: () => void; onRendered?: () => void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -53,10 +55,10 @@ function PdfPage({ pdf, number, width, zoom, onError }: {
       target.height = Math.ceil(viewport.height);
       task = page.render({ canvas: target, canvasContext: context, viewport, background: "rgb(255,255,255)" });
       await task.promise;
-      if (!disposed) setReady(true);
+      if (!disposed) { setReady(true); onRendered?.(); }
     })().catch(() => { if (!disposed) onError(); });
     return () => { disposed = true; task?.cancel(); };
-  }, [pdf, number, visible, width, zoom, onError]);
+  }, [pdf, number, visible, width, zoom, onError, onRendered]);
   const cssWidth = Math.max(160, width - 32) * zoom;
   return <div ref={host} className="mx-auto mb-4 bg-white shadow-sm" style={{ width: cssWidth, minHeight: cssWidth * ratio }} role="group" aria-label={`Page ${number} of ${pdf.numPages}`}>
     <canvas ref={canvas} role="img" aria-label={`Page ${number} of ${pdf.numPages}`} data-pdf-page={number} data-rendered={ready ? "true" : "false"} className="block" style={{ width: "100%", height: "auto" }} />
@@ -65,7 +67,7 @@ function PdfPage({ pdf, number, width, zoom, onError }: {
 }
 
 /** Same-app preview only. The producer retains ownership of the original URL/bytes. */
-export default function DocgenPdfPreview({ src, title, filename, allowDownload = true, className = "", style }: DocgenPdfPreviewProps) {
+export default function DocgenPdfPreview({ src, title, filename, allowDownload = true, className = "", style, onFirstPageRendered, onPreviewError }: DocgenPdfPreviewProps) {
   const [loaded, setLoaded] = useState<LoadedPdf | null>(null);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -77,6 +79,7 @@ export default function DocgenPdfPreview({ src, title, filename, allowDownload =
   const printWindow = useRef<Window | null>(null);
   const pdf = loaded?.src === src ? loaded.document : null;
   const fail = React.useCallback(() => setError(true), []);
+  useEffect(() => { if (error) onPreviewError?.(); }, [error, onPreviewError]);
   useEffect(() => {
     const node = scroll.current!;
     const measure = () => setWidth(node.clientWidth);
@@ -160,7 +163,7 @@ export default function DocgenPdfPreview({ src, title, filename, allowDownload =
     <div ref={scroll} data-pdf-scroll tabIndex={0} aria-label={`${title} pages`} className="min-h-0 flex-1 overflow-auto p-4 focus-visible:ring-2">
       {error ? <div role="alert" className="mx-auto max-w-md space-y-3 rounded border bg-background p-5 text-sm"><p>The PDF could not be displayed. Your original PDF is unchanged.</p><button type="button" onClick={() => setAttempt(value => value + 1)} className="inline-flex items-center gap-2 rounded border px-3 py-2 focus-visible:ring-2"><RefreshCw className="h-4 w-4" />Retry preview</button>{allowDownload && <p><a href={src} download={filename || "document.pdf"} className="underline">Download the original PDF instead</a></p>}</div>
         : !pdf ? <p role="status" className="flex items-center justify-center gap-2 p-8 text-sm"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />Loading PDF preview…</p>
-        : Array.from({ length: pdf.numPages }, (_, index) => <PdfPage key={`${src}-${attempt}-${index}`} pdf={pdf} number={index + 1} width={width} zoom={zoom} onError={fail} />)}
+        : Array.from({ length: pdf.numPages }, (_, index) => <PdfPage key={`${src}-${attempt}-${index}`} pdf={pdf} number={index + 1} width={width} zoom={zoom} onError={fail} onRendered={index === 0 ? onFirstPageRendered : undefined} />)}
     </div>
   </section>;
 }

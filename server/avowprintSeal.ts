@@ -1,0 +1,1147 @@
+import {
+  createHash,
+  generateKeyPair,
+  randomBytes,
+  X509Certificate,
+} from "node:crypto";
+import { promisify } from "node:util";
+import { inflateSync } from "node:zlib";
+import forge from "node-forge";
+import {
+  PDFArray,
+  PDFDict,
+  PDFDocument,
+  PDFFont,
+  PDFInvalidObject,
+  PDFName,
+  PDFNumber,
+  PDFObject,
+  PDFPage,
+  PDFStream,
+  StandardFonts,
+  rgb,
+} from "pdf-lib";
+import { pdflibAddPlaceholder } from "@signpdf/placeholder-pdf-lib";
+import { P12Signer } from "@signpdf/signer-p12";
+import { SignPdf } from "@signpdf/signpdf";
+import { fieldSchema, type AvowField } from "../shared/avowprint";
+
+export const AVOW_SEAL_MAX_BYTES = 150 * 1024 * 1024;
+export const AVOW_SEAL_MAX_PAGES = 250;
+/** Points, not percentages. Wrapped names/IDs can require more height. */
+export const AVOW_SIGNATURE_MIN_WIDTH_PT = 150;
+export const AVOW_SIGNATURE_MIN_HEIGHT_PT = 15.5;
+const MAX_PNG_BYTES = 256 * 1024;
+const MIN_FONT = 8;
+const PAD = 1.5;
+const TYPED_NAME = new RegExp("^[\\p{L}\\p{M}\\p{N} .,'’\\-()]+$", "u");
+const sha = (bytes: Uint8Array) =>
+  createHash("sha256").update(bytes).digest("hex");
+const fail = (message: string): never => {
+  throw new Error(`AvowPrint: ${message}`);
+};
+
+export type AvowCompletionRecipient = {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  authentication: string;
+  authenticatedAt?: number;
+  consentedAt?: number;
+  signedAt?: number;
+  ip?: string | null;
+  timeZone?: string;
+};
+export type AvowCompletionInput = {
+  original: Uint8Array;
+  avowId: string;
+  title: string;
+  sourceSha256: string;
+  completedAt: number;
+  recipients: AvowCompletionRecipient[];
+  fields: AvowField[];
+  submissions: {
+    recipientId: string;
+    values: Record<string, string | boolean>;
+    signedAt: number;
+    receiptSha256: string;
+  }[];
+  events: { type: string; occurredAt: number; description: string }[];
+  p12: Uint8Array;
+  passphrase: string;
+  certificatePem: string;
+  trust: "self-issued" | "organization-configured";
+};
+
+function timestamp(value: number, label: string): number {
+  if (!Number.isSafeInteger(value) || value < 0 || value > 8640000000000000)
+    fail(`${label} must be UTC epoch milliseconds.`);
+  return value;
+}
+function utc(value: number) {
+  return `${new Date(value).toISOString().replace("T", " ").replace("Z", "")} UTC`;
+}
+function text(
+  value: string,
+  label: string,
+  max = 1000,
+  allowEmpty = false
+): string {
+  if (
+    typeof value !== "string" ||
+    value.length > max ||
+    (!allowEmpty && !value.trim()) ||
+    /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(value)
+  )
+    fail(`${label} is invalid or too long.`);
+  return value;
+}
+function digest(value: string, label: string) {
+  if (!/^[a-fA-F0-9]{64}$/.test(value))
+    fail(`${label} must be a SHA-256 hex digest.`);
+  return value.toLowerCase();
+}
+
+// Inspect the parsed model, including compressed objects and escaped PDF names.
+// Refuse rather than "sanitize"/rewrite active or already signed source documents.
+const ACTIVE_KEYS = new Set([
+  "A",
+  "AA",
+  "OpenAction",
+  "JS",
+  "JavaScript",
+  "AcroForm",
+  "XFA",
+  "EmbeddedFiles",
+  "AF",
+  "RichMediaContent",
+  "RichMediaSettings",
+  "Collection",
+  "Perms",
+  "DocMDP",
+  "UR3",
+]);
+const ACTIVE_NAMES = new Set([
+  "JavaScript",
+  "Launch",
+  "SubmitForm",
+  "ImportData",
+  "GoToR",
+  "GoToE",
+  "URI",
+  "Rendition",
+  "Movie",
+  "Sound",
+  "RichMedia",
+  "Screen",
+  "3D",
+  "FileAttachment",
+  "Widget",
+  "Action",
+]);
+function inspectObject(object: PDFObject, seen: Set<PDFObject>) {
+  if (seen.has(object)) return;
+  seen.add(object);
+  if (object instanceof PDFInvalidObject)
+    fail("Unsupported malformed PDF object.");
+  if (object instanceof PDFStream) inspectObject(object.dict, seen);
+  else if (object instanceof PDFArray)
+    object.asArray().forEach(item => inspectObject(item, seen));
+  else if (object instanceof PDFDict) {
+    for (const [key, value] of object.entries()) {
+      const name = key.decodeText();
+      if (
+        name === "ByteRange" ||
+        ((name === "FT" || name === "Type") &&
+          value instanceof PDFName &&
+          value.decodeText() === "Sig")
+      )
+        fail(
+          "Existing digitally signed PDFs or signature fields are not supported; the original seal must not be invalidated."
+        );
+      if (ACTIVE_KEYS.has(name))
+        fail(
+          `Source PDF contains active content or forms (${name}); supply a reviewed static original.`
+        );
+      inspectObject(value, seen);
+    }
+  } else if (object instanceof PDFName && ACTIVE_NAMES.has(object.decodeText()))
+    fail(
+      "Source PDF contains actions, interactive forms or active annotations."
+    );
+}
+async function loadSignable(bytes: Uint8Array): Promise<PDFDocument> {
+  if (
+    !(bytes instanceof Uint8Array) ||
+    !bytes.length ||
+    bytes.length > AVOW_SEAL_MAX_BYTES
+  )
+    fail("PDF exceeds the 150 MB limit or is empty.");
+  if (Buffer.from(bytes.subarray(0, 5)).toString("ascii") !== "%PDF-")
+    fail("A PDF original is required.");
+  if (
+    /\/ByteRange\b|\/(?:FT|Type)\s*\/Sig\b/.test(
+      Buffer.from(bytes).toString("latin1")
+    )
+  )
+    fail(
+      "Existing digitally signed PDFs or signature fields are not supported."
+    );
+  let doc: PDFDocument;
+  try {
+    doc = await PDFDocument.load(bytes, {
+      updateMetadata: false,
+      throwOnInvalidObject: true,
+    });
+  } catch {
+    return fail("PDF is malformed, encrypted or unreadable.");
+  }
+  if (
+    doc.isEncrypted ||
+    doc.getPageCount() < 1 ||
+    doc.getPageCount() > AVOW_SEAL_MAX_PAGES
+  )
+    fail("PDF must be unencrypted and contain 1–250 pages.");
+  const seen = new Set<PDFObject>();
+  for (const [, object] of doc.context.enumerateIndirectObjects())
+    inspectObject(object, seen);
+  for (const page of doc.getPages()) {
+    // getRotation/getCropBox/getMediaBox resolve inherited page-tree attributes.
+    if (page.getRotation().angle !== 0)
+      fail(
+        "Rotated PDF pages are unsupported. Supply a reviewed unrotated original before collecting signatures."
+      );
+    const unit = page.node.lookupMaybe(PDFName.of("UserUnit"), PDFNumber);
+    if (unit && unit.asNumber() !== 1)
+      fail("Non-default PDF UserUnit is unsupported.");
+    const crop = page.getCropBox(),
+      media = page.getMediaBox();
+    if (
+      ![
+        crop.x,
+        crop.y,
+        crop.width,
+        crop.height,
+        media.x,
+        media.y,
+        media.width,
+        media.height,
+      ].every(Number.isFinite) ||
+      crop.width <= 0 ||
+      crop.height <= 0 ||
+      media.width <= 0 ||
+      media.height <= 0 ||
+      media.width > 14400 ||
+      media.height > 14400 ||
+      crop.x < media.x ||
+      crop.y < media.y ||
+      crop.x + crop.width > media.x + media.width ||
+      crop.y + crop.height > media.y + media.height
+    )
+      fail("Unsupported PDF crop/media box geometry.");
+  }
+  return doc;
+}
+
+/** Call BEFORE invitations/consent. Validation never modifies or returns rewritten bytes. */
+export async function validateAvowSignablePdf(
+  bytes: Uint8Array
+): Promise<{ pages: number }> {
+  if (!(bytes instanceof Uint8Array) || bytes.length > AVOW_SEAL_MAX_BYTES)
+    fail("PDF exceeds the 150 MB limit or is not a byte array.");
+  const doc = await loadSignable(Buffer.from(bytes));
+  return { pages: doc.getPageCount() };
+}
+
+/** Explicit key-setup utility only; importing this module never generates or persists keys. */
+export async function makeSelfIssuedAvowCertificate(input: {
+  commonName: string;
+  now?: number | Date;
+}): Promise<{
+  p12: Buffer;
+  passphrase: string;
+  certificatePem: string;
+  fingerprint: string;
+  expiresAt: number;
+}> {
+  const commonName = text(input.commonName, "Certificate common name", 256);
+  const now = timestamp(
+    input.now instanceof Date ? input.now.getTime() : (input.now ?? Date.now()),
+    "Certificate creation time"
+  );
+  const pair = await promisify(generateKeyPair)("rsa", {
+    modulusLength: 2048,
+    publicKeyEncoding: { type: "spki", format: "pem" },
+    privateKeyEncoding: { type: "pkcs8", format: "pem" },
+  });
+  const privateKey = forge.pki.privateKeyFromPem(pair.privateKey);
+  const cert = forge.pki.createCertificate();
+  cert.publicKey = forge.pki.publicKeyFromPem(pair.publicKey);
+  cert.serialNumber = `01${randomBytes(15).toString("hex")}`;
+  cert.validity.notBefore = new Date(Math.max(0, now - 60_000));
+  cert.validity.notAfter = new Date(now + 365 * 24 * 60 * 60 * 1000);
+  cert.setSubject([{ name: "commonName", value: commonName }]);
+  cert.setIssuer(cert.subject.attributes);
+  cert.setExtensions([
+    { name: "basicConstraints", cA: false },
+    { name: "keyUsage", digitalSignature: true, nonRepudiation: true },
+  ]);
+  cert.sign(privateKey, forge.md.sha256.create());
+  const passphrase = randomBytes(32).toString("base64url");
+  const p12 = Buffer.from(
+    forge.asn1
+      .toDer(
+        forge.pkcs12.toPkcs12Asn1(privateKey, [cert], passphrase, {
+          algorithm: "aes256",
+        })
+      )
+      .getBytes(),
+    "binary"
+  );
+  const certificatePem = forge.pki.certificateToPem(cert);
+  return {
+    p12,
+    passphrase,
+    certificatePem,
+    fingerprint: sha(new X509Certificate(certificatePem).raw),
+    expiresAt: cert.validity.notAfter.getTime(),
+  };
+}
+
+function checkKey(input: AvowCompletionInput): string {
+  try {
+    if (
+      !input.p12.length ||
+      input.p12.length > 1024 * 1024 ||
+      input.passphrase.length > 1024
+    )
+      throw new Error("key size");
+    const p12 = forge.pkcs12.pkcs12FromAsn1(
+      forge.asn1.fromDer(Buffer.from(input.p12).toString("binary")),
+      true,
+      input.passphrase
+    );
+    const keys =
+      p12.getBags({ bagType: forge.pki.oids.pkcs8ShroudedKeyBag })[
+        forge.pki.oids.pkcs8ShroudedKeyBag
+      ] ?? [];
+    const certs =
+      p12.getBags({ bagType: forge.pki.oids.certBag })[
+        forge.pki.oids.certBag
+      ] ?? [];
+    if (keys.length !== 1 || !keys[0].key)
+      throw new Error("one private key required");
+    const key = keys[0].key as forge.pki.rsa.PrivateKey;
+    if (key.n.bitLength() < 2048) throw new Error("RSA2048 required");
+    const matching = certs.filter(bag => {
+      const publicKey = bag.cert?.publicKey as
+        | forge.pki.rsa.PublicKey
+        | undefined;
+      return (
+        publicKey?.n &&
+        key.n.compareTo(publicKey.n) === 0 &&
+        key.e.compareTo(publicKey.e) === 0
+      );
+    });
+    if (matching.length !== 1 || !matching[0].cert)
+      throw new Error("ambiguous certificate");
+    const cert = matching[0].cert;
+    const actual = Buffer.from(
+      forge.asn1.toDer(forge.pki.certificateToAsn1(cert)).getBytes(),
+      "binary"
+    );
+    const expected = new X509Certificate(input.certificatePem);
+    if (
+      !actual.equals(expected.raw) ||
+      input.completedAt < cert.validity.notBefore.getTime() ||
+      input.completedAt > cert.validity.notAfter.getTime()
+    )
+      throw new Error("certificate mismatch or expired");
+    const usage = cert.getExtension("keyUsage") as {
+      digitalSignature?: boolean;
+    } | null;
+    if (usage && !usage.digitalSignature)
+      throw new Error("digitalSignature usage required");
+    // checkIssued() also applies CA/keyCertSign policy; a self-issued end-entity
+    // document-signing certificate deliberately is NOT a certification authority.
+    if (
+      input.trust === "self-issued" &&
+      (expected.subject !== expected.issuer ||
+        !expected.verify(expected.publicKey))
+    )
+      throw new Error("not self issued");
+    return sha(actual);
+  } catch {
+    return fail(
+      "The supplied P12, passphrase and certificate must match one valid RSA2048+ signing key. No seal was produced."
+    );
+  }
+}
+
+// Only a bounded, non-interlaced, 8-bit RGB/RGBA PNG is accepted. Parse chunk
+// lengths/CRCs, bound inflation, validate scanlines, and disallow ancillary data,
+// animation, SVG, URLs, polyglots and trailing bytes before pdf-lib sees it.
+function crc32(bytes: Uint8Array) {
+  let crc = 0xffffffff;
+  for (let index = 0; index < bytes.length; index++) {
+    crc ^= bytes[index];
+    for (let bit = 0; bit < 8; bit++)
+      crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+function signaturePng(value: string): Buffer {
+  const prefix = "data:image/png;base64,";
+  if (
+    !value.startsWith(prefix) ||
+    value.length > prefix.length + Math.ceil(MAX_PNG_BYTES / 3) * 4
+  )
+    fail("Signature image must be a PNG data URL of at most 256 KiB.");
+  const encoded = value.slice(prefix.length);
+  if (
+    !encoded ||
+    encoded.length % 4 !== 0 ||
+    !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(
+      encoded
+    )
+  )
+    fail("Invalid signature PNG base64.");
+  const png = Buffer.from(encoded, "base64");
+  if (
+    png.length > MAX_PNG_BYTES ||
+    png.toString("base64") !== encoded ||
+    !png.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+  )
+    fail("Invalid signature PNG bytes.");
+  let offset = 8,
+    width = 0,
+    height = 0,
+    channels = 0,
+    ended = false,
+    dataEnded = false;
+  const data: Buffer[] = [];
+  while (offset < png.length) {
+    if (offset + 12 > png.length) fail("Truncated signature PNG.");
+    const length = png.readUInt32BE(offset),
+      type = png.toString("ascii", offset + 4, offset + 8),
+      end = offset + 12 + length;
+    if (
+      end > png.length ||
+      crc32(png.subarray(offset + 4, end - 4)) !== png.readUInt32BE(end - 4)
+    )
+      fail("Invalid signature PNG chunk or CRC.");
+    const chunk = png.subarray(offset + 8, end - 4);
+    if (type === "IHDR" && offset === 8 && length === 13) {
+      width = chunk.readUInt32BE(0);
+      height = chunk.readUInt32BE(4);
+      channels = chunk[9] === 6 ? 4 : chunk[9] === 2 ? 3 : 0;
+      if (
+        !width ||
+        !height ||
+        width > 2048 ||
+        height > 512 ||
+        width * height > 1_000_000 ||
+        !channels ||
+        chunk[8] !== 8 ||
+        chunk[10] !== 0 ||
+        chunk[11] !== 0 ||
+        chunk[12] !== 0
+      )
+        fail(
+          "Signature PNG must be non-interlaced 8-bit RGB/RGBA, at most 2048 × 512 and one megapixel."
+        );
+    } else if (type === "IDAT" && width && !dataEnded) data.push(chunk);
+    else if (
+      type === "IEND" &&
+      length === 0 &&
+      data.length &&
+      end === png.length
+    ) {
+      ended = true;
+      dataEnded = true;
+    } else fail("Unsupported signature PNG chunk, animation or trailing data.");
+    offset = end;
+  }
+  if (!ended) fail("Signature PNG has no valid end.");
+  const expected = (width * channels + 1) * height;
+  let raw: Buffer;
+  try {
+    const compressed = Buffer.concat(data);
+    const result = inflateSync(compressed, {
+      maxOutputLength: expected,
+      info: true,
+    }) as unknown as { buffer: Buffer; engine: { bytesWritten: number } };
+    raw = result.buffer;
+    if (result.engine.bytesWritten !== compressed.length)
+      fail("Trailing compressed PNG data.");
+  } catch {
+    return fail("Signature PNG image data is invalid or oversized.");
+  }
+  if (raw.length !== expected) fail("Invalid signature PNG scanline size.");
+  for (let row = 0; row < height; row++)
+    if (raw[row * (width * channels + 1)] > 4)
+      fail("Invalid signature PNG scanline filter.");
+  return png;
+}
+
+function supported(font: PDFFont, value: string) {
+  try {
+    font.encodeText(value);
+  } catch {
+    fail(
+      "A value contains characters unsupported by the built-in PDF font. Supply a reviewed supported spelling; characters are never silently replaced."
+    );
+  }
+}
+function textWidth(font: PDFFont, value: string, size: number) {
+  // StandardFonts.widthOfTextAtSize includes pair kerning, while drawText's Tj
+  // operator does not apply it. Sum glyph advances to avoid under-measuring.
+  return Array.from(value).reduce(
+    (width, char) => width + font.widthOfTextAtSize(char, size),
+    0
+  );
+}
+function wrap(
+  font: PDFFont,
+  value: string,
+  size: number,
+  width: number,
+  preferWords = false
+): string[] {
+  supported(font, value.replace(/[\r\n]/g, ""));
+  if (width <= 0) fail("Field has no usable text width.");
+  const lines: string[] = [];
+  for (const paragraph of value.replace(/\r\n?/g, "\n").split("\n")) {
+    let line = "";
+    // Character wrapping also handles long source/receipt digests without overlap.
+    for (const char of paragraph) {
+      if (textWidth(font, char, size) > width)
+        fail("Field is too narrow for its text.");
+      if (textWidth(font, line + char, size) > width) {
+        const boundary = preferWords ? line.lastIndexOf(" ") : -1;
+        if (boundary > 0) {
+          lines.push(line.slice(0, boundary));
+          line = line.slice(boundary + 1) + char;
+        } else {
+          lines.push(line);
+          line = char;
+        }
+      } else line += char;
+    }
+    lines.push(line);
+  }
+  return lines;
+}
+type Bounds = { x: number; y: number; width: number; height: number };
+function bounds(page: PDFPage, field: AvowField): Bounds {
+  const crop = page.getCropBox();
+  return {
+    x: crop.x + (crop.width * field.x) / 100,
+    y: crop.y + (crop.height * (100 - field.y - field.height)) / 100,
+    width: (crop.width * field.width) / 100,
+    height: (crop.height * field.height) / 100,
+  };
+}
+function renderLines(
+  page: PDFPage,
+  font: PDFFont,
+  lines: string[],
+  box: Bounds,
+  size: number,
+  startOffset = 0
+) {
+  const leading = size * 1.25;
+  if (startOffset + lines.length * leading > box.height - PAD * 2 + 0.001)
+    fail(
+      `Field text overflows its bounds (needs ${Math.ceil(startOffset + lines.length * leading + PAD * 2)} pt height). Enlarge the field; nothing was clipped or overlapped.`
+    );
+  const ascender = font.heightAtSize(size, { descender: false });
+  lines.forEach((line, index) =>
+    page.drawText(line, {
+      x: box.x + PAD,
+      y: box.y + box.height - PAD - startOffset - ascender - index * leading,
+      font,
+      size,
+      color: rgb(0, 0, 0),
+    })
+  );
+}
+async function renderFields(
+  doc: PDFDocument,
+  font: PDFFont,
+  input: AvowCompletionInput
+) {
+  for (const field of input.fields) {
+    const page = doc.getPage(field.page - 1),
+      box = bounds(page, field);
+    const signer = input.recipients.find(r => r.id === field.recipientId)!;
+    const submission = input.submissions.find(
+      s => s.recipientId === field.recipientId
+    )!;
+    const value = submission.values[field.id];
+    if (value === undefined || value === "") continue;
+    if (field.type === "checkbox") {
+      const size = Math.min(12, box.width - PAD * 2, box.height - PAD * 2);
+      if (size < MIN_FONT)
+        fail(`Checkbox ${field.id} is too small (minimum 11 × 11 pt).`);
+      const x = box.x + PAD,
+        y = box.y + PAD;
+      page.drawRectangle({
+        x,
+        y,
+        width: size,
+        height: size,
+        borderWidth: 0.7,
+        borderColor: rgb(0, 0, 0),
+      });
+      if (value === true) {
+        page.drawLine({
+          start: { x: x + 2, y: y + 2 },
+          end: { x: x + size - 2, y: y + size - 2 },
+          thickness: 1,
+        });
+        page.drawLine({
+          start: { x: x + 2, y: y + size - 2 },
+          end: { x: x + size - 2, y: y + 2 },
+          thickness: 1,
+        });
+      }
+    } else if (field.type === "signature") {
+      if (
+        box.width < AVOW_SIGNATURE_MIN_WIDTH_PT - 0.001 ||
+        box.height < AVOW_SIGNATURE_MIN_HEIGHT_PT - 0.001
+      )
+        fail(
+          `Signature ${field.id} needs at least 150 × 15.5 pt, and more space for long names/IDs or drawings.`
+        );
+      const string = value as string;
+      const image = string.startsWith("data:")
+        ? await doc.embedPng(signaturePng(string))
+        : undefined;
+      const metadata = [
+        "Electronically signed via AvowPrint",
+        utc(submission.signedAt),
+        `ID: ${input.avowId}`,
+      ];
+      const metadataSize = 5,
+        leading = 4.9,
+        inset = 0.5;
+      metadata.forEach(line => supported(font, line));
+      const metadataWidth = Math.max(
+        ...metadata.map(line => textWidth(font, line, metadataSize))
+      );
+      const leftWidth = box.width - metadataWidth - 2;
+      if (leftWidth < 40)
+        fail(
+          `Signature ${field.id} cannot fit the full AvowPrint ID beside the signer. Enlarge its width; IDs are never truncated.`
+        );
+      const metadataX = box.x + box.width - metadataWidth - inset;
+      const ascender = font.heightAtSize(metadataSize, { descender: false });
+      if (
+        font.heightAtSize(metadataSize) + 2 * leading + inset * 2 >
+        box.height + 0.001
+      )
+        fail("Signature metadata cannot fit the field height.");
+      metadata.forEach((line, index) =>
+        page.drawText(line, {
+          x: metadataX,
+          y: box.y + box.height - inset - ascender - index * leading,
+          font,
+          size: metadataSize,
+        })
+      );
+      const names =
+        image || string === signer.name
+          ? signer.name
+          : `${string}\n${signer.name}`;
+      let size = 10,
+        nameLines = wrap(font, names, size, leftWidth);
+      const availableHeight = box.height - inset * 2 - (image ? 16 : 0);
+      while (
+        size > 8 &&
+        (nameLines.length * font.heightAtSize(size) +
+          (nameLines.length - 1) * 1 >
+          availableHeight ||
+          nameLines.some(line => textWidth(font, line, size) > leftWidth))
+      ) {
+        size--;
+        nameLines = wrap(font, names, size, leftWidth);
+      }
+      const nameHeight =
+        nameLines.length * font.heightAtSize(size) + (nameLines.length - 1);
+      if (nameHeight > availableHeight + 0.001)
+        fail(
+          `Signature ${field.id} signer name does not fit at 8 pt. Enlarge the field width/height; the signer name is never clipped.`
+        );
+      const nameTop = box.y + availableHeight + inset;
+      nameLines.forEach((line, index) =>
+        page.drawText(line, {
+          x: box.x + inset,
+          y:
+            nameTop -
+            font.heightAtSize(size, { descender: false }) -
+            index * (font.heightAtSize(size) + 1),
+          font,
+          size,
+        })
+      );
+      if (image) {
+        const scale = Math.min(leftWidth / image.width, 14 / image.height);
+        page.drawImage(image, {
+          x: box.x + inset,
+          y: box.y + box.height - inset - image.height * scale,
+          width: image.width * scale,
+          height: image.height * scale,
+        });
+      }
+    } else {
+      const string = value as string;
+      let size = 11,
+        lines = wrap(font, string, size, box.width - 2 * PAD);
+      while (
+        size > MIN_FONT &&
+        lines.length * size * 1.25 > box.height - 2 * PAD
+      ) {
+        size--;
+        lines = wrap(font, string, size, box.width - 2 * PAD);
+      }
+      renderLines(page, font, lines, box, size);
+    }
+  }
+}
+
+function addCertificate(
+  doc: PDFDocument,
+  font: PDFFont,
+  bold: PDFFont,
+  input: AvowCompletionInput,
+  fingerprint: string
+) {
+  const certificatePages: PDFPage[] = [];
+  let page: PDFPage,
+    y = 0;
+  const newPage = () => {
+    if (doc.getPageCount() >= AVOW_SEAL_MAX_PAGES)
+      fail("Completed PDF including the certificate exceeds 250 pages.");
+    page = doc.addPage([612, 792]);
+    certificatePages.push(page);
+    y = 714;
+    page.drawText("AvowPrint Certificate of Completion", {
+      x: 42,
+      y: 750,
+      font: bold,
+      size: 16,
+    });
+  };
+  newPage();
+  const paragraph = (value: string, heading = false) => {
+    const chosen = heading ? bold : font,
+      size = heading ? 11 : 9,
+      leading = heading ? 15 : 12;
+    // Reserve 6 pt for reader/font metric differences at the right margin.
+    for (const line of wrap(chosen, value, size, 522, true)) {
+      if (y - leading < 48) newPage();
+      page.drawText(line, { x: 42, y, font: chosen, size });
+      y -= leading;
+    }
+    y -= 5;
+  };
+  paragraph(`AvowPrint ID: ${input.avowId}`);
+  paragraph(`Title: ${input.title}`);
+  paragraph(`Completed: ${utc(input.completedAt)}`);
+  paragraph(`Frozen original SHA-256: ${input.sourceSha256.toLowerCase()}`);
+  paragraph("Seal and identity limitations", true);
+  paragraph(
+    "The visible human signatures are electronic signature records, not individual PKI certificates. One organizational PKCS7 seal covers the assembled document and every page of this completion certificate. The retained frozen original and immutable signer submissions are held separately upstream; this completed PDF is a derived artifact."
+  );
+  paragraph(
+    "Authentication method/result: email-link access only. Access to a recipient email link does not independently prove legal identity. Missing authentication, consent, IP or timezone data is explicitly marked unavailable, not inferred."
+  );
+  paragraph(`Seal certificate SHA-256 fingerprint: ${fingerprint}`);
+  paragraph(
+    input.trust === "self-issued"
+      ? "Trust: self-issued organizational certificate. It is not publicly trusted or independently identity-validated; PDF readers may report unknown/untrusted issuer. Cryptographic integrity is distinct from trust in the signer."
+      : "Trust: organization-configured certificate. This setting is not a claim of public trust or independent identity validation; relying parties must validate its issuer chain and trust policy."
+  );
+  paragraph(
+    "Times are recorded in UTC. The seal time is application-supplied, not an independently trusted timestamp. No TSA, revocation status or long-term validation evidence is asserted. No changes may be made after this final seal."
+  );
+  for (const recipient of input.recipients) {
+    paragraph(`Recipient: ${recipient.name}`, true);
+    paragraph(`Recipient ID: ${recipient.id} | Role: ${recipient.role}`);
+    paragraph(`Email: ${recipient.email}`);
+    if (recipient.role === "cc") {
+      paragraph(
+        "Copy-only recipient; no human signature or authentication result asserted."
+      );
+      continue;
+    }
+    paragraph(
+      "Authentication: email-link access only; independent legal identity proof: not performed."
+    );
+    paragraph(
+      `Authenticated: ${recipient.authenticatedAt === undefined ? "unavailable" : utc(recipient.authenticatedAt)}`
+    );
+    paragraph(
+      `Consent recorded: ${recipient.consentedAt === undefined ? "unavailable" : utc(recipient.consentedAt)}`
+    );
+    const submission = input.submissions.find(
+      s => s.recipientId === recipient.id
+    )!;
+    paragraph(`Signed: ${utc(submission.signedAt)}`);
+    paragraph(
+      `Available IP: ${recipient.ip || "unavailable"} | Reported timezone: ${recipient.timeZone || "unavailable"}`
+    );
+    paragraph(
+      `Immutable submission receipt SHA-256: ${submission.receiptSha256.toLowerCase()}`
+    );
+    paragraph(
+      `Completed fields: ${input.fields
+        .filter(f => f.recipientId === recipient.id)
+        .map(f => f.id)
+        .join(", ")}`
+    );
+  }
+  paragraph("Recorded event history (UTC)", true);
+  if (!input.events.length) paragraph("No upstream events supplied.");
+  for (const event of [...input.events].sort(
+    (a, b) => a.occurredAt - b.occurredAt
+  ))
+    paragraph(
+      `${utc(event.occurredAt)} | ${event.type} | ${event.description}`
+    );
+  certificatePages.forEach((p, index) => {
+    p.drawText(
+      `Completion certificate ${index + 1} of ${certificatePages.length}`,
+      { x: 42, y: 25, font, size: 8 }
+    );
+    const label = `AvowPrint ID: ${input.avowId}`;
+    // Long IDs are in the body already. Do not let a footer overlap the counter.
+    if (textWidth(font, label, 8) <= 280)
+      p.drawText(label, { x: 290, y: 25, font, size: 8 });
+  });
+  return certificatePages[0];
+}
+
+function validateRecords(input: AvowCompletionInput, doc: PDFDocument) {
+  text(input.avowId, "AvowPrint ID", 128);
+  text(input.title, "Title", 1000);
+  timestamp(input.completedAt, "Completion time");
+  if (
+    sha(input.original) !== digest(input.sourceSha256, "Frozen original hash")
+  )
+    fail("Frozen original does not match sourceSha256.");
+  if (!["self-issued", "organization-configured"].includes(input.trust))
+    fail("Unknown certificate trust setting.");
+  if (
+    input.recipients.length < 1 ||
+    input.recipients.length > 30 ||
+    input.fields.length > 200 ||
+    input.events.length > 5000
+  )
+    fail("Record limits exceeded (30 recipients, 200 fields, 5000 events).");
+  const recipients = new Map<string, AvowCompletionRecipient>();
+  for (const r of input.recipients) {
+    text(r.id, "Recipient ID", 80);
+    text(r.name, "Recipient name", 256);
+    text(r.email, "Recipient email", 320);
+    if (
+      recipients.has(r.id) ||
+      !["signer", "cc"].includes(r.role) ||
+      !["email", "email-link"].includes(r.authentication)
+    )
+      fail("Duplicate recipient or unsupported role/authentication method.");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(r.email))
+      fail("Invalid recipient email.");
+    for (const key of ["authenticatedAt", "consentedAt", "signedAt"] as const)
+      if (r[key] !== undefined && timestamp(r[key]!, key) > input.completedAt)
+        fail("Recipient evidence occurs after completion.");
+    if (
+      r.authenticatedAt !== undefined &&
+      r.consentedAt !== undefined &&
+      r.authenticatedAt > r.consentedAt
+    )
+      fail("Consent precedes authentication.");
+    if (r.ip) text(r.ip, "IP address", 80);
+    if (r.timeZone) text(r.timeZone, "Reported timezone", 80);
+    recipients.set(r.id, r);
+  }
+  const signers = input.recipients.filter(r => r.role === "signer");
+  if (!signers.length || input.submissions.length !== signers.length)
+    fail("Exactly one completed immutable submission is required per signer.");
+  const submissions = new Map<
+    string,
+    AvowCompletionInput["submissions"][number]
+  >();
+  for (const s of input.submissions) {
+    const recipient = recipients.get(s.recipientId);
+    if (!recipient) throw new Error("AvowPrint: Unknown submission recipient.");
+    if (recipient.role !== "signer" || submissions.has(s.recipientId))
+      fail("Submission recipient is copy-only or duplicated.");
+    timestamp(s.signedAt, "Submission time");
+    digest(s.receiptSha256, "Receipt hash");
+    if (
+      s.signedAt > input.completedAt ||
+      (recipient.signedAt !== undefined && recipient.signedAt !== s.signedAt) ||
+      (recipient.consentedAt !== undefined &&
+        recipient.consentedAt > s.signedAt) ||
+      (recipient.authenticatedAt !== undefined &&
+        recipient.authenticatedAt > s.signedAt)
+    )
+      fail("Submission/evidence timestamps are inconsistent.");
+    submissions.set(s.recipientId, s);
+  }
+  const ids = new Set<string>();
+  for (let i = 0; i < input.fields.length; i++) {
+    const field = fieldSchema.parse(input.fields[i]);
+    if (
+      ids.has(field.id) ||
+      recipients.get(field.recipientId)?.role !== "signer" ||
+      field.page > doc.getPageCount() ||
+      field.x + field.width > 100 ||
+      field.y + field.height > 100
+    )
+      fail("Duplicate, unassigned or out-of-page field.");
+    ids.add(field.id);
+    const box = bounds(doc.getPage(field.page - 1), field);
+    for (const earlier of input.fields
+      .slice(0, i)
+      .filter(f => f.page === field.page)) {
+      const other = bounds(doc.getPage(field.page - 1), earlier);
+      if (
+        box.x < other.x + other.width - 0.001 &&
+        box.x + box.width > other.x + 0.001 &&
+        box.y < other.y + other.height - 0.001 &&
+        box.y + box.height > other.y + 0.001
+      )
+        fail(
+          "Configured field bounds overlap. Move fields before collecting signatures."
+        );
+    }
+    const submission = submissions.get(field.recipientId)!;
+    const value = Object.hasOwn(submission.values, field.id)
+      ? submission.values[field.id]
+      : undefined;
+    if (
+      field.required &&
+      (value === undefined ||
+        value === "" ||
+        (field.type === "checkbox" && value !== true))
+    )
+      fail(`Required field ${field.id} is incomplete.`);
+    if (value !== undefined) {
+      if (field.type === "checkbox") {
+        if (typeof value !== "boolean")
+          fail("Checkbox values must be booleans.");
+      } else {
+        if (typeof value !== "string")
+          fail("Text/signature field values must be strings.");
+        const string = value as string;
+        text(
+          string,
+          "Field value",
+          string.startsWith("data:") ? 360000 : 12000,
+          !field.required
+        );
+        if (field.type === "signature" && string) {
+          if (string.startsWith("data:")) signaturePng(string);
+          else if (
+            /^(?:https?:|\/\/|<svg|<img|file:|blob:)/i.test(string.trim())
+          )
+            fail(
+              "Signature must be a typed name or strictly validated PNG data URL; remote images/SVG are forbidden."
+            );
+          else if (string.length > 256 || !TYPED_NAME.test(string))
+            fail(
+              "A typed signature must be a name of at most 256 characters, not encoded image/markup data."
+            );
+        } else if (string.startsWith("data:"))
+          fail("Images are only allowed in signature fields.");
+        if (
+          field.type === "date" &&
+          string &&
+          (!/^\d{4}-\d{2}-\d{2}$/.test(string) ||
+            !Number.isFinite(Date.parse(`${string}T00:00:00Z`)) ||
+            new Date(`${string}T00:00:00Z`).toISOString().slice(0, 10) !==
+              string)
+        )
+          fail("Date field must be a valid YYYY-MM-DD date.");
+      }
+    }
+  }
+  for (const signer of signers) {
+    if (
+      !input.fields.some(
+        f => f.recipientId === signer.id && f.type === "signature" && f.required
+      )
+    )
+      fail("Each signer needs a completed required signature field.");
+    for (const key of Object.keys(submissions.get(signer.id)!.values))
+      if (!input.fields.some(f => f.id === key && f.recipientId === signer.id))
+        fail("Submission contains unknown or another signer's fields.");
+  }
+  for (const event of input.events) {
+    text(event.type, "Event type", 100);
+    text(event.description, "Event description", 4000, true);
+    if (timestamp(event.occurredAt, "Event time") > input.completedAt)
+      fail("Event occurs after completion.");
+    if (
+      /https?:\/\/\S+|\b(?:token|passphrase|password|secret|authorization|bearer)\s*[:=]\s*\S+/i.test(
+        event.description
+      )
+    )
+      fail("Event descriptions must omit URLs and credentials/tokens.");
+  }
+}
+
+/**
+ * Exact pre-commit appearance check for ONE recipient. The lifecycle must call
+ * this with its frozen original/fields/ID and proposed values BEFORE retaining
+ * the immutable submission. No keys, storage or network access are involved.
+ * It uses the same renderer as final assembly, including 8 pt minimum signer
+ * name, exact 5 pt three-line metadata and bounded PNG appearances. Long names
+ * and PNGs cannot universally fit a frozen 160.6 × 15.84 pt source rectangle;
+ * reject at submit instead of discovering overflow after the last signer.
+ */
+export async function validateAvowFieldValues(raw: {
+  original: Uint8Array;
+  avowId: string;
+  recipient: AvowCompletionRecipient;
+  fields: AvowField[];
+  values: Record<string, string | boolean>;
+  signedAt: number;
+}): Promise<void> {
+  if (
+    !(raw.original instanceof Uint8Array) ||
+    raw.original.length > AVOW_SEAL_MAX_BYTES
+  )
+    fail("Original PDF exceeds 150 MB or is not a byte array.");
+  const original = Buffer.from(raw.original);
+  const recipient = { ...raw.recipient };
+  const fields = raw.fields
+    .filter(field => field.recipientId === recipient.id)
+    .map(field => ({ ...field }));
+  const input: AvowCompletionInput = {
+    original,
+    avowId: raw.avowId,
+    title: "Appearance preflight only",
+    sourceSha256: sha(original),
+    completedAt: raw.signedAt,
+    recipients: [recipient],
+    fields,
+    submissions: [
+      {
+        recipientId: recipient.id,
+        values: { ...raw.values },
+        signedAt: raw.signedAt,
+        receiptSha256: sha(
+          Buffer.from("appearance preflight, not an evidence receipt")
+        ),
+      },
+    ],
+    events: [],
+    p12: new Uint8Array(),
+    passphrase: "",
+    certificatePem: "",
+    trust: "self-issued",
+  };
+  const doc = await loadSignable(original);
+  validateRecords(input, doc);
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  await renderFields(doc, font, input);
+}
+
+/**
+ * Upstream owns immutable originals, field snapshots and evidence receipts. This
+ * pure assembly boundary performs no DB/network/key-persistence side effects.
+ * Render every record and certificate FIRST, save once, then seal ONCE. Never
+ * load/save/append the returned PDF: ordinary pdf-lib rewrites break PKI seals.
+ * Human stamps are flattened native PDF graphics, not individual PKI signatures.
+ */
+export async function assembleAvowCompletion(
+  raw: AvowCompletionInput
+): Promise<{
+  bytes: Buffer;
+  pages: number;
+  sha256: string;
+  certificateFingerprint: string;
+}> {
+  if (
+    !(raw.original instanceof Uint8Array) ||
+    raw.original.length > AVOW_SEAL_MAX_BYTES
+  )
+    fail("Original PDF exceeds 150 MB or is not a byte array.");
+  // Snapshot all inputs before awaiting: callers cannot mutate evidence midway.
+  const input: AvowCompletionInput = {
+    ...raw,
+    original: Buffer.from(raw.original),
+    p12: Buffer.from(raw.p12),
+    recipients: raw.recipients.map(r => ({ ...r })),
+    fields: raw.fields.map(f => ({ ...f })),
+    submissions: raw.submissions.map(s => ({ ...s, values: { ...s.values } })),
+    events: raw.events.map(e => ({ ...e })),
+  };
+  if (input.original.length > AVOW_SEAL_MAX_BYTES)
+    fail("Original PDF exceeds 150 MB.");
+  const doc = await loadSignable(input.original);
+  validateRecords(input, doc);
+  const certificateFingerprint = checkKey(input);
+  const font = await doc.embedFont(StandardFonts.Helvetica),
+    bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  await renderFields(doc, font, input);
+  const certificatePage = addCertificate(
+    doc,
+    font,
+    bold,
+    input,
+    certificateFingerprint
+  );
+  doc.setProducer("AvowPrint native completion assembler");
+  doc.setModificationDate(new Date(input.completedAt));
+  pdflibAddPlaceholder({
+    pdfDoc: doc,
+    pdfPage: certificatePage,
+    reason:
+      "Organizational seal of completed AvowPrint records and completion certificate; not individual signer PKI",
+    contactInfo: "",
+    name: "AvowPrint organizational final seal",
+    location: "UTC",
+    signingTime: new Date(input.completedAt),
+    signatureLength: 32768,
+    appName: "AvowPrint",
+    widgetRect: [0, 0, 0, 0],
+  });
+  const prepared = Buffer.from(
+    await doc.save({
+      useObjectStreams: false,
+      addDefaultPage: false,
+      updateFieldAppearances: false,
+    })
+  );
+  if (prepared.length > AVOW_SEAL_MAX_BYTES)
+    fail("Completed PDF exceeds 150 MB.");
+  const pages = doc.getPageCount();
+  const bytes = await new SignPdf().sign(
+    prepared,
+    new P12Signer(input.p12, {
+      passphrase: input.passphrase,
+      asn1StrictParsing: true,
+    }),
+    new Date(input.completedAt)
+  );
+  // Final operation is signing. Inspect raw envelope only; NEVER serialize again.
+  const matches = Array.from(
+    bytes
+      .toString("latin1")
+      .matchAll(/\/ByteRange\s*\[\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*\]/g)
+  );
+  if (
+    matches.length !== 1 ||
+    Number(matches[0][1]) !== 0 ||
+    Number(matches[0][3]) + Number(matches[0][4]) !== bytes.length ||
+    bytes.length > AVOW_SEAL_MAX_BYTES
+  )
+    fail("Final seal does not cover the complete artifact.");
+  return { bytes, pages, sha256: sha(bytes), certificateFingerprint };
+}

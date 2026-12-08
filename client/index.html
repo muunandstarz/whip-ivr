@@ -20,10 +20,16 @@
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
-    <script
-      defer
-      src="%VITE_ANALYTICS_ENDPOINT%/umami"
-      data-website-id="%VITE_ANALYTICS_WEBSITE_ID%"></script>
+    <script>
+      // Invitation fragments are capabilities, never analytics data.
+      if (window.location.pathname !== "/avowprint/sign") {
+        const analytics = document.createElement("script");
+        analytics.defer = true;
+        analytics.src = "%VITE_ANALYTICS_ENDPOINT%/umami";
+        analytics.dataset.websiteId = "%VITE_ANALYTICS_WEBSITE_ID%";
+        document.body.appendChild(analytics);
+      }
+    </script>
   </body>
 
 </html>

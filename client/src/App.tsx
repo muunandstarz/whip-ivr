@@ -7,6 +7,7 @@ import { ThemeProvider } from "./contexts/ThemeContext";
 import { ImpersonationProvider } from "./contexts/ImpersonationContext";
 import { SoftphoneProvider } from "./contexts/SoftphoneContext";
 import FloatingSoftphone from "./components/FloatingSoftphone";
+import { PolicyLookupTooltip } from "./components/PolicyLookupTooltip";
 import Dashboard from "./pages/Dashboard";
 import IntakeRecords from "./pages/IntakeRecords";
 import IntakeDetail from "./pages/IntakeDetail";
@@ -53,6 +54,8 @@ import Training from "./pages/Training";
 import TrainingPresenter from "./pages/TrainingPresenter";
 import ResourceIndex from "./pages/ReferenceHub";
 import ClaimsDeskHome from "./pages/ClaimsDeskHome";
+import AvowPrint from "./pages/AvowPrint";
+import AvowSign from "./pages/AvowSign";
 
 function MailFeatureGate({
   feature,
@@ -139,6 +142,9 @@ function Router() {
       <Route path="/rental-handoff/:id" component={RentalHandoffRoute} />
       <Route path="/rental-handoff" component={RentalHandoffRoute} />
       <Route path="/doc-generator" component={DocumentGeneratorRoute} />
+      <Route path="/avowprint/sign" component={AvowSign} />
+      <Route path="/avowprint/:id" component={AvowPrint} />
+      <Route path="/avowprint" component={AvowPrint} />
       <Route path="/medical-bill-review" component={MedicalBillReviewRoute} />
       <Route path="/pip-bill-review" component={MedicalBillReviewRoute} />
       <Route path="/mail-bot" component={MailBotRoute} />
@@ -170,13 +176,14 @@ function AppInner() {
   useErrorReporter();
   const [location] = useLocation();
   const rentalWorkspace = location === "/rental-handoff" || location.startsWith("/rental-handoff/");
+  const publicSigning = location === "/avowprint/sign";
   return (
     <>
       <Router />
       {/* Persistent floating softphone — lives outside the router so it
           survives all page navigations. The Aircall SDK iframe is mounted
           once here and never destroyed. */}
-      <div style={{ display: rentalWorkspace ? "none" : "contents" }} aria-hidden={rentalWorkspace || undefined}>
+      <div style={{ display: rentalWorkspace || publicSigning ? "none" : "contents" }} aria-hidden={rentalWorkspace || publicSigning || undefined}>
         <FloatingSoftphone />
       </div>
     </>
@@ -184,6 +191,12 @@ function AppInner() {
 }
 
 function App() {
+  const [location] = useLocation();
+  // External recipients must not initialize the Aircall SDK, microphone,
+  // internal directory, or handler-preview providers.
+  if (location === "/avowprint/sign") return (
+    <ErrorBoundary><ThemeProvider><TooltipProvider><Toaster /><AvowSign /></TooltipProvider></ThemeProvider></ErrorBoundary>
+  );
   return (
     <ErrorBoundary>
       <ThemeProvider>
@@ -192,6 +205,7 @@ function App() {
             <TooltipProvider>
               <Toaster />
               <AppInner />
+              <PolicyLookupTooltip />
             </TooltipProvider>
           </SoftphoneProvider>
         </ImpersonationProvider>

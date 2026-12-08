@@ -1,0 +1,1174 @@
+import React, { useId, useRef, useState } from "react";
+import {
+  calculateTL,
+  packetSlots,
+  slotLabels,
+  tlMoney,
+  validateTLDraft,
+  variantLabels,
+  type AttachmentSelection,
+  type AttachmentSlot,
+  type AvowAsset,
+  type TLDraft,
+} from "@shared/avowprint";
+import {
+  buildTLContent,
+  tlEditableKeys,
+  tlStateName,
+  type TLContent,
+  type TLEditableKey,
+} from "@shared/tlSettlementContent";
+
+export type TLPacketFormProps = {
+  value: TLDraft;
+  onChange: (draft: TLDraft) => void;
+  assets: AvowAsset[];
+  attachments: AttachmentSelection;
+  onAttachmentsChange: (selection: AttachmentSelection) => void;
+  onUpload: (slot: AttachmentSlot, files: File[]) => Promise<void>;
+  disabled?: boolean;
+};
+
+type PacketSlot = (typeof packetSlots)[number];
+type UploadSlot = PacketSlot | "poa";
+type TextKey = {
+  [K in keyof TLDraft]: TLDraft[K] extends string ? K : never;
+}[keyof TLDraft];
+const MB = 1024 * 1024;
+const MD_FORM = {
+  poaFormName: "Restricted Power of Attorney",
+  poaFormNumber: "VR-470 (12-25)",
+};
+const imageTypes = ["image/jpeg", "image/png", "image/webp"];
+const inputClass =
+  "mt-1.5 block w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm text-slate-800 shadow-sm placeholder:text-slate-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500";
+const buttonClass =
+  "rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 disabled:cursor-not-allowed disabled:opacity-50";
+const sectionClass =
+  "min-w-0 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5";
+const wordingLabels: Record<TLEditableKey, string> = {
+  opening: "Opening determination paragraph",
+  value: "Value and settlement paragraph",
+  middle: "Vehicle disposition / POA paragraph",
+  instructions: "Acceptance instructions paragraph",
+  acceptance: "Settlement acceptance acknowledgment",
+  release1: "Release paragraph 1 — claimant and releasees",
+  release2: "Release paragraph 2 — scope of claims",
+  release3: "Release paragraph 3 — vehicle, ownership and liens",
+  release4: "Release paragraph 4 — disputed claim",
+  release5: "Release paragraph 5 — voluntary execution",
+  release6: "Release paragraph 6 — governing law",
+  release7: "Release paragraph 7 — execution",
+};
+
+/** Advisory browser checks only. File bytes, provenance and limits remain server-authoritative. */
+export function validateTLUpload(
+  slot: UploadSlot,
+  files: readonly Pick<File, "name" | "type" | "size">[]
+): string | null {
+  if (!files.length) return "Choose at least one file.";
+  if (slot === "poa" && files.length !== 1)
+    return "The approved state POA requires exactly one PDF.";
+  if (files.length > 20) return "Upload no more than 20 files in one request.";
+  if (files.some(file => file.size <= 0))
+    return "Empty files cannot be uploaded.";
+  if (files.some(file => file.size > 50 * MB))
+    return "Each file must be 50 MB or smaller.";
+  if (files.reduce((sum, file) => sum + file.size, 0) > 100 * MB)
+    return "The combined upload must be 100 MB or smaller per request.";
+  const invalid = files.find(file => {
+    const extension = file.name.split(".").pop()?.toLowerCase();
+    const pdf =
+      extension === "pdf" && (!file.type || file.type === "application/pdf");
+    const image =
+      ["jpg", "jpeg", "png", "webp"].includes(extension || "") &&
+      (!file.type || imageTypes.includes(file.type));
+    return !pdf && !(slot !== "ccc" && slot !== "poa" && image);
+  });
+  if (invalid)
+    return `${invalid.name}: ${slot === "ccc" || slot === "poa" ? "PDF files only." : "Use PDF, JPEG, PNG or WebP files."}`;
+  return null;
+}
+
+/** Only authenticated same-origin AvowPrint routes may be embedded or opened. */
+export function privateAssetURL(asset: Pick<AvowAsset, "url">): string | null {
+  try {
+    const origin =
+      typeof window === "undefined"
+        ? "https://avowprint.invalid"
+        : window.location.origin;
+    const url = new URL(asset.url, origin);
+    if (
+      url.origin !== origin ||
+      !/^\/api\/avowprint\/artifacts\/[A-Za-z0-9_-]+$/.test(url.pathname) ||
+      url.search ||
+      url.hash
+    )
+      return null;
+    return url.pathname;
+  } catch {
+    return null;
+  }
+}
+
+function fileSize(size: number) {
+  return size >= MB
+    ? `${(size / MB).toFixed(1)} MB`
+    : `${Math.max(1, Math.ceil(size / 1024))} KB`;
+}
+
+function AssetSource({
+  asset,
+  selected,
+  disabled,
+  onToggle,
+}: {
+  asset: AvowAsset;
+  selected: boolean;
+  disabled: boolean;
+  onToggle: () => void;
+}) {
+  const url = privateAssetURL(asset);
+  return (
+    <li className="min-w-0 rounded-lg border border-slate-200 bg-white p-3">
+      <div className="flex min-w-0 items-start gap-3">
+        {selected && imageTypes.includes(asset.mimeType) && url && (
+          <img
+            src={url}
+            alt={`Selected ${slotLabels[asset.slot]} source: ${asset.filename}`}
+            loading="lazy"
+            className="h-16 w-20 shrink-0 rounded border border-slate-200 bg-white object-contain"
+          />
+        )}
+        <div className="min-w-0 flex-1">
+          <p className="break-words text-sm font-medium text-slate-800">
+            {asset.filename}
+          </p>
+          <p className="mt-1 text-xs text-slate-600">
+            {asset.pages} {asset.pages === 1 ? "page" : "pages"} ·{" "}
+            {fileSize(asset.size)}
+          </p>
+          <p className="mt-1 break-all font-mono text-[11px] text-slate-500">
+            Source ID: {asset.id}
+          </p>
+          {!url && (
+            <p className="mt-1 text-xs text-rose-700">
+              Private source link unavailable. Selection is unchanged.
+            </p>
+          )}
+          <div className="mt-2 flex flex-wrap gap-2">
+            {url && (
+              <a
+                href={disabled ? undefined : url}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-disabled={disabled}
+                tabIndex={disabled ? -1 : undefined}
+                className={buttonClass}
+                aria-label={`Open ${asset.filename} in a new tab`}
+              >
+                Open {asset.mimeType === "application/pdf" ? "PDF" : "image"}
+              </a>
+            )}
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={onToggle}
+              className={buttonClass}
+              aria-label={`${selected ? "Remove" : "Select"} ${asset.filename} ${selected ? "from packet" : "for packet"}`}
+            >
+              {selected ? "Remove from packet" : "Select original"}
+            </button>
+          </div>
+        </div>
+      </div>
+    </li>
+  );
+}
+
+function UploadZone({
+  slot,
+  assets,
+  selectedIds,
+  unavailable,
+  note,
+  disabled,
+  uploading,
+  error,
+  onUpload,
+  onSelect,
+  onUnavailable,
+  onNote,
+}: {
+  slot: UploadSlot;
+  assets: AvowAsset[];
+  selectedIds: string[];
+  unavailable?: boolean;
+  note?: string;
+  disabled: boolean;
+  uploading: boolean;
+  error?: string;
+  onUpload: (files: File[]) => void;
+  onSelect: (ids: string[]) => void;
+  onUnavailable?: (checked: boolean) => void;
+  onNote?: (note: string) => void;
+}) {
+  const id = useId();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
+  const sources = assets.filter(asset => asset.slot === slot);
+  const selected = selectedIds.map(assetId =>
+    sources.find(asset => asset.id === assetId)
+  );
+  const retained = sources.filter(asset => !selectedIds.includes(asset.id));
+  const pdfOnly = slot === "ccc" || slot === "poa";
+  const select = (ids: string[]) => {
+    if (!disabled) onSelect(ids);
+  };
+  return (
+    <section
+      aria-label={`${slotLabels[slot]} upload`}
+      className="min-w-0 rounded-xl border border-slate-200 bg-white p-4"
+    >
+      <h3 className="text-sm font-semibold text-slate-800">
+        {slotLabels[slot]}
+      </h3>
+      <div
+        data-upload-slot={slot}
+        aria-disabled={disabled}
+        onDragOver={event => {
+          event.preventDefault();
+          if (!disabled) setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={event => {
+          event.preventDefault();
+          setDragging(false);
+          if (!disabled) onUpload(Array.from(event.dataTransfer.files));
+        }}
+        className={`mt-3 min-w-0 rounded-lg border-2 border-dashed p-4 ${dragging && !disabled ? "border-teal-500 bg-teal-50" : "border-slate-300 bg-slate-50/50"} ${disabled ? "opacity-60" : ""}`}
+      >
+        <label
+          htmlFor={`${id}-files`}
+          className="block text-sm font-medium text-slate-700"
+        >
+          {selectedIds.length
+            ? "Replace selected files"
+            : "Choose files or drag them here"}
+        </label>
+        <p
+          id={`${id}-help`}
+          className="mt-1 text-xs leading-relaxed text-slate-600"
+        >
+          {pdfOnly
+            ? slot === "ccc"
+              ? "PDF only; multiple PDFs and multi-page valuations are supported."
+              : "One approved state POA PDF, one US Letter page."
+            : "PDF, JPEG, PNG or WebP; include front and back where needed."}{" "}
+          50 MB per file; 100 MB and 20 files per request. Uploading replaces
+          this slot’s selection, not its retained originals.
+        </p>
+        <input
+          ref={fileRef}
+          id={`${id}-files`}
+          type="file"
+          accept={
+            pdfOnly
+              ? ".pdf,application/pdf"
+              : ".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
+          }
+          multiple={slot !== "poa"}
+          disabled={disabled}
+          aria-describedby={`${id}-help${error ? ` ${id}-error` : ""}`}
+          onChange={event => {
+            const files = Array.from(event.target.files || []);
+            event.target.value = "";
+            if (!disabled && files.length) onUpload(files);
+          }}
+          className="mt-3 block w-full min-w-0 text-xs text-slate-700 file:mr-2 file:rounded-md file:border file:border-slate-300 file:bg-white file:px-3 file:py-2 file:font-medium file:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 disabled:cursor-not-allowed"
+        />
+        {selectedIds.length > 0 && (
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => fileRef.current?.click()}
+              className={buttonClass}
+            >
+              Replace files
+            </button>
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => select([])}
+              className={buttonClass}
+            >
+              Remove selection
+            </button>
+          </div>
+        )}
+      </div>
+      {uploading && (
+        <p role="status" className="mt-3 text-sm text-teal-700">
+          Saving sources and replacing selected files…
+        </p>
+      )}
+      {error && (
+        <p
+          id={`${id}-error`}
+          role="alert"
+          className="mt-3 break-words text-sm text-rose-700"
+        >
+          {error}
+        </p>
+      )}
+      <p className="mt-3 text-xs font-medium text-slate-600">
+        Selected for packet: {selectedIds.length}{" "}
+        {selectedIds.length === 1 ? "file" : "files"}
+      </p>
+      {selectedIds.length > 0 && (
+        <ul className="mt-2 space-y-2">
+          {selectedIds.map((assetId, index) =>
+            selected[index] ? (
+              <AssetSource
+                key={assetId}
+                asset={selected[index]!}
+                selected
+                disabled={disabled}
+                onToggle={() =>
+                  select(selectedIds.filter(item => item !== assetId))
+                }
+              />
+            ) : (
+              <li
+                key={assetId}
+                className="break-all rounded-lg border border-rose-200 p-3 text-xs text-rose-700"
+              >
+                Selected source {assetId} is unavailable in this record.{" "}
+                <button
+                  type="button"
+                  disabled={disabled}
+                  className={buttonClass}
+                  onClick={() =>
+                    select(selectedIds.filter(item => item !== assetId))
+                  }
+                >
+                  Remove missing selection
+                </button>
+              </li>
+            )
+          )}
+        </ul>
+      )}
+      {onUnavailable && (
+        <div className="mt-4 border-t border-slate-200 pt-3">
+          <label
+            htmlFor={`${id}-unavailable`}
+            className="flex items-start gap-2 text-sm text-slate-700"
+          >
+            <input
+              id={`${id}-unavailable`}
+              type="checkbox"
+              checked={!!unavailable}
+              disabled={disabled}
+              onChange={event => onUnavailable(event.target.checked)}
+              className="mt-0.5 size-4 shrink-0 accent-teal-600 focus-visible:ring-2 focus-visible:ring-teal-500"
+            />
+            Not available — document the missing source
+          </label>
+          {unavailable && (
+            <label
+              htmlFor={`${id}-note`}
+              className="mt-3 block text-xs font-medium text-slate-700"
+            >
+              Unavailable note (required; prints on a placeholder page)
+              <textarea
+                id={`${id}-note`}
+                rows={2}
+                maxLength={1000}
+                value={note || ""}
+                required
+                disabled={disabled}
+                onChange={event => onNote?.(event.target.value)}
+                aria-invalid={!note?.trim()}
+                className={inputClass}
+              />
+            </label>
+          )}
+          {unavailable && !note?.trim() && (
+            <p className="mt-2 text-xs text-amber-800">
+              Enter a reviewed note before generating.
+            </p>
+          )}
+        </div>
+      )}
+      <details className="mt-4 min-w-0 border-t border-slate-200 pt-3">
+        <summary className="cursor-pointer rounded text-xs font-medium text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+          Retained originals ({sources.length})
+        </summary>
+        <p className="mt-2 text-xs leading-relaxed text-slate-600">
+          Removing or replacing a selection never deletes its source. Select an
+          original to reuse it; selection clears the unavailable note.
+        </p>
+        {retained.length ? (
+          <ul className="mt-3 space-y-2">
+            {retained.map(asset => (
+              <AssetSource
+                key={asset.id}
+                asset={asset}
+                selected={false}
+                disabled={
+                  disabled || (slot !== "poa" && selectedIds.length >= 20)
+                }
+                onToggle={() =>
+                  select(
+                    slot === "poa" ? [asset.id] : [...selectedIds, asset.id]
+                  )
+                }
+              />
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-2 text-xs text-slate-500">
+            {sources.length
+              ? "All retained originals are currently selected above."
+              : "No source files retained yet."}
+          </p>
+        )}
+      </details>
+    </section>
+  );
+}
+
+/** A controlled editor only: persistence, source identity, generation and navigation belong to its parent. */
+export function TLPacketForm({
+  value,
+  onChange,
+  assets,
+  attachments,
+  onAttachmentsChange,
+  onUpload,
+  disabled = false,
+}: TLPacketFormProps) {
+  const id = useId();
+  const uploadLock = useRef(false);
+  const [uploading, setUploading] = useState<UploadSlot | null>(null);
+  const [uploadErrors, setUploadErrors] = useState<
+    Partial<Record<UploadSlot, string>>
+  >({});
+  // The persisted contract stores unavailable notes, not a boolean. Keep an empty,
+  // newly checked flag locally so the user can enter its required note without a sentinel value.
+  const [emptyUnavailable, setEmptyUnavailable] = useState<
+    Partial<Record<PacketSlot, boolean>>
+  >({});
+  const busy = disabled || uploading !== null;
+  const maryland = tlStateName(value.claimState) === "Maryland";
+  const isUnavailable = (slot: PacketSlot) =>
+    !!value.unavailable[slot] ||
+    (!!emptyUnavailable[slot] && !attachments[slot].length);
+  const change = (patch: Partial<TLDraft>) => {
+    if (!busy) onChange({ ...value, ...patch });
+  };
+  const updateNote = (slot: PacketSlot, note: string) =>
+    change({ unavailable: { ...value.unavailable, [slot]: note } });
+  const selectSources = (slot: UploadSlot, ids: string[]) => {
+    if (busy) return;
+    if (slot !== "poa" && ids.length) {
+      setEmptyUnavailable(flags => ({ ...flags, [slot]: false }));
+      if (value.unavailable[slot])
+        onChange({
+          ...value,
+          unavailable: { ...value.unavailable, [slot]: "" },
+        });
+    }
+    onAttachmentsChange({ ...attachments, [slot]: ids });
+  };
+  const unavailable = (slot: PacketSlot, checked: boolean) => {
+    if (busy) return;
+    setEmptyUnavailable(flags => ({ ...flags, [slot]: checked }));
+    if (checked) onAttachmentsChange({ ...attachments, [slot]: [] });
+    if (value.unavailable[slot])
+      onChange({ ...value, unavailable: { ...value.unavailable, [slot]: "" } });
+  };
+  const upload = async (slot: UploadSlot, files: File[]) => {
+    if (disabled || uploadLock.current) return;
+    const error = validateTLUpload(slot, files);
+    setUploadErrors(errors => ({ ...errors, [slot]: error || undefined }));
+    if (error) return;
+    uploadLock.current = true;
+    setUploading(slot);
+    try {
+      // onUpload saves the latest parent draft before upload; server atomically
+      // replaces only this slot and clears its unavailable note on success.
+      // Do not optimistically clear the persisted note: failed uploads must retain it.
+      await onUpload(slot, files);
+      if (slot !== "poa")
+        setEmptyUnavailable(flags => ({ ...flags, [slot]: false }));
+    } catch (error) {
+      setUploadErrors(errors => ({
+        ...errors,
+        [slot]:
+          error instanceof Error
+            ? error.message
+            : "Upload failed. Sources and selection are unchanged; try again.",
+      }));
+    } finally {
+      uploadLock.current = false;
+      setUploading(null);
+    }
+  };
+
+  let amounts: ReturnType<typeof calculateTL> | null = null;
+  let amountError = "";
+  try {
+    amounts = calculateTL(value);
+  } catch (error) {
+    amountError = (error as Error).message;
+  }
+  let defaults: TLContent | null = null;
+  let contentError = "";
+  try {
+    defaults = buildTLContent({ ...value, edits: {} });
+  } catch (error) {
+    contentError = (error as Error).message;
+  }
+  const errors = validateTLDraft(value);
+  if (
+    value.claimantEmail &&
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.claimantEmail)
+  )
+    errors.push("Enter a valid claimant email address.");
+  for (const slot of packetSlots) {
+    if (!attachments[slot].length && !value.unavailable[slot].trim())
+      errors.push(
+        `${slotLabels[slot]}: upload files or mark unavailable and enter a reviewed note.`
+      );
+    if (attachments[slot].length && value.unavailable[slot].trim())
+      errors.push(
+        `${slotLabels[slot]} cannot have both selected files and an unavailable note.`
+      );
+  }
+  for (const slot of [...packetSlots, "poa"] as const) {
+    if (
+      attachments[slot].some(
+        assetId =>
+          !assets.some(asset => asset.id === assetId && asset.slot === slot)
+      )
+    )
+      errors.push(
+        `${slotLabels[slot]} has a missing or mismatched selected source.`
+      );
+  }
+  if (!maryland) {
+    if (!value.claimState.trim())
+      errors.push("Choose the claim state before selecting its approved POA.");
+    if (attachments.poa.length !== 1)
+      errors.push(
+        "A non-Maryland claim requires one actual approved state POA PDF."
+      );
+    if (
+      !value.poaFormName.trim() ||
+      !value.poaFormNumber.trim() ||
+      /VR[-– ]?470/i.test(value.poaFormNumber)
+    )
+      errors.push(
+        "Enter the approved state POA form name and number; Maryland VR-470 cannot be relabeled."
+      );
+  } else {
+    if (attachments.poa.length)
+      errors.push(
+        "Maryland uses the supplied authentic VR-470; remove any uploaded POA selection."
+      );
+    if (
+      value.poaFormName !== MD_FORM.poaFormName ||
+      value.poaFormNumber !== MD_FORM.poaFormNumber
+    )
+      errors.push("Restore the supplied Maryland form name and number.");
+  }
+
+  const field = (
+    key: TextKey,
+    label: string,
+    options: {
+      type?: "text" | "date" | "email";
+      inputMode?: "decimal" | "numeric";
+      required?: boolean;
+      help?: string;
+      maxLength?: number;
+    } = {}
+  ) => (
+    <label
+      key={key}
+      htmlFor={`${id}-${key}`}
+      className="block min-w-0 text-xs font-medium text-slate-700"
+    >
+      {label}
+      {options.required && <span className="text-slate-500"> *</span>}
+      <input
+        id={`${id}-${key}`}
+        name={key}
+        type={options.type || "text"}
+        inputMode={options.inputMode}
+        value={value[key]}
+        disabled={busy}
+        required={options.required}
+        maxLength={options.maxLength || (key === "claimantEmail" ? 320 : 1000)}
+        onChange={event => change({ [key]: event.target.value })}
+        aria-describedby={options.help ? `${id}-${key}-help` : undefined}
+        className={inputClass}
+      />
+      {options.help && (
+        <span
+          id={`${id}-${key}-help`}
+          className="mt-1.5 block text-xs font-normal leading-relaxed text-slate-500"
+        >
+          {options.help}
+        </span>
+      )}
+    </label>
+  );
+  const wording = (key: TLEditableKey) => {
+    const edited = Object.prototype.hasOwnProperty.call(value.edits, key);
+    return (
+      <div key={key} className="min-w-0 border-t border-slate-200 pt-4">
+        <label
+          htmlFor={`${id}-${key}`}
+          className="text-sm font-medium text-slate-700"
+        >
+          {wordingLabels[key]}
+        </label>
+        <p
+          className={`mt-1 text-xs ${edited ? "text-violet-700" : "text-slate-500"}`}
+        >
+          {edited
+            ? "Explicit wording override — does not update automatically with claim data."
+            : "Built source-defined default — follows the current claim fields."}
+        </p>
+        <textarea
+          id={`${id}-${key}`}
+          name={`edits.${key}`}
+          rows={key.startsWith("release") ? 7 : 5}
+          maxLength={12000}
+          disabled={busy || (!defaults && !edited)}
+          value={edited ? value.edits[key] : defaults?.[key] || ""}
+          onChange={event => {
+            const edits = { ...value.edits };
+            if (defaults && event.target.value === defaults[key])
+              delete edits[key];
+            else edits[key] = event.target.value;
+            change({ edits });
+          }}
+          className={`${inputClass} leading-relaxed`}
+        />
+        {edited && (
+          <>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                const edits = { ...value.edits };
+                delete edits[key];
+                change({ edits });
+              }}
+              className={`${buttonClass} mt-2`}
+            >
+              Reset this paragraph
+            </button>
+            <details className="mt-2">
+              <summary className="cursor-pointer rounded text-xs text-blue-700 focus-visible:ring-2 focus-visible:ring-blue-500">
+                Current built default
+              </summary>
+              <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-slate-600">
+                {defaults?.[key] ||
+                  "Complete valid amounts and dates to build this default."}
+              </p>
+            </details>
+          </>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div
+      aria-label="Total loss packet form"
+      aria-busy={busy}
+      className="min-w-0 space-y-4 text-slate-800"
+    >
+      <section className={sectionClass} aria-labelledby={`${id}-claim-heading`}>
+        <div className="mb-4 flex items-start gap-3">
+          <span
+            aria-hidden="true"
+            className="rounded-lg bg-teal-50 px-2.5 py-1 text-xs font-semibold text-teal-700"
+          >
+            01
+          </span>
+          <div>
+            <h2 id={`${id}-claim-heading`} className="text-base font-semibold">
+              Claim & claimant
+            </h2>
+            <p className="mt-1 text-xs leading-relaxed text-slate-500">
+              Enter each merge field once. The full claim number is retained in
+              the packet filename.
+            </p>
+          </div>
+        </div>
+        <label
+          htmlFor={`${id}-variant`}
+          className="block text-xs font-medium text-slate-700"
+        >
+          Settlement variant
+          <select
+            id={`${id}-variant`}
+            name="variant"
+            value={value.variant}
+            disabled={busy}
+            onChange={event =>
+              change({ variant: event.target.value as TLDraft["variant"] })
+            }
+            className={inputClass}
+          >
+            {Object.entries(variantLabels).map(([variant, label]) => (
+              <option key={variant} value={variant}>
+                {variant}. {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="mt-4 grid min-w-0 gap-4 sm:grid-cols-2">
+          {field("claimNumber", "Full claim number", { required: true })}
+          {field("letterDate", "Letter date", { type: "date", required: true })}
+          {field("dateOfLoss", "Date of loss", {
+            type: "date",
+            required: true,
+          })}
+          {field("claimState", "Claim state / release governing law", {
+            required: true,
+            help: "Use the claim state, not an automatic tax jurisdiction. Tax is reviewed separately below.",
+          })}
+          {field("claimantName", "Claimant full legal name", {
+            required: true,
+            help: "Use the name shown on the title and license; also used as POA owner.",
+          })}
+          {field("claimantEmail", "Claimant email", { type: "email" })}
+          {field("salutation", "Salutation name", {
+            required: true,
+            help: "For example, Ms. Sample. “Dear” and the colon are supplied by the letter.",
+          })}
+          {field("vehicle", "Vehicle — year, make, model, trim", {
+            required: true,
+          })}
+          {field("vin", "VIN", { required: true, maxLength: 17 })}
+        </div>
+        <fieldset className="mt-5 min-w-0 border-t border-slate-200 pt-4">
+          <legend className="px-1 text-sm font-semibold text-slate-700">
+            Claimant mailing / POA owner address
+          </legend>
+          <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+            {field("street", "Street address", { required: true })}
+            {field("city", "City", { required: true })}
+            {field("state", "Mailing state", { required: true })}
+            {field("zip", "ZIP code", { required: true })}
+          </div>
+        </fieldset>
+      </section>
+
+      <section
+        className={sectionClass}
+        aria-labelledby={`${id}-amount-heading`}
+      >
+        <div className="mb-4 flex items-start gap-3">
+          <span
+            aria-hidden="true"
+            className="rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700"
+          >
+            02
+          </span>
+          <div>
+            <h2 id={`${id}-amount-heading`} className="text-base font-semibold">
+              Settlement calculation
+            </h2>
+            <p className="mt-1 text-xs leading-relaxed text-slate-500">
+              Exact integer-cent arithmetic; tax is rounded half-up to the cent.
+            </p>
+          </div>
+        </div>
+        <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+          {field("adjustedValue", "Adjusted CCC market value ($)", {
+            required: true,
+            inputMode: "decimal",
+            help: "Market value only. Do not deduct CCC prior damage a second time.",
+          })}
+          {field("taxRate", "Reviewed claim-specific tax rate (%)", {
+            required: true,
+            inputMode: "decimal",
+            help: "Enter a reviewed applicable percentage (0–30). No state tax rate is chosen or certified automatically; verify transaction-specific authority and fees.",
+          })}
+          {value.variant === "2"
+            ? field("salvage", "Estimated salvage deduction ($)", {
+                required: true,
+                inputMode: "decimal",
+              })
+            : field("dmvFee", "Applicable DMV fee ($)", {
+                required: true,
+                inputMode: "decimal",
+              })}
+        </div>
+        {amounts ? (
+          <dl
+            aria-label="Exact settlement summary"
+            className="mt-5 rounded-lg border border-blue-100 bg-blue-50/30 p-4 text-sm"
+          >
+            <div className="flex justify-between gap-4 py-1">
+              <dt>Adjusted vehicle value</dt>
+              <dd className="shrink-0 tabular-nums">
+                {tlMoney(amounts.value)}
+              </dd>
+            </div>
+            {value.variant === "2" && (
+              <>
+                <div className="flex justify-between gap-4 py-1">
+                  <dt>Less estimated salvage value</dt>
+                  <dd className="shrink-0 tabular-nums">
+                    ({tlMoney(amounts.salvage)})
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-4 py-1 text-xs text-slate-600">
+                  <dt>Taxable value after salvage</dt>
+                  <dd className="shrink-0 tabular-nums">
+                    {tlMoney(amounts.taxable)}
+                  </dd>
+                </div>
+              </>
+            )}
+            <div className="flex justify-between gap-4 py-1">
+              <dt>Vehicular tax ({amounts.taxRate}%)</dt>
+              <dd className="shrink-0 tabular-nums">{tlMoney(amounts.tax)}</dd>
+            </div>
+            {value.variant !== "2" && (
+              <div className="flex justify-between gap-4 py-1">
+                <dt>DMV fee</dt>
+                <dd className="shrink-0 tabular-nums">
+                  {tlMoney(amounts.fee)}
+                </dd>
+              </div>
+            )}
+            <div className="mt-2 flex justify-between gap-4 border-t border-blue-200 pt-3 font-semibold text-blue-800">
+              <dt>Settlement amount</dt>
+              <dd className="shrink-0 tabular-nums">
+                {tlMoney(amounts.total)}
+              </dd>
+            </div>
+          </dl>
+        ) : (
+          <p
+            role="status"
+            className="mt-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900"
+          >
+            Calculation needs review: {amountError}
+          </p>
+        )}
+        {value.variant === "2" && (
+          <p className="mt-2 text-xs text-slate-500">
+            Salvage is deducted before tax. This variant has no DMV fee row; any
+            saved DMV fee is not included.
+          </p>
+        )}
+      </section>
+
+      <section
+        className={sectionClass}
+        aria-labelledby={`${id}-release-heading`}
+      >
+        <h2 id={`${id}-release-heading`} className="text-base font-semibold">
+          Handler & release fields
+        </h2>
+        <div className="mt-4 grid min-w-0 gap-4 sm:grid-cols-2">
+          {field("handlerName", "Letter handler name", {
+            required: true,
+            help: "Default: Giovanni Cabrera. The handler remains editable; title is Claims Adjuster.",
+          })}
+          {field("operatorName", "Named operator — release only", {
+            required: true,
+            help: "The member operating the vehicle; never substituted with the handler or claimant.",
+          })}
+        </div>
+        {value.variant === "4" && (
+          <div className="mt-4">
+            {field(
+              "storageFacility",
+              "Storage facility name and full address",
+              { required: true }
+            )}
+          </div>
+        )}
+        <p className="mt-3 text-xs leading-relaxed text-slate-500">
+          Claimant name, settlement amount, date of loss, vehicle, VIN and claim
+          state carry into the release. Claimant signatures, printed-name and
+          signing-date lines stay blank for signing.
+        </p>
+      </section>
+
+      <details className={sectionClass}>
+        <summary className="cursor-pointer rounded text-base font-semibold text-violet-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500">
+          Power of attorney · all four variants
+        </summary>
+        <p className="mt-3 text-sm leading-relaxed text-slate-600">
+          Page 3 is a state power of attorney in every variant. Owner name, VIN
+          and address use the claim fields above. Verify these against the title
+          and odometer disclosure.
+        </p>
+        {maryland ? (
+          <div className="mt-4 rounded-lg border border-violet-100 bg-violet-50/40 p-4 text-sm leading-relaxed text-slate-700">
+            <p className="font-semibold text-violet-800">
+              Supplied authentic Maryland Restricted Power of Attorney · VR-470
+              (12-25)
+            </p>
+            <p className="mt-2">
+              Uses the state’s original form artwork, not a redrawn or relabeled
+              form. Fixed and not editable: Titling; Whip Inc - Samantha Stone;
+              Whip Inc.; Samantha Stone; Title Clerk; 14670 Southlawn Lane,
+              Rockville, MD 20850.
+            </p>
+            <p className="mt-2">
+              Title clerk representative signature, execution capacity and date
+              remain blank for completion. Owner / co-owner signature and date
+              remain blank for signing. Electronic-title identity-proofing
+              requirements are not satisfied merely by an email link.
+            </p>
+            {(attachments.poa.length > 0 ||
+              value.poaFormName !== MD_FORM.poaFormName ||
+              value.poaFormNumber !== MD_FORM.poaFormNumber) && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  change(MD_FORM);
+                  onAttachmentsChange({ ...attachments, poa: [] });
+                }}
+                className={`${buttonClass} mt-3`}
+              >
+                Use supplied Maryland form
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="mt-4 space-y-4">
+            <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm leading-relaxed text-amber-900">
+              A non-Maryland claim requires the actual approved form for its
+              claim state and its correct form name / number. The Maryland
+              VR-470 must never be relabeled. Uploading is not legal approval;
+              verify the form before use. Its fields are not guessed or
+              auto-filled: place appropriate signing/text fields later in the
+              PDF editor.
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              {field("poaFormName", "Approved state POA form name", {
+                required: true,
+              })}
+              {field(
+                "poaFormNumber",
+                "Approved state POA form number / revision",
+                { required: true }
+              )}
+            </div>
+            <UploadZone
+              slot="poa"
+              assets={assets}
+              selectedIds={attachments.poa}
+              disabled={busy}
+              uploading={uploading === "poa"}
+              error={uploadErrors.poa}
+              onUpload={files => void upload("poa", files)}
+              onSelect={ids => selectSources("poa", ids)}
+            />
+          </div>
+        )}
+        <div className="mt-4 grid min-w-0 gap-4 sm:grid-cols-2">
+          {field("vehicleMake", "POA vehicle make")}
+          {field("modelYear", "POA model year", { inputMode: "numeric" })}
+          {field("titleNumber", "POA title number")}
+          {field("mileage", "POA odometer mileage — whole miles", {
+            inputMode: "numeric",
+            help: "No tenths. Check an exception only if supported by the title / disclosure.",
+          })}
+        </div>
+        <fieldset className="mt-4 space-y-3">
+          <legend className="mb-2 text-sm font-medium text-slate-700">
+            Odometer exceptions
+          </legend>
+          {(
+            [
+              [
+                "notActualMileage",
+                "The odometer reading is not the actual mileage",
+              ],
+              [
+                "excessMileage",
+                "Mileage is in excess of its mechanical limits",
+              ],
+            ] as const
+          ).map(([key, label]) => (
+            <label
+              key={key}
+              htmlFor={`${id}-${key}`}
+              className="flex items-start gap-2 text-sm text-slate-700"
+            >
+              <input
+                id={`${id}-${key}`}
+                name={key}
+                type="checkbox"
+                checked={value[key]}
+                disabled={busy}
+                onChange={event => change({ [key]: event.target.checked })}
+                className="mt-0.5 size-4 shrink-0 accent-violet-600 focus-visible:ring-2 focus-visible:ring-violet-500"
+              />
+              {label}
+            </label>
+          ))}
+        </fieldset>
+        <details className="mt-5 border-t border-slate-200 pt-4">
+          <summary className="cursor-pointer rounded text-sm font-medium text-violet-800 focus-visible:ring-2 focus-visible:ring-violet-500">
+            Co-owner · only when shown on title
+          </summary>
+          <div className="mt-4 grid min-w-0 gap-4 sm:grid-cols-2">
+            {field("coOwnerName", "Co-owner full legal name")}
+            {field("coOwnerStreet", "Co-owner street address")}
+            {field("coOwnerCity", "Co-owner city")}
+            {field("coOwnerState", "Co-owner state")}
+            {field("coOwnerZip", "Co-owner ZIP code")}
+          </div>
+        </details>
+        <p className="mt-4 text-xs leading-relaxed text-slate-500">
+          VR-197 and state-specific salvage / branded-title disclosures are
+          unresolved source gaps, not fabricated additions to this packet.
+        </p>
+      </details>
+
+      <section
+        className={sectionClass}
+        aria-labelledby={`${id}-sources-heading`}
+      >
+        <div className="mb-4 flex items-start gap-3">
+          <span
+            aria-hidden="true"
+            className="rounded-lg bg-teal-50 px-2.5 py-1 text-xs font-semibold text-teal-700"
+          >
+            03
+          </span>
+          <div>
+            <h2
+              id={`${id}-sources-heading`}
+              className="text-base font-semibold"
+            >
+              Packet source documents
+            </h2>
+            <p className="mt-1 text-xs leading-relaxed text-slate-500">
+              Order: letter → release → POA → CCC → driver’s license →
+              registration → title. Four independent zones; nothing is inferred
+              from filenames.
+            </p>
+          </div>
+        </div>
+        <fieldset
+          disabled={busy}
+          aria-label="Packet attachment uploads"
+          aria-busy={uploading !== null}
+          className="grid min-w-0 gap-4 xl:grid-cols-2"
+        >
+          {packetSlots.map(slot => (
+            <UploadZone
+              key={slot}
+              slot={slot}
+              assets={assets}
+              selectedIds={attachments[slot]}
+              unavailable={isUnavailable(slot)}
+              note={value.unavailable[slot]}
+              disabled={busy}
+              uploading={uploading === slot}
+              error={uploadErrors[slot]}
+              onUpload={files => void upload(slot, files)}
+              onSelect={ids => selectSources(slot, ids)}
+              onUnavailable={checked => unavailable(slot, checked)}
+              onNote={note => updateNote(slot, note)}
+            />
+          ))}
+        </fieldset>
+      </section>
+
+      <details className={sectionClass}>
+        <summary className="cursor-pointer rounded text-base font-semibold text-violet-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500">
+          Review & edit document wording · {Object.keys(value.edits).length}{" "}
+          overrides
+        </summary>
+        <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm leading-relaxed text-amber-900">
+          The letter and release must each fit one page. Long edits may fail the
+          renderer’s explicit overflow check; text is not silently clipped or
+          shrunk. This editor is not a PDF preview. Review the actual generated
+          PDF before use. Overrides are literal wording: changing money,
+          vehicle, variant or claim state does not rewrite edited paragraphs.
+          Review any retained amounts and terms yourself.
+        </div>
+        {contentError && (
+          <p role="status" className="mt-3 text-sm text-amber-900">
+            Complete valid calculation inputs and dates to show built default
+            wording: {contentError}
+          </p>
+        )}
+        <button
+          type="button"
+          disabled={busy || !Object.keys(value.edits).length}
+          onClick={() => change({ edits: {} })}
+          className={`${buttonClass} mt-4`}
+        >
+          Reset all wording to built defaults
+        </button>
+        <h3 className="mb-3 mt-5 text-sm font-semibold text-slate-800">
+          Settlement letter paragraphs
+        </h3>
+        <div className="space-y-4">
+          {tlEditableKeys
+            .filter(key => !key.startsWith("release"))
+            .map(wording)}
+        </div>
+        <details className="mt-5 border-t border-slate-200 pt-4">
+          <summary className="cursor-pointer rounded text-sm font-semibold text-violet-800 focus-visible:ring-2 focus-visible:ring-violet-500">
+            General Release · seven full paragraphs
+          </summary>
+          <div className="mt-4 space-y-4">
+            {tlEditableKeys
+              .filter(key => key.startsWith("release"))
+              .map(wording)}
+          </div>
+        </details>
+      </details>
+
+      <details
+        className="min-w-0 rounded-xl border border-amber-200 bg-white p-4"
+        open={errors.length === 0 ? false : undefined}
+      >
+        <summary className="cursor-pointer rounded text-sm font-semibold text-amber-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500">
+          {errors.length
+            ? `${errors.length} items to review before generation`
+            : "Form checks complete — still review the generated PDF"}
+        </summary>
+        <p className="mt-2 text-xs text-slate-600">
+          These checks do not block editing or saving. The parent workspace
+          handles generation and displays any authoritative generation error.
+        </p>
+        {errors.length > 0 && (
+          <ul
+            aria-label="Packet validation issues"
+            className="mt-3 list-disc space-y-1 pl-5 text-xs leading-relaxed text-amber-900"
+          >
+            {Array.from(new Set(errors)).map(error => (
+              <li key={error}>{error}</li>
+            ))}
+          </ul>
+        )}
+      </details>
+    </div>
+  );
+}
+
+export default TLPacketForm;

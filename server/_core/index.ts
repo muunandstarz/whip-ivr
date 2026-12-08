@@ -34,6 +34,8 @@ import { analyzeCarrierRebuttalUpload } from "../carrierRebuttalAnalysis";
 import { registerInsuranceDirectDvApi } from "../insuranceDirectDvApi";
 import { registerKlutchPolicyApi } from "../klutchPolicyApi";
 import { registerRentalRemindersApi } from "../rentalRemindersApi";
+import { registerAvowPrintApi } from "../avowprintApi";
+import { registerAvowPrintSigningApi } from "../avowprintSigningApi";
 import { registerRentalHandoffApi } from "../rentalHandoffApi";
 import { registerTrainingAcademyApi } from "../trainingAcademyApi";
 import { registerAcademyPresenterApi } from "../academyPresenterApi";
@@ -108,6 +110,8 @@ async function startServer() {
   registerStorageProxy(app);
   registerOAuthRoutes(app);
   registerKlutchPolicyApi(app);
+  registerAvowPrintApi(app);
+  registerAvowPrintSigningApi(app);
   registerInsuranceDirectDvApi(app);
   registerRentalHandoffApi(app);
   registerRentalRemindersApi(app);

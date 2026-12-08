@@ -4,6 +4,7 @@ import TotalReconReceiptForm from "@/components/TotalReconReceiptForm";
 import PendingClosureForm from "@/components/PendingClosureForm";
 import InsuranceDirectRepairUpload from "@/components/InsuranceDirectRepairUpload";
 import type { RepairPrefillPatch } from "@shared/insuranceDirectRepair";
+import { TotalLossWorkspace } from "@/pages/AvowPrint";
 import UadDenialFields from "@/components/UadDenialFields";
 import UadDenialDraftPreview from "@/components/UadDenialDraftPreview";
 import { useFreshPdfPreview } from "@/hooks/useFreshPdfPreview";
@@ -8492,7 +8493,7 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
       case "ror": return <RORTab />;
       case "release-bi": return <ReleaseBITab />;
       case "release-pd": return <ReleasePDTab />;
-      case "tl-settlement": return <TLSettlementTab />;
+      case "tl-settlement": return <TotalLossWorkspace />;
       case "subro-demand": return <SubroDemandTab onNavigate={setActiveTab} louHandoff={louDemandHandoff} onLouHandoffConsumed={handleLouHandoffConsumed} />;
       case "carrier-rebuttal": return <CarrierRebuttalTab />;
       case "payment-receipt": return <TotalReconReceiptForm initialDraft={currentFormData} onDraftChange={setCurrentFormData} />;
@@ -8620,19 +8621,19 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
               <Star className={`w-4 h-4 ${isFavorite ? "fill-amber-400" : ""}`} />
             </button>
             <div className="ml-auto flex flex-wrap items-center gap-2">
-              {activeTab !== "klutch-policy-declarations" && (
+              {activeTab !== "klutch-policy-declarations" && activeTab !== "tl-settlement" && (
                 <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs" onClick={handleClearForm} title="Clear all fields and the preview for this generator">
                   <RotateCcw className="w-3.5 h-3.5" /> Clear Form
                 </Button>
               )}
-              <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs" onClick={handleSaveDraft} disabled={saveDraftMut.isPending}>
+              {activeTab !== "tl-settlement" && <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs" onClick={handleSaveDraft} disabled={saveDraftMut.isPending}>
                 <Save className="w-3.5 h-3.5" />
                 {saveDraftMut.isPending ? "Saving..." : "Save Draft"}
-              </Button>
-              <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => setShareModalOpen(true)}>
+              </Button>}
+              {activeTab !== "tl-settlement" && <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => setShareModalOpen(true)}>
                 <Share2 className="w-3.5 h-3.5" />
                 Share Template
-              </Button>
+              </Button>}
               <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => setShowRecentDocs(!showRecentDocs)}>
                 <Clock className="w-3.5 h-3.5" />
                 Recent

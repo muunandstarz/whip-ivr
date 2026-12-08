@@ -1,0 +1,1070 @@
+import { describe, expect, it, vi } from "vitest";
+import { randomBytes, randomUUID } from "node:crypto";
+import { PDFDocument } from "pdf-lib";
+import express from "express";
+import { createServer } from "node:http";
+import {
+  emptyAttachments,
+  type AvowDraft,
+  type AvowField,
+  type AvowRecipient,
+} from "../shared/avowprint";
+import { AVOW_CONSENT } from "../shared/avowprintNative";
+import {
+  type AvowDocumentRow,
+  type AvowVersionRow,
+} from "../drizzle/avowprintSchema";
+import type {
+  AvowSigningRequestRow,
+  AvowSigningRecipientRow,
+  AvowSigningSubmissionRow,
+  AvowSigningEventRow,
+  AvowSigningKeyRow,
+  AvowSigningDeliveryRow,
+} from "../drizzle/avowprintSigningSchema";
+import { decryptAvowBytes, encryptAvowBytes, sha256 } from "./avowprintService";
+import {
+  createAvowPrintSigningService,
+  createAvowPublicLimiter,
+  avowPublicOrigin,
+  type AvowSigningRepository,
+  type AvowSealInput,
+  type AvowSigningDependencies,
+} from "./avowprintSigningService";
+import { registerAvowPrintSigningApi } from "./avowprintSigningApi";
+const copy = <T>(v: T): T => structuredClone(v);
+const owner = {
+  user: { id: 7, name: "Owner", role: "user" },
+  req: { headers: {} },
+};
+const admin = {
+  user: { id: 9, name: "Admin", role: "admin" },
+  req: { headers: {} },
+};
+const access = {
+  req: {
+    ip: "192.0.2.11",
+    headers: {
+      "user-agent": "Native signing test",
+      "x-forwarded-for": "203.0.113.88",
+    },
+  },
+};
+const secret = "isolated-test-master-secret-not-a-production-key";
+type State = {
+  documents: AvowDocumentRow[];
+  versions: AvowVersionRow[];
+  requests: AvowSigningRequestRow[];
+  recipients: AvowSigningRecipientRow[];
+  submissions: AvowSigningSubmissionRow[];
+  events: AvowSigningEventRow[];
+  keys: AvowSigningKeyRow[];
+  deliveries: AvowSigningDeliveryRow[];
+};
+function memoryRepository(initial: State) {
+  let state = copy(initial);
+  let queue = Promise.resolve();
+  const find = <T>(rows: T[], predicate: (r: T) => boolean) =>
+    copy(rows.find(predicate));
+  const insert = <T extends { id: string }>(rows: T[], row: T) => {
+    if (rows.some(r => r.id === row.id)) throw new Error("duplicate");
+    rows.push(copy(row));
+  };
+  const repo: AvowSigningRepository = {
+    transaction: async fn => {
+      let release!: () => void;
+      const previous = queue;
+      queue = new Promise<void>(r => {
+        release = r;
+      });
+      await previous;
+      const backup = copy(state);
+      try {
+        return await fn(repo);
+      } catch (e) {
+        state = backup;
+        throw e;
+      } finally {
+        release();
+      }
+    },
+    document: async id => find(state.documents, r => r.id === id),
+    version: async id => find(state.versions, r => r.id === id),
+    ownerEmail: async () => "owner@example.test",
+    request: async id => find(state.requests, r => r.id === id),
+    requests: async id => copy(state.requests.filter(r => r.documentId === id)),
+    forVersion: async (id, v) =>
+      find(state.requests, r => r.documentId === id && r.versionId === v),
+    token: async hash => find(state.recipients, r => r.tokenHash === hash),
+    recipients: async id =>
+      copy(state.recipients.filter(r => r.requestId === id)),
+    submissions: async id =>
+      copy(state.submissions.filter(r => r.requestId === id)),
+    events: async id => copy(state.events.filter(r => r.requestId === id)),
+    deliveries: async id =>
+      copy(state.deliveries.filter(r => r.requestId === id)),
+    key: async id =>
+      copy(id ? state.keys.find(r => r.id === id) : state.keys[0]),
+    insertRequest: async r => {
+      if (
+        state.requests.some(
+          x => x.documentId === r.documentId && x.versionId === r.versionId
+        )
+      )
+        throw new Error("duplicate version");
+      insert(state.requests, r);
+    },
+    insertRecipient: async r => {
+      if (state.recipients.some(x => x.tokenHash === r.tokenHash))
+        throw new Error("duplicate token");
+      insert(state.recipients, r);
+    },
+    insertSubmission: async r => {
+      if (
+        state.submissions.some(
+          x => x.requestId === r.requestId && x.recipientId === r.recipientId
+        )
+      )
+        throw new Error("immutable duplicate");
+      insert(state.submissions, r);
+    },
+    insertEvent: async r => insert(state.events, r),
+    insertKey: async r => insert(state.keys, r),
+    insertDelivery: async r => {
+      if (
+        state.deliveries.some(
+          x =>
+            x.requestId === r.requestId &&
+            x.recipientId === r.recipientId &&
+            x.kind === r.kind
+        )
+      )
+        throw new Error("duplicate delivery");
+      insert(state.deliveries, r);
+    },
+    patchRequest: async (id, p) => {
+      Object.assign(state.requests.find(r => r.id === id)!, copy(p));
+    },
+    patchRecipient: async (id, p) => {
+      Object.assign(state.recipients.find(r => r.id === id)!, copy(p));
+    },
+    patchDelivery: async (id, p) => {
+      Object.assign(state.deliveries.find(r => r.id === id)!, copy(p));
+    },
+  };
+  return { repo, state: () => state };
+}
+async function fixture(
+  options: {
+    routing?: AvowDraft["routing"];
+    orders?: number[];
+    cc?: boolean;
+    noKey?: boolean;
+    dependencies?: Partial<AvowSigningDependencies>;
+  } = {}
+) {
+  let now = Date.UTC(2026, 11, 8, 1);
+  const pdf = await PDFDocument.create();
+  pdf.addPage([612, 792]);
+  const original = Buffer.from(await pdf.save());
+  const rr: AvowRecipient[] = (options.orders ?? [1]).map((order, i) => ({
+    id: `r${i}`,
+    name: `Signer ${i}`,
+    email: `signer${i}@example.test`,
+    role: "signer",
+    order,
+    authentication: "email",
+  }));
+  if (options.cc)
+    rr.push({
+      id: "copy",
+      name: "Private Copy",
+      email: "copy@example.test",
+      role: "cc",
+      order: 100,
+      authentication: "email",
+    });
+  const fields: AvowField[] = rr
+    .filter(r => r.role === "signer")
+    .map((r, i) => ({
+      id: `signature${i}`,
+      recipientId: r.id,
+      type: "signature",
+      page: 1,
+      x: 10,
+      y: 10 + i * 15,
+      width: 50,
+      height: 8,
+      required: true,
+      label: "Signature",
+    }));
+  const draft: AvowDraft = {
+    tl: null,
+    recipients: rr,
+    fields,
+    routing: options.routing ?? "sequential",
+    attachments: emptyAttachments(),
+  };
+  const documentId = randomUUID(),
+    versionId = randomUUID(),
+    sourceKey = "avowprint-private/original.avowenc";
+  const manifest = {
+    build: "test",
+    draft: copy(draft),
+    title: "Frozen document",
+    claimNumber: "FULL-CLAIM-01999",
+    kind: "standalone" as const,
+    sourceRevision: 1,
+    attachments: [],
+    suggestedFields: [],
+  };
+  const doc: AvowDocumentRow = {
+    id: documentId,
+    avowId: "AVOW-2026-A1B2C3D4E5",
+    ownerUserId: 7,
+    title: manifest.title,
+    claimNumber: manifest.claimNumber,
+    kind: "standalone",
+    draft,
+    revision: 2,
+    currentVersionId: versionId,
+    createdAt: now,
+    updatedAt: now,
+  };
+  const version: AvowVersionRow = {
+    id: versionId,
+    documentId,
+    number: 1,
+    revision: 2,
+    filename: "frozen.pdf",
+    mimeType: "application/pdf",
+    size: original.length,
+    pages: 1,
+    sha256: sha256(original),
+    storageKey: sourceKey,
+    manifest,
+    inputSha256: sha256(JSON.stringify(manifest)),
+    createdByUserId: 7,
+    createdAt: now,
+  };
+  const keyId = "00000000-0000-4000-8000-000000000001",
+    material = Buffer.from(
+      JSON.stringify({
+        p12: Buffer.from("fake-p12").toString("base64"),
+        passphrase: "not-a-live-key",
+      })
+    );
+  const key: AvowSigningKeyRow = {
+    id: keyId,
+    encrypted: encryptAvowBytes(material, keyId, secret).toString("base64"),
+    materialSha256: sha256(material),
+    materialSize: material.length,
+    certificatePem: "PUBLIC CERTIFICATE",
+    fingerprint: "a".repeat(64),
+    trust: "self-issued",
+    createdAt: now,
+    expiresAt: now + 366 * 86400000,
+    createdByUserId: 9,
+  };
+  const memory = memoryRepository({
+    documents: [doc],
+    versions: [version],
+    requests: [],
+    recipients: [],
+    submissions: [],
+    events: [],
+    keys: options.noKey ? [] : [key],
+    deliveries: [],
+  });
+  const storage = new Map([
+    [sourceKey, encryptAvowBytes(original, versionId, secret)],
+  ]);
+  const notify = vi.fn(
+    async (_input: { to: string; subject: string; text: string }) => ({
+      messageId: randomUUID(),
+    })
+  );
+  const sealed = Buffer.from("%PDF-isolated-retained-sealed-output");
+  const assemble = vi.fn(async (_input: AvowSealInput) => ({
+    bytes: sealed,
+    pages: 2,
+    sha256: sha256(sealed),
+    certificateFingerprint: key.fingerprint,
+  }));
+  const validatePdf = vi.fn(async () => ({ pages: 1 }));
+  const notificationReadiness = vi.fn(async () => ({
+    ready: true,
+    email: "sender@example.test",
+  }));
+  const makeCertificate = vi.fn(async () => ({
+    p12: Buffer.from("isolated-generated-p12"),
+    passphrase: "test-only",
+    certificatePem: "PUBLIC CERTIFICATE",
+    fingerprint: key.fingerprint,
+    expiresAt: key.expiresAt,
+  }));
+  const service = createAvowPrintSigningService({
+    repository: async () => memory.repo,
+    now: () => now,
+    secret: () => secret,
+    origin: () => "https://synthetic.test",
+    notify,
+    assemble,
+    validatePdf,
+    notificationReadiness,
+    makeCertificate,
+    put: async (key, bytes) => {
+      storage.set(key, Buffer.from(bytes));
+      return { key };
+    },
+    read: async key => {
+      const b = storage.get(key);
+      if (!b) throw new Error("missing");
+      return Buffer.from(b);
+    },
+    ...options.dependencies,
+  });
+  const sendInput = {
+    id: documentId,
+    revision: 2,
+    versionId,
+    sha256: version.sha256,
+  };
+  const token = (id: string) => {
+    const r = memory.state().recipients.find(r => r.recipientId === id)!;
+    return decryptAvowBytes(
+      Buffer.from(r.tokenEncrypted, "base64"),
+      `token:${r.id}`,
+      secret,
+      r.tokenHash,
+      43
+    ).toString();
+  };
+  const submit = (id: string, values?: Record<string, string | boolean>) => ({
+    token: token(id),
+    sourceSha256: version.sha256,
+    consent: true as const,
+    values: values ?? { [`signature${id.slice(1)}`]: `Signer ${id.slice(1)}` },
+    timeZone: "America/New_York",
+  });
+  return {
+    service,
+    ...memory,
+    storage,
+    notify,
+    assemble,
+    validatePdf,
+    notificationReadiness,
+    makeCertificate,
+    original,
+    sealed,
+    doc,
+    version,
+    sendInput,
+    token,
+    submit,
+    clock: (v: number) => {
+      now = v;
+    },
+    now: () => now,
+  };
+}
+
+describe("native authorization and readiness", () => {
+  it.each([
+    null,
+    { id: 7, role: "user", isCron: true },
+    { id: 7, role: "user", impersonating: true },
+    { id: 9, role: "admin", handlerProfileId: 2 },
+  ])("denies non-native actor %j", async user => {
+    const f = await fixture();
+    await expect(f.service.readiness({ user })).rejects.toMatchObject({
+      code: user ? "FORBIDDEN" : "UNAUTHORIZED",
+    });
+  });
+  it("denies preview header and deny-only browser cookie", async () => {
+    const f = await fixture();
+    for (const headers of [
+      { "x-impersonate-handler-id": "8" },
+      { cookie: "session=x; whip_handler_preview=1; other=x" },
+    ])
+      await expect(
+        f.service.send({ ...owner, req: { headers } }, f.sendInput)
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(f.notify).not.toHaveBeenCalled();
+  });
+  it("allows native owner/admin and denies unrelated users without hosted-provider gate", async () => {
+    const f = await fixture();
+    expect(await f.service.readiness(owner)).toMatchObject({
+      enabled: true,
+      trust: "self-issued",
+      sealReady: true,
+      senderReady: true,
+    });
+    await expect(
+      f.service.send({ ...owner, user: { id: 13, role: "user" } }, f.sendInput)
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await f.service.send(owner, f.sendInput);
+    expect(
+      await f.service.requests(admin, { documentId: f.doc.id })
+    ).toHaveLength(1);
+  });
+  it("requires explicit admin setup and generates no import/readiness/send key", async () => {
+    const f = await fixture({ noKey: true });
+    expect((await f.service.readiness(owner)).enabled).toBe(false);
+    await expect(
+      f.service.initializeSeal(owner, { confirm: true })
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(f.service.send(owner, f.sendInput)).rejects.toMatchObject({
+      code: "PRECONDITION_FAILED",
+    });
+    expect(f.makeCertificate).not.toHaveBeenCalled();
+    expect(
+      (await f.service.initializeSeal(admin, { confirm: true })).sealReady
+    ).toBe(true);
+    await f.service.initializeSeal(admin, { confirm: true });
+    expect(f.makeCertificate).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(f.state().keys)).not.toContain("test-only");
+    expect(JSON.stringify(await f.service.readiness(owner))).not.toMatch(
+      /p12|passphrase|encrypted/
+    );
+  });
+  it("uses actual sender and seal capabilities", async () => {
+    const f = await fixture();
+    f.notificationReadiness.mockResolvedValueOnce({
+      ready: false,
+      email: null as any,
+    });
+    expect((await f.service.readiness(owner)).enabled).toBe(false);
+    f.state().keys[0].encrypted = "corrupt";
+    expect((await f.service.readiness(owner)).sealReady).toBe(false);
+  });
+});
+describe("frozen send and private token lifecycle", () => {
+  it("sends once under concurrency and never leaks tokens, keys or storage metadata", async () => {
+    const f = await fixture();
+    const [a, b] = await Promise.all([
+      f.service.send(owner, f.sendInput),
+      f.service.send(owner, f.sendInput),
+    ]);
+    expect(a.id).toBe(b.id);
+    expect(f.state().requests).toHaveLength(1);
+    expect(f.notify).toHaveBeenCalledTimes(1);
+    const t = f.token("r0");
+    expect(t).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(JSON.stringify(f.state())).not.toContain(t);
+    expect(JSON.stringify(a)).not.toContain(t);
+    expect(JSON.stringify(a)).not.toMatch(
+      /tokenHash|tokenEncrypted|storageKey|p12|passphrase/
+    );
+    expect(f.notify.mock.calls[0][0].text).toContain(
+      `/avowprint/sign#token=${t}`
+    );
+    expect(f.state().requests[0].snapshot.consent).toEqual({
+      version: "2026-12-07-v1",
+      text: AVOW_CONSENT,
+      sha256: sha256(AVOW_CONSENT),
+    });
+  });
+  it.each(["revision", "hash", "version", "manifest", "draft"])(
+    "rejects altered %s without dispatch",
+    async attack => {
+      const f = await fixture(),
+        input = { ...f.sendInput };
+      if (attack === "revision") input.revision = 1;
+      if (attack === "hash") input.sha256 = "0".repeat(64);
+      if (attack === "version") input.versionId = randomUUID();
+      if (attack === "manifest")
+        f.state().versions[0].manifest.title = "tampered";
+      if (attack === "draft")
+        f.state().documents[0].draft.recipients[0].email =
+          "changed@example.test";
+      await expect(f.service.send(owner, input)).rejects.toMatchObject({
+        code: "CONFLICT",
+      });
+      expect(f.notify).not.toHaveBeenCalled();
+      expect(f.state().requests).toHaveLength(0);
+    }
+  );
+  it("rejects unsupported PDF, missing signature, overlap and out of bounds before dispatch", async () => {
+    for (const mode of ["unsupported", "missing", "overlap", "outofbounds"]) {
+      const f = await fixture();
+      if (mode === "unsupported")
+        f.validatePdf.mockRejectedValueOnce(new Error("active PDF"));
+      if (mode === "missing") f.state().versions[0].manifest.draft.fields = [];
+      if (mode === "overlap")
+        f.state().versions[0].manifest.draft.fields.push({
+          ...f.state().versions[0].manifest.draft.fields[0],
+          id: "overlap",
+        });
+      if (mode === "outofbounds")
+        f.state().versions[0].manifest.draft.fields[0].page = 2;
+      f.state().documents[0].draft = copy(f.state().versions[0].manifest.draft);
+      await expect(f.service.send(owner, f.sendInput)).rejects.toBeDefined();
+      expect(f.notify).not.toHaveBeenCalled();
+    }
+  });
+  it("retains original bytes and does not adopt later edits", async () => {
+    const f = await fixture();
+    const row = await f.service.send(owner, f.sendInput);
+    f.state().documents[0].draft.recipients[0].email = "later@example.test";
+    f.state().documents[0].draft.fields = [];
+    f.state().documents[0].revision++;
+    expect(
+      (await f.service.publicDocument(access, { token: f.token("r0") })).bytes
+    ).toEqual(f.original);
+    const opened = await f.service.open(access, { token: f.token("r0") });
+    expect(opened.recipient.email).toBe("signer0@example.test");
+    expect(opened.fields).toHaveLength(1);
+    expect((await f.service.send(owner, f.sendInput)).id).toBe(row.id);
+    expect(f.notify).toHaveBeenCalledTimes(1);
+  });
+  it("denies invalid, expired and revoked tokens", async () => {
+    const f = await fixture();
+    await f.service.send(owner, f.sendInput);
+    for (const token of [randomBytes(32).toString("base64url"), "!".repeat(43)])
+      await expect(f.service.open(access, { token })).rejects.toMatchObject({
+        code: "FORBIDDEN",
+      });
+    const token = f.token("r0");
+    f.state().recipients[0].revokedAt = f.now();
+    await expect(
+      f.service.publicDocument(access, { token })
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    f.state().recipients[0].revokedAt = null;
+    f.clock(f.state().requests[0].expiresAt);
+    await expect(
+      f.service.submit(access, f.submit("r0"))
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+});
+describe("routing and private CC access", () => {
+  it.each(["sequential", "parallel", "mixed"] as const)(
+    "respects %s stages, assignment and CC completion only",
+    async routing => {
+      const f = await fixture({ routing, orders: [1, 1, 2], cc: true });
+      const row = await f.service.send(owner, f.sendInput);
+      const expected =
+        routing === "sequential"
+          ? ["r0"]
+          : routing === "parallel"
+            ? ["r0", "r1", "r2"]
+            : ["r0", "r1"];
+      expect(row.nextRecipientIds).toEqual(expected);
+      const last = await f.service.open(access, { token: f.token("r2") });
+      expect(last.canSign).toBe(routing === "parallel");
+      expect(JSON.stringify(last)).not.toMatch(/signer0@|signer1@|copy@/);
+      expect(last.waitingFor).toEqual(
+        expected.filter(id => id !== "r2").map(id => `Signer ${id.slice(1)}`)
+      );
+      if (routing !== "parallel")
+        await expect(
+          f.service.submit(access, f.submit("r2"))
+        ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await f.service.submit(access, f.submit("r0"));
+      expect(
+        (await f.service.open(access, { token: f.token("r1") })).canSign
+      ).toBe(true);
+      await f.service.submit(access, f.submit("r1"));
+      expect(
+        (await f.service.open(access, { token: f.token("r2") })).canSign
+      ).toBe(true);
+      const t = f.token("copy");
+      expect((await f.service.open(access, { token: t })).fields).toEqual([]);
+      await expect(
+        f.service.submit(access, { ...f.submit("r2"), token: t })
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(
+        f.service.publicDocument(access, { token: t })
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      expect((await f.service.submit(access, f.submit("r2"))).completed).toBe(
+        true
+      );
+      expect(f.assemble).toHaveBeenCalledTimes(1);
+      expect(f.assemble.mock.calls[0][0].submissions).toHaveLength(3);
+      expect(
+        (await f.service.publicDocument(access, { token: t, completed: true }))
+          .bytes
+      ).toEqual(f.sealed);
+      expect(
+        f.notify.mock.calls.filter(([m]) => m.to === "copy@example.test")
+      ).toHaveLength(1);
+    }
+  );
+  it("orders equal sequential stages by stable signer index", async () => {
+    const f = await fixture({ orders: [2, 1, 1] });
+    expect((await f.service.send(owner, f.sendInput)).nextRecipientIds).toEqual(
+      ["r1"]
+    );
+    await f.service.submit(access, f.submit("r1"));
+    expect(
+      (await f.service.requests(owner, { documentId: f.doc.id }))[0]
+        .nextRecipientIds
+    ).toEqual(["r2"]);
+  });
+});
+
+describe("immutable evidence and completion", () => {
+  it("rejects unknown fields, consent/hash tamper, missing signature and image inputs", async () => {
+    const f = await fixture({ routing: "parallel", orders: [1, 1] });
+    await f.service.send(owner, f.sendInput);
+    for (const input of [
+      { ...f.submit("r0"), sourceSha256: "0".repeat(64) },
+      { ...f.submit("r0"), consent: false },
+      f.submit("r0", { signature0: "Signer 0", signature1: "stolen" }),
+      f.submit("r0", {}),
+      f.submit("r0", { signature0: " " }),
+      f.submit("r0", { signature0: "data:image/png;base64,AAAA" }),
+      f.submit("r0", { signature0: "https://remote/image.png" }),
+    ])
+      await expect(
+        f.service.submit(access, input as any)
+      ).rejects.toBeDefined();
+    expect(f.state().submissions).toHaveLength(0);
+    expect(f.assemble).not.toHaveBeenCalled();
+  });
+  it("populates automatic frozen name/server UTC date and requires checkbox true", async () => {
+    const f = await fixture();
+    const d = f.state().versions[0].manifest.draft,
+      b = d.fields[0];
+    d.fields.push(
+      { ...b, id: "name", type: "name", y: 30 },
+      { ...b, id: "date", type: "date", y: 45 },
+      { ...b, id: "agree", type: "checkbox", y: 60, width: 5 }
+    );
+    f.state().documents[0].draft = copy(d);
+    await f.service.send(owner, f.sendInput);
+    await expect(
+      f.service.submit(
+        access,
+        f.submit("r0", { signature0: "Signer 0", agree: false })
+      )
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(
+      f.service.submit(
+        access,
+        f.submit("r0", { signature0: "Signer 0", agree: true, name: "Other" })
+      )
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await f.service.submit(
+      access,
+      f.submit("r0", { signature0: "Signer 0", agree: true })
+    );
+    const e = f.state().submissions[0].evidence;
+    expect(e.values).toEqual({
+      signature0: "Signer 0",
+      agree: true,
+      name: "Signer 0",
+      date: "2026-12-08",
+    });
+    expect(e.authentication).toBe("email-link-possession");
+    expect(e.ip).toBe("192.0.2.11");
+    expect(e.userAgent).toBe("Native signing test");
+    expect(e.timeZoneTrust).toBe("client-supplied-unverified");
+    expect(e.validatedAt).toBe(f.now());
+    expect(e.consent.text).toBe(AVOW_CONSENT);
+  });
+  it("first signature immutable, concurrent exact duplicates finish once", async () => {
+    const f = await fixture();
+    await f.service.send(owner, f.sendInput);
+    const input = f.submit("r0");
+    const [a, b] = await Promise.all([
+      f.service.submit(access, input),
+      f.service.submit(access, input),
+    ]);
+    expect(a.status).toBe("completed");
+    expect(b.status).toBe("completed");
+    expect(f.state().submissions).toHaveLength(1);
+    expect(f.assemble).toHaveBeenCalledTimes(1);
+    const evidence = copy(f.state().submissions[0]);
+    await expect(
+      f.service.submit(access, f.submit("r0", { signature0: "Replacement" }))
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(f.state().submissions[0]).toEqual(evidence);
+    await f.service.retryDelivery(owner, { id: a.id });
+    expect(f.assemble).toHaveBeenCalledTimes(1);
+    expect(f.state().events.filter(e => e.type === "completed")).toHaveLength(
+      1
+    );
+    const c = f.assemble.mock.calls[0][0];
+    expect(c.original).toEqual(f.original);
+    expect(c.submissions[0].receiptSha256).toBe(evidence.receiptSha256);
+    expect(c.events.some(e => e.type === "signed")).toBe(true);
+  });
+  it("retains earlier evidence after assembly failure and safe retry", async () => {
+    const f = await fixture({ orders: [1, 2] });
+    const row = await f.service.send(owner, f.sendInput);
+    await f.service.submit(access, f.submit("r0"));
+    const earlier = copy(f.state().submissions[0]);
+    f.assemble.mockRejectedValueOnce(new Error("isolated failure"));
+    expect((await f.service.submit(access, f.submit("r1"))).status).toBe(
+      "active"
+    );
+    expect(f.state().submissions).toHaveLength(2);
+    expect(f.state().submissions[0]).toEqual(earlier);
+    expect(f.state().events.some(e => e.type === "completion_failed")).toBe(
+      true
+    );
+    expect((await f.service.retryDelivery(owner, { id: row.id })).status).toBe(
+      "completed"
+    );
+    expect(f.state().submissions[0]).toEqual(earlier);
+    expect(f.assemble.mock.calls[1][0].submissions).toHaveLength(2);
+  });
+  it("retains encrypted exact completion/audit with owner/admin ACL independent of link expiry", async () => {
+    const f = await fixture();
+    const row = await f.service.send(owner, f.sendInput);
+    await f.service.submit(access, f.submit("r0"));
+    const stored = f.state().requests[0];
+    expect(stored.completed!.key).toMatch(/^avowprint-private\//);
+    expect(
+      f.storage.get(stored.completed!.key)!.subarray(0, 8).toString()
+    ).toBe("AVOWENC1");
+    const out = await f.service.ownerArtifact(owner, {
+      id: row.id,
+      kind: "completed",
+    });
+    expect(out.bytes).toEqual(f.sealed);
+    const audit = JSON.parse(
+      (
+        await f.service.ownerArtifact(admin, { id: row.id, kind: "audit" })
+      ).bytes.toString()
+    );
+    expect(audit.submissions).toHaveLength(1);
+    expect(audit.source.sha256).toBe(f.version.sha256);
+    expect(audit.completedSha256).toBe(out.sha256);
+    expect(audit.trustNotice).toMatch(/not public Adobe trust/);
+    expect(JSON.stringify(audit)).not.toContain(f.token("r0"));
+    await expect(
+      f.service.ownerArtifact(
+        { ...owner, user: { id: 71, role: "user" } },
+        { id: row.id, kind: "audit" }
+      )
+    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    f.clock(stored.expiresAt + 1);
+    await expect(
+      f.service.publicDocument(access, {
+        token: f.token("r0"),
+        completed: true,
+      })
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(
+      (await f.service.ownerArtifact(owner, { id: row.id, kind: "completed" }))
+        .bytes
+    ).toEqual(f.sealed);
+  });
+  it("void/decline revoke every link and preserve existing evidence", async () => {
+    for (const op of ["void", "decline"]) {
+      const f = await fixture({ orders: [1, 2], cc: true });
+      const row = await f.service.send(owner, f.sendInput);
+      await f.service.submit(access, f.submit("r0"));
+      const first = copy(f.state().submissions[0]);
+      if (op === "void")
+        await f.service.void(owner, { id: row.id, reason: "Wrong source" });
+      else
+        expect(
+          (
+            await f.service.decline(access, {
+              token: f.token("r1"),
+              reason: "No",
+            })
+          ).status
+        ).toBe("declined");
+      for (const id of ["r0", "r1", "copy"]) {
+        await expect(
+          f.service.open(access, { token: f.token(id) })
+        ).rejects.toMatchObject({ code: "FORBIDDEN" });
+        await expect(
+          f.service.publicDocument(access, {
+            token: f.token(id),
+            completed: true,
+          })
+        ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      }
+      expect(f.state().submissions[0]).toEqual(first);
+      expect(f.assemble).not.toHaveBeenCalled();
+      await expect(
+        f.service.retryDelivery(owner, { id: row.id })
+      ).rejects.toMatchObject({ code: "CONFLICT" });
+    }
+  });
+});
+describe("honest outbox and bounded rate limit", () => {
+  it("records API accepted not delivered, retries only failed/pending", async () => {
+    const f = await fixture();
+    f.notify.mockRejectedValueOnce(new Error("rejected"));
+    const row = await f.service.send(owner, f.sendInput);
+    expect(row.recipients[0].delivery).toBe("failed");
+    expect(f.state().deliveries[0].status).toBe("failed");
+    const retry = await f.service.retryDelivery(owner, { id: row.id });
+    expect(retry.recipients[0].delivery).toBe("accepted");
+    expect(
+      retry.events.find(e => e.type === "notification_accepted")!.description
+    ).toMatch(/not confirmation of inbox/);
+    await f.service.retryDelivery(owner, { id: row.id });
+    expect(f.notify).toHaveBeenCalledTimes(2);
+  });
+  it("does not retry uncertain Gmail outcomes even concurrently", async () => {
+    const f = await fixture();
+    f.notify.mockRejectedValueOnce(
+      Object.assign(new Error("interrupted"), { deliveryUncertain: true })
+    );
+    const row = await f.service.send(owner, f.sendInput);
+    expect(f.state().deliveries[0].status).toBe("uncertain");
+    expect(row.recipients[0].deliveryError).toMatch(/uncertain/);
+    await Promise.all([
+      f.service.retryDelivery(owner, { id: row.id }),
+      f.service.retryDelivery(owner, { id: row.id }),
+    ]);
+    expect(f.notify).toHaveBeenCalledTimes(1);
+  });
+  it("uses actual IP/token buckets, not arbitrary XFF, and replenishes", () => {
+    let now = 10;
+    const limit = createAvowPublicLimiter(() => now),
+      c = { req: { ip: "192.0.2.22", headers: { "x-forwarded-for": "fake" } } };
+    for (let i = 0; i < 50; i++) limit(c, "token");
+    expect(() => limit(c, "token")).toThrow(/Too many/);
+    now += 60000;
+    expect(() => limit(c, "token")).not.toThrow();
+    const byIp = createAvowPublicLimiter(() => now);
+    for (let i = 0; i < 100; i++)
+      byIp(
+        { req: { ...c.req, headers: { "x-forwarded-for": `fake-${i}` } } },
+        `token${i}`
+      );
+    expect(() => byIp(c, "new")).toThrow(/Too many/);
+  });
+  it("requires configured HTTPS origin without path/credentials/fragment", () => {
+    const prev = process.env.AVOWPRINT_PUBLIC_ORIGIN;
+    try {
+      for (const v of [
+        "http://unsafe.test",
+        "https://a.test/path",
+        "https://user:pass@a.test",
+        "https://a.test/#x",
+      ]) {
+        process.env.AVOWPRINT_PUBLIC_ORIGIN = v;
+        expect(() => avowPublicOrigin()).toThrow(/HTTPS/);
+      }
+      process.env.AVOWPRINT_PUBLIC_ORIGIN = "https://configured.test";
+      expect(avowPublicOrigin()).toBe("https://configured.test");
+    } finally {
+      if (prev === undefined) delete process.env.AVOWPRINT_PUBLIC_ORIGIN;
+      else process.env.AVOWPRINT_PUBLIC_ORIGIN = prev;
+    }
+  });
+});
+async function withApi(
+  run: (origin: string, f: Awaited<ReturnType<typeof fixture>>) => Promise<void>
+) {
+  const f = await fixture(),
+    app = express();
+  app.use(express.json({ limit: "20kb" }));
+  registerAvowPrintSigningApi(app, {
+    service: f.service,
+    authenticate: async () => owner.user,
+  });
+  const server = createServer(app);
+  await new Promise<void>(r => server.listen(0, "127.0.0.1", r));
+  try {
+    await run(`http://127.0.0.1:${(server.address() as any).port}`, f);
+  } finally {
+    await new Promise<void>((r, j) => server.close(e => (e ? j(e) : r())));
+  }
+}
+describe("private binary API", () => {
+  it("accepts only POST bearer token, exact bytes and privacy headers on failures", async () =>
+    withApi(async (origin, f) => {
+      await f.service.send(owner, f.sendInput);
+      const token = f.token("r0");
+      expect(
+        (await fetch(`${origin}/api/avowprint/sign/document?token=${token}`))
+          .status
+      ).toBe(404);
+      const r = await fetch(`${origin}/api/avowprint/sign/document`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: "{}",
+      });
+      expect(r.status).toBe(200);
+      expect(Buffer.from(await r.arrayBuffer())).toEqual(f.original);
+      expect(r.headers.get("cache-control")).toContain("no-store");
+      expect(r.headers.get("referrer-policy")).toBe("no-referrer");
+      expect(r.headers.get("x-content-type-options")).toBe("nosniff");
+      const rejected = await fetch(
+        `${origin}/api/avowprint/sign/document?token=${token}`,
+        { method: "POST", headers: { Authorization: `Bearer ${token}` } }
+      );
+      expect(rejected.status).toBe(403);
+      expect(rejected.headers.get("cache-control")).toContain("no-store");
+    }));
+  it("denies binary preview cookies and retains completed/audit bytes", async () =>
+    withApi(async (origin, f) => {
+      const row = await f.service.send(owner, f.sendInput);
+      await f.service.submit(access, f.submit("r0"));
+      expect(
+        (
+          await fetch(`${origin}/api/avowprint/requests/${row.id}/completed`, {
+            headers: { Cookie: "whip_handler_preview=1" },
+          })
+        ).status
+      ).toBe(403);
+      const c = await fetch(
+        `${origin}/api/avowprint/requests/${row.id}/completed`
+      );
+      expect(Buffer.from(await c.arrayBuffer())).toEqual(f.sealed);
+      const audit = await fetch(
+        `${origin}/api/avowprint/requests/${row.id}/audit`
+      );
+      expect((await audit.json()).source.sha256).toBe(f.version.sha256);
+      const p = await fetch(`${origin}/api/avowprint/sign/document`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${f.token("r0")}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ completed: true }),
+      });
+      expect(Buffer.from(await p.arrayBuffer())).toEqual(f.sealed);
+    }));
+});
+describe("integration review and real production appearance checks", () => {
+  it("enforces origin at every public service boundary independent of arbitrary Host", async () => {
+    const f = await fixture();
+    await f.service.send(owner, f.sendInput);
+    const h = {
+      req: {
+        ip: "192.0.2.9",
+        headers: {
+          origin: "https://evil.test",
+          host: "evil.test",
+          "sec-fetch-site": "same-origin",
+        },
+      },
+    };
+    for (const call of [
+      () => f.service.open(h, { token: f.token("r0") }),
+      () => f.service.submit(h, f.submit("r0")),
+      () => f.service.decline(h, { token: f.token("r0"), reason: "No" }),
+      () => f.service.publicDocument(h, { token: f.token("r0") }),
+    ])
+      await expect(call()).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(
+      (
+        await f.service.open(
+          { req: { headers: { origin: "https://synthetic.test" } } },
+          { token: f.token("r0") }
+        )
+      ).canSign
+    ).toBe(true);
+  });
+  it("uses request-unique full 128-bit compact 24-character IDs and correct sender deep link", async () => {
+    const f = await fixture(),
+      row = await f.service.send(owner, f.sendInput);
+    expect(row.avowId).toHaveLength(24);
+    expect(row.avowId).toBe(
+      `AP${Buffer.from(row.id.replace(/-/g, ""), "hex").toString("base64url")}`
+    );
+    expect(row.avowId).not.toBe(f.doc.avowId);
+    await f.service.submit(access, f.submit("r0"));
+    const m = f.notify.mock.calls.find(
+      ([m]) => m.to === "owner@example.test"
+    )![0];
+    expect(m.text).toContain(`/avowprint/${f.doc.id}`);
+    expect(m.text).not.toContain("?document=");
+  });
+  it("handles MySQL JSON key-order normalization semantically", async () => {
+    const f = await fixture();
+    const m = f.state().versions[0].manifest;
+    f.state().versions[0].manifest = Object.fromEntries(
+      Object.entries(m).reverse()
+    ) as typeof m;
+    expect((await f.service.send(owner, f.sendInput)).status).toBe("active");
+  });
+  it("real explicit local test-key initialization, validation, assembly and retained PKCS7 seal", async () => {
+    const crypto = await import("./avowprintSeal"),
+      f = await fixture({
+        noKey: true,
+        dependencies: {
+          makeCertificate: crypto.makeSelfIssuedAvowCertificate,
+          validatePdf: crypto.validateAvowSignablePdf,
+          assemble: crypto.assembleAvowCompletion,
+        },
+      });
+    await f.service.initializeSeal(admin, { confirm: true });
+    const row = await f.service.send(owner, f.sendInput);
+    expect((await f.service.submit(access, f.submit("r0"))).status).toBe(
+      "completed"
+    );
+    const a = await f.service.ownerArtifact(owner, {
+      id: row.id,
+      kind: "completed",
+    });
+    expect(a.bytes.toString("latin1")).toContain("/ByteRange");
+    expect(a.sha256).toBe(sha256(a.bytes));
+    expect((await PDFDocument.load(a.bytes)).getPageCount()).toBeGreaterThan(1);
+  }, 30000);
+  it("rejects signature overflow before immutable evidence commit", async () => {
+    const f = await fixture();
+    await f.service.send(owner, f.sendInput);
+    await expect(
+      f.service.submit(access, f.submit("r0", { signature0: "W".repeat(250) }))
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(f.state().submissions).toHaveLength(0);
+    expect(f.state().recipients[0].signer.status).toBe("invited");
+    expect(f.assemble).not.toHaveBeenCalled();
+  });
+  it("rejects unsupported glyphs before commit and permits corrected submission", async () => {
+    const f = await fixture();
+    await f.service.send(owner, f.sendInput);
+    await expect(
+      f.service.submit(access, f.submit("r0", { signature0: "簽署測試" }))
+    ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(f.state().submissions).toHaveLength(0);
+    expect((await f.service.submit(access, f.submit("r0"))).status).toBe(
+      "completed"
+    );
+  });
+});
+it("fits full 24-character request ID in the narrow 160.6 × 15.84 point Maryland POA signature field", async () => {
+  const crypto = await import("./avowprintSeal");
+  const f = await fixture();
+  const signedAt = f.now();
+  const avowId = `AP${Buffer.from("ffffffffffffffffffffffffffffffff", "hex").toString("base64url")}`;
+  expect(avowId).toHaveLength(24);
+  await expect(
+    crypto.validateAvowFieldValues({
+      original: f.original,
+      avowId,
+      recipient: {
+        id: "r0",
+        name: "Taylor Example",
+        email: "taylor@example.test",
+        role: "signer",
+        authentication: "email-link",
+        authenticatedAt: signedAt,
+        consentedAt: signedAt,
+        signedAt,
+      },
+      fields: [
+        {
+          id: "poa_signature",
+          recipientId: "r0",
+          type: "signature",
+          page: 1,
+          x: 10,
+          y: 20,
+          width: (160.6 / 612) * 100,
+          height: (15.84 / 792) * 100,
+          required: true,
+          label: "Maryland POA — Owner's Signature",
+        },
+      ],
+      values: { poa_signature: "Taylor Example" },
+      signedAt,
+    })
+  ).resolves.toBeUndefined();
+});

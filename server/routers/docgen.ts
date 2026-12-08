@@ -330,7 +330,7 @@ async function downloadUploadedEstimate(storageKey: string): Promise<Buffer> {
   return Buffer.from(await response.arrayBuffer());
 }
 
-async function extractUploadedEstimateText(bytes: Buffer): Promise<string> {
+export async function extractUploadedEstimateText(bytes: Buffer): Promise<string> {
   let parser: PDFParse | undefined;
   try {
     parser = new PDFParse({ data: bytes });

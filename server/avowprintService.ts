@@ -1,0 +1,342 @@
+import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes, randomUUID } from "node:crypto";
+import { TRPCError } from "@trpc/server";
+import { and, asc, desc, eq, like, or, type SQL } from "drizzle-orm";
+import { PDFDocument, PDFName } from "pdf-lib";
+import sharp from "sharp";
+import {
+  AVOWPRINT_BUILD, emptyAttachments, initialTLDraft, signingReadiness, validateTLDraft, workspaceDraftSchema,
+  type AttachmentSlot, type AvowDocument, type AvowDraft, type AvowField, type AvowSummary, type AvowVersion,
+} from "../shared/avowprint";
+import {
+  avowDocuments, avowAssets, avowVersions, avowEvents,
+  type AvowDocumentRow, type AvowAssetRow, type AvowVersionRow, type AvowEventRow, type AvowManifest,
+} from "../drizzle/avowprintSchema";
+
+export const AVOW_PRIVATE_PREFIX = "avowprint-private/";
+export const MAX_FILE_BYTES = 50 * 1024 * 1024;
+export const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
+export const MAX_ARTIFACT_BYTES = 150 * 1024 * 1024;
+export const MAX_PAGES = 250;
+export type AvowActor = { id: number; name?: string | null; role?: string; handlerProfileId?: number | null; impersonating?: boolean; isImpersonating?: boolean; isCron?: boolean };
+export type AvowContext = { user: AvowActor | null; req?: { headers?: Record<string, unknown> } };
+
+export function assertAvowActor(context: AvowContext): AvowActor {
+  const user = context.user;
+  if (!user) throw new TRPCError({ code: "UNAUTHORIZED", message: "Sign in to use AvowPrint." });
+  const headers = context.req?.headers ?? {};
+  if (!Number.isSafeInteger(user.id) || user.id <= 0 || user.isCron || user.impersonating || user.isImpersonating ||
+      Object.keys(headers).some(k => k.toLowerCase() === "x-impersonate-handler-id") ||
+      /(?:^|;\s*)whip_handler_preview=1(?:;|$)/.test(String(headers.cookie ?? "")) ||
+      (user.role === "admin" && user.handlerProfileId != null)) {
+    throw new TRPCError({ code: "FORBIDDEN", message: "AvowPrint is unavailable in Handler View or impersonation. Exit preview and use your native account." });
+  }
+  return user;
+}
+const bad = (message: string): never => { throw new TRPCError({ code: "BAD_REQUEST", message }); };
+const missing = (): never => { throw new TRPCError({ code: "NOT_FOUND", message: "AvowPrint document or artifact not found." }); };
+const conflict = (): never => { throw new TRPCError({ code: "CONFLICT", message: "This document changed. Reload before saving, uploading, generating or sending." }); };
+export const sha256 = (bytes: Uint8Array | string) => createHash("sha256").update(bytes).digest("hex");
+const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value));
+export function assertDocumentAccess(actor: AvowActor, doc: AvowDocumentRow | null | undefined): asserts doc is AvowDocumentRow {
+  if (!doc || (doc.ownerUserId !== actor.id && actor.role !== "admin")) missing();
+}
+/** Only generated TL packets: bake the renderer's existing approved appearances
+ * into the immutable preview. Never rewrite standalone originals or sent PDFs. */
+export async function freezeTLFormAppearances(bytes: Uint8Array): Promise<Buffer> {
+  const pdf = await PDFDocument.load(bytes, { updateMetadata: false, throwOnInvalidObject: true });
+  const formKey = PDFName.of("AcroForm");
+  if (!pdf.catalog.has(formKey)) return Buffer.from(bytes);
+  pdf.getForm().flatten({ updateFieldAppearances: false });
+  pdf.catalog.delete(formKey);
+  return Buffer.from(await pdf.save({ updateFieldAppearances: false }));
+}
+export function assertRevision(doc: AvowDocumentRow, revision: number) { if (doc.revision !== revision) conflict(); }
+export function assertCurrentVersion(doc: AvowDocumentRow, version: AvowVersionRow | null | undefined, input: { revision: number; versionId: string; sha256: string }) {
+  assertRevision(doc, input.revision);
+  if (!version || version.documentId !== doc.id || doc.currentVersionId !== input.versionId || version.id !== input.versionId || version.revision !== doc.revision || version.sha256 !== input.sha256) {
+    throw new TRPCError({ code: "CONFLICT", message: "The selected PDF is stale or does not match the current frozen version. Generate and review the current PDF." });
+  }
+}
+
+// Prototype policy: HKDF domain-separated key from JWT_SECRET, unique random GCM
+// nonce per object, artifact ID bound as AAD. NOT KMS; JWT secret rotation makes
+// old files unreadable unless an approved offline decrypt/re-encrypt migration is
+// performed with the old key. Never rotate blindly or discard the old key first.
+const MAGIC = Buffer.from("AVOWENC1");
+function encryptionKey(secret: string) {
+  if (!secret || secret.length < 16) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Private artifact encryption is unavailable. A stable application signing secret is required." });
+  return Buffer.from(hkdfSync("sha256", secret, "AvowPrint prototype private artifacts v1", "AES-256-GCM bytes only", 32));
+}
+export function encryptAvowBytes(bytes: Uint8Array, artifactId: string, secret: string): Buffer {
+  const nonce = randomBytes(12); const cipher = createCipheriv("aes-256-gcm", encryptionKey(secret), nonce);
+  cipher.setAAD(Buffer.from(artifactId));
+  const ciphertext = Buffer.concat([cipher.update(bytes), cipher.final()]);
+  return Buffer.concat([MAGIC, nonce, cipher.getAuthTag(), ciphertext]);
+}
+export function decryptAvowBytes(container: Uint8Array, artifactId: string, secret: string, expectedHash: string, expectedSize: number): Buffer {
+  try {
+    const input = Buffer.from(container);
+    if (input.length !== expectedSize + 36 || !input.subarray(0, 8).equals(MAGIC)) throw new Error("container");
+    const decipher = createDecipheriv("aes-256-gcm", encryptionKey(secret), input.subarray(8, 20));
+    decipher.setAAD(Buffer.from(artifactId)); decipher.setAuthTag(input.subarray(20, 36));
+    const bytes = Buffer.concat([decipher.update(input.subarray(36)), decipher.final()]);
+    if (bytes.length !== expectedSize || sha256(bytes) !== expectedHash) throw new Error("integrity");
+    return bytes;
+  } catch {
+    throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "The private artifact could not be verified or decrypted. No bytes were released." });
+  }
+}
+export async function readBoundedResponse(response: Response, max: number): Promise<Buffer> {
+  if (!response.ok || !response.body) throw new Error("Artifact download unavailable");
+  const length = response.headers.get("content-length");
+  if (length && (!/^\d+$/.test(length) || Number(length) > max)) throw new Error("Artifact exceeds size limit");
+  const reader = response.body.getReader(); const chunks: Buffer[] = []; let size = 0;
+  try {
+    while (true) { const { done, value } = await reader.read(); if (done) break; size += value.length; if (size > max) throw new Error("Artifact exceeds size limit"); chunks.push(Buffer.from(value)); }
+    return Buffer.concat(chunks);
+  } finally { await reader.cancel().catch(() => undefined); }
+}
+export async function inspectUpload(bytes: Buffer, slot: AttachmentSlot): Promise<{ mimeType: string; pages: number }> {
+  if (!bytes.length || bytes.length > MAX_FILE_BYTES) bad("Each file must be between 1 byte and 50 MB.");
+  let mimeType: string;
+  if (bytes.subarray(0, 5).toString("ascii") === "%PDF-") mimeType = "application/pdf";
+  else if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) mimeType = "image/jpeg";
+  else if (bytes.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10]))) mimeType = "image/png";
+  else if (bytes.subarray(0, 4).toString() === "RIFF" && bytes.subarray(8, 12).toString() === "WEBP") mimeType = "image/webp";
+  else return bad("Only validated PDF, JPEG, PNG or WebP files are accepted.");
+  if (["ccc", "poa", "document"].includes(slot) && mimeType !== "application/pdf") bad("CCC, power-of-attorney and standalone document uploads must be PDF files.");
+  try {
+    if (mimeType === "application/pdf") {
+      const pdf = await PDFDocument.load(bytes, { updateMetadata: false, throwOnInvalidObject: true });
+      const pages = pdf.getPageCount();
+      if (pdf.isEncrypted || pages < 1 || pages > MAX_PAGES) throw new Error("PDF bounds");
+      return { mimeType, pages };
+    }
+    const image = sharp(bytes, { limitInputPixels: 40_000_000, failOn: "warning" });
+    const info = await image.metadata();
+    if (!info.width || !info.height || (info.pages ?? 1) !== 1) throw new Error("Image bounds");
+    // Decode fully now so malformed image data is rejected before storage.
+    await image.rotate().resize({ width: 2400, height: 3200, fit: "inside", withoutEnlargement: true }).flatten({ background: "#ffffff" }).jpeg({ quality: 86 }).toBuffer();
+    return { mimeType, pages: 1 };
+  } catch { return bad("The file is unreadable, encrypted, malformed, animated or exceeds the 250-page / 40-megapixel limit."); }
+}
+export async function normalizeAttachment(bytes: Buffer, mimeType: string): Promise<{ bytes: Buffer; mimeType: string }> {
+  if (mimeType === "application/pdf") return { bytes, mimeType };
+  return { bytes: await sharp(bytes, { limitInputPixels: 40_000_000, failOn: "warning" }).rotate().resize({ width: 2400, height: 3200, fit: "inside", withoutEnlargement: true }).flatten({ background: "#ffffff" }).jpeg({ quality: 86 }).toBuffer(), mimeType: "image/jpeg" };
+}
+export const safeFilename = (name: string) => name.replace(/[^a-zA-Z0-9._ -]/g, "_").replace(/^\.+/, "").slice(0, 240) || "document";
+
+type DocumentPatch = Partial<Pick<AvowDocumentRow, "draft" | "title" | "claimNumber" | "revision" | "currentVersionId" | "updatedAt">>;
+export interface AvowRepository {
+  document(id: string, actor: AvowActor, lock?: boolean): Promise<AvowDocumentRow | undefined>;
+  documents(actor: AvowActor, filter: { kind?: "total_loss" | "standalone"; query?: string }): Promise<AvowDocumentRow[]>;
+  assets(id: string): Promise<AvowAssetRow[]>;
+  versions(id: string): Promise<AvowVersionRow[]>;
+  events(id: string): Promise<AvowEventRow[]>;
+  artifact(id: string): Promise<AvowAssetRow | AvowVersionRow | undefined>;
+  insertDocument(row: AvowDocumentRow): Promise<void>;
+  insertAssets(rows: AvowAssetRow[]): Promise<void>;
+  insertVersion(row: AvowVersionRow): Promise<void>;
+  event(row: AvowEventRow): Promise<void>;
+  cas(id: string, revision: number, patch: DocumentPatch): Promise<boolean>;
+  transaction<T>(fn: (tx: AvowRepository) => Promise<T>): Promise<T>;
+}
+function mysqlRepository(db: any): AvowRepository {
+  return {
+    async document(id, actor, lock) {
+      const where = actor.role === "admin" ? eq(avowDocuments.id, id) : and(eq(avowDocuments.id, id), eq(avowDocuments.ownerUserId, actor.id));
+      const q = db.select().from(avowDocuments).where(where).limit(1);
+      return (await (lock ? q.for("update") : q))[0];
+    },
+    async documents(actor, filter) {
+      // List remains personal even for admins; direct native-admin access is audited.
+      const conditions: (SQL | undefined)[] = [eq(avowDocuments.ownerUserId, actor.id)];
+      if (filter.kind) conditions.push(eq(avowDocuments.kind, filter.kind));
+      if (filter.query) { const term = `%${filter.query.replace(/[\\%_]/g, "\\$&")}%`; conditions.push(or(like(avowDocuments.title, term), like(avowDocuments.claimNumber, term), like(avowDocuments.avowId, term))); }
+      return db.select().from(avowDocuments).where(and(...conditions)).orderBy(desc(avowDocuments.updatedAt));
+    },
+    assets: id => db.select().from(avowAssets).where(eq(avowAssets.documentId, id)).orderBy(asc(avowAssets.createdAt)),
+    versions: id => db.select().from(avowVersions).where(eq(avowVersions.documentId, id)).orderBy(desc(avowVersions.number)),
+    events: id => db.select().from(avowEvents).where(eq(avowEvents.documentId, id)).orderBy(desc(avowEvents.occurredAt)),
+    async artifact(id) { return (await db.select().from(avowAssets).where(eq(avowAssets.id, id)).limit(1))[0] ?? (await db.select().from(avowVersions).where(eq(avowVersions.id, id)).limit(1))[0]; },
+    async insertDocument(row) { await db.insert(avowDocuments).values(row); },
+    async insertAssets(rows) { if (rows.length) await db.insert(avowAssets).values(rows); },
+    async insertVersion(row) { await db.insert(avowVersions).values(row); },
+    async event(row) { await db.insert(avowEvents).values(row); },
+    async cas(id, revision, patch) { const result = await db.update(avowDocuments).set(patch).where(and(eq(avowDocuments.id, id), eq(avowDocuments.revision, revision))); return Number(result[0]?.affectedRows) === 1; },
+    // Use TiDB/MySQL-supported defaults, never request SERIALIZABLE.
+    transaction: fn => db.transaction((tx: any) => fn(mysqlRepository(tx))),
+  };
+}
+export type RenderedPacket = { bytes: Uint8Array; pages: number; suggestedFields: Omit<AvowField, "id" | "recipientId">[] };
+export type RenderAttachments = Partial<Record<AttachmentSlot, { filename: string; mimeType: string; bytes: Uint8Array }[]>>;
+export interface AvowDependencies {
+  repository(): Promise<AvowRepository>;
+  put(key: string, bytes: Buffer, mime: string): Promise<{ key: string }>;
+  read(key: string, maximum: number): Promise<Buffer>;
+  secret(): string;
+  render(draft: NonNullable<AvowDraft["tl"]>, attachments: RenderAttachments): Promise<RenderedPacket>;
+  now(): number;
+  id(): string;
+}
+const defaults: AvowDependencies = {
+  async repository() { const { getDb } = await import("./db"); const db = await getDb(); if (!db) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "AvowPrint database is unavailable. Preview workspace requires its reviewed migration." }); return mysqlRepository(db); },
+  async put(key, bytes, mime) { const { storagePut } = await import("./storage"); return storagePut(key, bytes, mime); },
+  async read(key, maximum) {
+    if (!key.startsWith(AVOW_PRIVATE_PREFIX)) throw new Error("Invalid private namespace");
+    const { storageGetSignedUrl } = await import("./storage");
+    const url = await storageGetSignedUrl(key);
+    const controller = new AbortController(); const timer = setTimeout(() => controller.abort(), 30_000);
+    try { return await readBoundedResponse(await fetch(url, { redirect: "error", signal: controller.signal }), maximum); }
+    finally { clearTimeout(timer); }
+  },
+  secret: () => process.env.JWT_SECRET ?? "",
+  async render(draft, attachments) { const { renderTotalLossPacket } = await import("./tlSettlementPdf"); return renderTotalLossPacket(draft, attachments); },
+  now: Date.now,
+  id: randomUUID,
+};
+const artifactUrl = (id: string) => `/api/avowprint/artifacts/${encodeURIComponent(id)}`;
+function versionDto(v: AvowVersionRow): AvowVersion {
+  return { id: v.id, number: v.number, sha256: v.sha256, size: v.size, pages: v.pages, filename: v.filename, url: artifactUrl(v.id), revision: v.revision, createdAt: v.createdAt, build: v.manifest.build, suggestedFields: v.manifest.suggestedFields ?? [] };
+}
+function summary(d: AvowDocumentRow): AvowSummary {
+  return { id: d.id, avowId: d.avowId, kind: d.kind, title: d.title, claimNumber: d.claimNumber, revision: d.revision, status: d.currentVersionId ? "preview_ready" : "draft", createdAt: d.createdAt, updatedAt: d.updatedAt };
+}
+export function validateSelection(doc: AvowDocumentRow, draft: AvowDraft, assets: AvowAssetRow[]): AvowAssetRow[] {
+  if ((doc.kind === "total_loss") !== (draft.tl !== null)) bad("Total-loss files require a TL draft; standalone documents must not contain one.");
+  if (Buffer.byteLength(JSON.stringify(draft)) > 2 * 1024 * 1024) bad("Draft exceeds the 2 MB metadata limit.");
+  const selected: AvowAssetRow[] = []; const seen = new Set<string>();
+  for (const [slot, ids] of Object.entries(draft.attachments)) {
+    if (ids.length && ((doc.kind === "standalone" && slot !== "document") || (doc.kind === "total_loss" && slot === "document"))) bad("Attachment slot is not available for this document kind.");
+    for (const id of ids) { const asset = assets.find(a => a.id === id && a.documentId === doc.id && a.slot === slot); if (!asset || seen.has(id)) bad("Every selected attachment must belong to this document and slot, without duplicates."); seen.add(id); selected.push(asset!); }
+    if (draft.tl && ["ccc", "license", "registration", "title"].includes(slot) && ids.length && draft.tl.unavailable[slot as keyof typeof draft.tl.unavailable].trim()) bad("A slot cannot have both selected files and an unavailable note.");
+  }
+  const recipientIds = new Set(draft.recipients.map(r => r.id));
+  if (recipientIds.size !== draft.recipients.length || new Set(draft.fields.map(f => f.id)).size !== draft.fields.length) bad("Recipient and field IDs must be unique.");
+  if (draft.fields.some(f => !draft.recipients.some(r => r.id === f.recipientId && r.role === "signer"))) bad("Every field must belong to a signing recipient.");
+  return selected;
+}
+
+export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}) {
+  const deps = { ...defaults, ...overrides };
+  function event(doc: AvowDocumentRow, actor: AvowActor, type: string, description: string): AvowEventRow {
+    return { id: deps.id(), documentId: doc.id, type, description, actorUserId: actor.id, actorName: actor.name?.slice(0, 256) ?? null, occurredAt: deps.now() };
+  }
+  async function owned(repo: AvowRepository, id: string, actor: AvowActor, lock = false) { const doc = await repo.document(id, actor, lock); assertDocumentAccess(actor, doc); return doc; }
+  async function detail(repo: AvowRepository, doc: AvowDocumentRow): Promise<AvowDocument> {
+    const [assets, versions, events] = await Promise.all([repo.assets(doc.id), repo.versions(doc.id), repo.events(doc.id)]);
+    const dtoVersions = versions.map(versionDto);
+    return { ...summary(doc), draft: clone(doc.draft), assets: assets.map(a => ({ id: a.id, slot: a.slot, filename: a.filename, mimeType: a.mimeType, size: a.size, pages: a.pages, sha256: a.sha256, url: artifactUrl(a.id), createdAt: a.createdAt })), versions: dtoVersions, currentVersion: dtoVersions.find(v => v.id === doc.currentVersionId) ?? null, events: events.map(e => ({ id: e.id, type: e.type, description: e.description, occurredAt: e.occurredAt, actorName: e.actorName })) };
+  }
+  async function writeBytes(id: string, bytes: Buffer) {
+    const container = encryptAvowBytes(bytes, id, deps.secret());
+    try {
+      const stored = await deps.put(`${AVOW_PRIVATE_PREFIX}${id}.avowenc`, container, "application/octet-stream");
+      if (!stored.key.startsWith(AVOW_PRIVATE_PREFIX)) throw new Error("Private storage namespace mismatch");
+      return stored.key;
+    } catch {
+      throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "The private artifact could not be stored. No draft or version was replaced." });
+    }
+  }
+  async function readBytes(artifact: AvowAssetRow | AvowVersionRow) {
+    if (artifact.size <= 0 || artifact.size > MAX_ARTIFACT_BYTES) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Artifact size is invalid." });
+    try { const bytes = await deps.read(artifact.storageKey, artifact.size + 36); return decryptAvowBytes(bytes, artifact.id, deps.secret(), artifact.sha256, artifact.size); }
+    catch { throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Private artifact retrieval or integrity verification failed." }); }
+  }
+  return {
+    readiness(context: AvowContext) { assertAvowActor(context); return signingReadiness; },
+    async authorize(context: AvowContext, id: string) { const actor = assertAvowActor(context); const repo = await deps.repository(); await owned(repo, id, actor); },
+    async list(context: AvowContext, filter: { kind?: "total_loss" | "standalone"; query?: string } = {}) { const actor = assertAvowActor(context); const repo = await deps.repository(); return (await repo.documents(actor, filter)).map(summary); },
+    async create(context: AvowContext, input: { kind: "total_loss" | "standalone"; title?: string; claimNumber?: string }) {
+      const actor = assertAvowActor(context); const repo = await deps.repository(); const id = deps.id(); const now = deps.now();
+      const tl = input.kind === "total_loss" ? initialTLDraft() : null; if (tl) tl.claimNumber = input.claimNumber?.trim() ?? "";
+      const doc: AvowDocumentRow = { id, avowId: `AVOW-${id.toUpperCase()}`, ownerUserId: actor.id, kind: input.kind, title: input.title?.trim() || (tl ? "Total Loss Settlement" : "Untitled document"), claimNumber: input.claimNumber?.trim() || null, revision: 1, draft: { tl, recipients: [], fields: [], routing: "sequential", attachments: emptyAttachments() }, currentVersionId: null, createdAt: now, updatedAt: now };
+      await repo.transaction(async tx => { await tx.insertDocument(doc); await tx.event(event(doc, actor, "created", "Local user-owned file created. Claim references are metadata only; no claim lookup or signing occurred.")); });
+      return detail(repo, doc);
+    },
+    async get(context: AvowContext, input: { id: string }) { const actor = assertAvowActor(context); const repo = await deps.repository(); const doc = await owned(repo, input.id, actor); if (doc.ownerUserId !== actor.id) await repo.event(event(doc, actor, "admin_access", "Native administrator accessed another user's local document.")); return detail(repo, doc); },
+    async save(context: AvowContext, input: { id: string; revision: number; draft: AvowDraft; title?: string; claimNumber?: string | null }) {
+      const actor = assertAvowActor(context); const draft = workspaceDraftSchema.parse(input.draft); const repo = await deps.repository();
+      const doc = await repo.transaction(async tx => {
+        const current = await owned(tx, input.id, actor, true); assertRevision(current, input.revision); validateSelection(current, draft, await tx.assets(current.id));
+        const patch: DocumentPatch = { draft: clone(draft), revision: current.revision + 1, currentVersionId: null, updatedAt: deps.now(), claimNumber: draft.tl ? draft.tl.claimNumber.trim() || null : input.claimNumber === undefined ? current.claimNumber : input.claimNumber?.trim() || null };
+        if (input.title !== undefined) patch.title = input.title.trim() || (current.kind === "total_loss" ? "Total Loss Settlement" : "Untitled document");
+        if (!await tx.cas(current.id, input.revision, patch)) conflict();
+        await tx.event(event(current, actor, "draft_saved", "Draft and signing configuration saved; previous frozen PDF is no longer current.")); return { ...current, ...patch } as AvowDocumentRow;
+      }); return detail(repo, doc);
+    },
+    async upload(context: AvowContext, input: { id: string; revision: number; slot: AttachmentSlot; files: { filename: string; bytes: Buffer }[] }) {
+      const actor = assertAvowActor(context); const repo = await deps.repository(); const originalDoc = await owned(repo, input.id, actor); assertRevision(originalDoc, input.revision);
+      if (!input.files.length || input.files.length > 20 || input.files.reduce((n, f) => n + f.bytes.length, 0) > MAX_UPLOAD_BYTES) bad("Upload 1–20 files, no more than 100 MB combined.");
+      if ((input.slot === "poa" || input.slot === "document") && input.files.length !== 1) bad("This slot accepts exactly one PDF.");
+      if ((originalDoc.kind === "standalone" && input.slot !== "document") || (originalDoc.kind === "total_loss" && input.slot === "document")) bad("Attachment slot is not available for this document kind.");
+      // Validate the entire request before storing anything; retained originals are
+      // normalized only for rendering so source provenance is preserved.
+      const inspected = await Promise.all(input.files.map(async f => ({ file: f, info: await inspectUpload(f.bytes, input.slot) })));
+      const rows: AvowAssetRow[] = [];
+      for (const { file, info } of inspected) { const id = deps.id(); rows.push({ id, documentId: originalDoc.id, slot: input.slot, filename: safeFilename(file.filename), ...info, size: file.bytes.length, sha256: sha256(file.bytes), storageKey: await writeBytes(id, file.bytes), createdByUserId: actor.id, createdAt: deps.now() }); }
+      const doc = await repo.transaction(async tx => {
+        const current = await owned(tx, input.id, actor, true); assertRevision(current, input.revision);
+        const draft = clone(current.draft); draft.attachments[input.slot] = rows.map(a => a.id);
+        if (draft.tl && ["ccc", "license", "registration", "title"].includes(input.slot)) draft.tl.unavailable[input.slot as keyof typeof draft.tl.unavailable] = "";
+        const patch: DocumentPatch = { draft, currentVersionId: null, revision: current.revision + 1, updatedAt: deps.now() };
+        if (!await tx.cas(current.id, input.revision, patch)) conflict(); await tx.insertAssets(rows);
+        await tx.event(event(current, actor, "assets_uploaded", `${rows.length} original file(s) retained in ${input.slot}; only that slot's selection replaced. No signing occurred.`)); return { ...current, ...patch } as AvowDocumentRow;
+      }); return detail(repo, doc);
+    },
+    async generate(context: AvowContext, input: { id: string; revision: number }) {
+      const actor = assertAvowActor(context); const repo = await deps.repository(); const source = await owned(repo, input.id, actor); assertRevision(source, input.revision);
+      const draft = workspaceDraftSchema.parse(source.draft); const selected = validateSelection(source, draft, await repo.assets(source.id));
+      let rendered: RenderedPacket;
+      if (source.kind === "standalone") {
+        const asset = selected.find(a => a.slot === "document"); if (!asset || selected.length !== 1 || asset.mimeType !== "application/pdf") return bad("Upload one standalone PDF before freezing.");
+        rendered = { bytes: await readBytes(asset), pages: asset.pages, suggestedFields: [] };
+      } else {
+        const errors = validateTLDraft(draft.tl!); if (errors.length) bad(errors.join(" "));
+        for (const slot of ["ccc", "license", "registration", "title"] as const) if (!draft.attachments[slot].length && !draft.tl!.unavailable[slot].trim()) bad(`Upload ${slot} files or enter a reviewed unavailable note.`);
+        const attachments: RenderAttachments = {};
+        for (const asset of selected) { const normalized = await normalizeAttachment(await readBytes(asset), asset.mimeType); (attachments[asset.slot] ??= []).push({ filename: asset.filename, ...normalized }); }
+        // Rendering and storage deliberately occur outside the transaction/lock.
+        try {
+          rendered = await deps.render(draft.tl!, attachments);
+          rendered.bytes = await freezeTLFormAppearances(rendered.bytes);
+          if (rendered.bytes.length > 18 * 1024 * 1024) throw new Error("The finished total-loss packet exceeds 18 MiB. Reduce attachment size without removing required evidence.");
+        }
+        catch (error) {
+          const detail = error instanceof Error && /cannot fit|does not support character|exceeds|requires|must be|cannot have|cannot be relabeled|unsupported|too large/i.test(error.message) && !/https?:\/\//i.test(error.message) ? `${error.message.slice(0, 900)} ` : "";
+          throw new TRPCError({ code: "BAD_REQUEST", message: `${detail}The total-loss packet could not be rendered. Review the required draft fields and attachments; no frozen version was replaced.` });
+        }
+      }
+      const bytes = Buffer.from(rendered.bytes);
+      if (!bytes.length || bytes.length > MAX_ARTIFACT_BYTES || rendered.pages < 1 || rendered.pages > MAX_PAGES) bad("Generated PDF exceeds the 250-page / 150 MB packet limit.");
+      try { const pdf = await PDFDocument.load(bytes, { updateMetadata: false }); if (pdf.isEncrypted || pdf.getPageCount() !== rendered.pages) throw new Error("invalid PDF"); }
+      catch { return bad("The generated PDF could not be validated."); }
+      if (draft.fields.some(f => f.page > rendered.pages)) bad("A configured signing field is outside the generated PDF.");
+      const id = deps.id(); const storageKey = await writeBytes(id, bytes);
+      const manifest: AvowManifest = { build: AVOWPRINT_BUILD, draft: clone(draft), kind: source.kind, title: source.title, claimNumber: source.claimNumber, sourceRevision: source.revision, attachments: selected.map(a => ({ id: a.id, slot: a.slot, sha256: a.sha256, filename: a.filename, mimeType: a.mimeType, pages: a.pages })), suggestedFields: clone(rendered.suggestedFields) };
+      const doc = await repo.transaction(async tx => {
+        const current = await owned(tx, input.id, actor, true); assertRevision(current, input.revision);
+        const versions = await tx.versions(current.id); const number = versions.reduce((n, v) => Math.max(n, v.number), 0) + 1;
+        const filename = current.kind === "total_loss" ? `${safeFilename(draft.tl!.claimNumber).slice(0, 218)} Total Loss Package.pdf` : `${safeFilename(current.title).slice(0, 236)}.pdf`;
+        const version: AvowVersionRow = { id, documentId: current.id, number, revision: current.revision + 1, filename, mimeType: "application/pdf", size: bytes.length, pages: rendered.pages, sha256: sha256(bytes), storageKey, manifest, inputSha256: sha256(JSON.stringify(manifest)), createdByUserId: actor.id, createdAt: deps.now() };
+        const patch: DocumentPatch = { currentVersionId: id, revision: version.revision, updatedAt: deps.now() };
+        if (!await tx.cas(current.id, input.revision, patch)) conflict(); await tx.insertVersion(version);
+        await tx.event(event(current, actor, "version_frozen", `Immutable preview PDF version ${number} frozen with exact bytes, recipients and field snapshot. Not sent, signed or completed.`)); return { ...current, ...patch } as AvowDocumentRow;
+      }); return detail(repo, doc);
+    },
+    async send(context: AvowContext, input: { id: string; revision: number; versionId: string; sha256: string }): Promise<never> {
+      const actor = assertAvowActor(context); const repo = await deps.repository();
+      await repo.transaction(async tx => { const doc = await owned(tx, input.id, actor, true); const version = (await tx.versions(doc.id)).find(v => v.id === input.versionId); assertCurrentVersion(doc, version, input); await tx.event(event(doc, actor, "send_blocked", "Native signing setup is incomplete: signer-link authentication, consent evidence, signature assembly, completion certificate and certificate-backed PDF seal are not enabled. No invitation or signing operation occurred.")); });
+      // Constant fail-closed phase 1; there is no dispatch/signing implementation.
+      throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Native AvowPrint signing setup is incomplete. Secure signer links, authentication/consent evidence, native signature assembly, completion certificate and a configured certificate-backed PDF seal must be validated before launch. Nothing was sent, signed or completed." });
+    },
+    async artifact(context: AvowContext, input: { id: string }) {
+      const actor = assertAvowActor(context); const repo = await deps.repository(); const artifact = await repo.artifact(input.id); if (!artifact) return missing();
+      const doc = await owned(repo, artifact.documentId, actor);
+      await repo.event(event(doc, actor, actor.id === doc.ownerUserId ? "artifact_access" : "admin_artifact_access", "Authorized native account accessed a private source or frozen PDF artifact."));
+      const bytes = await readBytes(artifact);
+      return { bytes, filename: artifact.filename, mimeType: artifact.mimeType, sha256: artifact.sha256 };
+    },
+  };
+}
+export const avowPrintService = createAvowPrintService();

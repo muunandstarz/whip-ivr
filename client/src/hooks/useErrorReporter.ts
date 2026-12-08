@@ -15,6 +15,9 @@ export function useErrorReporter() {
 
   useEffect(() => {
     function sendError(message: string, stack?: string) {
+      // Recipient links carry a bearer secret in their fragment. Public signing
+      // handles errors locally and must never forward URL/error contents here.
+      if (window.location.pathname === "/avowprint/sign") return;
       const { user, reportMutation } = stateRef.current;
       // Deduplicate: skip if same message was sent in last 5 s
       const key = `err_dedup_${btoa(message.slice(0, 80))}`;
@@ -62,6 +65,7 @@ export function reportCaughtError(
   error: Error,
   user?: { id?: number; name?: string | null; email?: string | null } | null
 ) {
+  if (window.location.pathname === "/avowprint/sign") return;
   // Fire-and-forget fetch so it works even when tRPC client isn't available
   fetch("/api/trpc/errors.report", {
     method: "POST",
