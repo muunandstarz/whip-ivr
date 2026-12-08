@@ -81,6 +81,37 @@ describe("AvowPrint positive native identity boundary", () => {
 });
 
 describe("AvowPrint optimistic lifecycle and immutable PDF identity", () => {
+  it.each([{ name: "", email: "" }, { name: "  Synthetic partial  ", email: "synthetic@" }])("saves/reloads/freezes unfinished recipient rows unchanged: %j", async contact => {
+    const b = await standalone();
+    const draft = copy(b.doc.draft);
+    draft.recipients = [
+      { id: "unfinished", ...contact, role: "signer", order: 1, authentication: "email" },
+      { id: "copy", name: "Synthetic copy", email: "copy@", role: "cc", order: 2, authentication: "email" },
+    ];
+    const saved = await b.service.save(user(), { id: b.doc.id, revision: b.doc.revision, draft });
+    expect(saved.draft).toEqual(draft);
+    expect((await b.service.get(user(), { id: saved.id })).draft).toEqual(draft);
+    const frozen = await b.service.generate(user(), { id: saved.id, revision: saved.revision });
+    expect(frozen.status).toBe("preview_ready"); expect(frozen.draft).toEqual(draft);
+    expect(b.state.versions[0].manifest.draft).toEqual(draft);
+    expect(frozen.currentVersion!.sha256).toBe(sha256(b.bytes)); expect(b.render).not.toHaveBeenCalled();
+    const history = copy(b.state.versions[0]);
+    const corrected = copy(draft); corrected.recipients[0].name = "Synthetic Signer"; corrected.recipients[0].email = "synthetic@example.invalid";
+    const next = await b.service.save(user(), { id: frozen.id, revision: frozen.revision, draft: corrected });
+    expect(next.currentVersion).toBeNull(); expect(next.versions).toHaveLength(1); expect(b.state.versions[0]).toEqual(history);
+    expect(next.draft.recipients[1]).toEqual(draft.recipients[1]);
+  });
+  it("rejects malformed draft recipient settings with friendly row messages, preserving existing draft and preview", async () => {
+    const b = await standalone(); const frozen = await b.service.generate(user(), { id: b.doc.id, revision: b.doc.revision });
+    const before = copy(b.state);
+    const badDraft = copy(frozen.draft); badDraft.recipients = [{ id: "bad", name: "Synthetic", email: "synthetic@", role: "signer", order: 1, authentication: "sms" as any }];
+    await expect(b.service.save(user(), { id: frozen.id, revision: frozen.revision, draft: badDraft })).rejects.toMatchObject({ code: "BAD_REQUEST", message: expect.stringContaining("Recipient 1:") });
+    expect(b.state).toEqual(before);
+    b.state.docs[0].draft = badDraft;
+    await expect(b.service.generate(user(), { id: frozen.id, revision: frozen.revision })).rejects.toMatchObject({ code: "BAD_REQUEST", message: expect.stringContaining("email-link authentication") });
+    expect(b.state.versions).toEqual(before.versions);
+  });
+
   it("freezes exact standalone upload bytes without calling the TL renderer; no storage keys leak", async () => {
     const b = await standalone(); const frozen = await b.service.generate(user(), { id: b.doc.id, revision: b.doc.revision });
     expect(frozen.revision).toBe(3); expect(frozen.status).toBe("preview_ready"); expect(frozen.currentVersion?.revision).toBe(3);

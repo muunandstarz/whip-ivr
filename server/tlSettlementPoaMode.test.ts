@@ -64,6 +64,27 @@ beforeAll(async () => {
 afterAll(() => { vi.unstubAllGlobals(); rmSync(temp, { recursive: true, force: true }); });
 
 describe("selected Total Loss POA renderer and immutable signing manifest", () => {
+  it.each(["1", "2", "3", "4"] as const)("places the representative only on Maryland POA execution lines in variant %s", async variant => {
+    const d = draft("NJ", true); d.variant = variant; d.poaRepresentativeEmail = "representative@example.test";
+    const result = await renderTotalLossPacket(d, {});
+    const rep = result.suggestedFields.filter(f => /Representative/.test(f.label));
+    expect(rep.map(f => f.type)).toEqual(["signature", "text", "date"]);
+    expect(rep.every(f => f.page === 3)).toBe(true);
+    const form = (await PDFDocument.load(result.bytes)).getForm();
+    for (const [i, name] of ["Representative Signature", "Capcaity 2", "Owner's Signature Date 5"].entries()) {
+      const rect = form.getField(name).acroField.getWidgets()[0].getRectangle();
+      expect(rep[i].x).toBeCloseTo(rect.x / 612 * 100, 6);
+      expect(rep[i].y).toBeCloseTo((792 - rect.y - rect.height) / 792 * 100, 6);
+      expect(form.getTextField(name).getText() ?? "").toBe("");
+    }
+    const workspace = addSuggestedTLOwnerFields({ tl: d, attachments: emptyAttachments(), recipients: [], fields: [], routing: "sequential" }, result.suggestedFields);
+    expect(workspace.fields).toHaveLength(19);
+    expect(workspace.fields.filter(f => /Representative/.test(f.label)).every(f => f.recipientId === "poa-representative")).toBe(true);
+    expect(validateTLCoOwnerSigning(workspace, result.suggestedFields, 7)).toEqual([]);
+    const frozen = await freezeTLFormAppearances(result.bytes);
+    await expect(validateAvowSignablePdf(frozen)).resolves.toEqual({ pages: 7 });
+    expect(text(frozen)[0]).not.toContain("Representative signature");
+  });
   it.each(["1", "2", "3", "4"] as const)("uses Maryland for a new non-MD claim in variant %s and preserves page order", async variant => {
     const d = draft(); d.variant = variant;
     const result = await renderTotalLossPacket(d, {}), pages = text(result.bytes);

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const AVOWPRINT_BUILD = "2026-12-08-co-owner-v1";
+export const AVOWPRINT_BUILD = "2026-12-08-settlement-signing-fixes-v2";
 export const AVOWPRINT_PRODUCTION_ENABLED = false;
 export const attachmentSlots = ["ccc", "license", "registration", "title", "poa", "document"] as const;
 export type AttachmentSlot = typeof attachmentSlots[number];
@@ -8,12 +8,29 @@ export const packetSlots = ["ccc", "license", "registration", "title"] as const;
 export const slotLabels: Record<AttachmentSlot, string> = { ccc: "CCC valuation", license: "Driver’s license", registration: "Registration", title: "Title", poa: "State power of attorney", document: "Document" };
 export const variantLabels = { "1": "Whip takes the vehicle", "2": "Claimant keeps vehicle · salvage deducted", "3": "Claimant keeps vehicle · no salvage", "4": "Whip abandons its interest" } as const;
 const text = z.string().max(1000);
+export const TL_MAX_SETTLEMENT_ADJUSTMENTS = 4;
+export const TL_ADJUSTMENT_LABEL_MAX = 60;
+export const tlSettlementAdjustmentSchema = z.object({
+  id: z.string().min(1).max(80).refine(value => value === value.trim() && !/[\u0000-\u001f\u007f]/.test(value), "Enter a stable adjustment ID without surrounding whitespace."),
+  label: z.string().max(TL_ADJUSTMENT_LABEL_MAX).refine(value => !!value.trim() && !/[\r\n\t\u0000-\u001f\u007f]/.test(value), "Enter a one-line adjustment description."),
+  type: z.enum(["addition", "deduction"]),
+  amount: z.string().max(40).refine(value => {
+    if (!/^\$?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(value.trim())) return false;
+    try { cents(value, "Adjustment amount"); return true; } catch { return false; }
+  }, "Adjustment amount must be a nonnegative dollar amount with at most two decimals, no more than $100,000,000."),
+}).strict();
+export const tlSettlementAdjustmentsSchema = z.array(tlSettlementAdjustmentSchema)
+  .max(TL_MAX_SETTLEMENT_ADJUSTMENTS, `Use at most ${TL_MAX_SETTLEMENT_ADJUSTMENTS} post-tax adjustments; combine related items or remove a row.`)
+  .refine(rows => new Set(rows.map(row => row.id)).size === rows.length, "Settlement adjustment IDs must be unique.");
+export type TLSettlementAdjustment = z.infer<typeof tlSettlementAdjustmentSchema>;
 export const tlDraftSchema = z.object({
   variant: z.enum(["1", "2", "3", "4"]), letterDate: text,
   claimantName: text, street: text, city: text, state: text, zip: text,
   claimantEmail: z.string().max(320), salutation: text, claimNumber: text, dateOfLoss: text,
   vehicle: text, vin: text, claimState: text,
   adjustedValue: text, taxRate: text, dmvFee: text, salvage: text,
+  // No default/transform: parsing an immutable legacy manifest must not add this property.
+  settlementAdjustments: tlSettlementAdjustmentsSchema.optional(),
   handlerName: text, operatorName: text, storageFacility: text,
   vehicleMake: text, modelYear: text, titleNumber: text, mileage: text,
   coOwnerName: text, coOwnerStreet: text, coOwnerCity: text, coOwnerState: text, coOwnerZip: text,
@@ -23,12 +40,16 @@ export const tlDraftSchema = z.object({
   notActualMileage: z.boolean(), excessMileage: z.boolean(),
   // No schema default: immutable legacy snapshots retain their original state-based POA.
   poaMode: z.enum(["maryland", "uploaded"]).optional(),
+  // An entered email opts into native execution of the genuine Maryland representative lines.
+  // No default or guessed address is added to existing immutable manifests.
+  poaRepresentativeEmail: z.string().max(320).optional(),
   poaFormName: text, poaFormNumber: text,
   unavailable: z.object({ ccc: text, license: text, registration: text, title: text }),
   edits: z.record(z.string(), z.string().max(12000)),
 }).strict();
 export type TLDraft = z.infer<typeof tlDraftSchema>;
 export const MARYLAND_POA_FORM = { poaFormName: "Restricted Power of Attorney", poaFormNumber: "VR-470 (12-25)" } as const;
+export const TL_POA_REPRESENTATIVE = { name: "Samantha Stone", capacity: "Title Clerk" } as const;
 /** Match the original renderer's claim-state rule only when no explicit choice exists. */
 export function resolveTLPoaMode(draft: TLDraft): "maryland" | "uploaded" {
   const state = draft.claimState.trim();
@@ -37,15 +58,35 @@ export function resolveTLPoaMode(draft: TLDraft): "maryland" | "uploaded" {
 export function initialTLDraft(date = new Date().toISOString().slice(0, 10)): TLDraft {
   return { variant: "1", letterDate: date, claimantName: "", street: "", city: "", state: "MD", zip: "", claimantEmail: "", salutation: "", claimNumber: "", dateOfLoss: "", vehicle: "", vin: "", claimState: "MD", adjustedValue: "", taxRate: "", dmvFee: "0.00", salvage: "", handlerName: "Giovanni Cabrera", operatorName: "", storageFacility: "", vehicleMake: "", modelYear: "", titleNumber: "", mileage: "", hasCoOwner: false, coOwnerEmail: "", coOwnerName: "", coOwnerStreet: "", coOwnerCity: "", coOwnerState: "", coOwnerZip: "", notActualMileage: false, excessMileage: false, poaMode: "maryland", ...MARYLAND_POA_FORM, unavailable: { ccc: "", license: "", registration: "", title: "" }, edits: {} };
 }
-export const recipientSchema = z.object({ id: z.string().min(1).max(80), name: z.string().trim().min(1).max(256), email: z.string().trim().email().max(320), role: z.enum(["signer", "cc"]), order: z.number().int().min(1).max(100), authentication: z.literal("email"), tlOwner: z.enum(["claimant", "co-owner"]).optional() }).strict();
+const recipientText = z.string().regex(/^[^\u0000-\u001f\u007f-\u009f]*$/, "Remove control characters.");
+export const recipientSchema = z.object({ id: z.string().min(1).max(80), name: recipientText.trim().min(1).max(256), email: recipientText.trim().email().max(320), role: z.enum(["signer", "cc"]), order: z.number().int().min(1).max(100), authentication: z.literal("email"), tlOwner: z.enum(["claimant", "co-owner"]).optional(), tlRepresentative: z.boolean().optional() }).strict();
 export type AvowRecipient = z.infer<typeof recipientSchema>;
+// Editable contacts may be unfinished. Never trim, drop or complete their input
+// during save/preview: the immutable manifest must retain the exact reviewed row.
+export const recipientDraftSchema = recipientSchema.extend({ name: recipientText.max(256), email: recipientText.max(320) });
+export type AvowRecipientDraft = z.infer<typeof recipientDraftSchema>;
 export const fieldSchema = z.object({ id: z.string().min(1).max(80), recipientId: z.string().min(1).max(80), type: z.enum(["signature", "initials", "name", "date", "text", "checkbox"]), page: z.number().int().min(1).max(250), x: z.number().min(0).max(100), y: z.number().min(0).max(100), width: z.number().min(1).max(100), height: z.number().min(1).max(100), required: z.boolean(), label: z.string().max(256) }).strict().refine(f => f.x + f.width <= 100.001 && f.y + f.height <= 100.001, "Field must fit on its page");
 export type AvowField = z.infer<typeof fieldSchema>;
 export const attachmentSelectionSchema = z.object({ ccc: z.array(z.string()).max(20), license: z.array(z.string()).max(20), registration: z.array(z.string()).max(20), title: z.array(z.string()).max(20), poa: z.array(z.string()).max(1), document: z.array(z.string()).max(1) }).strict();
 export type AttachmentSelection = z.infer<typeof attachmentSelectionSchema>;
 export const emptyAttachments = (): AttachmentSelection => ({ ccc: [], license: [], registration: [], title: [], poa: [], document: [] });
-export const workspaceDraftSchema = z.object({ tl: tlDraftSchema.nullable(), recipients: z.array(recipientSchema).max(30), fields: z.array(fieldSchema).max(200), routing: z.enum(["sequential", "parallel", "mixed"]), attachments: attachmentSelectionSchema }).strict();
+export const workspaceDraftSchema = z.object({ tl: tlDraftSchema.nullable(), recipients: z.array(recipientDraftSchema).max(30), fields: z.array(fieldSchema).max(200), routing: z.enum(["sequential", "parallel", "mixed"]), attachments: attachmentSelectionSchema }).strict();
 export type AvowDraft = z.infer<typeof workspaceDraftSchema>;
+export function avowDraftValidationMessage(error: z.ZodError): string {
+  return Array.from(new Set(error.issues.map(issue => {
+    const path = issue.path[0] === "draft" ? issue.path.slice(1) : issue.path;
+    if (path[0] === "recipients" && typeof path[1] === "number") {
+      const label = path[2] === "name" ? "full name (up to 256 characters, without control characters)" : path[2] === "email" ? "email (up to 320 characters, without control characters)" : "ID, role, signing order and email-link authentication";
+      return `Recipient ${path[1] + 1}: Review the ${label}. Blank or unfinished names and emails can be saved; unsupported settings cannot.`;
+    }
+    if (path[0] === "recipients") return "Use at most 30 recipients, with supported contact and signing settings.";
+    if (path[0] === "fields") return "Review the signing fields: supported type, recipient, page and in-page position are required.";
+    if (path[0] === "routing") return "Choose sequential, parallel or by-stage signing order.";
+    if (path[0] === "attachments") return "Review the selected attachment slots and file counts.";
+    if (path[0] === "tl") return "Review the total-loss draft fields and settlement adjustments.";
+    return "Review the draft settings and remove unsupported fields.";
+  }))).join(" ");
+}
 export type AvowAsset = { id: string; slot: AttachmentSlot; filename: string; mimeType: string; size: number; pages: number; sha256: string; url: string; createdAt: number };
 export type AvowVersion = { id: string; number: number; sha256: string; size: number; pages: number; filename: string; url: string; revision: number; createdAt: number; build: string; suggestedFields?: Omit<AvowField, "id" | "recipientId">[] };
 export type AvowEvent = { id: string; type: string; description: string; occurredAt: number; actorName: string | null };
@@ -101,9 +142,9 @@ export function cents(value: string, label = "Amount"): number {
   const cleaned = value.trim().replace(/[$,]/g, "");
   if (!/^\d+(?:\.\d{1,2})?$/.test(cleaned)) throw new Error(`${label} must be a nonnegative amount with at most two decimals.`);
   const [whole, fraction = ""] = cleaned.split(".");
-  const result = Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
-  if (!Number.isSafeInteger(result) || result > 10000000000) throw new Error(`${label} is too large.`);
-  return result;
+  const result = BigInt(whole) * BigInt(100) + BigInt(fraction.padEnd(2, "0"));
+  if (result > BigInt(Number.MAX_SAFE_INTEGER) || result > BigInt(10000000000)) throw new Error(`${label} is too large.`);
+  return Number(result);
 }
 export function calculateTL(draft: TLDraft) {
   const value = cents(draft.adjustedValue, "Adjusted vehicle value");
@@ -116,7 +157,17 @@ export function calculateTL(draft: TLDraft) {
   const taxable = value - salvage;
   const tax = Number((BigInt(taxable) * rateMillionths + BigInt(50000000)) / BigInt(100000000));
   const fee = draft.variant === "2" ? 0 : cents(draft.dmvFee, "DMV fee");
-  return { value, salvage, taxable, tax, fee, total: taxable + tax + fee, taxRate: Number(rate).toFixed(3) };
+  const parsed = tlSettlementAdjustmentsSchema.safeParse(draft.settlementAdjustments ?? []);
+  if (!parsed.success) throw new Error(`Review settlement adjustments: ${parsed.error.issues.map(issue => issue.message).join(" ")}`);
+  const adjustments = parsed.data.map(row => ({ ...row, cents: cents(row.amount, `Adjustment “${row.label}”`) }));
+  // The reviewed CCC adjusted ACV already contains sourced valuation adjustments.
+  // Custom rows never enter that value, the salvage calculation, or the tax basis.
+  const subtotal = BigInt(taxable) + BigInt(tax) + BigInt(fee);
+  const net = adjustments.reduce((sum, row) => sum + BigInt(row.cents) * BigInt(row.type === "addition" ? 1 : -1), BigInt(0));
+  const total = subtotal + net;
+  if (total > BigInt(Number.MAX_SAFE_INTEGER) || total < BigInt(-Number.MAX_SAFE_INTEGER)) throw new Error("Settlement amount is too large to calculate safely.");
+  if (total < BigInt(0)) throw new Error("Settlement amount cannot be negative. Reduce a post-tax deduction or review the vehicle value.");
+  return { value, cccAdjustedACV: value, salvage, taxable, tax, fee, subtotal: Number(subtotal), adjustments, adjustmentNet: Number(net), total: Number(total), taxRate: Number(rate).toFixed(3) };
 }
 export const tlMoney = (amount: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(amount / 100);
 export function validateTLDraft(draft: TLDraft): string[] {
@@ -130,20 +181,50 @@ export function validateTLDraft(draft: TLDraft): string[] {
   if (!/^[A-HJ-NPR-Z0-9]{17}$/i.test(draft.vin)) errors.push("VIN must be 17 characters, without I, O or Q.");
   if (draft.variant === "4" && !draft.storageFacility.trim()) errors.push("Storage facility name and address are required for variant 4.");
   if (draft.mileage && !/^\d+$/.test(draft.mileage)) errors.push("Mileage must be whole miles, without tenths.");
+  if (hasTLPoaRepresentative(draft) && !z.string().email().safeParse(draft.poaRepresentativeEmail!.trim()).success) errors.push("Enter a valid Maryland POA representative email.");
   try { calculateTL(draft); } catch (error) { errors.push((error as Error).message); }
   return errors;
 }
-export function validateSigningFields(recipients: AvowRecipient[], fields: AvowField[], pages: number): string[] {
+export function validateRecipientForSend(recipient: AvowRecipientDraft, index: number): string[] {
+  const result = recipientSchema.safeParse(recipient);
+  const prefix = `Recipient ${index + 1}${recipient.role === "cc" ? " (copy only)" : ""}:`;
+  const errors: string[] = [];
+  if (!result.success) {
+    const keys = new Set(result.error.issues.map(issue => issue.path[0]));
+    if (keys.has("name")) errors.push(`${prefix} Enter a full name (1–256 characters, without control characters), or remove this unused row.`);
+    if (keys.has("email")) errors.push(`${prefix} Enter a valid email address (up to 320 characters, without control characters), or remove this unused row.`);
+    if (Array.from(keys).some(key => key !== "name" && key !== "email")) errors.push(`${prefix} Review the recipient ID, role, signing order and email-link authentication; remove unsupported settings.`);
+  }
+  // Do not normalize a frozen manifest after review. The handler must explicitly
+  // correct surrounding spaces and generate/review a fresh version before send.
+  if (typeof recipient.name === "string" && recipient.name !== recipient.name.trim()) errors.push(`${prefix} Remove spaces before or after the full name, then generate and review a fresh preview.`);
+  if (typeof recipient.email === "string" && recipient.email !== recipient.email.trim()) errors.push(`${prefix} Remove spaces before or after the email address, then generate and review a fresh preview.`);
+  return errors;
+}
+export function validateSigningFields(recipients: AvowRecipientDraft[], fields: AvowField[], pages: number): string[] {
   const errors: string[] = []; const ids = new Set<string>();
+  recipients.forEach((recipient, index) => errors.push(...validateRecipientForSend(recipient, index)));
   recipients.forEach(r => { if (ids.has(r.id)) errors.push("Recipient IDs must be unique."); ids.add(r.id); });
   if (!recipients.some(r => r.role === "signer")) errors.push("Add at least one signer.");
   const seen = new Set<string>();
   for (const field of fields) { const recipient = recipients.find(r => r.id === field.recipientId); if (!recipient || recipient.role !== "signer") errors.push("Every field must belong to a signing recipient, not a copy-only recipient."); if (field.page > pages) errors.push("A field is outside this PDF."); if (seen.has(field.id)) errors.push("Field IDs must be unique."); seen.add(field.id); }
-  for (const signer of recipients.filter(r => r.role === "signer")) if (!fields.some(f => f.recipientId === signer.id && f.type === "signature" && f.required)) errors.push(`${signer.name} needs a required signature field.`);
+  recipients.forEach((signer, index) => { if (signer.role === "signer" && !fields.some(f => f.recipientId === signer.id && f.type === "signature" && f.required)) errors.push(`${signer.name.trim() || `Recipient ${index + 1}`} needs a required signature field.`); });
   return Array.from(new Set(errors));
 }
 
 const identity = (value: string) => value.trim().replace(/\s+/g, " ").toLowerCase();
+
+export function hasTLPoaRepresentative(draft: TLDraft): boolean {
+  return resolveTLPoaMode(draft) === "maryland" && !!draft.poaRepresentativeEmail?.trim();
+}
+function representativeRecipient(draft: AvowDraft): AvowRecipient | undefined {
+  if (!draft.tl || !hasTLPoaRepresentative(draft.tl)) return undefined;
+  const matches = draft.recipients.filter(r => r.role === "signer" && !r.tlOwner &&
+    identity(r.name) === identity(TL_POA_REPRESENTATIVE.name) &&
+    identity(r.email) === identity(draft.tl!.poaRepresentativeEmail!));
+  return matches.length === 1 ? matches[0] : undefined;
+}
+const representativeSuggestion = (field: TLSuggestedField) => /representative/i.test(field.label);
 
 /** Preserve legacy co-owner drafts; an explicit No retains but excludes cached details. */
 export function hasTLCoOwner(draft: TLDraft): boolean {
@@ -186,6 +267,21 @@ export function syncTLOwnerRecipients(draft: AvowDraft): AvowDraft {
     if (current) recipients = recipients.map(r => r.id === current.id ? next : r);
     else recipients.push(next);
   }
+  if (!hasTLPoaRepresentative(tl)) {
+    const managed = new Set(recipients.filter(r => r.tlRepresentative).map(r => r.id));
+    recipients = recipients.filter(r => !managed.has(r.id));
+    fields = fields.filter(f => !managed.has(f.recipientId));
+  } else {
+    const email = tl.poaRepresentativeEmail!.trim();
+    if (z.string().email().safeParse(email).success) {
+      const matches = recipients.filter(r => !r.tlOwner && identity(r.name) === identity(TL_POA_REPRESENTATIVE.name) && identity(r.email) === identity(email));
+      const current = recipients.find(r => r.tlRepresentative && !r.tlOwner) ?? (matches.length === 1 ? matches[0] : undefined);
+      const id = current?.id ?? (recipients.some(r => r.id === "poa-representative") ? crypto.randomUUID() : "poa-representative");
+      const next: AvowRecipient = { id, name: TL_POA_REPRESENTATIVE.name, email, role: "signer", order: current?.order ?? (hasTLCoOwner(tl) ? 3 : 2), authentication: "email", tlRepresentative: true };
+      if (current) recipients = recipients.map(r => r.id === current.id ? next : r);
+      else recipients.push(next);
+    }
+  }
   return { ...draft, recipients, fields };
 }
 
@@ -195,9 +291,10 @@ export function addSuggestedTLOwnerFields(draft: AvowDraft, suggestions: TLSugge
   const next = syncTLOwnerRecipients(draft);
   const additions: AvowField[] = [];
   for (const field of suggestions) {
+    const representative = representativeSuggestion(field);
     const coOwner = /co-owner/i.test(field.label);
     if (coOwner && !hasTLCoOwner(next.tl!)) continue;
-    const recipient = ownerRecipient(next, coOwner);
+    const recipient = representative ? representativeRecipient(next) : ownerRecipient(next, coOwner);
     if (!recipient) continue;
     const prior = next.fields.find(f => f.label === field.label && f.page === field.page);
     additions.push({ ...field, id: prior?.id ?? crypto.randomUUID(), recipientId: recipient.id });
@@ -212,8 +309,9 @@ export function addSuggestedTLOwnerFields(draft: AvowDraft, suggestions: TLSugge
  * Existing sent requests/history and the single-owner flow are untouched.
  */
 export function validateTLCoOwnerSigning(draft: AvowDraft, suggestions: TLSuggestedField[], pages: number): string[] {
-  if (!draft.tl || !hasTLCoOwner(draft.tl)) return [];
-  const errors = validateTLDraft(draft.tl);
+  const representativeErrors = validateTLPoaRepresentativeSigning(draft, suggestions, pages);
+  if (!draft.tl || !hasTLCoOwner(draft.tl)) return representativeErrors;
+  const errors = [...validateTLDraft(draft.tl), ...representativeErrors];
   if (!z.string().email().safeParse(draft.tl.claimantEmail.trim()).success) errors.push("A valid claimant email is required for both owners to sign.");
   if (pages < 3) errors.push("Generate the full settlement letter, release and power of attorney before sending.");
   const claimant = ownerRecipient(draft, false), coOwner = ownerRecipient(draft, true);
@@ -227,7 +325,7 @@ export function validateTLCoOwnerSigning(draft: AvowDraft, suggestions: TLSugges
     for (const page of [1, 2, 3]) {
       const types: AvowField["type"][] = page < 3 ? ["signature", "date", "name"] : ["signature", "date"];
       for (const type of types) {
-        const expected = suggestions.filter(s => s.page === page && s.type === type && /co-owner/i.test(s.label) === co);
+        const expected = suggestions.filter(s => !representativeSuggestion(s) && s.page === page && s.type === type && /co-owner/i.test(s.label) === co);
         // Uploaded mode keeps the genuine selected form. The handler places the
         // two owners' required signature/date fields on page 3 manually.
         const manualPoa = page === 3 && !maryland;
@@ -238,6 +336,56 @@ export function validateTLCoOwnerSigning(draft: AvowDraft, suggestions: TLSugges
         const present = draft.fields.some(f => f.recipientId === recipient.id && f.required && f.page === page && f.type === type && (manualPoa || ["x", "y", "width", "height"].every(key => Math.abs(f[key as "x"] - expected[0][key as "x"]) <= 0.02)));
         if (!present) errors.push(`${co ? "Co-owner" : "Claimant"} needs a required ${type === "name" ? "printed name" : type} field on the ${documents[page - 1]}${manualPoa ? " (place it on the approved state form)" : " at its suggested signing line"}.`);
       }
+    }
+  }
+  return Array.from(new Set(errors));
+}
+
+/** All new TL sends cover every owner execution line; existing sent snapshots stay unchanged. */
+export function validateTLRequiredSigning(draft: AvowDraft, suggestions: TLSuggestedField[], pages: number): string[] {
+  if (!draft.tl) return [];
+  if (hasTLCoOwner(draft.tl)) return validateTLCoOwnerSigning(draft, suggestions, pages);
+  const errors = validateTLPoaRepresentativeSigning(draft, suggestions, pages);
+  const claimant = ownerRecipient(draft, false);
+  if (!claimant) errors.push("Add exactly one claimant signer matching the claimant’s full legal name and email.");
+  if (pages < 3) errors.push("Generate the full settlement letter, release and power of attorney before sending.");
+  const maryland = resolveTLPoaMode(draft.tl) === "maryland";
+  const documents = ["Settlement letter", "General Release", "Power of attorney"];
+  for (const page of [1, 2, 3]) {
+    const types: AvowField["type"][] = page < 3 ? ["signature", "date", "name"] : ["signature", "date"];
+    for (const type of types) {
+      const expected = suggestions.filter(s => !representativeSuggestion(s) && !/co-owner/i.test(s.label) && s.page === page && s.type === type);
+      const manualPoa = page === 3 && !maryland;
+      if (!manualPoa && expected.length !== 1) {
+        errors.push("Generate a fresh Total Loss packet with owner fields on the letter, release and power of attorney.");
+        continue;
+      }
+      if (claimant && !draft.fields.some(f => f.recipientId === claimant.id && f.required && f.page === page && f.type === type &&
+        (manualPoa || ["x", "y", "width", "height"].every(key => Math.abs(f[key as "x"] - expected[0][key as "x"]) <= 0.02)))) {
+        errors.push(`Claimant needs a required ${type === "name" ? "printed name" : type} field on the ${documents[page - 1]}${manualPoa ? " (place it on the approved state form)" : " at its suggested signing line"}.`);
+      }
+    }
+  }
+  return Array.from(new Set(errors));
+}
+
+/** Validate the frozen Maryland execution lines, never an owner's signature or an arbitrary page. */
+export function validateTLPoaRepresentativeSigning(draft: AvowDraft, suggestions: TLSuggestedField[], pages: number): string[] {
+  if (!draft.tl || !hasTLPoaRepresentative(draft.tl)) return [];
+  const errors: string[] = [];
+  if (!z.string().email().safeParse(draft.tl.poaRepresentativeEmail!.trim()).success) errors.push("Enter a valid Maryland POA representative email.");
+  const recipient = representativeRecipient(draft);
+  if (!recipient) errors.push("Add exactly one Maryland POA representative signer matching Samantha Stone and the entered email; the representative cannot be an owner or copy-only recipient.");
+  if (pages < 3) errors.push("Generate the Maryland POA before adding its representative signing fields.");
+  for (const type of ["signature", "date", "text"] as const) {
+    const expected = suggestions.filter(s => representativeSuggestion(s) && s.page === 3 && s.type === type);
+    if (expected.length !== 1) {
+      errors.push("Generate a fresh packet with the Maryland POA representative signature, execution capacity and date fields.");
+      continue;
+    }
+    if (recipient && !draft.fields.some(f => f.recipientId === recipient.id && f.required && f.page === 3 && f.type === type &&
+      ["x", "y", "width", "height"].every(key => Math.abs(f[key as "x"] - expected[0][key as "x"]) <= 0.02))) {
+      errors.push(`The Maryland POA representative needs a required ${type === "text" ? "execution capacity" : type} field at its suggested signing line.`);
     }
   }
   return Array.from(new Set(errors));

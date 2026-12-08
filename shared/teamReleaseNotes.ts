@@ -7,6 +7,42 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-tl-required-field-checkpoint-20261208', publishedAt: Date.parse('2026-12-08T19:55:00Z'), source: 'release',
+    title: 'Stop at Place fields before final Total Loss review',
+    message: 'Step 2 now shows missing signing fields prominently and requires you to add the suggested fields, check any extras, then save fields and generate the final preview. Review and sending stay locked until that exact final version is ready, including every required owner line.',
+    actionLabel: 'Open Total Loss Settlement', actionHref: '/doc-generator?tab=tl-settlement',
+  },
+  {
+    id: 'release-tl-static-native-signing-20261208', publishedAt: Date.parse('2026-12-08T19:53:00Z'), source: 'release',
+    title: 'Generate Total Loss packets ready for native signing',
+    message: 'New previews preserve supporting PDF text, artwork and displayed orientation while removing preparable link and form interactions before review. Regenerate and review any older preview that was rejected by native signing; saved versions are never repaired during sending.',
+    actionLabel: 'Open Total Loss Settlement', actionHref: '/doc-generator?tab=tl-settlement',
+  },
+  {
+    id: 'release-tl-outside-ccc-adjustments-20261208', publishedAt: Date.parse('2026-12-08T19:52:00Z'), source: 'release',
+    title: 'Add or deduct settlement amounts outside CCC',
+    message: 'Add up to four labeled additions or deductions after the existing tax and fee calculation. The packet itemizes them and uses the same final amount throughout, without changing the CCC adjusted vehicle value or tax basis.',
+    actionLabel: 'Open Total Loss Settlement', actionHref: '/doc-generator?tab=tl-settlement',
+  },
+  {
+    id: 'release-avowprint-preview-before-recipients-20261208', publishedAt: Date.parse('2026-12-08T19:45:00Z'), source: 'release',
+    title: 'Preview AvowPrint before completing recipients',
+    message: 'Save and generate a standalone preview while recipient names or emails are unfinished. Sending still requires valid contacts and signing fields; contact changes require a fresh preview and review.',
+    actionLabel: 'Open AvowPrint', actionHref: '/avowprint',
+  },
+  {
+    id: 'release-tl-complete-ccc-poa-prefill-20261208', publishedAt: Date.parse('2026-12-08T19:45:01Z'), source: 'release',
+    title: 'Review CCC adjustments and prefill POA details',
+    message: 'CCC review reads every admitted report page and lists extracted additions and deductions with source locations, marking uncertain or scanned content for review. Select explicit make, year, mileage and title-number proposals to fill the POA details in any settlement variant.',
+    actionLabel: 'Open Total Loss Settlement', actionHref: '/doc-generator?tab=tl-settlement',
+  },
+  {
+    id: 'release-tl-poa-representative-signing-20261208', publishedAt: Date.parse('2026-12-08T19:45:02Z'), source: 'release',
+    title: 'Send the Maryland POA representative signature',
+    message: 'Enter the Maryland POA representative email to add a separate Samantha Stone signing recipient and the page-3 signature, execution-capacity and date fields. Owner and co-owner fields remain assigned to their respective signers.',
+    actionLabel: 'Open Total Loss Settlement', actionHref: '/doc-generator?tab=tl-settlement',
+  },
+  {
     id: 'release-avowprint-drag-fields-20261208', publishedAt: Date.parse('2026-12-08T19:00:00Z'), source: 'release',
     title: 'Drag signing fields into place',
     message: 'Drag a field onto your standalone PDF, move it by its body and resize it with any corner; numeric positioning is optional. Total Loss templates continue to place the required owner and co-owner fields automatically, except on an alternate uploaded POA.',

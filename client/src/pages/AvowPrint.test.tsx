@@ -240,6 +240,12 @@ function sample(tl = false): AvowDocument {
     createdAt: 1,
     build: "synthetic",
   };
+  if (tl) {
+    version.pages = 7;
+    const suggestedFields = ownerSuggestions()!.filter(field => !field.label.startsWith("Co-owner"));
+    Object.assign(version, { suggestedFields });
+    draft.fields = suggestedFields.map((field, index) => ({ ...field, id: `solo-field-${index}`, recipientId: "signer" }));
+  }
   return {
     id: ID,
     avowId: "AVOW-SYNTHETIC",
@@ -359,7 +365,7 @@ let container: HTMLDivElement;
 let selected: string | null;
 const button = (text: string) =>
   Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find(
-    e => e.textContent?.trim() === text
+    e => e.textContent?.trim() === text || (text === "2 · Place fields" && e.textContent?.trim() === "2 · Place fields · Required")
   )!;
 const labelInput = (text: string) =>
   Array.from(container.querySelectorAll("label"))
@@ -403,6 +409,10 @@ async function change(
   });
 }
 async function readyToSend() {
+  if (mocks.data?.kind === "total_loss") {
+    await click(button("2 · Place fields"));
+    await click(button("Save fields & generate final preview"));
+  }
   await click(button("3 · Review PDF"));
   await act(async () => mocks.pdf!.onFirstPageRendered());
   await click(review());
@@ -437,6 +447,19 @@ beforeEach(() => {
   mocks.createPending = false;
   mocks.refetch.mockResolvedValue({ data: mocks.data });
   mocks.invalidate.mockResolvedValue(undefined);
+  mocks.save.mockImplementation(async input => {
+    const next = { ...mocks.data!, ...input, revision: input.revision + 1, currentVersion: null, status: "draft" };
+    mocks.data = next as AvowDocument;
+    return next;
+  });
+  mocks.generate.mockImplementation(async () => {
+    const original = mocks.data!;
+    const base = original.currentVersion ?? original.versions[0];
+    const nextVersion = { ...base, id: base.number === 1 ? OTHER : `22222222-2222-4222-8222-${String(base.number + 1).padStart(12, "0")}`, number: base.number + 1, revision: original.revision, sha256: "c".repeat(64), url: "/api/avowprint/artifacts/new-frozen" };
+    const next = { ...original, currentVersion: nextVersion, versions: [nextVersion, ...original.versions], status: "preview_ready" } as AvowDocument;
+    mocks.data = next;
+    return next;
+  });
   mocks.send.mockResolvedValue({ avowId: "AVOW-SYNTHETIC-REQUEST" });
   mocks.fetch.mockRejectedValue(new Error("Unexpected synthetic network call"));
   selected = ID;
@@ -640,6 +663,9 @@ describe("AvowPrint frozen source review", () => {
     await act(async () => saveGate.resolve(saved));
     expect(mocks.generate).toHaveBeenCalledTimes(1);
     expect(mocks.generate).toHaveBeenCalledWith({ id: ID, revision: 5 });
+    expect(button("2 · Place fields").getAttribute("aria-selected")).toBe("true");
+    expect(container.textContent).toContain("Working PDF saved. Step 2 is required");
+    await click(button("3 · Review PDF"));
     expect(mocks.pdf!.src).toBe(freshVersion.url);
     expect(review().disabled).toBe(true);
     expect(container.textContent).toContain("Frozen version 2");
@@ -941,7 +967,8 @@ describe("AvowPrint co-owner signing", () => {
       await click(button("3 · Review PDF"));
       await act(async () => mocks.pdf!.onFirstPageRendered());
       await click(review());
-      expect(review().checked).toBe(true);
+      expect(review().checked).toBe(false);
+      expect(review().disabled).toBe(true);
       expect(button("Send with AvowPrint").disabled).toBe(true);
       expect(container.textContent).toContain(
         `Co-owner needs a required signature field on the ${["Settlement letter", "General Release", "Power of attorney"][page - 1]}`
@@ -1547,5 +1574,199 @@ describe("delete drafts directly from the saved-file library", () => {
     await act(async () => deletion.resolve({ id: ID, deleted: true }));
     expect(mocks.invalidate).not.toHaveBeenCalled(); expect(container.textContent).not.toContain('Draft “Synthetic file” deleted.');
     expect(document.querySelector('[role="dialog"]')).toBeNull(); expect(mocks.open).not.toHaveBeenCalled();
+  });
+});
+
+
+describe("Total Loss required field checkpoint", () => {
+  it.each(["solo", "co-owner", "representative"])("lands a generated %s working packet at the prominent required field step", async profile => {
+    mocks.data = profile === "co-owner" ? coOwnedSample() : sample(true);
+    if (profile === "representative") {
+      mocks.data.draft.tl!.poaRepresentativeEmail = "representative@example.invalid";
+      mocks.data.currentVersion!.suggestedFields!.push(...(["signature", "date", "text"] as const).map((type, index) => ({ type, page: 3, x: 10 + index * 25, y: 90, width: 20, height: 4, required: true, label: `POA Representative ${type}` })));
+    }
+    mocks.data.draft.fields = [];
+    await render();
+    await click(button("Generate & preview"));
+    expect(button("2 · Place fields").textContent).toBe("2 · Place fields · Required");
+    expect(button("2 · Place fields").getAttribute("aria-selected")).toBe("true");
+    const checkpoint = container.querySelector('[aria-label="Required field checkpoint"]')!;
+    expect(checkpoint.textContent).toContain("Place fields — required before final review");
+    expect(checkpoint.textContent).toContain("Required fields or recipients still need attention");
+    expect(checkpoint.compareDocumentPosition(container.querySelector('[data-testid="field-editor"]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(button("Save fields & generate final preview").disabled).toBe(true);
+    await click(button("Add suggested TL signature fields"));
+    expect(mocks.field!.fields.length).toBe(profile === "co-owner" ? 16 : profile === "representative" ? 11 : 8);
+    expect(button("Save fields & generate final preview").disabled).toBe(false);
+    expect(mocks.generate).toHaveBeenCalledTimes(1);
+    await click(button("3 · Review PDF"));
+    await act(async () => mocks.pdf!.onFirstPageRendered());
+    expect(container.textContent).toContain("Working PDF only — required field step unfinished.");
+    expect(review().disabled).toBe(true);
+    expect(button("Send with AvowPrint").disabled).toBe(true);
+  });
+
+  it("saves suggested fields and custom extras before generating the exact final version, then requires its render and review", async () => {
+    mocks.data = sample(true);
+    mocks.data.draft.fields = [];
+    await render();
+    await click(button("Generate & preview"));
+    const working = mocks.data!.currentVersion!;
+    await click(button("Add suggested TL signature fields"));
+    const extra = { ...mocks.field!.fields[0], id: "custom-extra", type: "initials" as const, page: 4, label: "Custom extra initials" };
+    await act(async () => mocks.field!.onChange([...mocks.field!.fields, extra]));
+    const pending = structuredClone(mocks.field!.fields);
+    await click(button("Save fields & generate final preview"));
+    expect(mocks.save).toHaveBeenCalledTimes(1);
+    expect(mocks.save.mock.calls[0][0].draft.fields).toEqual(pending);
+    expect(mocks.save.mock.calls[0][0].draft.fields).toContainEqual(extra);
+    expect(mocks.generate).toHaveBeenLastCalledWith({ id: ID, revision: 5 });
+    expect(mocks.data!.versions).toContainEqual(working);
+    expect(button("3 · Review PDF").getAttribute("aria-selected")).toBe("true");
+    expect(container.textContent).toContain("Fields saved and final preview generated");
+    expect(review().disabled).toBe(true);
+    expect(mocks.pdf!.src).toBe(mocks.data!.currentVersion!.url);
+    await act(async () => mocks.pdf!.onFirstPageRendered());
+    expect(review().disabled).toBe(false);
+    expect(button("Send with AvowPrint").disabled).toBe(true);
+    await click(review());
+    await click(button("Send with AvowPrint"));
+    await click(button("Send signing request"));
+    expect(mocks.send).toHaveBeenCalledWith({ id: ID, revision: 5, versionId: mocks.data!.currentVersion!.id, sha256: mocks.data!.currentVersion!.sha256 });
+  });
+
+  it("blocks saved old TL previews and cannot bypass the field step by generating from Review", async () => {
+    mocks.data = sample(true);
+    await render();
+    await click(button("3 · Review PDF"));
+    await act(async () => mocks.pdf!.onFirstPageRendered());
+    expect(review().disabled).toBe(true);
+    await click(review());
+    expect(review().checked).toBe(false);
+    await click(button("Generate & preview"));
+    expect(button("2 · Place fields").getAttribute("aria-selected")).toBe("true");
+    await click(button("3 · Review PDF"));
+    await act(async () => mocks.pdf!.onFirstPageRendered());
+    expect(review().disabled).toBe(true);
+    expect(button("Send with AvowPrint").disabled).toBe(true);
+    await click(button("Go to required Place fields step"));
+    await click(button("Generate & preview"));
+    expect(button("3 · Review PDF").getAttribute("aria-selected")).toBe("true");
+    expect(review().disabled).toBe(true);
+  });
+
+  it("Save file alone does not finish field placement", async () => {
+    mocks.data = sample(true);
+    mocks.data.draft.fields = [];
+    await render();
+    await click(button("2 · Place fields"));
+    await click(button("Add suggested TL signature fields"));
+    await click(button("Save file"));
+    await click(button("3 · Review PDF"));
+    await act(async () => mocks.pdf!.onFirstPageRendered());
+    expect(review().disabled).toBe(true);
+    expect(button("Send with AvowPrint").disabled).toBe(true);
+    expect(mocks.generate).not.toHaveBeenCalled();
+  });
+
+  it.each(["blank", "partial"])("keeps standalone %s recipient previews available before placing fields", async completeness => {
+    mocks.data = sample();
+    mocks.data.draft.fields = [];
+    if (completeness === "blank") mocks.data.draft.recipients = [];
+    else mocks.data.draft.recipients[0] = { ...mocks.data.draft.recipients[0], name: "", email: "" };
+    await render();
+    expect(button("Generate & preview").disabled).toBe(false);
+    await click(button("Generate & preview"));
+    expect(mocks.generate).toHaveBeenCalledTimes(1);
+    expect(button("3 · Review PDF").getAttribute("aria-selected")).toBe("true");
+    expect(container.querySelector('[data-testid="pdf-preview"]')).not.toBeNull();
+    expect(container.textContent).not.toContain("required field step unfinished");
+    expect(button("Send with AvowPrint").disabled).toBe(true);
+  });
+
+  it("invalidates final-field proof on a reverted money change and ignores the retired preview callback", async () => {
+    mocks.data = sample(true);
+    await render();
+    await readyToSend();
+    const oldPdf = mocks.pdf!;
+    await click(button("1 · Prepare"));
+    const original = mocks.tl!.value;
+    await act(async () => {
+      mocks.tl!.onChange({ ...original, adjustedValue: "9999.00" });
+      mocks.tl!.onChange(original);
+      oldPdf.onFirstPageRendered();
+    });
+    expect(container.textContent).not.toContain("Unsaved changes");
+    await click(button("3 · Review PDF"));
+    await act(async () => mocks.pdf!.onFirstPageRendered());
+    expect(review().disabled).toBe(true);
+    expect(button("Send with AvowPrint").disabled).toBe(true);
+  });
+
+  it("rechecks the required checkpoint in an already-open Send confirmation after a same-tick field edit", async () => {
+    mocks.data = sample(true);
+    await render();
+    await readyToSend();
+    await click(button("2 · Place fields"));
+    await click(button("Send with AvowPrint"));
+    const staleConfirm = button("Send signing request");
+    await act(async () => {
+      mocks.field!.onChange(mocks.field!.fields.map((field, index) => index ? field : { ...field, x: field.x + 1 }));
+      staleConfirm.click();
+    });
+    expect(mocks.send).not.toHaveBeenCalled();
+    expect(button("Send signing request").disabled).toBe(true);
+  });
+
+  it("clears final-field proof when the native account remounts the same TL file", async () => {
+    mocks.data = sample(true);
+    await render();
+    await readyToSend();
+    mocks.user = { id: 2, role: "user", handlerProfileId: null };
+    await render();
+    await click(button("3 · Review PDF"));
+    await act(async () => mocks.pdf!.onFirstPageRendered());
+    expect(review().disabled).toBe(true);
+    expect(button("Send with AvowPrint").disabled).toBe(true);
+  });
+});
+
+
+describe("Total Loss current-generation field source", () => {
+  it.each(["money", "source"])("requires a rebuilt working PDF after a %s change before finalizing fields", async changed => {
+    mocks.data = sample(true);
+    await render();
+    await readyToSend();
+    await click(button("1 · Prepare"));
+    await act(async () => {
+      const p = mocks.tl!;
+      if (changed === "money") p.onChange({ ...p.value, adjustedValue: "3000.00" });
+      else p.onAttachmentsChange({ ...p.attachments, license: ["original"] });
+    });
+    await click(button("2 · Place fields"));
+    expect(button("Save fields & generate final preview").disabled).toBe(true);
+    expect(button("Generate & preview").disabled).toBe(true);
+    expect(container.textContent).toContain("Return to Prepare and generate a working PDF");
+    await click(button("1 · Prepare"));
+    await click(button("Generate & preview"));
+    expect(button("2 · Place fields").getAttribute("aria-selected")).toBe("true");
+    expect(button("Save fields & generate final preview").disabled).toBe(false);
+    await click(button("3 · Review PDF"));
+    await act(async () => mocks.pdf!.onFirstPageRendered());
+    expect(review().disabled).toBe(true);
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+
+  it("does not confirm the field checkpoint if final PDF generation fails", async () => {
+    mocks.data = sample(true);
+    await render();
+    await click(button("2 · Place fields"));
+    mocks.generate.mockRejectedValueOnce(new Error("Synthetic generation conflict"));
+    await click(button("Save fields & generate final preview"));
+    expect(container.textContent).toContain("Synthetic generation conflict");
+    await click(button("3 · Review PDF"));
+    await act(async () => mocks.pdf!.onFirstPageRendered());
+    expect(review().disabled).toBe(true);
+    expect(button("Send with AvowPrint").disabled).toBe(true);
   });
 });

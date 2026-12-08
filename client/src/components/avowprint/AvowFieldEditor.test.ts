@@ -17,6 +17,14 @@ function pdf(pages = 2, rendering = Promise.resolve()) {
   return { numPages: pages, getPage: vi.fn().mockResolvedValue({ getViewport: () => ({ width: 600, height: 800 }), render: () => ({ promise: rendering, cancel: vi.fn() }) }) };
 }
 function task(document = pdf()) { return { promise: Promise.resolve(document), destroy: vi.fn().mockResolvedValue(undefined) }; }
+function rejectingCleanup(mode: "async" | "sync") {
+  const pending = deferred<ReturnType<typeof pdf>>();
+  return { promise: pending.promise, destroy: vi.fn(() => {
+    pending.reject(new Error("Worker was destroyed"));
+    if (mode === "sync") throw new Error("Synchronous worker teardown failed");
+    return Promise.reject(new Error("Async worker teardown failed"));
+  }) };
+}
 let host: HTMLDivElement; let root: Root; let changes: AvowField[][]; let props: AvowFieldEditorProps; let unmounted: boolean;
 const rect = { left: 100, top: 200, width: 600, height: 800, right: 700, bottom: 1000, x: 100, y: 200, toJSON: () => ({}) } as DOMRect;
 function page() { return host.querySelector('[role="application"]') as HTMLDivElement; }
@@ -241,6 +249,53 @@ describe("AvowFieldEditor cancellation and lifecycle", () => {
     await pointer(target, "pointerdown", 220, 312); await pointer(target, "pointermove", 280, 392);
     await act(async () => root.unmount()); unmounted = true;
     expect(target.releasePointerCapture).toHaveBeenCalledWith(1); expect(signal.aborted).toBe(true); expect(loadingTask.destroy).toHaveBeenCalled(); expect(changes).toHaveLength(0);
+  });
+  it.each(["async", "sync"] as const)("observes late loading rejection and %s destroy failure after unmount without edits", async mode => {
+    const delayed = deferred<any>(); const loadingTask = rejectingCleanup(mode);
+    mocks.load.mockReturnValueOnce(delayed.promise);
+    await mount({ fields: [baseField()] });
+    expect(button("Place Signature field").disabled).toBe(true);
+    await act(async () => root.unmount()); unmounted = true;
+    await act(async () => { delayed.resolve(loadingTask); await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(loadingTask.destroy).toHaveBeenCalledOnce(); expect(host.textContent).toBe(""); expect(changes).toHaveLength(0);
+  });
+  it("observes pending loading and async destroy rejections on source change without enabling stale edits", async () => {
+    const old = rejectingCleanup("async"); const current = task(pdf(1));
+    mocks.load.mockResolvedValueOnce(old).mockResolvedValueOnce(current);
+    await mount({ fields: [baseField()] }); const oldSignal = mocks.fetch.mock.calls[0][1].signal;
+    expect(button("Place Signature field").disabled).toBe(true);
+    await drag(body(), [220, 312], [280, 392]); expect(changes).toHaveLength(0);
+    await render({ src: "blob:new-source" });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(oldSignal.aborted).toBe(true); expect(old.destroy).toHaveBeenCalledOnce();
+    expect(host.textContent).toContain("1 of 1 pages"); expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(button("Place Signature field").disabled).toBe(false); expect(changes).toHaveLength(0);
+    await act(async () => root.unmount()); unmounted = true;
+    expect(old.destroy).toHaveBeenCalledOnce(); expect(current.destroy).toHaveBeenCalledOnce();
+  });
+  it("destroys a pending task only once when its document resolves after source replacement", async () => {
+    const pending = deferred<ReturnType<typeof pdf>>(); const stale = pdf(7);
+    const old = { promise: pending.promise, destroy: vi.fn().mockResolvedValue(undefined) };
+    mocks.load.mockResolvedValueOnce(old).mockResolvedValueOnce(task(pdf(1)));
+    await mount({ fields: [baseField()] }); await render({ src: "blob:replacement" });
+    await act(async () => pending.resolve(stale));
+    expect(old.destroy).toHaveBeenCalledOnce(); expect(stale.getPage).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("1 of 1 pages"); expect(changes).toHaveLength(0);
+  });
+  it("still exposes active loading-promise rejection with retry and no draft edits", async () => {
+    const pending = deferred<ReturnType<typeof pdf>>();
+    const failed = { promise: pending.promise, destroy: vi.fn().mockRejectedValue(new Error("teardown failed")) };
+    mocks.load.mockResolvedValueOnce(failed).mockResolvedValueOnce(task());
+    await mount({ fields: [baseField()] }); await act(async () => pending.reject(new Error("active parse failed")));
+    expect(host.querySelector('[role="alert"]')).not.toBeNull(); expect(button("Place Signature field").disabled).toBe(true);
+    await click(button("Retry preview")); expect(failed.destroy).toHaveBeenCalledOnce();
+    expect(body().disabled).toBe(false); expect(changes).toHaveLength(0);
+  });
+  it("still disables edits on an active render failure and retries the unchanged draft", async () => {
+    const rendering = deferred<void>(); mocks.load.mockResolvedValueOnce(task(pdf(2, rendering.promise))).mockResolvedValueOnce(task());
+    await mount({ fields: [baseField()] }); await act(async () => rendering.reject(new Error("active render failed")));
+    expect(host.querySelector('[role="alert"]')).not.toBeNull(); expect(button("Place Signature field").disabled).toBe(true);
+    await click(button("Retry preview")); expect(body().disabled).toBe(false); expect(changes).toHaveLength(0);
   });
   it("prevents mutations while disabled or before PDF page rendering completes", async () => {
     const rendering = deferred<void>(); mocks.load.mockResolvedValue(task(pdf(2, rendering.promise)));

@@ -179,3 +179,77 @@ describe("rendered retained CCC review and apply", () => {
     await act(async () => root.render(null)); await act(async () => wait.resolve(fields())); expect(change).not.toHaveBeenCalled(); expect(container.textContent).toBe("");
   });
 });
+
+
+describe("reviewed CCC POA and additional settlement rows", () => {
+  const evidence = { page: 1, line: 3, text: "Synthetic explicit source evidence" };
+  function extended() {
+    return { ...fields(), poaEvidence: { vehicleMake: { value: "Example", evidence }, modelYear: { value: "2020", evidence }, mileage: { value: "42123", evidence }, titleNumber: { value: "SYN-TITLE", evidence } }, adjustmentRows: [
+      { id: "condition", label: "Condition Adjustment", amount: "100.00", signedAmount: "-100.00", direction: "deduction" as const, stage: "included_in_adjusted" as const, family: "condition" as const, evidence: [evidence], applicationEligible: false },
+      { id: "tax", label: "Vehicular Tax (6%)", amount: "570.00", signedAmount: "+570.00", direction: "addition" as const, stage: "settlement" as const, family: "tax" as const, evidence: [evidence], applicationEligible: true },
+      { id: "dmv", label: "Title & Registration Fees", amount: "50.00", signedAmount: "+50.00", direction: "addition" as const, stage: "settlement" as const, family: "fees" as const, evidence: [evidence], applicationEligible: true },
+      { id: "salvage", label: "SALVAGE / TMU", amount: "1000.00", signedAmount: "-1000.00", direction: "deduction" as const, stage: "settlement" as const, family: "salvage" as const, evidence: [evidence], applicationEligible: true },
+      { id: "deductible", label: "Deductible", amount: "250.00", signedAmount: "-250.00", direction: "deduction" as const, stage: "settlement" as const, family: "deductible" as const, evidence: [evidence], applicationEligible: true },
+      { id: "storage", label: "Storage Fee", amount: "100.00", signedAmount: "+100.00", direction: "addition" as const, stage: "settlement" as const, family: "fees" as const, evidence: [evidence], applicationEligible: true },
+      { id: "unknown", label: "Uncertain Adjustment", amount: "60.00", signedAmount: null, direction: "unknown" as const, stage: "unknown" as const, family: "other" as const, evidence: [evidence], applicationEligible: false },
+    ], extraction: { pagesRead: 21, totalPages: 21, complete: true, textlessPages: [] }, warnings: ["Review synthetic row warning"] };
+  }
+  it.each(["1", "2", "3", "4"] as const)("offers at least seven identity/POA fields identically for variant %s and preserves manual POA unless selected", async variant => {
+    current.tl = { ...current.tl!, variant, vehicleMake: "Manual Make", modelYear: "1999", mileage: "123", titleNumber: "MANUAL", notActualMileage: true, excessMileage: true };
+    document = file(current); mocks.read.mockResolvedValueOnce(extended());
+    await render(); await choose(); await click("Read CCC valuation");
+    expect(container.textContent).toContain("All extracted additions and deductions"); expect(container.textContent).toContain("21 of 21 pages read"); expect(container.textContent).toContain("Page 1, text line 3");
+    for (const label of ["POA vehicle make:", "POA model year:", "POA mileage:", "POA title number:"]) {
+      const checkbox = Array.from(container.querySelectorAll("label")).find(l => l.textContent?.startsWith(label))!.querySelector<HTMLInputElement>("input")!;
+      expect(checkbox.checked).toBe(false);
+    }
+    expect(cccProposals(extended()).filter(p => ["claimantName", "claimNumber", "dateOfLoss", "vehicle", "vin", "vehicleMake", "modelYear", "mileage", "titleNumber"].includes(p.key))).toHaveLength(9);
+    await check("POA vehicle make:"); await check("POA mileage:"); await click("Apply reviewed fields to draft");
+    expect(current.tl).toMatchObject({ variant, vehicleMake: "Example", modelYear: "1999", mileage: "42123", titleNumber: "MANUAL", notActualMileage: true, excessMileage: true });
+    expect(current.tl?.settlementAdjustments).toBeUndefined();
+  });
+  it("applies only checked explicit post-tax rows alongside field proposals and keeps original manual adjustments", async () => {
+    current.tl = { ...current.tl!, settlementAdjustments: [{ id: "manual", label: "Manual credit", type: "addition", amount: "25.00" }] };
+    document = file(current); mocks.read.mockResolvedValueOnce(extended());
+    await render(); await choose(); await click("Read CCC valuation");
+    const labels = Array.from(container.querySelectorAll("label")).filter(l => l.textContent?.startsWith("Settlement adjustment:"));
+    expect(labels).toHaveLength(2); expect(labels.every(l => !l.querySelector<HTMLInputElement>("input")!.checked)).toBe(true);
+    expect(container.textContent).toContain("Uncertain Adjustment"); expect(container.textContent).toContain("Condition Adjustment"); expect(change).not.toHaveBeenCalled();
+    await check("Settlement adjustment: Deductible"); await click("Apply reviewed fields to draft");
+    expect(current.tl!.settlementAdjustments).toMatchObject([{ id: "manual", label: "Manual credit", amount: "25.00" }, { label: "Deductible", type: "deduction", amount: "250.00" }]);
+    expect(current.tl!.settlementAdjustments![1].id).toMatch(/^ccc-22222222-2222-4222-8222-222222222222-/);
+    expect(current.tl?.adjustedValue).toBe("9500.00"); expect(current.tl?.settlementAdjustments?.some(a => /Condition|Tax|SALVAGE|Title/.test(a.label))).toBe(false);
+  });
+  it("blocks all apply when the combined reviewed rows exceed the shared cap, retaining every field", async () => {
+    current.tl = { ...current.tl!, settlementAdjustments: Array.from({ length: 4 }, (_, i) => ({ id: `manual-${i}`, label: `Manual ${i}`, type: "addition" as const, amount: "1.00" })) };
+    document = file(current); mocks.read.mockResolvedValueOnce(extended()); const before = JSON.stringify(current);
+    await render(); await choose(); await click("Read CCC valuation"); await check("Settlement adjustment: Deductible");
+    expect(button("Apply reviewed fields to draft").disabled).toBe(true); expect(container.textContent).toContain("exceed 4 settlement adjustments"); await click("Apply reviewed fields to draft"); expect(JSON.stringify(current)).toBe(before); expect(change).not.toHaveBeenCalled();
+  });
+  it("does not append the same reviewed adjustment again across reads or duplicate a matching manual row", async () => {
+    current.tl = { ...current.tl!, settlementAdjustments: [{ id: "manual", label: "Deductible", type: "deduction", amount: "250.00" }] }; document = file(current); mocks.read.mockResolvedValue(extended());
+    await render(); await choose(); await click("Read CCC valuation");
+    const label = Array.from(container.querySelectorAll("label")).find(l => l.textContent?.startsWith("Settlement adjustment: Deductible"))!;
+    expect(label.querySelector<HTMLInputElement>("input")!.disabled).toBe(true); expect(label.textContent).toContain("Already represented");
+    await check("Settlement adjustment: Storage Fee"); await click("Apply reviewed fields to draft"); expect(current.tl!.settlementAdjustments).toHaveLength(2);
+    document = file(current); await render(); await click("Read CCC valuation");
+    const storage = Array.from(container.querySelectorAll("label")).find(l => l.textContent?.startsWith("Settlement adjustment: Storage Fee"))!;
+    expect(storage.querySelector<HTMLInputElement>("input")!.disabled).toBe(true); await click("Apply reviewed fields to draft"); expect(current.tl!.settlementAdjustments).toHaveLength(2);
+  });
+  it.each(["poa", "adjustment", "disabled"])("fences inflight or ready evidence after %s changes", async mode => {
+    const wait = deferred<ReturnType<typeof extended>>(); mocks.read.mockReturnValueOnce(wait.promise);
+    await render(); await choose(); await click("Read CCC valuation");
+    if (mode === "poa") current = { ...current, tl: { ...current.tl!, titleNumber: "LATEST" } };
+    if (mode === "adjustment") current = { ...current, tl: { ...current.tl!, settlementAdjustments: [{ id: "latest", label: "Latest", type: "addition", amount: "1.00" }] } };
+    if (mode === "disabled") disabled = true;
+    await render(); const before = JSON.stringify(current); await act(async () => wait.resolve(extended()));
+    if (mode !== "disabled") expect(button("Apply reviewed fields to draft")).toBeUndefined();
+    else expect(button("Apply reviewed fields to draft").disabled).toBe(true);
+    expect(JSON.stringify(current)).toBe(before); expect(change).not.toHaveBeenCalled();
+  });
+  it("guards a queued reviewed settlement apply against a newer manual draft before rerender", async () => {
+    mocks.read.mockResolvedValueOnce(extended()); await render(); await choose(); await click("Read CCC valuation"); await check("Settlement adjustment: Deductible");
+    current = { ...current, tl: { ...current.tl!, titleNumber: "NEW-MANUAL", settlementAdjustments: [{ id: "new", label: "New manual", type: "addition", amount: "2.00" }] } };
+    const before = JSON.stringify(current); await click("Apply reviewed fields to draft"); expect(JSON.stringify(current)).toBe(before);
+  });
+});

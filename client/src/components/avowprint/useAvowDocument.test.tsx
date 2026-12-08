@@ -2,7 +2,7 @@
 import React, { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { emptyAttachments, type AvowDocument } from "@shared/avowprint";
+import { emptyAttachments, initialTLDraft, type AvowDocument } from "@shared/avowprint";
 
 // All data is synthetic. fetch is always mocked; the upload body contains a tiny
 // in-memory test file, not a real document or customer data.
@@ -36,6 +36,8 @@ vi.mock("@/lib/trpc", () => ({
   },
 }));
 import { useAvowDocument } from "./useAvowDocument";
+import { AvowRecipients } from "./AvowSigningPanel";
+import { workspaceDraftSchema, validateSigningFields } from "@shared/avowprint";
 
 const ID = "11111111-1111-4111-8111-111111111111";
 function sample(): AvowDocument {
@@ -89,7 +91,7 @@ let state: ReturnType<typeof useAvowDocument>;
 let mounted: boolean;
 function Harness() {
   state = useAvowDocument(ID);
-  return <div>{state.title}</div>;
+  return <div>{state.title}{state.draft && <AvowRecipients draft={state.draft} onChange={state.change} disabled={state.busy} />}</div>;
 }
 async function render(strict = false, key = "initial") {
   await act(async () =>
@@ -132,6 +134,44 @@ afterEach(async () => {
 });
 
 describe("useAvowDocument operation safety", () => {
+  it("creates a blank recipient in the actual UI, saves/uploads/previews unchanged, then reloads partial contacts and invalidates review on correction", async () => {
+    await render();
+    await act(async () => { Array.from(container.querySelectorAll("button")).find(button => button.textContent?.includes("Add recipient"))!.click(); });
+    const blank = structuredClone(state.draft!);
+    expect(blank.recipients).toHaveLength(1);
+    expect(blank.recipients[0]).toMatchObject({ name: "", email: "", role: "signer", authentication: "email" });
+    expect(container.textContent).toContain("Recipient 1: Enter a full name");
+    mocks.save.mockImplementation(async input => ({ ...sample(), draft: workspaceDraftSchema.parse(input.draft), revision: input.revision + 1 }));
+    const uploaded = { ...sample(), revision: 6, draft: blank };
+    mocks.fetch.mockResolvedValueOnce({ ok: true, json: async () => uploaded });
+    await act(async () => { await state.upload("document", [new File(["synthetic"], "synthetic.pdf", { type: "application/pdf" })]); });
+    expect(mocks.save.mock.calls[0][0].draft).toEqual(blank);
+    expect(state.draft).toEqual(blank); expect(state.error).toBeNull();
+    const version = { id: "33333333-3333-4333-8333-333333333333", number: 1, sha256: "a".repeat(64), size: 10, pages: 1, filename: "synthetic.pdf", url: "/api/avowprint/artifacts/frozen", revision: 7, createdAt: 1, build: "synthetic" };
+    mocks.generate.mockResolvedValueOnce({ ...uploaded, revision: 7, status: "preview_ready", versions: [version], currentVersion: version });
+    await act(async () => { await state.generate(); state.setReviewedId(version.id); });
+    expect(state.error).toBeNull(); expect(state.draft).toEqual(blank); expect(state.isCurrentReview(version.id)).toBe(true);
+    expect(validateSigningFields(state.draft!.recipients, state.draft!.fields, 1).join(" ")).toContain("Recipient 1: Enter a valid email");
+    await act(async () => state.change(previous => ({ ...previous, recipients: previous.recipients.map(r => ({ ...r, name: "  Synthetic partial  ", email: "synthetic@" })) })));
+    expect(state.isCurrentReview(version.id)).toBe(false);
+    const partial = structuredClone(state.draft!);
+    await act(async () => { await state.save(); });
+    mocks.refetch.mockResolvedValueOnce({ data: { ...sample(), revision: 8, draft: workspaceDraftSchema.parse(partial) } });
+    await act(async () => { await state.reload(); });
+    expect(state.draft).toEqual(partial); expect(state.draft!.recipients[0].name).toBe("  Synthetic partial  ");
+    expect(state.error).toBeNull(); expect(blank.recipients[0].email).toBe("");
+  });
+
+  it("reports unsupported draft recipient settings as a numbered friendly message without raw Zod JSON or network writes", async () => {
+    await render();
+    await act(async () => state.change(previous => ({ ...previous, recipients: [{ id: "bad", name: "Synthetic", email: "synthetic@", role: "signer", order: 1, authentication: "sms" as any }] })));
+    await act(async () => { await state.generate(); });
+    expect(state.error).toContain("Recipient 1:"); expect(state.error).toContain("email-link authentication");
+    expect(state.error).not.toMatch(/\"code\"|\"path\"|invalid_value/);
+    expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.generate).not.toHaveBeenCalled(); expect(mocks.fetch).not.toHaveBeenCalled();
+    expect(state.draft!.recipients[0].email).toBe("synthetic@"); expect(state.dirty).toBe(true);
+  });
+
   it("saves dirty draft/title first, uploads multipart with the resulting revision, and keeps original source metadata", async () => {
     await render();
     const original = structuredClone(state.document!);
@@ -403,5 +443,29 @@ describe("useAvowDocument operation safety", () => {
     if (throwOnError) expect((caught as Error).message).toBe("Synthetic source upload failed");
     else expect(caught).toBeUndefined();
     expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.generate).not.toHaveBeenCalled();
+  });
+});
+
+describe("total-loss money review freshness", () => {
+  it("invalidates a previously reviewed Send version immediately when adjustments change", async () => {
+    const versionId = "33333333-3333-4333-8333-333333333333";
+    mocks.data!.kind = "total_loss";
+    mocks.data!.draft.tl = { ...initialTLDraft("2026-12-01"), adjustedValue: "100", taxRate: "0", dmvFee: "0" };
+    mocks.data!.currentVersion = { id: versionId, number: 1, sha256: "a".repeat(64), size: 10, pages: 7, filename: "synthetic.pdf", url: "/api/avowprint/artifacts/frozen", revision: 4, createdAt: 1, build: "synthetic" };
+    const frozen = structuredClone(mocks.data!);
+    await render();
+    await act(async () => state.setReviewedId(versionId));
+    expect(state.isCurrentReview(versionId)).toBe(true);
+    await act(async () => {
+      state.change(previous => ({ ...previous, tl: { ...previous.tl!, settlementAdjustments: [{ id: "separate", label: "Separate payment", type: "addition", amount: "1.00" }] } }));
+      expect(state.isCurrentReview(versionId)).toBe(false);
+    });
+    expect(state.reviewedId).toBeNull();
+    expect(state.dirty).toBe(true);
+    expect(state.document).toEqual(frozen);
+    expect(state.draft!.tl!.settlementAdjustments).toHaveLength(1);
+    expect(mocks.save).not.toHaveBeenCalled();
+    expect(mocks.generate).not.toHaveBeenCalled();
+    expect(mocks.fetch).not.toHaveBeenCalled();
   });
 });

@@ -1,4 +1,5 @@
 import React, { useId, useRef, useState } from "react";
+import TLSettlementAdjustments from "./TLSettlementAdjustments";
 import {
   calculateTL,
   hasTLCoOwner,
@@ -1039,6 +1040,11 @@ export function TLPacketForm({
                 inputMode: "decimal",
               })}
         </div>
+        <TLSettlementAdjustments
+          rows={value.settlementAdjustments}
+          onChange={settlementAdjustments => change({ settlementAdjustments })}
+          disabled={busy}
+        />
         {amounts ? (
           <dl
             aria-label="Exact settlement summary"
@@ -1078,6 +1084,14 @@ export function TLPacketForm({
                 </dd>
               </div>
             )}
+            {amounts.adjustments.map(row => (
+              <div key={row.id} className="flex justify-between gap-4 py-1">
+                <dt className="break-words">{row.label} (post-tax)</dt>
+                <dd className="shrink-0 tabular-nums">
+                  {row.type === "addition" ? "+" : "−"}{tlMoney(row.cents)}
+                </dd>
+              </div>
+            ))}
             <div className="mt-2 flex justify-between gap-4 border-t border-blue-200 pt-3 font-semibold text-blue-800">
               <dt>Settlement amount</dt>
               <dd className="shrink-0 tabular-nums">
@@ -1152,6 +1166,18 @@ export function TLPacketForm({
             help: "No tenths. Check an exception only if supported by the title / disclosure.",
           })}
         </div>
+        {maryland && (
+          <div className="mt-4 rounded-lg border border-violet-200 bg-violet-50/50 p-3">
+            <h3 className="text-sm font-semibold text-violet-900">POA representative signing</h3>
+            <p className="mt-2 text-xs leading-relaxed text-slate-600">
+              The approved form names Samantha Stone, Title Clerk. Enter her signing email to add a separate AvowPrint recipient and the representative signature, execution-capacity and date boxes on page 3. Owners never sign these boxes.
+            </p>
+            {field("poaRepresentativeEmail", "Maryland POA representative email", {
+              type: "email",
+              help: "Use owner names & emails (or Use claimant name & email), then Add suggested TL signature fields. Leave blank only if representative execution will be completed separately; no email is guessed.",
+            })}
+          </div>
+        )}
         <fieldset className="mt-4 space-y-3">
           <legend className="mb-2 text-sm font-medium text-slate-700">
             Odometer exceptions

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from "pdfjs-dist";
+import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 import { loadDocgenPdf } from "@/lib/docgenPdfRenderer";
+import { createDocgenPdfTaskDisposer } from "@/lib/disposeDocgenPdfTask";
 import type { AvowField, AvowRecipient } from "@shared/avowprint";
 import { clamp, moveField, resizeField, type FieldCorner, type FieldGeometry } from "./avowFieldGeometry";
 
@@ -70,7 +71,6 @@ export default function AvowFieldEditor({ src, fields, recipients, onChange, dis
   const pageHostRef = useRef<HTMLDivElement>(null);
   const loadGeneration = useRef(0);
   const renderTask = useRef<RenderTask | undefined>(undefined);
-  const pdfTask = useRef<PDFDocumentLoadingTask | undefined>(undefined);
   const signers = useMemo(() => recipients.filter(recipient => recipient.role === "signer"), [recipients]);
   // A removed signer (or one changed to CC) must never remain the palette assignee.
   const paletteRecipientId = signers.find(recipient => recipient.id === selectedRecipientId)?.id ?? signers[0]?.id ?? "";
@@ -107,6 +107,7 @@ export default function AvowFieldEditor({ src, fields, recipients, onChange, dis
   useEffect(() => {
     const generation = ++loadGeneration.current;
     let disposed = false;
+    let disposeTask: (() => void) | undefined;
     const abort = new AbortController();
     setPdf(null); setRendered(null); setError(false); setLoading(true); setPageNumber(1); setPageSize({ width: 612, height: 792 }); setSelectedId(null); setArmedType(null);
     renderTask.current?.cancel(); renderTask.current = undefined;
@@ -119,14 +120,14 @@ export default function AvowFieldEditor({ src, fields, recipients, onChange, dis
       if (buffer.byteLength > MAX_BYTES) throw new Error("PDF is larger than 100 MiB");
       if (disposed || generation !== loadGeneration.current) return;
       const task = await loadDocgenPdf(new Uint8Array(buffer));
-      if (disposed || generation !== loadGeneration.current) { await task.destroy(); return; }
-      pdfTask.current = task;
+      disposeTask = createDocgenPdfTaskDisposer(task);
+      if (disposed || generation !== loadGeneration.current) { disposeTask(); return; }
       const document = await task.promise;
-      if (disposed || generation !== loadGeneration.current) { await task.destroy(); return; }
-      if (document.numPages < 1 || document.numPages > MAX_PAGES) { await task.destroy(); throw new Error("PDF must contain between 1 and 250 pages"); }
+      if (disposed || generation !== loadGeneration.current) { disposeTask(); return; }
+      if (document.numPages < 1 || document.numPages > MAX_PAGES) { disposeTask(); throw new Error("PDF must contain between 1 and 250 pages"); }
       setPdf(document); setLoading(false);
     })().catch(() => { if (!disposed && generation === loadGeneration.current) { setPdf(null); setLoading(false); setError(true); } });
-    return () => { disposed = true; abort.abort(); renderTask.current?.cancel(); renderTask.current = undefined; const task = pdfTask.current; pdfTask.current = undefined; if (task) void task.destroy(); };
+    return () => { disposed = true; abort.abort(); renderTask.current?.cancel(); renderTask.current = undefined; disposeTask?.(); };
   }, [src, attempt]);
 
   useEffect(() => {

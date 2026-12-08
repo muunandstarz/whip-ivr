@@ -2,10 +2,11 @@ import { createHash } from "node:crypto";
 import fontkit from "@pdf-lib/fontkit";
 import sharp from "sharp";
 import { PDFDict, PDFDocument, PDFFont, PDFName, PDFPage, PDFTextField, rgb } from "pdf-lib";
-import { hasTLCoOwner, MARYLAND_POA_FORM, packetSlots, resolveTLPoaMode, slotLabels, validateTLDraft, type AttachmentSlot, type AvowField, type TLDraft } from "../shared/avowprint";
+import { hasTLCoOwner, hasTLPoaRepresentative, MARYLAND_POA_FORM, packetSlots, resolveTLPoaMode, slotLabels, validateTLDraft, type AttachmentSlot, type AvowField, type TLDraft } from "../shared/avowprint";
 import { buildTLContent, type TLContent } from "../shared/tlSettlementContent";
 import { tlSettlementAssets } from "./tlSettlementAssets";
 import { storageGetSignedUrl } from "./storage";
+import { assertAvowTLSourcePdf, prepareAvowTLApprovedMarylandTemplate, prepareAvowTLStaticPdf } from "./avowprintSeal";
 
 export type TLAttachment = { filename: string; mimeType: string; bytes: Uint8Array };
 export type TLAttachments = Partial<Record<AttachmentSlot, TLAttachment[]>>;
@@ -137,15 +138,19 @@ function renderLetter(page: PDFPage, draft: TLDraft, c: TLContent, regular: PDFF
   line(page, regular, `Dear ${draft.salutation}:`, LEFT, 556.1);
   let y = paragraph(page, regular, c.opening, 535.3, { section: "Settlement letter" });
   y = paragraph(page, regular, c.value, y, { section: "Settlement letter" });
-  y -= 4;
+  // Added monetary rows use only the table's optional surrounding whitespace.
+  // Keep no-adjustment output, approved fonts/leading and signing blocks intact.
+  const hasAdjustments = !!draft.settlementAdjustments?.length;
+  y -= hasAdjustments ? 0 : 4;
   for (const row of c.amountRows) {
     if (row.total) { rule(page, y + 12.5, LEFT, RIGHT, false); y -= 2.75; }
     const font = row.total ? bold : regular;
-    line(page, font, row.label, LEFT, y);
-    line(page, font, row.amount, RIGHT - font.widthOfTextAtSize(row.amount, BODY), y);
+    const amountWidth = font.widthOfTextAtSize(row.amount, BODY);
+    line(page, font, row.label, LEFT, y, BODY, rgb(0, 0, 0), WIDTH - amountWidth - 18);
+    line(page, font, row.amount, RIGHT - amountWidth, y);
     y -= 15;
   }
-  y -= 15.8;
+  y -= hasAdjustments ? 1 : 15.8;
   y = paragraph(page, regular, c.middle, y, { section: "Settlement letter" });
   y = paragraph(page, regular, c.instructions, y, { section: "Settlement letter" });
   line(page, regular, "Sincerely,", LEFT, y); y -= 16.8;
@@ -221,6 +226,16 @@ function populateMarylandPoa(doc: PDFDocument, draft: TLDraft, font: PDFFont): S
     const rect = form.getField(name).acroField.getWidgets()[0].getRectangle();
     result.push(suggested(name.includes("Date") ? "date" : "signature", 3, rect.x, rect.y, rect.width, rect.height, `Maryland POA — ${name}`));
   }
+  if (hasTLPoaRepresentative(draft)) {
+    for (const [name, type, label] of [
+      ["Representative Signature", "signature", "Representative signature"],
+      ["Capcaity 2", "text", "Representative execution capacity"],
+      ["Owner's Signature Date 5", "date", "Representative date"],
+    ] as const) {
+      const rect = form.getField(name).acroField.getWidgets()[0].getRectangle();
+      result.push(suggested(type, 3, rect.x, rect.y, rect.width, rect.height, `Maryland POA — ${label}`));
+    }
+  }
   return result;
 }
 
@@ -238,16 +253,11 @@ export async function normalizeTLImage(bytes: Uint8Array): Promise<{ bytes: Uint
 function pdfFile(file: TLAttachment) { return file.mimeType.toLowerCase().split(";")[0] === "application/pdf"; }
 function imageFile(file: TLAttachment) { return ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "image/tiff"].includes(file.mimeType.toLowerCase().split(";")[0]); }
 async function appendPdf(doc: PDFDocument, file: TLAttachment) {
-  let source: PDFDocument;
-  try { source = await PDFDocument.load(file.bytes, { updateMetadata: false }); }
-  catch { throw new Error(`Attachment ${file.filename} is not a readable, unencrypted PDF.`); }
+  const prepared = await prepareAvowTLStaticPdf(file.bytes, `Attachment ${file.filename}`);
+  const source = await PDFDocument.load(prepared, { updateMetadata: false, throwOnInvalidObject: true });
   if (!source.getPageCount() || doc.getPageCount() + source.getPageCount() > MAX_PAGES) throw new Error(`Attachment ${file.filename} exceeds the packet page limit.`);
-  // Appearance streams preserve fine print and original page sizes/rotation. No PDF-to-image round trip.
-  const form = source.getForm();
-  if (form.getFields().length) {
-    try { form.flatten({ updateFieldAppearances: false }); }
-    catch { throw new Error(`Attachment ${file.filename} has form fields without usable appearances. Upload a flattened approved PDF.`); }
-  }
+  // Existing vector/text appearances, all pages and displayed orientation survive;
+  // no PDF-to-image round trip and no active catalog objects silently discarded.
   for (const page of await doc.copyPages(source, source.getPageIndices())) doc.addPage(page);
 }
 async function imageOnPage(doc: PDFDocument, page: PDFPage, file: TLAttachment, box: { x: number; y: number; width: number; height: number }) {
@@ -288,13 +298,17 @@ export async function renderTotalLossPacket(draft: TLDraft, attachments: TLAttac
   if (maryland && attachments.poa?.length) throw new Error("Maryland POA mode uses the supplied approved VR-470, not an uploaded replacement.");
   if (maryland && (draft.poaFormName !== MARYLAND_POA_FORM.poaFormName || draft.poaFormNumber !== MARYLAND_POA_FORM.poaFormNumber)) throw new Error("Maryland POA mode must identify the supplied Restricted Power of Attorney VR-470 (12-25) accurately.");
   const [stationery, poa, regularBytes, boldBytes] = await Promise.all([approvedAsset("stationery"), maryland ? approvedAsset("marylandPoa") : Promise.resolve(attachments.poa![0].bytes), approvedAsset("regularFont"), approvedAsset("boldFont")]);
+  if (!maryland && createHash("sha256").update(poa).digest("hex") === tlSettlementAssets.marylandPoa.sha256) throw new Error("The uploaded form is the Maryland VR-470; it cannot be relabeled as a different POA.");
+  const preparedPoa = maryland ? await prepareAvowTLApprovedMarylandTemplate(poa) : poa;
+  if (!maryland) await assertAvowTLSourcePdf(poa, `Attachment ${attachments.poa![0].filename}`);
+  const staticStationery = await prepareAvowTLStaticPdf(stationery, "Approved settlement stationery");
   // Start with the actual form as the document so its original AcroForm field tree is preserved.
-  const doc = await PDFDocument.load(poa, { updateMetadata: false });
+  const doc = await PDFDocument.load(preparedPoa, { updateMetadata: false });
   if (doc.getPageCount() !== 1 || doc.getPages()[0].getWidth() !== W || doc.getPages()[0].getHeight() !== H) throw new Error("The approved POA must be one US Letter page.");
-  if (!maryland && (createHash("sha256").update(poa).digest("hex") === tlSettlementAssets.marylandPoa.sha256 || (doc.getForm().getFieldMaybe("Legal First Name") && doc.getForm().getFieldMaybe("Titling Check Box") && doc.getForm().getFieldMaybe("Capcaity 2")))) throw new Error("The uploaded form is the Maryland VR-470; it cannot be relabeled as a different POA.");
+  if (!maryland && doc.getForm().getFieldMaybe("Legal First Name") && doc.getForm().getFieldMaybe("Titling Check Box") && doc.getForm().getFieldMaybe("Capcaity 2")) throw new Error("The uploaded form is the Maryland VR-470; it cannot be relabeled as a different POA.");
   doc.registerFontkit(fontkit);
   const regular = await doc.embedFont(regularBytes, { subset: true }), bold = await doc.embedFont(boldBytes, { subset: true });
-  const source = await PDFDocument.load(stationery, { updateMetadata: false });
+  const source = await PDFDocument.load(staticStationery, { updateMetadata: false });
   const [letter] = await doc.copyPages(source, [0]); doc.insertPage(0, letter);
   const release = doc.insertPage(1, [W, H]), content = buildTLContent(draft);
   const suggestedFields = [...renderLetter(letter, draft, content, regular, bold), ...renderRelease(release, draft, content, regular, bold)];

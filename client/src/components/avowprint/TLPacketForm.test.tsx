@@ -439,6 +439,24 @@ describe("TL controlled fields and variants", () => {
     await click(input("excessMileage"));
     expect(latestDraft.excessMileage).toBe(true);
   });
+  it("lets the sender enter a distinct Maryland representative email without changing the fixed representative or adding a letter signature", async () => {
+    await render();
+    expect(input("poaRepresentativeEmail").value).toBe("");
+    expect(input("poaRepresentativeEmail").type).toBe("email");
+    expect(container.textContent).toContain("Owners never sign these boxes.");
+    await change(input("poaRepresentativeEmail"), "representative@example.test");
+    expect(latestDraft.poaRepresentativeEmail).toBe("representative@example.test");
+    expect(latestDraft.handlerName).toBe(props.value.handlerName);
+    expect(container.querySelector('input[value="Samantha Stone"]')).toBeNull();
+    await click(input("differentPoa"));
+    expect(input("poaRepresentativeEmail")).toBeNull();
+    expect(latestDraft.poaRepresentativeEmail).toBe("representative@example.test");
+    await click(input("differentPoa"));
+    expect(input("poaRepresentativeEmail").value).toBe("representative@example.test");
+    await change(input("poaRepresentativeEmail"), "");
+    expect(latestDraft.poaRepresentativeEmail).toBe("");
+    expect(latestDraft.handlerName).toBe(props.value.handlerName);
+  });
   it("requires an actual state form only after explicit opt-in, without relabeling Maryland on a state edit", async () => {
     await render();
     await change(input("claimState"), "NJ");

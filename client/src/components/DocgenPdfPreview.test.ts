@@ -12,7 +12,15 @@ let host: HTMLDivElement; let root: Root;
 function deferred<T>() { let resolve!: (value: T) => void; let reject!: (reason?: unknown) => void; const promise = new Promise<T>((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; }
 function pdf(pages = 3) { return { numPages: pages, getPage: vi.fn() }; }
 function loading(document = pdf()) { return { promise: Promise.resolve(document), destroy: vi.fn().mockResolvedValue(undefined) }; }
-async function mount(src = "blob:fictional", allowDownload = true) { await act(async () => root.render(React.createElement(DocgenPdfPreview, { src, title: "Fictional PDF", allowDownload, className: "h-[600px]" }))); }
+function rejectingCleanup(mode: "async" | "sync") {
+  const pending = deferred<ReturnType<typeof pdf>>();
+  return { promise: pending.promise, destroy: vi.fn(() => {
+    pending.reject(new Error("Worker was destroyed"));
+    if (mode === "sync") throw new Error("Synchronous worker teardown failed");
+    return Promise.reject(new Error("Async worker teardown failed"));
+  }) };
+}
+async function mount(src = "blob:fictional", allowDownload = true, callbacks: { onFirstPageRendered?: () => void; onPreviewError?: () => void } = {}) { await act(async () => root.render(React.createElement(DocgenPdfPreview, { src, title: "Fictional PDF", allowDownload, className: "h-[600px]", ...callbacks }))); }
 beforeEach(() => {
   vi.stubGlobal("React", React); vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
@@ -55,6 +63,51 @@ describe("same-app PDF preview lifecycle", () => {
     const delayed = deferred<any>(); const task = loading(); mocks.load.mockReturnValue(delayed.promise);
     await mount(); await act(async () => root.unmount()); root = createRoot(host);
     await act(async () => delayed.resolve(task)); expect(task.destroy).toHaveBeenCalledOnce(); expect(host.textContent).toBe("");
+  });
+  it.each(["async", "sync"] as const)("observes both late loading rejection and %s destroy failure after unmount", async mode => {
+    const delayed = deferred<any>(); const task = rejectingCleanup(mode);
+    const onFirstPageRendered = vi.fn(); const onPreviewError = vi.fn();
+    mocks.load.mockReturnValueOnce(delayed.promise);
+    await mount("blob:late", true, { onFirstPageRendered, onPreviewError });
+    await act(async () => root.unmount()); root = createRoot(host);
+    await act(async () => { delayed.resolve(task); await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(task.destroy).toHaveBeenCalledOnce(); expect(host.textContent).toBe("");
+    expect(onFirstPageRendered).not.toHaveBeenCalled(); expect(onPreviewError).not.toHaveBeenCalled();
+  });
+  it("observes pending-task cleanup failures on source change without reviving the old preview", async () => {
+    const old = rejectingCleanup("async"); const current = loading(pdf(1));
+    const onFirstPageRendered = vi.fn(); const onPreviewError = vi.fn();
+    mocks.load.mockResolvedValueOnce(old).mockResolvedValueOnce(current);
+    await mount("blob:old", true, { onFirstPageRendered, onPreviewError });
+    expect(host.textContent).toContain("Loading PDF preview");
+    const oldSignal = mocks.fetch.mock.calls[0][1].signal;
+    await mount("blob:new", true, { onFirstPageRendered, onPreviewError });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(oldSignal.aborted).toBe(true); expect(old.destroy).toHaveBeenCalledOnce();
+    expect(host.textContent).toContain("1 page"); expect(host.querySelectorAll("[data-pdf-page]")).toHaveLength(1);
+    expect(onFirstPageRendered).not.toHaveBeenCalled(); expect(onPreviewError).not.toHaveBeenCalled();
+    await act(async () => root.unmount()); root = createRoot(host);
+    expect(old.destroy).toHaveBeenCalledOnce(); expect(current.destroy).toHaveBeenCalledOnce();
+  });
+  it("still reports an active loading-promise error and allows retry", async () => {
+    const pending = deferred<any>(); const failed = { promise: pending.promise, destroy: vi.fn().mockRejectedValue(new Error("teardown failed")) };
+    const onPreviewError = vi.fn(); mocks.load.mockResolvedValueOnce(failed).mockResolvedValueOnce(loading(pdf(1)));
+    await mount("blob:active", true, { onPreviewError });
+    await act(async () => pending.reject(new Error("active parse failed")));
+    expect(host.querySelector('[role="alert"]')).not.toBeNull(); expect(onPreviewError).toHaveBeenCalledOnce();
+    await act(async () => Array.from(host.querySelectorAll("button")).find(e => e.textContent?.includes("Retry preview"))!.click());
+    expect(failed.destroy).toHaveBeenCalledOnce(); expect(host.textContent).toContain("1 page");
+  });
+  it("still reports active page-render errors to reset review and retains retry", async () => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
+    vi.stubGlobal("IntersectionObserver", undefined);
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({} as CanvasRenderingContext2D);
+    const document = pdf(1); const render = vi.fn(() => ({ promise: Promise.reject(new Error("active render failed")), cancel: vi.fn() }));
+    document.getPage.mockResolvedValue({ getViewport: () => ({ width: 600, height: 800 }), render });
+    mocks.load.mockResolvedValueOnce(loading(document)); const onPreviewError = vi.fn(); const onFirstPageRendered = vi.fn();
+    await mount("blob:render-error", true, { onPreviewError, onFirstPageRendered });
+    expect(render).toHaveBeenCalledOnce(); expect(onPreviewError).toHaveBeenCalledOnce(); expect(onFirstPageRendered).not.toHaveBeenCalled();
+    expect(host.querySelector('[role="alert"]')).not.toBeNull(); expect(host.textContent).toContain("Retry preview");
   });
   it("respects existing output restrictions on print/download even after render failures", async () => {
     mocks.fetch.mockResolvedValue({ ok: false }); await mount("blob:restricted", false);

@@ -22,6 +22,11 @@ import {
   PDFRef,
   PDFStream,
   StandardFonts,
+  concatTransformationMatrix,
+  drawObject,
+  degrees,
+  popGraphicsState,
+  pushGraphicsState,
   rgb,
 } from "pdf-lib";
 import { pdflibAddPlaceholder } from "@signpdf/placeholder-pdf-lib";
@@ -255,6 +260,215 @@ export async function validateAvowSignablePdf(
     fail("PDF exceeds the 150 MB limit or is not a byte array.");
   const doc = await loadSignable(Buffer.from(bytes));
   return { pages: doc.getPageCount() };
+}
+
+/** Generated TL preparation ONLY, before preview/hash. No frozen/standalone PDF
+ * is repaired by validation or send. Inspect ALL objects before copying pages:
+ * copyPages alone can silently discard malicious catalog or orphan objects. */
+async function loadTLSource(bytes: Uint8Array): Promise<PDFDocument> {
+  if (!(bytes instanceof Uint8Array) || !bytes.length || bytes.length > AVOW_SEAL_MAX_BYTES)
+    fail("Unsupported PDF size (1 byte–150 MB required).");
+  if (Buffer.from(bytes.subarray(0, 5)).toString("ascii") !== "%PDF-")
+    fail("Unsupported non-PDF source.");
+  if (/\/ByteRange\b|\/(?:FT|Type)\s*\/Sig\b/.test(Buffer.from(bytes).toString("latin1")))
+    fail("Unsupported signed PDF or signature field; obtain the unsigned original. Signatures are never stripped.");
+  let doc: PDFDocument;
+  try { doc = await PDFDocument.load(bytes, { updateMetadata: false, throwOnInvalidObject: true }); }
+  catch { return fail("Unsupported encrypted, malformed or unreadable PDF; replace it with an unencrypted reviewed original."); }
+  if (doc.isEncrypted || doc.context.trailerInfo.Encrypt || doc.getPageCount() < 1 || doc.getPageCount() > AVOW_SEAL_MAX_PAGES)
+    fail("Unsupported encrypted PDF or page count (1–250 unencrypted pages required).");
+  const links = new Set<PDFObject>(), actions = new Set<PDFObject>(), widgets = new Set<PDFObject>();
+  for (const page of doc.getPages()) {
+    const annots = page.node.lookupMaybe(PDFName.of("Annots"), PDFArray);
+    for (const item of annots?.asArray() ?? []) {
+      const annot = doc.context.lookup(item);
+      if (!(annot instanceof PDFDict)) return fail("Unsupported malformed annotation.");
+      const subtype = annot.lookupMaybe(PDFName.of("Subtype"), PDFName)?.decodeText();
+      if (subtype === "Widget") widgets.add(annot);
+      const action = annot.lookup(PDFName.of("A"));
+      if (subtype === "Link" && action instanceof PDFDict &&
+          action.lookupMaybe(PDFName.of("S"), PDFName)?.decodeText() === "URI" &&
+          action.entries().every(([key]) => ["Type", "S", "URI", "IsMap"].includes(key.decodeText())) &&
+          action.has(PDFName.of("URI"))) { links.add(annot); actions.add(action); }
+    }
+    const crop = page.getCropBox(), media = page.getMediaBox(), rotation = page.getRotation().angle;
+    const unit = page.node.lookupMaybe(PDFName.of("UserUnit"), PDFNumber);
+    if (!Number.isFinite(rotation) || rotation % 90 !== 0 || (unit && unit.asNumber() !== 1) ||
+        ![crop.x, crop.y, crop.width, crop.height, media.x, media.y, media.width, media.height].every(Number.isFinite) ||
+        crop.width <= 0 || crop.height <= 0 || media.width <= 0 || media.height <= 0 || media.width > 14400 || media.height > 14400 ||
+        crop.x < media.x || crop.y < media.y || crop.x + crop.width > media.x + media.width || crop.y + crop.height > media.y + media.height)
+      fail("Unsupported page rotation, UserUnit or crop/media geometry.");
+  }
+  const seen = new Set<PDFObject>();
+  const inspect = (object: PDFObject) => {
+    if (seen.has(object)) return; seen.add(object);
+    if (object instanceof PDFInvalidObject) fail("Unsupported malformed PDF object.");
+    if (object instanceof PDFStream) inspect(object.dict);
+    else if (object instanceof PDFArray) object.asArray().forEach(inspect);
+    else if (object instanceof PDFDict) {
+      for (const [key, value] of object.entries()) {
+        const name = key.decodeText();
+        if (name === "ByteRange" || ((name === "FT" || name === "Type") && value instanceof PDFName && value.decodeText() === "Sig"))
+          fail("Unsupported signed PDF or signature field; obtain the unsigned original. Signatures are never stripped.");
+        if (ACTIVE_KEYS.has(name) && !(name === "AcroForm" && object === doc.catalog) && !(name === "A" && links.has(object)))
+          fail(`Unsupported active PDF content (${name}); obtain a reviewed static original.`);
+        // These three names are admitted only in their exact preparable roles.
+        if (value instanceof PDFName && ((widgets.has(object) && name === "Subtype" && value.decodeText() === "Widget") ||
+            (actions.has(object) && ((name === "S" && value.decodeText() === "URI") || (name === "Type" && value.decodeText() === "Action"))))) continue;
+        inspect(value);
+      }
+    } else if (object instanceof PDFName && ACTIVE_NAMES.has(object.decodeText()))
+      fail("Unsupported active PDF action or annotation; obtain a reviewed static original.");
+  };
+  for (const [, object] of doc.context.enumerateIndirectObjects()) inspect(object);
+  // getForm() silently deletes XFA in pdf-lib. It is forbidden until AFTER the
+  // full unsafe-object scan, including unreachable dictionaries, has passed.
+  if (doc.catalog.has(PDFName.of("AcroForm"))) {
+    const form = doc.getForm();
+    if (String(form.acroForm.dict.get(PDFName.of("NeedAppearances"))) === "true")
+      fail("Unsupported form requesting new appearances; obtain a flattened reviewed original.");
+    for (const field of form.getFields()) {
+      if (!["PDFTextField", "PDFCheckBox", "PDFRadioGroup", "PDFDropdown", "PDFOptionList", "PDFButton"].includes(field.constructor.name))
+        fail("Unsupported form or signature field; obtain the unsigned static original.");
+      const fieldWidgets = field.acroField.getWidgets();
+      if (!fieldWidgets.length || fieldWidgets.some(widget => !widgets.has(widget.dict)))
+        fail("Unsupported orphan form field or widget without a visible page appearance.");
+    }
+  }
+  return doc;
+}
+
+const APPROVED_MD_EMPTY_SIGNATURE_SHA256 = "ea0a14d044775016b08ded76e5bb5378bf4dddbcb72f5675914588756a2d94c7";
+/** Exact pinned VR-470 source only. The original has three empty signature
+ * widgets (no /V, /ByteRange or signed dictionary). Convert their field role to
+ * ordinary text before rendering so obsolete structure-tree references cannot
+ * retain /FT /Sig after flattening. No uploaded/frozen PDF uses this exception. */
+export async function prepareAvowTLApprovedMarylandTemplate(bytes: Uint8Array): Promise<Buffer> {
+  const label = "Approved Maryland POA";
+  if (sha(bytes) !== APPROVED_MD_EMPTY_SIGNATURE_SHA256) {
+    // Synthetic sources and future reviewed unsigned templates use strict rules;
+    // an unreviewed hash never gets the signature-placeholder exception.
+    await assertAvowTLSourcePdf(bytes, label);
+    return Buffer.from(bytes);
+  }
+  try {
+    const doc = await PDFDocument.load(bytes, { updateMetadata: false, throwOnInvalidObject: true });
+    const allowed = new Set<PDFDict>(), names = ["Owner's Signature", "Co-Owner's Signature", "Representative Signature"];
+    for (const name of names) {
+      const field = doc.getForm().getField(name), dict = field.acroField.dict;
+      if (String(dict.get(PDFName.of("FT"))) !== "/Sig" || dict.has(PDFName.of("V")) || dict.has(PDFName.of("ByteRange")))
+        fail("Unsupported signed approved template; obtain the reviewed unsigned source.");
+      const widgets = field.acroField.getWidgets();
+      if (widgets.length !== 1 || !(widgets[0].dict.lookup(PDFName.of("AP"), PDFDict).lookup(PDFName.of("N")) instanceof PDFStream))
+        fail("Unsupported approved template with missing signature placeholder appearances.");
+      allowed.add(dict);
+    }
+    // Conversion is safe only at this fixed hash and for those empty fields. Run
+    // the complete unsafe-object scan again on the converted static-role model.
+    allowed.forEach(dict => dict.set(PDFName.of("FT"), PDFName.of("Tx")));
+    // This pinned template carries stale /NeedAppearances true despite having
+    // normal appearances for EVERY widget. Never clear it on caller uploads.
+    for (const field of doc.getForm().getFields()) for (const widget of field.acroField.getWidgets()) {
+      let normal = widget.dict.lookup(PDFName.of("AP"), PDFDict).lookup(PDFName.of("N"));
+      if (normal instanceof PDFDict) {
+        const state = widget.dict.lookup(PDFName.of("AS"), PDFName);
+        normal = normal.lookup(state);
+      }
+      if (!(normal instanceof PDFStream)) fail("Unsupported approved template with missing usable appearances.");
+    }
+    doc.getForm().acroForm.dict.delete(PDFName.of("NeedAppearances"));
+    const result = Buffer.from(await doc.save({ updateFieldAppearances: false }));
+    await loadTLSource(result);
+    return result;
+  } catch (error) { return tlPreparationError(label, error); }
+}
+
+function tlPreparationError(label: string, error: unknown): never {
+  // Labels are filenames/slots, never source text or URI/action payloads.
+  const safeLabel = label.replace(/[^a-zA-Z0-9 ._()\-]/g, "_").slice(0, 240);
+  const reason = error instanceof Error && error.message.startsWith("AvowPrint:")
+    ? error.message.slice("AvowPrint: ".length) : "Unsupported malformed PDF or missing usable appearances; obtain a reviewed static original.";
+  return fail(`${safeLabel}: ${reason}`);
+}
+
+/** Fail before a renderer can discard catalog/signature evidence. Forms stay
+ * intact for the approved POA's explicit population step. */
+export async function assertAvowTLSourcePdf(bytes: Uint8Array, label: string): Promise<void> {
+  try { await loadTLSource(bytes); } catch (error) { tlPreparationError(label, error); }
+}
+
+/** Bake existing annotation/form appearances into vector content. Never invent
+ * missing appearances, execute links, rasterize fine print, or strip signatures.
+ * A fresh page-only document removes obsolete indirect form/action graphs AFTER
+ * the complete input has passed the unsafe-content scan above. */
+export async function prepareAvowTLStaticPdf(bytes: Uint8Array, label: string): Promise<Buffer> {
+  try {
+    const source = await loadTLSource(bytes);
+    for (const page of source.getPages()) {
+      const annots = page.node.lookupMaybe(PDFName.of("Annots"), PDFArray);
+      for (const item of annots?.asArray() ?? []) {
+        const annot = source.context.lookup(item, PDFDict), subtype = annot.lookup(PDFName.of("Subtype"), PDFName).decodeText();
+        const flags = annot.lookupMaybe(PDFName.of("F"), PDFNumber)?.asNumber() ?? 0;
+        // Hidden/no-view widgets can hold values not represented by visible ink.
+        if (flags & (1 | 2 | 32)) fail("Unsupported hidden annotation; obtain a reviewed static original without hidden values.");
+        const ap = annot.lookupMaybe(PDFName.of("AP"), PDFDict);
+        let normal = ap?.lookup(PDFName.of("N"));
+        if (normal instanceof PDFDict) {
+          const state = annot.lookupMaybe(PDFName.of("AS"), PDFName);
+          if (!state || !normal.has(state)) return fail("Unsupported annotation with missing selected appearance; obtain a flattened reviewed original.");
+          normal = normal.lookup(state);
+        }
+        if (!(normal instanceof PDFStream)) {
+          // A borderless URL overlay has no visible appearance to lose. Its
+          // underlying page text remains untouched; no clickable action survives.
+          const border = annot.lookupMaybe(PDFName.of("Border"), PDFArray), bs = annot.lookupMaybe(PDFName.of("BS"), PDFDict);
+          const width = bs?.lookupMaybe(PDFName.of("W"), PDFNumber)?.asNumber() ?? (border && border.size() >= 3 ? border.lookup(2, PDFNumber).asNumber() : 1);
+          if (subtype === "Link" && width === 0) continue;
+          return fail("Unsupported annotation or form with missing usable appearances; obtain a flattened reviewed original.");
+        }
+        const rect = annot.lookup(PDFName.of("Rect"), PDFArray).asArray().map(v => source.context.lookup(v, PDFNumber).asNumber());
+        const bbox = normal.dict.lookup(PDFName.of("BBox"), PDFArray).asArray().map(v => source.context.lookup(v, PDFNumber).asNumber());
+        const matrix = normal.dict.lookupMaybe(PDFName.of("Matrix"), PDFArray)?.asArray().map(v => source.context.lookup(v, PDFNumber).asNumber()) ?? [1, 0, 0, 1, 0, 0];
+        if (rect.length !== 4 || bbox.length !== 4 || matrix.length !== 6 || ![...rect, ...bbox, ...matrix].every(Number.isFinite)) fail("Unsupported annotation appearance geometry.");
+        const [a, b, c, d, e, f] = matrix;
+        const corners = [[bbox[0], bbox[1]], [bbox[0], bbox[3]], [bbox[2], bbox[1]], [bbox[2], bbox[3]]].map(([x, y]) => [a*x+c*y+e, b*x+d*y+f]);
+        const xs = corners.map(p => p[0]), ys = corners.map(p => p[1]), left = Math.min(...xs), bottom = Math.min(...ys);
+        const width = Math.max(...xs) - left, height = Math.max(...ys) - bottom;
+        if (width <= 0 || height <= 0 || rect[2] <= rect[0] || rect[3] <= rect[1]) fail("Unsupported annotation appearance dimensions.");
+        const sx = (rect[2]-rect[0])/width, sy = (rect[3]-rect[1])/height;
+        const ref = source.context.getObjectRef(normal) ?? source.context.register(normal), key = page.node.newXObject("StaticAppearance", ref);
+        page.pushOperators(pushGraphicsState(), concatTransformationMatrix(sx, 0, 0, sy, rect[0]-sx*left, rect[1]-sy*bottom), drawObject(key), popGraphicsState());
+      }
+      page.node.delete(PDFName.of("Annots"));
+    }
+    source.catalog.delete(PDFName.of("AcroForm"));
+    const output = await PDFDocument.create();
+    const pages = source.getPages();
+    for (let index = 0; index < pages.length; index++) {
+      const page = pages[index];
+      const angle = ((page.getRotation().angle % 360) + 360) % 360;
+      if (!angle) continue;
+      // Preserve vector/text content and the displayed CropBox orientation. Use
+      // a CTM around existing streams, preserving groups/resources and content
+      // outside the crop instead of re-embedding or rasterizing the page.
+      const media = page.getMediaBox(), crop = page.getCropBox();
+      const transform = (x: number, y: number): [number, number] => angle === 90 ? [y-media.y, media.width-(x-media.x)] : angle === 180 ? [media.width-(x-media.x), media.height-(y-media.y)] : [media.height-(y-media.y), x-media.x];
+      const points = [[crop.x, crop.y], [crop.x+crop.width, crop.y], [crop.x, crop.y+crop.height], [crop.x+crop.width, crop.y+crop.height]].map(([x,y]) => transform(x,y));
+      const matrix: [number, number, number, number, number, number] = angle === 90 ? [0, -1, 1, 0, -media.y, media.width+media.x] : angle === 180 ? [-1, 0, 0, -1, media.width+media.x, media.height+media.y] : [0, 1, -1, 0, media.height+media.y, -media.x];
+      page.node.normalize();
+      const start = source.context.register(source.context.contentStream([pushGraphicsState(), concatTransformationMatrix(...matrix)]));
+      const end = source.context.register(source.context.contentStream([popGraphicsState()]));
+      page.node.wrapContentStreams(start, end);
+      page.setRotation(degrees(0));
+      page.setMediaBox(0, 0, angle === 180 ? media.width : media.height, angle === 180 ? media.height : media.width);
+      page.setCropBox(Math.min(...points.map(p=>p[0])), Math.min(...points.map(p=>p[1])), angle === 180 ? crop.width : crop.height, angle === 180 ? crop.height : crop.width);
+    }
+    // One copier preserves shared font/image resources across multi-page CCCs.
+    for (const page of await output.copyPages(source, source.getPageIndices())) output.addPage(page);
+    const result = Buffer.from(await output.save({ updateFieldAppearances: false }));
+    await validateAvowSignablePdf(result);
+    return result;
+  } catch (error) { return tlPreparationError(label, error); }
 }
 
 /** Explicit key-setup utility only; importing this module never generates or persists keys. */

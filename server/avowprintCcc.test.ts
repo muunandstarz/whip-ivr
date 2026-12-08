@@ -107,3 +107,55 @@ describe("private retained CCC evidence reader", () => {
     await expect(avowprintRouter.createCaller(context() as any).readCccValuation({ ...input, url: "https://untrusted.invalid" } as any)).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });
 });
+
+
+describe("Avow complete admitted-page text extraction", () => {
+  async function report(pages: number) {
+    const doc = await PDFDocument.create(); const font = await doc.embedFont(StandardFonts.Helvetica);
+    for (let i = 1; i <= pages; i++) {
+      const page = doc.addPage([612, 792]);
+      if (i === 1) {
+        page.drawText("CCC ONE Market Valuation", { x: 30, y: 740, font, size: 10 });
+        page.drawText("Adjusted Vehicle Value $10,000.00", { x: 30, y: 720, font, size: 10 });
+      }
+      if (i === pages) {
+        page.drawText("Settlement Summary", { x: 30, y: 740, font, size: 10 });
+        page.drawText("Deductible - $500.00", { x: 30, y: 720, font, size: 10 });
+        page.drawText("Total $9,500.00", { x: 30, y: 700, font, size: 10 });
+      }
+    }
+    return Buffer.from(await doc.save());
+  }
+  it.each([21, 250])("extracts all %i admitted pages with rows beyond page 20 and physical-page evidence", async pages => {
+    const { extractAvowCccText } = await import("./avowprintCcc");
+    const { parseAvowCccText } = await import("./avowprintCccParser");
+    const extracted = await extractAvowCccText(await report(pages));
+    expect(extracted.pages).toHaveLength(pages); expect(extracted.totalPages).toBe(pages);
+    const parsed = parseAvowCccText(extracted)!;
+    expect(parsed.adjustmentRows).toHaveLength(1);
+    expect(parsed.adjustmentRows![0]).toMatchObject({ signedAmount: "-500.00", applicationEligible: true, evidence: [{ page: pages, line: 2 }] });
+    expect(parsed.extraction).toMatchObject({ pagesRead: pages, totalPages: pages, complete: true });
+    expect(parsed.extraction!.textlessPages).toHaveLength(pages - 2); expect(parsed.reconciliation?.status).toBe("matches");
+  }, 20_000);
+  it("rejects 251 pages and empty/oversized bytes before text parsing", async () => {
+    const { extractAvowCccText } = await import("./avowprintCcc");
+    await expect(extractAvowCccText(await report(251))).rejects.toThrow(/page bound/);
+    await expect(extractAvowCccText(Buffer.alloc(0))).rejects.toThrow(/byte bound/);
+    await expect(extractAvowCccText(Buffer.alloc(50 * 1024 * 1024 + 1))).rejects.toThrow(/byte bound/);
+  });
+  it("rejects out-of-bound source metadata before byte reads and mismatched complete coverage without saves", async () => {
+    const b = await setup(); b.assets[0].pages = 251;
+    await expect(b.reader(context(), b.input)).rejects.toMatchObject({ code: "BAD_REQUEST" }); expect(b.read).not.toHaveBeenCalled();
+    b.assets[0].pages = 1;
+    const reader = createAvowCccReader(b.service, async () => ({ pages: [{ page: 1, text: TEXT }], totalPages: 2 }));
+    await expect(reader(context(), b.input)).rejects.toMatchObject({ code: "BAD_REQUEST" }); expect(b.put).not.toHaveBeenCalled(); expect(b.repo.cas).not.toHaveBeenCalled();
+  });
+  it("rejects a newly changed source hash after extraction even without a revision change", async () => {
+    const b = await setup(); b.extract.mockImplementationOnce(async () => { b.assets[0].sha256 = "new-synthetic-source"; return TEXT; });
+    await expect(b.reader(context(), b.input)).rejects.toMatchObject({ code: "CONFLICT" }); expect(b.repo.cas).not.toHaveBeenCalled();
+  });
+  it("rejects truncated text bounds without returning partial proposals", async () => {
+    const b = await setup(); b.extract.mockResolvedValueOnce(`${TEXT}\n${"X".repeat(5_000_001)}`);
+    await expect(b.reader(context(), b.input)).rejects.toMatchObject({ code: "BAD_REQUEST", message: expect.stringContaining("5-million") }); expect(b.repo.cas).not.toHaveBeenCalled();
+  });
+});

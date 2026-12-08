@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
-import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from "pdfjs-dist";
+import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 import { Download, Loader2, Minus, Plus, Printer, RefreshCw } from "lucide-react";
 import { loadDocgenPdf } from "@/lib/docgenPdfRenderer";
+import { createDocgenPdfTaskDisposer } from "@/lib/disposeDocgenPdfTask";
 
 export type DocgenPdfPreviewProps = {
   src: string;
@@ -90,7 +91,7 @@ export default function DocgenPdfPreview({ src, title, filename, allowDownload =
   }, []);
   useEffect(() => {
     let disposed = false;
-    let task: PDFDocumentLoadingTask | undefined;
+    let disposeTask: (() => void) | undefined;
     const abort = new AbortController();
     setLoaded(null); setError(false); setPrintError(false); setPrinting(false); setZoom(1);
     scroll.current?.scrollTo?.(0, 0);
@@ -100,13 +101,14 @@ export default function DocgenPdfPreview({ src, title, filename, allowDownload =
       if (!response.ok) throw new Error("PDF unavailable");
       const bytes = new Uint8Array(await response.arrayBuffer());
       if (disposed) return;
-      task = await loadDocgenPdf(bytes);
-      if (disposed) { void task.destroy(); return; }
+      const task = await loadDocgenPdf(bytes);
+      disposeTask = createDocgenPdfTaskDisposer(task);
+      if (disposed) { disposeTask(); return; }
       const document = await task.promise;
       if (!disposed) setLoaded({ src, document });
     })().catch(() => { if (!disposed) setError(true); });
     return () => {
-      disposed = true; abort.abort(); void task?.destroy();
+      disposed = true; abort.abort(); disposeTask?.();
       printWindow.current?.close(); printWindow.current = null;
     };
   }, [src, attempt]);

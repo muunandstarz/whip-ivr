@@ -6,8 +6,9 @@ import { z } from "zod";
 import type { AvowNotificationInput } from "./avowprintNotifications";
 import { RENTAL_GMAIL_MAX_PDF_BYTES } from "./rentalHandoffGmail";
 import {
+  avowDraftValidationMessage,
   validateSigningFields,
-  validateTLCoOwnerSigning,
+  validateTLRequiredSigning,
   workspaceDraftSchema,
   type AvowField,
 } from "../shared/avowprint";
@@ -1376,7 +1377,10 @@ export function createAvowPrintSigningService(
             "CONFLICT",
             "Frozen preview manifest does not match the locked source document."
           );
-        const draft = workspaceDraftSchema.parse(source.manifest.draft);
+        const parsedDraft = workspaceDraftSchema.safeParse(source.manifest.draft);
+        if (!parsedDraft.success)
+          return fail("BAD_REQUEST", `${avowDraftValidationMessage(parsedDraft.error)} Generate and review a fresh preview. No invitations were sent.`);
+        const draft = parsedDraft.data;
         if (canonical(draft) !== canonical(doc.draft))
           return fail(
             "CONFLICT",
@@ -1387,7 +1391,7 @@ export function createAvowPrintSigningService(
           draft.fields,
           source.pages
         );
-        errors.push(...validateTLCoOwnerSigning(draft, source.manifest.suggestedFields ?? [], source.pages));
+        errors.push(...validateTLRequiredSigning(draft, source.manifest.suggestedFields ?? [], source.pages));
         if (errors.length) return fail("BAD_REQUEST", errors.join(" "));
         validateRectangles(draft.fields);
         // Resolve the authenticated requester from server storage, not a browser
@@ -1440,7 +1444,7 @@ export function createAvowPrintSigningService(
         } catch {
           return fail(
             "BAD_REQUEST",
-            "This PDF is unsupported for native signing: encrypted, active, previously signed, malformed or rotated inputs must be replaced with a reviewed static original."
+            "This PDF is unsupported for native signing: encrypted, active, previously signed, malformed or rotated inputs must be replaced with a reviewed static original." + (doc.kind === "total_loss" ? " Generate a fresh Total Loss preview with the updated generator, review every page, and send that new version. The saved preview was not modified and no invitations were sent." : "")
           );
         }
         // Geometry is in document coordinates. Reject stamp/text overflow before

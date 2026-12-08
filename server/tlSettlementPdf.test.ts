@@ -211,13 +211,26 @@ describe.skipIf(!hasAssets)("source-faithful PDF renderer", () => {
     expect(result.suggestedFields.filter(f => f.page === 3)).toHaveLength(4);
     expect(result.suggestedFields.some(f => f.label.includes("co-owner") && f.page === 2)).toBe(true);
   });
-  it("retains PDF page order, original rotations and multiple pages per attachment slot", async () => {
+  it("retains PDF page order, visible orientation and multiple pages per attachment slot", async () => {
     const d = draft(); d.unavailable = { ccc: "", license: "", registration: "", title: "" };
     const attachments: TLAttachments = { ccc: [await pdf(["CCC FIRST", "CCC SECOND"])], license: [await pdf(["LICENSE FRONT", "LICENSE BACK"], true)], registration: [await pdf(["REGISTRATION PAGE"])], title: [await pdf(["TITLE FRONT", "TITLE BACK"])] };
     const result = await renderTotalLossPacket(d, attachments), pages = extracted(result.bytes), doc = await PDFDocument.load(result.bytes);
     expect(result.pages).toBe(10);
     ["CCC FIRST", "CCC SECOND", "LICENSE FRONT", "LICENSE BACK", "REGISTRATION PAGE", "TITLE FRONT", "TITLE BACK"].forEach((label, i) => expect(pages[i + 3]).toContain(label));
-    expect(doc.getPage(5).getRotation().angle).toBe(90); expect(doc.getPage(6).getRotation().angle).toBe(90);
+    for (const index of [5, 6]) {
+      const page = doc.getPage(index);
+      expect(page.getRotation().angle).toBe(0);
+      expect(page.getSize()).toEqual({ width: 792, height: 612 });
+      // Baked clockwise rotation keeps the original readable vertical text at
+      // the same displayed coordinates. Do not merely assert /Rotate removal.
+      const file = join(temp, `${++seq}-rotated-vector.pdf`); writeFileSync(file, result.bytes);
+      const bbox = execFileSync("pdftotext", ["-bbox", "-f", String(index + 1), "-l", String(index + 1), file, "-"], { encoding: "utf8" });
+      const word = /<word xMin="([^"]+)" yMin="([^"]+)" xMax="([^"]+)" yMax="([^"]+)">LICENSE<\/word>/.exec(bbox)!;
+      expect(word).not.toBeNull();
+      expect(Number(word[1])).toBeGreaterThan(695); expect(Number(word[3])).toBeLessThan(712);
+      expect(Number(word[2])).toBeCloseTo(54, 1);
+      expect(Number(word[4]) - Number(word[2])).toBeGreaterThan(Number(word[3]) - Number(word[1]));
+    }
   });
   it("stacks two license photos on a single Letter page and keeps registration/title images on separate pages", async () => {
     const photo = { filename: "synthetic.png", mimeType: "image/png", bytes: await sharp({ create: { width: 800, height: 400, channels: 3, background: "#336699" } }).png().toBuffer() };

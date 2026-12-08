@@ -57,7 +57,8 @@ describe('team-facing published release catalogue', () => {
       'release-pip-three-document-package-20261202',
       'release-claims-desk-home-20261201',
     ]);
-    const recap = buildTeamUpdates(TEAM_RELEASE_NOTES, [], new Date('2026-12-10T19:30:00Z'));
+    const latestCutoff = Math.max(...TEAM_RELEASE_NOTES.map(note => companyBusinessDaysAfter(new Date(note.publishedAt), 2).getTime()));
+    const recap = buildTeamUpdates(TEAM_RELEASE_NOTES, [], new Date(latestCutoff + 1));
     expect(recap.items).toEqual([]);
     expect(recap.latest).toBeNull();
   });

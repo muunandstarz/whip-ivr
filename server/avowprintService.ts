@@ -1,10 +1,11 @@
 import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes, randomUUID } from "node:crypto";
 import { TRPCError } from "@trpc/server";
 import { and, asc, desc, eq, inArray, like, or, sql, type SQL } from "drizzle-orm";
-import { PDFDocument, PDFName } from "pdf-lib";
+import { PDFDocument } from "pdf-lib";
 import sharp from "sharp";
+import { prepareAvowTLStaticPdf } from "./avowprintSeal";
 import {
-  AVOWPRINT_BUILD, emptyAttachments, initialTLDraft, signingReadiness, validateTLDraft, workspaceDraftSchema,
+  AVOWPRINT_BUILD, avowDraftValidationMessage, emptyAttachments, initialTLDraft, signingReadiness, validateTLDraft, workspaceDraftSchema,
   type AttachmentSlot, type AvowDocument, type AvowDraft, type AvowField, type AvowSummary, type AvowVersion, type AvowLibraryScope,
 } from "../shared/avowprint";
 import {
@@ -46,12 +47,7 @@ export function assertDocumentAccess(actor: AvowActor, doc: AvowDocumentRow | nu
 /** Only generated TL packets: bake the renderer's existing approved appearances
  * into the immutable preview. Never rewrite standalone originals or sent PDFs. */
 export async function freezeTLFormAppearances(bytes: Uint8Array): Promise<Buffer> {
-  const pdf = await PDFDocument.load(bytes, { updateMetadata: false, throwOnInvalidObject: true });
-  const formKey = PDFName.of("AcroForm");
-  if (!pdf.catalog.has(formKey)) return Buffer.from(bytes);
-  pdf.getForm().flatten({ updateFieldAppearances: false });
-  pdf.catalog.delete(formKey);
-  return Buffer.from(await pdf.save({ updateFieldAppearances: false }));
+  return prepareAvowTLStaticPdf(bytes, "Generated total-loss packet");
 }
 export function assertRevision(doc: AvowDocumentRow, revision: number) { if (doc.revision !== revision) conflict(); }
 export function assertCurrentVersion(doc: AvowDocumentRow, version: AvowVersionRow | null | undefined, input: { revision: number; versionId: string; sha256: string }) {
@@ -492,7 +488,9 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
       });
     },
     async save(context: AvowContext, input: { id: string; revision: number; draft: AvowDraft; title?: string; claimNumber?: string | null }) {
-      const actor = assertAvowActor(context); const draft = workspaceDraftSchema.parse(input.draft); const repo = await deps.repository();
+      const actor = assertAvowActor(context); const parsed = workspaceDraftSchema.safeParse(input.draft);
+      if (!parsed.success) return bad(avowDraftValidationMessage(parsed.error));
+      const draft = parsed.data; const repo = await deps.repository();
       const doc = await repo.transaction(async tx => {
         const current = await owned(tx, input.id, actor, true); assertRevision(current, input.revision); validateSelection(current, draft, await tx.assets(current.id));
         const patch: DocumentPatch = { draft: clone(draft), revision: current.revision + 1, currentVersionId: null, updatedAt: deps.now(), claimNumber: draft.tl ? draft.tl.claimNumber.trim() || null : input.claimNumber === undefined ? current.claimNumber : input.claimNumber?.trim() || null };
@@ -522,7 +520,9 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
     },
     async generate(context: AvowContext, input: { id: string; revision: number }) {
       const actor = assertAvowActor(context); const repo = await deps.repository(); const source = await owned(repo, input.id, actor); assertRevision(source, input.revision);
-      const draft = workspaceDraftSchema.parse(source.draft); const selected = validateSelection(source, draft, await repo.assets(source.id));
+      const parsed = workspaceDraftSchema.safeParse(source.draft);
+      if (!parsed.success) return bad(avowDraftValidationMessage(parsed.error));
+      const draft = parsed.data; const selected = validateSelection(source, draft, await repo.assets(source.id));
       let rendered: RenderedPacket;
       if (source.kind === "standalone") {
         const asset = selected.find(a => a.slot === "document"); if (!asset || selected.length !== 1 || asset.mimeType !== "application/pdf") return bad("Upload one standalone PDF before freezing.");

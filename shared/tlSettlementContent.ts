@@ -44,7 +44,7 @@ export function buildTLContent(draft: TLDraft): TLContent {
   };
   const content: TLContent = {
     opening: `Based on our evaluation, your ${draft.vehicle} has been determined to be a total loss. The CCC ONE Market Valuation Report supporting our evaluation is enclosed.`,
-    value: values[draft.variant],
+    value: values[draft.variant] + (m.adjustments.length ? " Post-tax adjustments below are outside CCC; the tax basis is unchanged." : ""),
     middle: draft.variant === "1" ? `Enclosed is a ${poaPrefix}${draft.poaFormName} ${draft.poaFormNumber}. Please sign and date it so that we can transfer title and take possession of the vehicle.` : draft.variant === "4" ? `The vehicle is currently located at ${draft.storageFacility}. The vehicle remains your property. Once payment is issued, the vehicle and any towing, storage, or disposal charges that accrue on it are your responsibility as the owner, and you may retrieve it, sell it, or surrender it to the facility of your own free will.` : keepMiddle,
     instructions: draft.variant === "1" ? "To accept, sign below and return this letter with the enclosed General Release of All Claims and the signed Power of Attorney. Payment will be issued directly to you pending final review once we receive all three. Nothing in this letter waives any right or defense available to Metrocars Leasing Corp., all of which are expressly reserved." : otherInstructions,
     acceptance: acceptances[draft.variant],
@@ -61,6 +61,7 @@ export function buildTLContent(draft: TLDraft): TLContent {
       ...(draft.variant === "2" ? [{ label: "Less estimated salvage value", amount: `(${salvage})` }] : []),
       { label: `Vehicular tax (${m.taxRate}%)`, amount: tlMoney(m.tax) },
       ...(draft.variant !== "2" ? [{ label: "DMV fee", amount: tlMoney(m.fee) }] : []),
+      ...m.adjustments.map(row => ({ label: `${row.label} (post-tax)`, amount: `${row.type === "addition" ? "+" : "−"}${tlMoney(row.cents)}` })),
       { label: "Settlement amount", amount: total, total: true },
     ],
     handlerName: draft.handlerName.trim() || "Giovanni Cabrera", letterDate: tlLongDate(draft.letterDate), dateOfLoss: date, claimState: state,

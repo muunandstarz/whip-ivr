@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { trpc } from "@/lib/trpc";
 import type { AttachmentSlot, AvowDocument, AvowDraft } from "@shared/avowprint";
+import { avowDraftValidationMessage, workspaceDraftSchema } from "@shared/avowprint";
 
 export function useAvowDocument(id: string) {
   const query = trpc.avowprint.get.useQuery({ id }, { retry: false, refetchOnWindowFocus: false });
@@ -48,6 +49,9 @@ export function useAvowDocument(id: string) {
     const s = state.current;
     if (!s.document || !s.draft) throw new Error("Open a document first.");
     if (!isDirty()) return s.document;
+    const parsed = workspaceDraftSchema.safeParse(s.draft);
+    if (!parsed.success) throw new Error(avowDraftValidationMessage(parsed.error));
+    // Send the original draft, not a normalized/filtering parser result.
     const next = await saveMutation.mutateAsync({ id, revision: s.document.revision, draft: s.draft, title: s.title, claimNumber: s.claimNumber || null });
     if (!live.current) throw new Error("The document view changed.");
     accept(next); return next;

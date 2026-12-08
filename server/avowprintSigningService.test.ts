@@ -445,6 +445,56 @@ describe("native authorization and readiness", () => {
   });
 });
 describe("frozen send and private token lifecycle", () => {
+  it.each([
+    { label: "blank signer", target: 0, patch: { name: "", email: "" } },
+    { label: "partial signer", target: 0, patch: { name: "Synthetic", email: "synthetic@" } },
+    { label: "invalid copy", target: 1, patch: { email: "not-an-email" } },
+    { label: "blank copy", target: 1, patch: { name: "", email: "" } },
+    { label: "spaced name", target: 0, patch: { name: " Signer 0 " } },
+    { label: "spaced email", target: 0, patch: { email: " signer0@example.test " } },
+    { label: "unsafe name", target: 0, patch: { name: "Signer\nInjected" } },
+    { label: "unsupported authentication", target: 0, patch: { authentication: "sms" } },
+    { label: "unsupported token", target: 0, patch: { token: "invented" } },
+  ])("blocks $label with actionable row message before request/token/email writes", async ({ target, patch }) => {
+    const f = await fixture({ cc: true });
+    Object.assign(f.state().versions[0].manifest.draft.recipients[target], patch);
+    f.state().documents[0].draft = copy(f.state().versions[0].manifest.draft);
+    const before = copy(f.state().versions[0]);
+    let caught: any;
+    try { await f.service.send(owner, f.sendInput); } catch (error) { caught = error; }
+    expect(caught?.code).toBe("BAD_REQUEST"); expect(caught?.message).toContain(`Recipient ${target + 1}`);
+    expect(caught?.message).not.toMatch(/\"code\"|\"path\"|invalid_format|invalid_value/);
+    expect(f.state().requests).toHaveLength(0); expect(f.state().recipients).toHaveLength(0); expect(f.state().deliveries).toHaveLength(0);
+    expect(f.notify).not.toHaveBeenCalled(); expect(f.validatePdf).not.toHaveBeenCalled();
+    expect(f.state().versions[0]).toEqual(before);
+  });
+
+  it("requires a freshly reviewed canonical contact snapshot, sends that exact snapshot, and preserves it after later draft edits", async () => {
+    const f = await fixture({ cc: true });
+    const reviewed = copy(f.state().versions[0]);
+    f.state().documents[0].draft.recipients[0].email = "corrected@example.test";
+    await expect(f.service.send(owner, f.sendInput)).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(f.notify).not.toHaveBeenCalled();
+    // Synthetic fresh generation: a distinct immutable source version captures
+    // exactly the explicit correction. No production source/provider is used.
+    const fresh = copy(reviewed); fresh.id = randomUUID(); fresh.number = 2; fresh.revision = 3; fresh.manifest.sourceRevision = 2;
+    fresh.manifest.draft = copy(f.state().documents[0].draft); fresh.inputSha256 = sha256(JSON.stringify(fresh.manifest));
+    fresh.storageKey = "avowprint-private/synthetic-fresh.avowenc";
+    f.storage.set(fresh.storageKey, encryptAvowBytes(f.original, fresh.id, secret));
+    f.state().versions.push(fresh); f.state().documents[0].currentVersionId = fresh.id; f.state().documents[0].revision = 3;
+    const input = { ...f.sendInput, versionId: fresh.id, revision: 3 };
+    const sent = await f.service.send(owner, input);
+    expect(f.state().requests[0].snapshot.recipients).toEqual(fresh.manifest.draft.recipients);
+    expect(f.state().requests[0].snapshot.source).toEqual(fresh);
+    expect(sent.recipients.map(({ status, delivery, ...r }) => [r.id, r.name, r.email, r.role])).toEqual(fresh.manifest.draft.recipients.map(r => [r.id, r.name, r.email, r.role]));
+    expect(f.state().versions[0]).toEqual(reviewed);
+    const frozenRequest = copy(f.state().requests[0]);
+    f.state().documents[0].draft.recipients[0].name = "Later unfinished"; f.state().documents[0].draft.recipients[0].email = "later@";
+    expect((await f.service.send(owner, input)).id).toBe(sent.id);
+    expect(f.state().requests[0]).toEqual(frozenRequest); expect(f.state().versions[0]).toEqual(reviewed);
+    expect(f.notify).toHaveBeenCalledTimes(1);
+  });
+
   it("sends once under concurrency and never leaks tokens, keys or storage metadata", async () => {
     const f = await fixture();
     const [a, b] = await Promise.all([
@@ -1259,9 +1309,9 @@ it("fits full 24-character request ID in the narrow 160.6 × 15.84 point Marylan
 });
 
 /** Entirely synthetic three-document fixture, encrypted in memory; no DB/email. */
-async function coOwnerFixture(routing: AvowDraft["routing"] = "sequential", real = false) {
-  const crypto = real ? await import("./avowprintSeal") : null;
-  const f = await fixture({ noKey: real, dependencies: crypto ? { makeCertificate: crypto.makeSelfIssuedAvowCertificate, validatePdf: crypto.validateAvowSignablePdf, assemble: crypto.assembleAvowCompletion } : {} });
+async function coOwnerFixture(routing: AvowDraft["routing"] = "sequential", real = false, representative = false) {
+  const crypto = real || representative ? await import("./avowprintSeal") : null;
+  const f = await fixture({ noKey: !!crypto, dependencies: crypto ? { makeCertificate: crypto.makeSelfIssuedAvowCertificate, validatePdf: crypto.validateAvowSignablePdf, assemble: crypto.assembleAvowCompletion } : {} });
   const tl = { ...initialTLDraft("2026-12-08"), hasCoOwner: true,
     claimantName: "Taylor Example", claimantEmail: "taylor@example.test",
     street: "100 Example Street", city: "Rockville", state: "MD", zip: "20850",
@@ -1272,6 +1322,10 @@ async function coOwnerFixture(routing: AvowDraft["routing"] = "sequential", real
   let suggestions: Omit<AvowField, "id" | "recipientId">[] = [];
   for (const page of [1, 2, 3]) for (const co of [false, true]) for (const type of (page < 3 ? ["signature", "date", "name"] : ["signature", "date"]) as AvowField["type"][]) {
     suggestions.push({ type, page, x: type === "date" ? 65 : 10, y: (co ? 50 : 20) + (type === "name" ? 7 : 0), width: type === "date" ? 25 : 40, height: 3, required: true, label: `${page === 1 ? "Settlement letter" : page === 2 ? "General Release" : "Maryland POA"} — ${co ? "co-owner" : "owner"} ${type}` });
+  }
+  if (representative) {
+    Object.assign(tl, { poaRepresentativeEmail: "representative@example.test" });
+    for (const [i, type] of (["signature", "date", "text"] as const).entries()) suggestions.push({ type, page: 3, x: 10, y: 75 + i * 5, width: 40, height: 3, required: true, label: `Maryland POA — Representative ${type === "text" ? "execution capacity" : type}` });
   }
   const pdf = await PDFDocument.create();
   for (let i = 0; i < 3; i++) pdf.addPage([612, 792]);
@@ -1307,6 +1361,22 @@ async function coOwnerFixture(routing: AvowDraft["routing"] = "sequential", real
   const input = (id: string) => ({ token: f.token(id), sourceSha256: hash, consent: true as const, timeZone: "America/New_York", values: Object.fromEntries(draft.fields.filter(field => field.recipientId === id).map(field => [field.id, field.type === "date" ? "2026-12-08" : draft.recipients.find(r => r.id === id)!.name])) });
   return { ...f, draft, suggestions, bytes, input };
 }
+
+describe("mandatory native Total Loss solo-owner signing", () => {
+  it.each([[1, "signature"], [1, "date"], [1, "name"], [2, "signature"], [2, "date"], [2, "name"], [3, "signature"], [3, "date"]] as const)("blocks missing page %s %s before any request or invitation", async (page, type) => {
+    const f = await coOwnerFixture();
+    f.draft.tl!.hasCoOwner = false;
+    f.draft.recipients = f.draft.recipients.filter(r => r.id === "claimant");
+    f.draft.fields = f.draft.fields.filter(field => field.recipientId === "claimant" && !(field.page === page && field.type === type));
+    f.state().versions[0].manifest.draft = copy(f.draft);
+    f.state().documents[0].draft = copy(f.draft);
+    await expect(f.service.send(owner, f.sendInput)).rejects.toMatchObject({ code: "BAD_REQUEST", message: expect.stringContaining(type === "name" ? "printed name" : type) });
+    expect(f.state().requests).toHaveLength(0);
+    expect(f.state().recipients).toHaveLength(0);
+    expect(f.state().deliveries).toHaveLength(0);
+    expect(f.notify).not.toHaveBeenCalled();
+  });
+});
 
 describe("mandatory native Total Loss co-owner signing", () => {
   it.each(["missing-letter", "missing-release", "missing-poa", "optional", "wrong-assignee", "wrong-position", "copy-only", "different-email", "legacy-preview"])("blocks %s before any invitation or request", async mode => {
@@ -1354,6 +1424,49 @@ describe("mandatory native Total Loss co-owner signing", () => {
     expect(completion.map(([message]) => message.to).sort()).toEqual(["casey@example.test", "owner@example.test", "taylor@example.test"]);
     for (const [message] of completion) expect(message.pdfAttachment!.bytes).toEqual(stored.bytes);
   });
+});
+
+describe("native Maryland POA representative completion on synthetic pages", () => {
+  it("requires all three signers and preserves both owners before one real no-change seal", async () => {
+    const f = await coOwnerFixture("sequential", false, true);
+    await f.service.initializeSeal(admin, { confirm: true });
+    const sent = await f.service.send(owner, f.sendInput);
+    expect(f.draft.fields).toHaveLength(19);
+    expect(sent.recipients.filter(r => r.role === "signer")).toHaveLength(3);
+    expect((await f.service.open(access, { token: f.token("poa-representative") })).canSign).toBe(false);
+    expect((await f.service.submit(access, f.input("claimant"))).status).toBe("active");
+    const first = copy(f.state().submissions[0]);
+    expect((await f.service.submit(access, f.input("co-owner"))).status).toBe("active");
+    const second = copy(f.state().submissions[1]);
+    expect(f.state().requests[0].completed).toBeNull();
+    const view = await f.service.open(access, { token: f.token("poa-representative") });
+    expect(view.canSign).toBe(true);
+    expect(view.fields.map(field => field.page)).toEqual([3, 3, 3]);
+    const input = f.input("poa-representative");
+    input.values[f.draft.fields.find(field => field.recipientId === "poa-representative" && field.type === "text")!.id] = "Title Clerk";
+    expect((await f.service.submit(access, input)).status).toBe("completed");
+    expect(f.state().submissions[0]).toEqual(first); expect(f.state().submissions[1]).toEqual(second);
+    const completed = await f.service.ownerArtifact(owner, { id: sent.id, kind: "completed" });
+    const pdf = await PDFDocument.load(completed.bytes);
+    const seal = pdf.catalog.lookup(PDFName.of("Perms"), PDFDict).lookup(PDFName.of("DocMDP"), PDFDict);
+    expect(seal.lookup(PDFName.of("Reference"), PDFArray).lookup(0, PDFDict).lookup(PDFName.of("TransformParams"), PDFDict).lookup(PDFName.of("P"), PDFNumber).asNumber()).toBe(1);
+    const range = /\/ByteRange\s*\[\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*\]/.exec(completed.bytes.toString("latin1"))!;
+    expect(Number(range[1])).toBe(0); expect(Number(range[3]) + Number(range[4])).toBe(completed.bytes.length);
+    const copies = f.notify.mock.calls.filter(([message]) => message.pdfAttachment);
+    expect(copies.map(([message]) => message.to).sort()).toEqual(["casey@example.test", "owner@example.test", "representative@example.test", "taylor@example.test"]);
+    expect(copies.every(([message]) => message.pdfAttachment!.bytes.equals(completed.bytes))).toBe(true);
+    const { execFileSync } = await import("node:child_process"), { mkdtempSync, writeFileSync, rmSync } = await import("node:fs"), { tmpdir } = await import("node:os"), { join } = await import("node:path");
+    const temp = mkdtempSync(join(tmpdir(), "avow-synthetic-representative-"));
+    try {
+      const path = join(temp, "completed.pdf"); writeFileSync(path, completed.bytes);
+      const result = execFileSync("pdfsig", ["-nocert", path], { encoding: "utf8" });
+      expect(result).toContain("Signature is Valid"); expect(result).toContain("Total document signed");
+      const pages = execFileSync("pdftotext", ["-layout", path, "-"], { encoding: "utf8" }).split("\f");
+      expect(pages[2]).toContain("Samantha Stone"); expect(pages[2]).toContain("Title Clerk");
+      expect(pages[2].match(/Electronically signed via AvowPrint/g)).toHaveLength(3);
+      expect(pages[0]).not.toContain("Samantha Stone");
+    } finally { rmSync(temp, { recursive: true, force: true }); }
+  }, 30000);
 });
 
 describe("real co-owner packet completion", () => {
