@@ -45,3 +45,22 @@ describe('December 7 handler, policy-copy and Academy follow-up notes', () => {
     expect(feed.items.slice(0, 3).map(note => note.id)).toEqual(notes.map(([id]) => id));
   });
 });
+
+it('announces exact Klutch packet selection, declarations-only reset and standard restore without deployment claims', () => {
+  const matches = TEAM_RELEASE_NOTES.filter(note => note.id === 'release-klutch-packet-selection-20261207');
+  expect(matches).toHaveLength(1);
+  const note = matches[0];
+  expect(note).toMatchObject({ source: 'release', publishedAt: Date.parse('2026-12-08T00:08:00Z'), actionHref: '/kb/klutch-policy-documents' });
+  expect(safeDashboardUpdateHref(note.actionHref)).toBe(note.actionHref);
+  expect(note.message.length).toBeLessThanOrEqual(240);
+  expect(note.message.split(/[.!?]+/).filter(sentence => sentence.trim())).toHaveLength(2);
+  for (const phrase of ['exactly which forms', 'Reset extras leaves declarations only', 'Restore default packet']) expect(note.message).toContain(phrase);
+  expect(note.message).not.toMatch(/published|deployed|private\/|policy issued|customer|database/i);
+  expect(buildTeamUpdates(TEAM_RELEASE_NOTES, [], new Date(note.publishedAt - 1)).items.some(item => item.id === note.id)).toBe(false);
+  expect(buildTeamUpdates(TEAM_RELEASE_NOTES, [], new Date(note.publishedAt)).latest).toEqual(note);
+  const before = JSON.stringify(note);
+  const cutoff = companyBusinessDaysAfter(new Date(note.publishedAt), 2).getTime();
+  expect(buildTeamUpdates([note], [], new Date(cutoff)).latest).toEqual(note);
+  expect(buildTeamUpdates([note], [], new Date(cutoff + 1)).latest).toBeNull();
+  expect(JSON.stringify(note)).toBe(before);
+});

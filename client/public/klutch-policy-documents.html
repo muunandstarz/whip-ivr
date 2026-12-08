@@ -215,9 +215,9 @@ body:not(.home) #home{display:none}
 .packet-picker{border:1px solid #c8d3d0;background:var(--paper,#fff);border-radius:10px;margin:0 0 14px;padding:14px;color:#172727}.packet-head{display:flex;gap:12px;justify-content:space-between;align-items:start}.packet-head p,.packet-note{font-size:12px;line-height:1.45;margin:6px 0;color:#52626a}.packet-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}.packet-option{display:flex;gap:10px;align-items:start;padding:10px;border:1px solid #d9e1de;border-radius:7px;min-height:55px}.packet-option input{width:20px;height:20px;flex-shrink:0;margin:2px 0}.packet-option b{font-size:12px;line-height:1.4}.packet-option small{display:block;font-size:11px;color:#566763;margin-top:3px}.packet-option button{font-size:11px;border:0;background:transparent;color:#07585d;text-decoration:underline;padding:3px 0}.output-choice{display:flex;align-items:center;gap:6px;font-size:12px}.output-choice select{min-height:38px;border:1px solid #c8d3d0;border-radius:6px;background:white;color:#172727;padding:5px}.klutch-draft-stamp{position:absolute;top:5px;left:20px;right:20px;text-align:center;font:700 10px/1.4 Arial,sans-serif;color:#8d2222;z-index:1}.sheet.klutch-draft{position:relative}@media(max-width:600px){.packet-options{grid-template-columns:1fr}.packet-head{flex-direction:column}.packet-head button{align-self:end}.row2{flex-wrap:wrap}}@media print{.packet-picker,.output-choice{display:none!important}}
 
 /* Screen-only packet usability; printed sheets retain their approved dimensions. */
-@media screen{.split{grid-template-columns:430px minmax(0,1fr)}.split>*{min-width:0}.docs>button{max-width:100%;white-space:normal}.packet-option,.packet-option>span{min-width:0}.packet-option>span{overflow-wrap:anywhere}}
+@media screen{.split{grid-template-columns:430px minmax(0,1fr)}.split>*{min-width:0}.docs>button{max-width:100%;white-space:normal}.packet-option,.packet-option>span{min-width:0}.packet-option>span{overflow-wrap:anywhere}.packet-head{flex-wrap:wrap}.packet-head>div:first-child{flex:1 1 230px}.packet-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;max-width:100%}.packet-actions .b{white-space:normal}.packet-head .packet-actions{flex:0 1 auto}}
 @media screen and (max-width:900px){.split{grid-template-columns:minmax(0,1fr)}#form.panel{position:static;max-height:none;overflow:visible}}
-@media screen and (max-width:600px){main{padding:16px 12px 40px}.f{grid-template-columns:repeat(6,minmax(0,1fr))}.f>*{min-width:0}.f>.s1,.f>.s2,.f>.s3{grid-column:span 6}.seg.policy-type{min-width:0;flex-wrap:wrap}.packet-picker{padding:12px}.docs>button{width:100%;justify-content:center}.row2 .b,.output-choice{width:100%}.output-choice select{flex:1}}
+@media screen and (max-width:600px){main{padding:16px 12px 40px}.f{grid-template-columns:repeat(6,minmax(0,1fr))}.f>*{min-width:0}.f>.s1,.f>.s2,.f>.s3{grid-column:span 6}.seg.policy-type{min-width:0;flex-wrap:wrap}.packet-picker{padding:12px}.packet-head>div:first-child{flex:auto}.packet-actions{width:100%}.packet-actions .b{flex:1 1 140px}.docs>button{width:100%;justify-content:center}.row2 .b,.output-choice{width:100%}.output-choice select{flex:1}}
 </style><style>.klutch-signoff-block{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;grid-column:1/-1;min-width:0}.klutch-signoff-block .ks-full{grid-column:1/-1}.klutch-signoff-block input{width:100%;min-width:0}.klutch-signoff-block input[readonly]{background:#f3f5f5;color:#24393d;cursor:default}@media screen and (max-width:600px){.klutch-signoff-block{grid-template-columns:minmax(0,1fr)}}</style></head><body class="home">
 <section id="home">
 <div class="herobg"><div class="w">
@@ -603,10 +603,20 @@ const SETS=[["liab","Standard declaration packet"],["all","All document forms"]]
 const NON_PDF_REFERENCE_IDS=["carrier_email","carrier_guide"];
 function setDocs(){return DOCS.map(([id])=>id)}
 function automaticPacketIds(s=F){return ["dec","end","den",...(s.lease==="t"?["can"]:[]),...(s.st==="MD"&&s.mdPipSame==="no"?["pip_history"]:[])]}
+function availablePacketIds(s=F){return PRINTABLE_PDF_IDS.filter(id=>id!=="pip_history"||(s.st==="MD"&&s.mdPipSame==="no"))}
 function packetDocumentIds(all,s=F){
- const base=all?["dec",...(Array.isArray(s.packetExtras)?s.packetExtras:[])]:[s.sel];
- const automatic=base.includes("dec")?automaticPacketIds(s):[];
- return PRINTABLE_PDF_IDS.filter(id=>base.includes(id)||automatic.includes(id));
+ const available=availablePacketIds(s);
+ if(!all)return available.filter(id=>id===s.sel);
+ const selected=Array.isArray(s.packetSelection)?s.packetSelection:[...automaticPacketIds(s),...(Array.isArray(s.packetExtras)?s.packetExtras:[])];
+ return available.filter(id=>selected.includes(id));
+}
+function selectPacketDocument(id,checked,s=F){
+ if(!availablePacketIds(s).includes(id))return false;
+ const selected=new Set(packetDocumentIds(true,s));checked?selected.add(id):selected.delete(id);
+ s.packetSelection=availablePacketIds(s).filter(item=>selected.has(item));s.packetExtras=[];return true;
+}
+function resetPacketSelection(defaults=false,s=F){
+ s.packetExtras=[];if(defaults)delete s.packetSelection;else s.packetSelection=["dec"];
 }
 function klutchOutputFilename(ids,s=F,draft=false){
  const names={dec:"Declarations",den:"TNC-Denial",car:"Carrier-Coverage-Position",can:"Cancellation-Notice",end:"END-002",dop:"Direction-of-Pay",pip_history:"MD-PIP-Endorsement"};
@@ -615,9 +625,8 @@ function klutchOutputFilename(ids,s=F,draft=false){
  return "Klutch-"+suffix+policy+(draft?"-DRAFT":"")+".pdf";
 }
 function renderPacketPicker(rs){
- const ids=packetDocumentIds(true),automatic=automaticPacketIds(),extras=Array.isArray(F.packetExtras)?F.packetExtras:[];
- const available=PRINTABLE_PDF_IDS.filter(id=>id!=="pip_history"||(F.st==="MD"&&F.mdPipSame==="no"));
- $("#packetpicker").innerHTML=`<section class="packet-picker" aria-labelledby="packet-title"><div class="packet-head"><div><b id="packet-title">Documents in your declaration packet</b><p>Declarations always include END-002 and the TNC denial. Cancellation is added when the lease has ended; documented Maryland PIP changes are added when applicable.</p></div><button type="button" class="b ghost" data-act="packetReset">Reset extras</button></div><div class="packet-options">${available.map(id=>{const item=rs[id],required=automatic.includes(id),issues=[...(item?.err?[item.err]:[]),...(item?.miss||[])];return `<label class="packet-option"><input type="checkbox" data-packet-id="${id}" ${ids.includes(id)?"checked":""} ${required?"disabled":""}><span><b>${esc(DOCS.find(([k])=>k===id)?.[1]||id)}</b><small>${required?"Automatically included":"Optional extra"}${issues.length?" · Details needed":" · Ready"}</small>${issues.length?`<button type="button" data-act="doc" data-v="${id}">Review details</button>`:""}</span></label>`}).join("")}</div><p class="packet-note">Optional documents are never silently skipped. Missing details open a review dialog; you may print a clearly marked draft without issuing or changing a policy. A final TNC denial requires reviewed claim facts. Email templates and call guides remain copy-only references.</p></section>`;
+ const ids=packetDocumentIds(true),automatic=automaticPacketIds(),available=availablePacketIds();
+ $("#packetpicker").innerHTML=`<section class="packet-picker" aria-labelledby="packet-title"><div class="packet-head"><div><b id="packet-title">Documents in your selected packet</b><p>Standard documents are preselected. Uncheck any you do not need; only checked documents download or print. Reset extras leaves declarations only.</p></div><div class="packet-actions"><button type="button" class="b ghost" data-act="packetReset">Reset extras</button><button type="button" class="b ghost" data-act="packetDefaults">Restore default packet</button></div></div><div class="packet-options">${available.map(id=>{const item=rs[id],issues=[...(item?.err?[item.err]:[]),...(item?.miss||[])];return `<label class="packet-option"><input type="checkbox" data-packet-id="${id}" ${ids.includes(id)?"checked":""}><span><b>${esc(DOCS.find(([k])=>k===id)?.[1]||id)}</b><small>${automatic.includes(id)?"Selected by default":"Optional extra"} · ${ids.includes(id)?"Included":"Not included"}${issues.length?" · Details needed":" · Ready"}</small>${issues.length?`<button type="button" data-act="doc" data-v="${id}">Review details</button>`:""}</span></label>`}).join("")}</div><p class="packet-note">${ids.length?`${ids.length} document${ids.length===1?"":"s"} selected. Only selected documents are checked for missing details.`:"No documents selected. Check at least one document to download or print a packet."} Selected documents are never silently skipped. Missing details open a review dialog; draft output is clearly marked and does not issue or change a policy. A final TNC denial requires reviewed claim facts. Current document downloads only the open document; Copy issued DEC only copies an exact issued term. Email templates and call guides remain copy-only references.</p></section>`;
  $("#outputmode").value=F.outputMode==="print"?"print":"pdf";
 }
 function renderDocs(rs){$("#docs").innerHTML=DOCS.filter(([k])=>setDocs().includes(k)).map(([k,l])=>`<button data-act="doc" data-v="${k}" class="${F.sel===k?"on":""} ${rs&&!rs[k].err&&!rs[k].miss.length?"rdy":""}"><span class="chip"></span>${l}</button>`).join("")}
@@ -651,12 +660,12 @@ function preview(){
  const dv=dupVin();
  const vk=(F.vin||"").trim().toUpperCase(),dvBlock=F.sourceMode!=="existing"&&!!(dv&&dv.pn!==F.pn&&F.ack!==vk);
  $("#ban").innerHTML=(F.sourceMode!=="existing"&&dv&&dv.pn!==F.pn?(dvBlock?`<div class="warn err">This vehicle already has policy <b>${dv.pn}</b> (${esc(dv.member)}). One policy per lease. Choose one before you can print:<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap"><button class="b" style="padding:5px 12px" data-act="loadren" data-v="${dv.pn}">Renew that policy</button><button class="b ghost" style="padding:5px 12px" data-act="loadcor" data-v="${dv.pn}">Correct that policy</button><button class="b ghost" style="padding:5px 12px" data-act="ackdup">This is a new lease. Issue a new policy.</button></div></div>`:`<div class="warn">New lease acknowledged. Existing policy on this vehicle: <b>${dv.pn}</b> (${esc(dv.member)}).</div>`):"")+`<div class="note" style="margin-bottom:8px">${DOCNOTE[F.sel]}</div>`+(r.err?`<div class="warn err">${r.err}</div>`:(r.miss.length?`<div class="warn">Still needed: ${[...new Set(r.miss)].join(", ")}.</div>`:""));
-  const selectedIsNonPdf=!isPrintablePdf(F.sel);renderPacketPicker(rs);
+ const selectedIsNonPdf=!isPrintablePdf(F.sel);renderPacketPicker(rs);
  const printing=Boolean(window.isKlutchPrinting?.()),signoffPending=!klutchSignoffAccess.ready;$("#form").inert=printing;$("#packetpicker").inert=printing;
  $("#prt").style.display=selectedIsNonPdf?"none":"";$("#prt").disabled=selectedIsNonPdf||dvBlock||!isStateConfirmed()||printing||signoffPending||(F.sourceMode==="existing"&&F.sel!=="car");$("#prt").setAttribute("aria-busy",String(printing));
- $("#prtall").style.display="";$("#prtall").disabled=dvBlock||!isStateConfirmed()||printing||signoffPending||F.sourceMode==="existing";$("#prtall").setAttribute("aria-busy",String(printing));
- const verb=F.outputMode==="print"?"Print":"Download",currentIds=packetDocumentIds(false);
- $("#prt").textContent=verb+(F.sel==="dec"?" declaration packet":" current document");
+ $("#prtall").style.display="";$("#prtall").disabled=dvBlock||!isStateConfirmed()||printing||signoffPending||F.sourceMode==="existing"||!packetDocumentIds(true).length;$("#prtall").setAttribute("aria-busy",String(printing));
+ const verb=F.outputMode==="print"?"Print":"Download";
+ $("#prt").textContent=verb+" current document";
  $("#prtall").textContent=verb+` selected packet (${packetDocumentIds(true).length})`;
  $("#copydec").style.display=F.sel==="dec"?"":"none";$("#copydec").disabled=F.sel!=="dec"||!/^KIC-[A-Z]{2}-\d{6}$/.test(F.pn||"")||F.sourceMode==="existing"||!isStateConfirmed()||printing||signoffPending;
  if(F.sourceMode==="existing")$("#ban").innerHTML=`<div class="warn">Existing POI mode: only source-backed Coverage Position correspondence is available. Use original issued declarations, endorsements and denial records from the retained source; no policy packet or cancellation is generated here.</div>`+$("#ban").innerHTML;
@@ -878,7 +887,7 @@ document.addEventListener("click",e=>{
  else if(a==="mdPipRemove"){F.mdPipChanges.splice(+b.dataset.v,1);save();buildForm();preview()}
  else if(a==="guideFocus"){F.guideFocus=b.dataset.v;save();buildForm();preview();setTimeout(()=>document.querySelector("#guideScript")?.focus(),0)}
  else if(a==="doc"){F.sel=b.dataset.v;save();buildForm();preview()}
- else if(a==="packetReset"){F.packetExtras=[];save();preview()}
+ else if(a==="packetReset"||a==="packetDefaults"){if(window.isKlutchPrinting?.())return;resetPacketSelection(a==="packetDefaults");save();preview();document.querySelector(`[data-act="${a}"]`)?.focus({preventScroll:true})}
  else if(a==="genpol"){genpolFlow()}
  else if(a==="genclm"){const sn=(F.snap||"").trim();if(!sn){say("Enter the Snapsheet claim number first.");return}if(!K.map[sn])K.map[sn]=newClaim();F.kc=K.map[sn];if(!K.clms.some(c=>c.kc===F.kc))K.clms.push({kc:F.kc,snap:sn,pn:F.pn||"",dol:F.dol||""});save();buildForm();preview()}
  else if(a==="dopClearSignature"){F.dopSignatureData="";clearDopCertification();save();buildForm();preview();say("Signature cleared. Draw a new mark and confirm authority before printing.")}
@@ -909,7 +918,7 @@ document.addEventListener("input",e=>{if(e.target.dataset.signoffField){if(klutc
  save();preview()});
 document.addEventListener("change",e=>{
  if(["hn","ht"].includes(e.target.dataset.k)){applyKlutchHandlerDefaults(F);e.target.value=F[e.target.dataset.k];return}
- if(e.target.dataset.packetId){const id=e.target.dataset.packetId;if(isPrintablePdf(id)&&!automaticPacketIds().includes(id)){const extras=new Set(Array.isArray(F.packetExtras)?F.packetExtras:[]);e.target.checked?extras.add(id):extras.delete(id);F.packetExtras=[...extras];save();preview()}return}
+ if(e.target.dataset.packetId){if(window.isKlutchPrinting?.())return;const id=e.target.dataset.packetId;if(selectPacketDocument(id,e.target.checked)){save();preview();document.querySelector(`[data-packet-id="${id}"]`)?.focus({preventScroll:true})}return}
  if(e.target.id==="outputmode"){F.outputMode=e.target.value==="print"?"print":"pdf";save();preview();return}
  if(inputMdPip(e))return;if(e.target.id==="imp"){const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const j=JSON.parse(r.result);if(!j.pols)throw 0;K=j;K.clms=K.clms||[];save();$("#regb").innerHTML=regHtml("")}catch(x){say("That file isn't a policy register backup.")}};r.readAsText(f);return}const k=e.target.dataset.k;if(!k)return;const priorState=F.st;F[k]=e.target.type==="checkbox"?e.target.checked:e.target.value;
  if(k==="st"){
@@ -1246,9 +1255,10 @@ go(location.hash==="#coverage"?"#coverage":"#home");
     const label=all?"document packet":(DOCS.find(([id])=>id===F.sel)?.[1]||"Klutch document");
     try{
       if(!all&&!isPrintablePdf(F.sel))throw new Error(F.sel==="carrier_guide"?"This is an on-screen communication guide. Use Copy guide; it is not a printable PDF.":"This is an email template. Use Copy Email; it is not a printable PDF.");
-      if(!isStateConfirmed())throw new Error("Confirm the garaging state before creating or printing a policy document.");
-      klutchPrintBusy=true;preview();await refreshApprovedSignoff();applyKlutchHandlerDefaults(F);if(F.sourceMode==="existing"){await printExistingPoi(all);return}let rs=preview();const candidates=packetDocumentIds(all);
+      const candidates=packetDocumentIds(all);
       if(!candidates.length)throw new Error("Select at least one printable PDF document. Email templates and communication scripts are not included in print packets.");
+      if(!isStateConfirmed())throw new Error("Confirm the garaging state before creating or printing a policy document.");
+      klutchPrintBusy=true;preview();await refreshApprovedSignoff();applyKlutchHandlerDefaults(F);if(F.sourceMode==="existing"){await printExistingPoi(all);return}let rs=preview();
       const dv=dupVin(),vk=(F.vin||"").trim().toUpperCase();if(dv&&dv.pn!==F.pn&&F.ack!==vk)throw new Error("Resolve the existing policy on this vehicle before preparing another policy packet.");
       const issues=candidates.flatMap(id=>{const item=rs[id];return [...(item?.err?[item.err]:[]),...(item?.miss||[])].filter(detail=>!(detail==="policy number"&&F.sourceMode!=="existing"&&F.ptype==="n"&&!isIssuedPolicyNumber(F.pn))).map(detail=>(DOCS.find(([k])=>k===id)?.[1]||id)+": "+detail)});
       try{policyTerms()}catch(error){issues.push("Policy record: "+(error.message||"Complete the policy details."))}

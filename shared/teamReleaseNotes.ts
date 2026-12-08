@@ -7,6 +7,12 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-klutch-packet-selection-20261207', publishedAt: Date.parse('2026-12-08T00:08:00Z'), source: 'release',
+    title: 'Choose exactly which Klutch forms to download',
+    message: 'Klutch packet checkboxes now control exactly which forms download or print. Reset extras leaves declarations only; Restore default packet brings back the standard selections.',
+    actionLabel: 'Open Klutch Policy Documents', actionHref: '/kb/klutch-policy-documents',
+  },
+  {
     id: 'release-academy-learning-dashboard-20261207', publishedAt: Date.parse('2026-12-07T23:47:02Z'), source: 'release',
     title: 'A clearer Claims Academy learning dashboard',
     message: 'Academy now has a white learning dashboard with a Continue banner, compact module library and video walkthroughs alongside it. All 36 lessons, nine videos, saved progress and viewing options are preserved.',

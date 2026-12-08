@@ -68,14 +68,17 @@ describe("Active Klutch page: copy issued DEC only", () => {
     await m.context.copyIssuedDeclaration(); expect(m.output).not.toHaveBeenCalled(); expect(m.say.mock.calls.flat().join(" ")).toContain("Synthetic signoff conflict");
   });
 
-  it("retains the original bundled packet and claim-specific association paths; the separate button uses the current PDF/print bridge", () => {
+  it("retains standard packet defaults and exact audit/renderer/bridge paths while allowing explicit document selection", () => {
     expect(html).toContain('id="copydec"'); expect(html).toContain('event.target.closest("#copydec")');
     expect(html).toContain('if (event.target.closest("#prt"))');
     const action = html.slice(html.indexOf("  async function copyIssuedDeclaration()"), html.indexOf("  const markDraft="));
     for (const forbidden of ["persistTermIfNeeded(", "getClaimForPolicy(", 'plain("/issue"', 'plain("/renew"', 'plain("/correct"', 'plain("/cancel"', 'recordDocumentForSource(']) expect(action).not.toContain(forbidden);
     expect(action).toContain('outputKlutchHtml(output.html,["dec"],false)');
-    const packet = (source: string) => source.slice(source.indexOf("function automaticPacketIds("), source.indexOf("function klutchOutputFilename("));
-    expect(packet(html)).toBe(packet(baseline));
+    const defaults = (source: string) => source.slice(source.indexOf("function automaticPacketIds(")).split("\n")[0];
+    expect(defaults(html)).toBe(defaults(baseline));
+    const recording = (source: string) => source.slice(source.indexOf("  async function recordDocumentForSource("), source.indexOf("  const bridgeRequest="));
+    expect(recording(html)).toBe(recording(baseline));
+    expect(html).toContain('Array.isArray(s.packetSelection)?s.packetSelection:');
     const renderer = (source: string) => source.slice(source.indexOf("  function declarationResultForIssuedTerm("), source.indexOf("const SETS="));
     expect(renderer(html)).toBe(renderer(baseline));
     const bridge = (source: string) => source.slice(source.indexOf("  async function outputKlutchHtml("), source.indexOf("  const markDraft=") > 0 ? source.indexOf("  function issuedDecCopySource(") > 0 ? source.indexOf("  function issuedDecCopySource(") : source.indexOf("  const markDraft=") : undefined);
