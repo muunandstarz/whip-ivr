@@ -45,6 +45,35 @@ describe("Document tools nested in actual Claims Desk navigation", () => {
     expect(nav.querySelector('a[href="/reference-hub"]')).not.toBeNull();
     await click(calculator); expect(f.closed).toHaveBeenCalledOnce();
   });
+  it.each(["admin", "handler", "preview"])("keeps policy and COI tools only under Document Generator for %s", async kind => {
+    if (kind === "handler") f.user = { id: 124, role: "user" };
+    if (kind === "preview") f.preview = { id: 7 };
+    for (const path of ["/", "/avowprint"]) {
+      f.path = path; await render(sidebar());
+      const nav = container.querySelector('nav[aria-label="Claims Desk navigation"]')!;
+      const documents = nav.querySelector('a[href="/doc-generator"]')!.parentElement!.parentElement!;
+      const avow = nav.querySelector('a[href="/avowprint"]')!.parentElement!.parentElement!;
+      expect(nav.querySelectorAll('[aria-controls="claims-desk-document-tools"]')).toHaveLength(1);
+      expect(nav.querySelectorAll('#claims-desk-document-tools')).toHaveLength(1);
+      expect(nav.querySelectorAll('a[href="/kb/klutch-policy-documents"]')).toHaveLength(1);
+      expect(nav.querySelectorAll('nav[aria-label="Certificates of insurance"]')).toHaveLength(1);
+      expect(documents.querySelector('a[href="/kb/klutch-policy-documents"]')).not.toBeNull();
+      expect(documents.querySelector('nav[aria-label="Certificates of insurance"]')).not.toBeNull();
+      expect(avow.querySelector('button, #claims-desk-document-tools, section[aria-label="Policy documents and certificates"]')).toBeNull();
+      expect(avow.querySelectorAll('a')).toHaveLength(1);
+      const toggle = documents.querySelector<HTMLButtonElement>('[aria-controls="claims-desk-document-tools"]')!;
+      await click(toggle);
+      expect(toggle.getAttribute("aria-expanded")).toBe("false");
+      expect(nav.querySelector('#claims-desk-document-tools')).toBeNull();
+      expect(nav.querySelector('a[href="/avowprint"]')).not.toBeNull();
+      await click(toggle);
+      expect(nav.querySelectorAll('#claims-desk-document-tools')).toHaveLength(1);
+      expect(documents.querySelector('nav[aria-label="Certificates of insurance"]')).not.toBeNull();
+    }
+    expect(f.navigate).not.toHaveBeenCalled(); expect(f.closed).not.toHaveBeenCalled();
+    await click(container.querySelector('a[href="/avowprint"]'));
+    expect(f.closed).toHaveBeenCalledOnce();
+  });
   it("shows certificates from Home by default, can collapse them, and keeps Training reachable", async () => {
     await render(sidebar());
     const toggle = container.querySelector<HTMLButtonElement>('[aria-controls="claims-desk-document-tools"]')!;

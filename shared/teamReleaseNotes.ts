@@ -7,6 +7,12 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-document-sidebar-parent-20261208', publishedAt: Date.parse('2026-12-08T14:20:00Z'), source: 'release',
+    title: 'Policy and COI tools stay under Document Generator',
+    message: 'Klutch Policy Documents and certificates of insurance appear only under Document Generator in the sidebar, with no duplicate submenu under AvowPrint by Whip.',
+    actionLabel: 'Open Document Generator', actionHref: '/doc-generator',
+  },
+  {
     id: 'release-avowprint-completion-attachments-20261207', publishedAt: Date.parse('2026-12-08T05:25:00Z'), source: 'release',
     title: 'Signed AvowPrint PDFs: locked and attached',
     message: 'Completed packets have no editable signing fields and a no-changes-allowed digital seal. Signers, copy recipients and the requesting handler receive that same PDF by email (20 MB limit); the saved copy and audit remain in AvowPrint.',

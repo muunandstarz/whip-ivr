@@ -230,9 +230,9 @@ export default function ClaimsDeskSidebar({
                       </span>
                     )}
                   </Link>
-                  {item.icon === "document" && <button type="button" aria-label="Show policy documents and certificates" aria-expanded={documentsOpen} aria-controls="claims-desk-document-tools" onClick={() => setDocumentsOpen(open => !open)} className={`rounded-lg p-2 text-slate-200 hover:bg-white/10 ${focusClass}`}><ChevronDown className={`h-4 w-4 ${documentsOpen ? "rotate-180" : ""}`} aria-hidden="true" /></button>}
+                  {item.href === "/doc-generator" && <button type="button" aria-label="Show policy documents and certificates" aria-expanded={documentsOpen} aria-controls="claims-desk-document-tools" onClick={() => setDocumentsOpen(open => !open)} className={`rounded-lg p-2 text-slate-200 hover:bg-white/10 ${focusClass}`}><ChevronDown className={`h-4 w-4 ${documentsOpen ? "rotate-180" : ""}`} aria-hidden="true" /></button>}
                   </div>
-                  {item.icon === "document" && documentsOpen && <div id="claims-desk-document-tools" className="py-2"><DocumentWorkspaceNavigation sidebar onNavigate={onNavigate} /></div>}
+                  {item.href === "/doc-generator" && documentsOpen && <div id="claims-desk-document-tools" className="py-2"><DocumentWorkspaceNavigation sidebar onNavigate={onNavigate} /></div>}
                   </div>
                 );
               })}

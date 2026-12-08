@@ -101,6 +101,7 @@ describe("Claims Desk sidebar navigation", () => {
         "Intake Records",
         "Call Performance",
         "Document Generator",
+        "AvowPrint by Whip",
         "Pro Rata Calculator",
         "Reference Hub",
         "Claims Academy",
@@ -124,6 +125,7 @@ describe("Claims Desk sidebar navigation", () => {
         "/kb/klutch-policy-documents",
         "/kb/acord-coi",
         ...(admin && !isImpersonating ? ["/kb/metrocars-coi", "/kb/metrocars-coi-original"] : []),
+        "/avowprint",
         "/pro-rata",
         "/reference-hub",
         "/training",
@@ -315,6 +317,7 @@ describe("resource permissions and interim count contract", () => {
       "/kb/denied-escalation",
       "/kb/total-recon",
       "/medical-bill-review",
+      "/avowprint",
       "/rental-handoff",
       "/claims-workspace",
     ]);
