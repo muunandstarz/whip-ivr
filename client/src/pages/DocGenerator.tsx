@@ -8528,18 +8528,18 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
     <WhipLayout>
       <div className="document-neutral docgen-workspace flex h-full min-h-0">
         {/* Sidebar Nav */}
-        <aside className="hidden md:flex w-56 shrink-0 border-r border-border bg-muted/20 overflow-y-auto flex-col">
-          <div className="p-3 border-b border-border">
+        <aside aria-label="Document Generator navigation" className="docgen-navigation hidden md:flex w-56 shrink-0 border-r border-border bg-muted/20 overflow-y-auto flex-col">
+          <div className="docgen-nav-divider p-3 border-b border-border">
             <div className="flex items-center gap-2">
-              <FileText className="w-4 h-4 text-[#ff6221]" />
-              <span className="text-sm font-bold text-foreground">Document Generator</span>
+              <FileText className="docgen-nav-heading w-4 h-4 text-[#ff6221]" />
+              <span className="docgen-nav-heading text-sm font-bold text-foreground">Document Generator</span>
             </div>
           </div>
 
           {/* Favorites section */}
           {favTabKeys.length > 0 && (
-            <div className="p-2 border-b border-border">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-foreground/40 px-2 mb-1 flex items-center gap-1">
+            <div className="docgen-nav-divider p-2 border-b border-border">
+              <p className="docgen-nav-heading text-[10px] font-bold uppercase tracking-wider text-foreground/40 px-2 mb-1 flex items-center gap-1">
                 <Star className="w-3 h-3 text-amber-400 fill-amber-400" /> Favorites
               </p>
               {allItems.filter(i => favTabKeys.includes(i.id)).map(item => {
@@ -8547,7 +8547,8 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
                 const isActive = activeTab === item.id;
                 return (
                   <button key={item.id} onClick={() => setActiveTab(item.id)}
-                    className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-xs transition-colors text-left ${isActive ? "bg-[#ff6221]/10 text-[#ff6221] font-semibold" : "text-foreground/70 hover:bg-muted hover:text-foreground"}`}>
+                    aria-current={isActive ? "page" : undefined}
+                    className={`docgen-nav-item w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-xs transition-colors text-left ${isActive ? "bg-[#ff6221]/10 text-[#ff6221] font-semibold" : "text-foreground/70 hover:bg-muted hover:text-foreground"}`}>
                     <Icon className="w-3.5 h-3.5 shrink-0" />
                     <span className="leading-tight">{item.label}</span>
                   </button>
@@ -8556,11 +8557,11 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
             </div>
           )}
 
-          <nav className="p-2 space-y-3 flex-1">
-            <div className="rounded-lg border border-border bg-card p-2 text-card-foreground"><DocumentWorkspaceNavigation /></div>
+          <nav aria-label="Document Generator forms" className="p-2 space-y-3 flex-1">
+            <div className="docgen-nav-resources rounded-lg border border-border bg-card p-2 text-card-foreground"><DocumentWorkspaceNavigation /></div>
             {NAV_GROUPS.map((group) => (
               <div key={group.label}>
-                <p className="text-[10px] font-bold uppercase tracking-wider text-foreground/40 px-2 mb-1">
+                <p className="docgen-nav-heading text-[10px] font-bold uppercase tracking-wider text-foreground/40 px-2 mb-1">
                   {group.label}
                 </p>
                 {group.items.map((item) => {
@@ -8569,7 +8570,8 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
                   const isFav = favTabKeys.includes(item.id);
                   return (
                     <button key={item.id} onClick={() => setActiveTab(item.id)}
-                      className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-xs transition-colors text-left ${isActive ? "bg-[#ff6221]/10 text-[#ff6221] font-semibold" : "text-foreground/70 hover:bg-muted hover:text-foreground"}`}>
+                      aria-current={isActive ? "page" : undefined}
+                      className={`docgen-nav-item w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-xs transition-colors text-left ${isActive ? "bg-[#ff6221]/10 text-[#ff6221] font-semibold" : "text-foreground/70 hover:bg-muted hover:text-foreground"}`}>
                       <Icon className="w-3.5 h-3.5 shrink-0" />
                       <span className="leading-tight flex-1">{item.label}</span>
                       {isFav && <Star className="w-2.5 h-2.5 text-amber-400 fill-amber-400 shrink-0" />}
@@ -8581,21 +8583,23 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
           </nav>
 
           {/* Bottom nav items */}
-          <div className="p-2 border-t border-border space-y-0.5">
+          <div className="docgen-nav-divider p-2 border-t border-border space-y-0.5">
             <button onClick={() => setShowMyDocs(!showMyDocs)}
-              className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-xs text-foreground/70 hover:bg-muted hover:text-foreground transition-colors">
+              aria-expanded={showMyDocs}
+              className="docgen-nav-item w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-xs text-foreground/70 hover:bg-muted hover:text-foreground transition-colors">
               <FolderOpen className="w-3.5 h-3.5 shrink-0" />
               <span>My Documents</span>
               {(draftsQ.data?.length ?? 0) > 0 && (
-                <span className="ml-auto text-[10px] bg-muted rounded px-1">{draftsQ.data?.length}</span>
+                <span className="docgen-nav-count ml-auto text-[10px] bg-muted rounded px-1">{draftsQ.data?.length}</span>
               )}
             </button>
             <button onClick={() => setShowSharedTemplates(!showSharedTemplates)}
-              className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-xs text-foreground/70 hover:bg-muted hover:text-foreground transition-colors">
+              aria-expanded={showSharedTemplates}
+              className="docgen-nav-item w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-xs text-foreground/70 hover:bg-muted hover:text-foreground transition-colors">
               <Inbox className="w-3.5 h-3.5 shrink-0" />
               <span>Shared with Me</span>
               {unreadShared > 0 && (
-                <span className="ml-auto text-[10px] bg-[#ff6221] text-white rounded-full px-1.5">{unreadShared}</span>
+                <span className="docgen-nav-count ml-auto text-[10px] bg-[#ff6221] text-white rounded-full px-1.5">{unreadShared}</span>
               )}
             </button>
           </div>
@@ -8603,11 +8607,11 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
 
         {/* Main Content */}
         <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
-          <div className="md:hidden shrink-0 border-b border-border bg-muted/20 px-4 py-3 space-y-2">
-            <Label htmlFor="docgen-mobile-form" className="text-xs font-semibold">Document Generator — Select Form</Label>
-            <select id="docgen-mobile-form" className="h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm" value={activeTab} onChange={(event) => setActiveTab(event.target.value as DocGenTab)}>{NAV_GROUPS.map((group) => <optgroup key={group.label} label={group.label}>{group.items.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</optgroup>)}</select>
-            <details className="rounded-lg border border-border bg-card p-2 text-card-foreground"><summary className="cursor-pointer text-xs font-medium focus-visible:ring-2 focus-visible:ring-ring">Policy documents & certificates of insurance</summary><div className="pt-3"><DocumentWorkspaceNavigation /></div></details>
-            <div className="flex flex-wrap gap-2"><Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => setShowMyDocs(!showMyDocs)}>My Documents</Button><Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => setShowSharedTemplates(!showSharedTemplates)}>Shared with Me</Button></div>
+          <div role="navigation" aria-label="Document Generator mobile navigation" className="docgen-navigation md:hidden shrink-0 border-b border-border bg-muted/20 px-4 py-3 space-y-2">
+            <Label htmlFor="docgen-mobile-form" className="docgen-nav-heading text-xs font-semibold">Document Generator — Select Form</Label>
+            <select id="docgen-mobile-form" className="docgen-nav-select h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm" value={activeTab} onChange={(event) => setActiveTab(event.target.value as DocGenTab)}>{NAV_GROUPS.map((group) => <optgroup key={group.label} label={group.label}>{group.items.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</optgroup>)}</select>
+            <details className="docgen-nav-resources rounded-lg border border-border bg-card p-2 text-card-foreground"><summary className="cursor-pointer text-xs font-medium focus-visible:ring-2 focus-visible:ring-ring">Policy documents & certificates of insurance</summary><div className="pt-3"><DocumentWorkspaceNavigation /></div></details>
+            <div className="flex flex-wrap gap-2"><Button variant="outline" size="sm" aria-expanded={showMyDocs} className="docgen-nav-item h-8 text-xs" onClick={() => setShowMyDocs(!showMyDocs)}>My Documents</Button><Button variant="outline" size="sm" aria-expanded={showSharedTemplates} className="docgen-nav-item h-8 text-xs" onClick={() => setShowSharedTemplates(!showSharedTemplates)}>Shared with Me</Button></div>
           </div>
           {/* Header bar */}
           <div className="px-4 md:px-6 py-3 border-b border-border flex flex-wrap items-center gap-3 bg-background shrink-0">

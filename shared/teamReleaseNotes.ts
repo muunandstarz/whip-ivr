@@ -7,9 +7,21 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-tl-source-first-library-20261208', publishedAt: Date.parse('2026-12-08T16:35:00Z'), source: 'release',
+    title: 'Total Loss: sources first, signed copies easy to find',
+    message: 'Collect packet source documents first, then review and apply the CCC values before completing the settlement details. The Total Loss file library shows signing status and signed-PDF downloads; each file keeps its earlier signed copies and audit history.',
+    actionLabel: 'Open Total Loss file library', actionHref: '/doc-generator?tab=tl-settlement',
+  },
+  {
+    id: 'release-click-only-blue-document-navigation-20261208', publishedAt: Date.parse('2026-12-08T16:35:01Z'), source: 'release',
+    title: 'Click to open sidebar groups',
+    message: 'Main sidebar groups now open only when clicked or activated with the keyboard, so pointer movement leaves them closed. Document Generator navigation has a fresh blue color treatment and clearer selected forms.',
+    actionLabel: 'Open Document Generator', actionHref: '/doc-generator',
+  },
+  {
     id: 'release-sidebar-grouped-tools-20261208', publishedAt: Date.parse('2026-12-08T16:05:00Z'), source: 'release',
     title: 'A simpler sidebar for tools and references',
-    message: 'Open Claims Academy, Document Generator, Calculators or Reference Hub by click or hover to see their options. Calculators are grouped together, and Reference Hub shortcuts open the selected category directly.',
+    message: 'Open Claims Academy, Document Generator, Calculators or Reference Hub to see their options. Calculators are grouped together, and Reference Hub shortcuts open the selected category directly.',
     actionLabel: 'Open Reference Hub', actionHref: '/reference-hub',
   },
   {

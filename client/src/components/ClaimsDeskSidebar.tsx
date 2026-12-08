@@ -61,25 +61,20 @@ function SidebarDisclosure({
   const groupRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const childrenRef = useRef<HTMLDivElement>(null);
-  const pointerInside = useRef(false);
-  const [opening, setOpening] = useState<"closed" | "hover" | "pinned">(
-    "closed"
-  );
-  const open = opening !== "closed";
+  const [open, setOpen] = useState(false);
   const Icon = icons[item.icon];
 
   const close = () => {
     // Never leave keyboard focus inside a subtree that is becoming hidden.
     if (childrenRef.current?.contains(document.activeElement))
       triggerRef.current?.focus();
-    setOpening("closed");
+    setOpen(false);
   };
 
   useEffect(() => {
     if (childrenRef.current?.contains(document.activeElement))
       triggerRef.current?.focus();
-    setOpening("closed");
-    pointerInside.current = false;
+    setOpen(false);
   }, [routeKey]);
 
   useEffect(() => {
@@ -98,31 +93,6 @@ function SidebarDisclosure({
   return (
     <div
       ref={groupRef}
-      onPointerEnter={event => {
-        if (
-          event.pointerType === "touch" ||
-          window.matchMedia("(hover: none) and (pointer: coarse)").matches
-        )
-          return;
-        pointerInside.current = true;
-        setOpening(current => (current === "closed" ? "hover" : current));
-      }}
-      onPointerLeave={() => {
-        pointerInside.current = false;
-        if (
-          opening === "hover" &&
-          !childrenRef.current?.contains(document.activeElement)
-        )
-          setOpening("closed");
-      }}
-      onBlur={event => {
-        if (
-          opening === "hover" &&
-          !pointerInside.current &&
-          !childrenRef.current?.contains(event.relatedTarget)
-        )
-          setOpening("closed");
-      }}
       onKeyDown={event => {
         if (event.key === "Escape" && open) {
           event.preventDefault();
@@ -139,7 +109,7 @@ function SidebarDisclosure({
         aria-expanded={open}
         aria-controls={childrenId}
         aria-current={active ? "location" : undefined}
-        onClick={() => (opening === "pinned" ? close() : setOpening("pinned"))}
+        onClick={() => (open ? close() : setOpen(true))}
         className={`flex min-h-10 w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium ${focusClass} ${active ? "bg-white/15 text-white" : "text-slate-200 hover:bg-white/10 hover:text-white"}`}
       >
         <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />

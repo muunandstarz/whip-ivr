@@ -59,16 +59,22 @@ export function useAvowDocument(id: string) {
   }
   function changeTitle(next: string) { if (lock.current) return; setTitle(next); state.current.title = next; setReviewedId(null); }
   function changeClaim(next: string) { if (lock.current) return; setClaimNumber(next); state.current.claimNumber = next; setReviewedId(null); }
-  async function upload(slot: AttachmentSlot, files: File[]) {
+  async function upload(slot: AttachmentSlot, files: File[], options?: { throwOnError?: boolean }) {
+    let failure: unknown;
     await run(async () => {
-      const saved = await persist();
-      if (!live.current) return;
-      const body = new FormData(); body.set("slot", slot); body.set("revision", String(saved.revision)); files.forEach(file => body.append("files", file));
-      const response = await fetch(`/api/avowprint/documents/${encodeURIComponent(id)}/assets`, { method: "POST", credentials: "same-origin", body });
-      const value = await response.json();
-      if (!response.ok) throw new Error(value.message || "Upload failed. Your original files are retained.");
-      accept(value as AvowDocument);
+      try {
+        const saved = await persist();
+        if (!live.current) return;
+        const body = new FormData(); body.set("slot", slot); body.set("revision", String(saved.revision)); files.forEach(file => body.append("files", file));
+        const response = await fetch(`/api/avowprint/documents/${encodeURIComponent(id)}/assets`, { method: "POST", credentials: "same-origin", body });
+        const value = await response.json();
+        if (!response.ok) throw new Error(value.message || "Upload failed. Your original files are retained.");
+        accept(value as AvowDocument);
+      } catch (error) { failure = error; throw error; }
     });
+    // Packet controls retain their local missing-source flag after failure.
+    // Standalone callers keep the existing handled-error behavior.
+    if (options?.throwOnError && failure && live.current) throw failure;
   }
   return {
     query, document, draft, title, claimNumber, dirty, busy, error, reviewedId,

@@ -129,7 +129,7 @@ describe("Official AvowPrint presentation", () => {
       <AvowLibrary {...defaults} kind="total_loss" files={[]} />
     );
     expect(el.querySelector("h1")?.textContent).toBe(
-      "Total Loss Settlement Packets"
+      "Total Loss file library"
     );
     expect(el.querySelector('a[href="/avowprint"]')).not.toBeNull();
     expect(el.querySelector('[aria-label="How AvowPrint works"]')).toBeNull();

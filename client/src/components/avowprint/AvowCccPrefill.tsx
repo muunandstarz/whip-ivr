@@ -60,10 +60,11 @@ export default function AvowCccPrefill({ document, draft, change, disabled = fal
   const [selected, setSelected] = useState<Target[]>([]);
   const mounted = useRef(false); const lock = useRef(false);
   const sources = document.assets.filter(asset => asset.slot === "ccc" && asset.mimeType === "application/pdf" && draft.attachments.ccc.includes(asset.id));
-  const source = sources.find(asset => asset.id === sourceId);
+  // A sole selected retained report needs no extra choice or render-time state update.
+  const source = sources.find(asset => asset.id === sourceId) ?? (sources.length === 1 ? sources[0] : undefined);
   const savedSelection = document.draft.attachments.ccc;
   const canRead = !!source && savedSelection.includes(source.id);
-  const fence = JSON.stringify([user?.id, user?.role, user?.handlerProfileId, document.id, document.revision, sourceId, source?.sha256, draft.attachments.ccc, draft.tl]);
+  const fence = JSON.stringify([user?.id, user?.role, user?.handlerProfileId, document.id, document.revision, source?.id, source?.sha256, draft.attachments.ccc, draft.tl]);
   const live = useRef({ fence, epoch: 0, disabled });
   if (live.current.fence !== fence) live.current = { fence, epoch: live.current.epoch + 1, disabled };
   else live.current.disabled = disabled;
@@ -83,6 +84,7 @@ export default function AvowCccPrefill({ document, draft, change, disabled = fal
       if (!mounted.current) return;
       if (!isCurrent(start)) { setMessage("The account, file, CCC selection or draft changed while reading. Nothing was applied; choose the current report and retry."); return; }
       setResult({ fields, ...start });
+      setSelected(cccProposals(fields).map(proposal => proposal.key));
     } catch (error) {
       if (mounted.current) setMessage(isCurrent(start) ? (error instanceof Error ? error.message : "Could not read this CCC report. Nothing changed; retry or enter values manually.") : "The file or draft changed while reading. Nothing was applied; retry with the current report.");
     } finally { lock.current = false; if (mounted.current) setPending(false); }
@@ -98,14 +100,14 @@ export default function AvowCccPrefill({ document, draft, change, disabled = fal
   }
   if (!draft.tl || document.kind !== "total_loss") return null;
   return <section aria-label="CCC valuation prefill" className="space-y-3 rounded-xl border border-teal-200 bg-card p-4 text-card-foreground">
-    <h2 className="font-semibold">Read a retained CCC valuation</h2>
-    <p className="text-sm text-muted-foreground"><strong>Review before applying.</strong> Local text extraction only (first 20 pages); no OCR or AI. Reading never saves or changes inputs. Verify names, address, claim and vehicle against the source before selecting fields.</p>
+    <div className="flex items-start gap-3"><span aria-hidden="true" className="rounded-lg bg-teal-50 px-2.5 py-1 text-xs font-semibold text-teal-700">02</span><div><p className="text-xs font-medium text-teal-700">CCC review</p><h2 className="font-semibold">Read a retained CCC valuation</h2></div></div>
+    <p className="text-sm text-muted-foreground"><strong>Review before applying.</strong> Local text extraction only (first 20 pages); no OCR or AI. Reading never saves or changes inputs. Verify names, address, claim and vehicle against the source before applying fields.</p>
     <label htmlFor={`${id}-source`} className="block text-sm font-medium">Selected CCC report</label>
-    <select id={`${id}-source`} value={source ? sourceId : ""} disabled={disabled} onChange={event => { setSourceId(event.target.value); setMessage(null); }} className="w-full rounded-md border border-border bg-background p-2 text-sm">
+    <select id={`${id}-source`} value={source?.id ?? ""} disabled={disabled} onChange={event => { setSourceId(event.target.value); setMessage(null); }} className="w-full rounded-md border border-border bg-background p-2 text-sm">
       <option value="">Choose a selected CCC PDF</option>
       {sources.map(asset => <option key={asset.id} value={asset.id}>{asset.filename}</option>)}
     </select>
-    {!sources.length && <p className="text-sm text-muted-foreground">Upload and select a CCC PDF below to read it. No source has been read.</p>}
+    {!sources.length && <p className="text-sm text-muted-foreground">Upload and select a CCC PDF in Packet source documents above to read it. No source has been read. If it is unavailable, document the missing source there and enter reviewed values manually.</p>}
     {source && !canRead && <p className="text-sm text-amber-800">Save the changed CCC selection first, then read this retained report. Your draft is not saved automatically.</p>}
     <button type="button" className={button} disabled={disabled || pending || !canRead || !user} onClick={() => void read()}>{pending ? "Reading CCC valuation…" : "Read CCC valuation"}</button>
     {message && <p role="status" className="text-sm">{message}</p>}
@@ -114,7 +116,8 @@ export default function AvowCccPrefill({ document, draft, change, disabled = fal
       <h3 className="text-sm font-semibold">Extracted source evidence — not yet applied</h3>
       <dl className="grid gap-2 text-xs sm:grid-cols-2">{Object.entries(result.fields).map(([key, value]) => <div key={key} className="min-w-0"><dt className="font-medium">{key}</dt><dd className="whitespace-pre-line break-words text-muted-foreground">{value || "Not found — existing input retained"}</dd></div>)}</dl>
       <p className="text-xs text-muted-foreground">Use adjusted vehicle value as reported; prior damage is already included and is never deducted again. CCC sales tax and total are comparison evidence only, never added or deducted separately. No rate is inferred from tax dollars. Market / garaging and address state are report signals only: mailing state, claim state, POA, settlement variant, recipients and edited prose stay unchanged. Review those manually, including any address-state mismatch.</p>
-      <fieldset className="space-y-2"><legend className="mb-2 text-sm font-semibold">Select each field you reviewed to replace its current input</legend>
+      <p className="text-sm">All extracted proposals are selected for review. Deselect any field you do not want to use. Applying reviewed fields overwrites the selected current inputs together; nothing changes until you apply.</p>
+      <fieldset className="space-y-2"><legend className="mb-2 text-sm font-semibold">Review selected fields before replacing current inputs</legend>
         {proposals.map(proposal => <label key={proposal.key} className="flex items-start gap-2 text-sm"><input type="checkbox" disabled={disabled || pending} checked={selected.includes(proposal.key)} onChange={event => setSelected(previous => event.target.checked ? [...previous, proposal.key] : previous.filter(key => key !== proposal.key))} /><span>{proposal.label}: <strong>{proposal.value}</strong><span className="block text-xs text-muted-foreground">Current: {draft.tl![proposal.key] || "blank"}</span></span></label>)}
       </fieldset>
       {!proposals.length && <p className="text-sm">No safely mappable values were found. Keep your current inputs and enter reviewed values manually.</p>}

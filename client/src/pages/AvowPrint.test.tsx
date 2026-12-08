@@ -97,7 +97,7 @@ vi.mock("@/components/DocgenPdfPreview", () => ({
 vi.mock("@/components/avowprint/TLPacketForm", () => ({
   default: (props: TLPacketFormProps) => {
     mocks.tl = props;
-    return <div data-testid="tl-form" />;
+    return <div data-testid="tl-form">{props.prefill}</div>;
   },
 }));
 vi.mock("@/components/avowprint/AvowFieldEditor", () => ({
@@ -1293,5 +1293,53 @@ describe("walkthrough quick help in the actual workspace", () => {
     expect(mocks.pdf).toBe(preview);
     expect(button("Send with AvowPrint").disabled).toBe(false);
     expect(mocks.send).not.toHaveBeenCalled(); expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.generate).not.toHaveBeenCalled();
+  });
+});
+
+describe("Total Loss source-first and saved-copy navigation", () => {
+  it("places CCC prefill inside the packet form insertion point rather than above source collection", async () => {
+    mocks.data = sample(true);
+    await render();
+    expect(mocks.tl!.prefill).toBeTruthy();
+    expect(container.querySelectorAll('[aria-label="CCC valuation prefill"]')).toHaveLength(1);
+    expect(container.querySelector('[data-testid="tl-form"] [aria-label="CCC valuation prefill"]')).not.toBeNull();
+    expect(button("Total Loss file library")).toBeTruthy();
+    expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.send).not.toHaveBeenCalled();
+  });
+
+  it("shows completed-copy history above the editor and preserves the same unsaved input when opened", async () => {
+    mocks.data = sample(true);
+    const signed = request(); signed.status = "completed";
+    signed.completedUrl = `/api/avowprint/requests/${OTHER}/completed`;
+    signed.auditUrl = `/api/avowprint/requests/${OTHER}/audit`;
+    mocks.history = [signed];
+    await render();
+    const title = labelInput("File title");
+    await change(title, "Keep this unsaved Total Loss file");
+    const summary = Array.from(container.querySelectorAll("summary")).find(node => node.textContent === "Signing status & completed copies")!;
+    const history = summary.parentElement as HTMLDetailsElement;
+    expect(history.open).toBe(false);
+    expect(history.compareDocumentPosition(container.querySelector('[data-testid="tl-form"]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await click(summary);
+    expect(history.open).toBe(true);
+    expect(history.querySelector('a[download]')?.getAttribute("href")).toBe(signed.completedUrl);
+    expect(labelInput("File title")).toBe(title);
+    expect(title.value).toBe("Keep this unsaved Total Loss file");
+    expect(button("Send with AvowPrint").disabled).toBe(true);
+    expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.send).not.toHaveBeenCalled(); expect(mocks.generate).not.toHaveBeenCalled();
+  });
+
+  it("keeps the unsaved-work confirmation on the clearly named Total Loss library button", async () => {
+    mocks.data = sample(true);
+    const onBack = vi.fn();
+    await act(async () => root.render(<AvowWorkspace kind="total_loss" id={ID} onOpen={mocks.open} onBack={onBack} />));
+    await change(labelInput("File title"), "Still editing");
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    await click(button("Total Loss file library"));
+    expect(confirm).toHaveBeenCalledOnce(); expect(onBack).not.toHaveBeenCalled();
+    confirm.mockReturnValue(true);
+    await click(button("Total Loss file library"));
+    expect(onBack).toHaveBeenCalledOnce();
+    expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.send).not.toHaveBeenCalled();
   });
 });

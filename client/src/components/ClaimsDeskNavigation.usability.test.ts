@@ -73,20 +73,25 @@ describe("compact Claims Desk sidebar disclosures", () => {
     await click(button); expect(button.getAttribute("aria-expanded")).toBe("false"); expect(panel(button).hidden).toBe(true);
     expect(f.navigate).not.toHaveBeenCalled(); expect(f.closed).not.toHaveBeenCalled();
   });
-  it.each(groupLabels)("hover opens %s inline and pointer exit closes hover-only opening", async label => {
+  it.each(groupLabels)("pointer movement never opens %s and never closes a clicked group", async label => {
     await render(sidebar()); const button = disclosure(label);
-    await pointer(button, "pointerover"); expect(panel(button).hidden).toBe(false);
-    await pointer(button.parentElement!, "pointerout"); expect(panel(button).hidden).toBe(true);
-    await pointer(button, "pointerover"); await click(button);
+    for (const pointerType of ["mouse", "pen", "touch"]) {
+      await pointer(button, "pointerover", pointerType); expect(panel(button).hidden).toBe(true);
+      await pointer(button.parentElement!, "pointerout", pointerType); expect(panel(button).hidden).toBe(true);
+    }
+    await click(button);
     await pointer(button.parentElement!, "pointerout"); expect(panel(button).hidden).toBe(false);
+    await pointer(button, "pointerover"); expect(panel(button).hidden).toBe(false);
     await pointer(document.body, "pointerdown"); expect(panel(button).hidden).toBe(true);
   });
-  it("never hides a focused hover child on pointer exit; closes after focus leaves", async () => {
+  it("keeps a clicked group open during keyboard traversal and pointer exit until explicit dismissal", async () => {
     await render(sidebar()); const button = disclosure("Claims Academy");
-    await pointer(button, "pointerover"); const child = panel(button).querySelector<HTMLAnchorElement>("a")!;
+    await click(button); const child = panel(button).querySelector<HTMLAnchorElement>("a")!;
     await act(async () => child.focus()); await pointer(button.parentElement!, "pointerout");
     expect(panel(button).hidden).toBe(false); expect(document.activeElement).toBe(child);
     await act(async () => container.querySelector<HTMLInputElement>("input")!.focus());
+    expect(panel(button).hidden).toBe(false);
+    await click(button);
     expect(panel(button).hidden).toBe(true);
   });
   it.each(["Enter", " "])("uses native button activation for %j, and Escape closes and restores focus", async key => {

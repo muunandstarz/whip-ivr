@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes, randomUUID } from "node:crypto";
 import { TRPCError } from "@trpc/server";
-import { and, asc, desc, eq, like, or, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, like, or, sql, type SQL } from "drizzle-orm";
 import { PDFDocument, PDFName } from "pdf-lib";
 import sharp from "sharp";
 import {
@@ -11,6 +11,8 @@ import {
   avowDocuments, avowAssets, avowVersions, avowEvents,
   type AvowDocumentRow, type AvowAssetRow, type AvowVersionRow, type AvowEventRow, type AvowManifest,
 } from "../drizzle/avowprintSchema";
+import { avowSigningRequests } from "../drizzle/avowprintSigningSchema";
+import type { AvowRequestStatus } from "../shared/avowprintNative";
 
 export const AVOW_PRIVATE_PREFIX = "avowprint-private/";
 export const MAX_FILE_BYTES = 50 * 1024 * 1024;
@@ -24,9 +26,10 @@ export function assertAvowActor(context: AvowContext): AvowActor {
   const user = context.user;
   if (!user) throw new TRPCError({ code: "UNAUTHORIZED", message: "Sign in to use AvowPrint." });
   const headers = context.req?.headers ?? {};
+  const cookie = Object.entries(headers).find(([name]) => name.toLowerCase() === "cookie")?.[1];
   if (!Number.isSafeInteger(user.id) || user.id <= 0 || user.isCron || user.impersonating || user.isImpersonating ||
       Object.keys(headers).some(k => k.toLowerCase() === "x-impersonate-handler-id") ||
-      /(?:^|;\s*)whip_handler_preview=1(?:;|$)/.test(String(headers.cookie ?? "")) ||
+      /(?:^|;\s*)whip_handler_preview=1(?:;|$)/.test(String(cookie ?? "")) ||
       (user.role === "admin" && user.handlerProfileId != null)) {
     throw new TRPCError({ code: "FORBIDDEN", message: "AvowPrint is unavailable in Handler View or impersonation. Exit preview and use your native account." });
   }
@@ -127,9 +130,23 @@ export async function normalizeAttachment(bytes: Buffer, mimeType: string): Prom
 export const safeFilename = (name: string) => name.replace(/[^a-zA-Z0-9._ -]/g, "_").replace(/^\.+/, "").slice(0, 240) || "document";
 
 type DocumentPatch = Partial<Pick<AvowDocumentRow, "draft" | "title" | "claimNumber" | "revision" | "currentVersionId" | "updatedAt">>;
+export type AvowListSigningRow = {
+  id: string;
+  documentId: string;
+  versionId: string;
+  versionNumber: number;
+  status: AvowRequestStatus;
+  createdAt: number;
+  expiresAt: number;
+  completedAt: number | null;
+  hasCompleted: boolean;
+  hasAudit: boolean;
+};
 export interface AvowRepository {
   document(id: string, actor: AvowActor, lock?: boolean): Promise<AvowDocumentRow | undefined>;
   documents(actor: AvowActor, filter: { kind?: "total_loss" | "standalone"; query?: string }): Promise<AvowDocumentRow[]>;
+  // Optional for legacy adapters; absence leaves signing metadata unknown.
+  listSigningRequests?(ids: string[], actor: AvowActor): Promise<AvowListSigningRow[]>;
   assets(id: string): Promise<AvowAssetRow[]>;
   versions(id: string): Promise<AvowVersionRow[]>;
   events(id: string): Promise<AvowEventRow[]>;
@@ -154,6 +171,49 @@ function mysqlRepository(db: any): AvowRepository {
       if (filter.kind) conditions.push(eq(avowDocuments.kind, filter.kind));
       if (filter.query) { const term = `%${filter.query.replace(/[\\%_]/g, "\\$&")}%`; conditions.push(or(like(avowDocuments.title, term), like(avowDocuments.claimNumber, term), like(avowDocuments.avowId, term))); }
       return db.select().from(avowDocuments).where(and(...conditions)).orderBy(desc(avowDocuments.updatedAt));
+    },
+    async listSigningRequests(ids, actor) {
+      if (!ids.length) return [];
+      // Do not fetch request snapshots (recipient PII/private source keys) or
+      // artifact JSON. Even native admins only enrich their personal LIST scope.
+      return db
+        .select({
+          id: avowSigningRequests.id,
+          documentId: avowSigningRequests.documentId,
+          versionId: avowSigningRequests.versionId,
+          versionNumber:
+            sql<number>`cast(json_unquote(json_extract(${avowSigningRequests.snapshot}, '$.source.number')) as unsigned)`.mapWith(
+              Number
+            ),
+          status: avowSigningRequests.status,
+          createdAt: avowSigningRequests.createdAt,
+          expiresAt: avowSigningRequests.expiresAt,
+          completedAt: avowSigningRequests.completedAt,
+          hasCompleted:
+            sql<boolean>`${avowSigningRequests.completed} is not null`.mapWith(
+              Boolean
+            ),
+          hasAudit:
+            sql<boolean>`${avowSigningRequests.audit} is not null`.mapWith(
+              Boolean
+            ),
+        })
+        .from(avowSigningRequests)
+        .innerJoin(
+          avowDocuments,
+          eq(avowSigningRequests.documentId, avowDocuments.id)
+        )
+        .where(
+          and(
+            inArray(avowSigningRequests.documentId, ids),
+            eq(avowDocuments.ownerUserId, actor.id),
+            eq(avowSigningRequests.ownerUserId, actor.id)
+          )
+        )
+        .orderBy(
+          desc(avowSigningRequests.createdAt),
+          desc(avowSigningRequests.id)
+        );
     },
     assets: id => db.select().from(avowAssets).where(eq(avowAssets.documentId, id)).orderBy(asc(avowAssets.createdAt)),
     versions: id => db.select().from(avowVersions).where(eq(avowVersions.documentId, id)).orderBy(desc(avowVersions.number)),
@@ -246,7 +306,83 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
   return {
     readiness(context: AvowContext) { assertAvowActor(context); return signingReadiness; },
     async authorize(context: AvowContext, id: string) { const actor = assertAvowActor(context); const repo = await deps.repository(); await owned(repo, id, actor); },
-    async list(context: AvowContext, filter: { kind?: "total_loss" | "standalone"; query?: string } = {}) { const actor = assertAvowActor(context); const repo = await deps.repository(); return (await repo.documents(actor, filter)).map(summary); },
+    async list(
+      context: AvowContext,
+      filter: { kind?: "total_loss" | "standalone"; query?: string } = {}
+    ): Promise<AvowSummary[]> {
+      const actor = assertAvowActor(context);
+      const repo = await deps.repository();
+      const docs = await repo.documents(actor, filter);
+      if (!docs.length || !repo.listSigningRequests) return docs.map(summary);
+      const rows = await repo.listSigningRequests(
+        docs.map(d => d.id),
+        actor
+      );
+      const byDocument = new Map<string, AvowListSigningRow[]>();
+      for (const row of rows) {
+        const group = byDocument.get(row.documentId) ?? [];
+        group.push(row);
+        byDocument.set(row.documentId, group);
+      }
+      const now = deps.now();
+      return docs.map(doc => {
+        const history = (byDocument.get(doc.id) ?? []).sort(
+          (a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id)
+        );
+        const latest = history[0];
+        // Completion is independent of the most recent request/current preview:
+        // later edits, declines and voids must never hide an older signed packet.
+        const completed = history
+          .filter(r => r.status === "completed")
+          .sort(
+            (a, b) =>
+              (b.completedAt ?? b.createdAt) - (a.completedAt ?? a.createdAt) ||
+              b.createdAt - a.createdAt ||
+              b.id.localeCompare(a.id)
+          )[0];
+        return {
+          ...summary(doc),
+          signing: {
+            awaitingSignatures: history.some(
+              r => r.status === "active" && r.expiresAt > now
+            ),
+            ...(latest
+              ? {
+                  latestRequest: {
+                    id: latest.id,
+                    versionNumber: latest.versionNumber,
+                    status: latest.status,
+                    createdAt: latest.createdAt,
+                    expiresAt: latest.expiresAt,
+                    isCurrentVersion: latest.versionId === doc.currentVersionId,
+                  },
+                }
+              : {}),
+            ...(completed
+              ? {
+                  latestCompleted: {
+                    id: completed.id,
+                    versionNumber: completed.versionNumber,
+                    ...(completed.completedAt != null
+                      ? { completedAt: completed.completedAt }
+                      : {}),
+                    ...(completed.hasCompleted
+                      ? {
+                          completedUrl: `/api/avowprint/requests/${encodeURIComponent(completed.id)}/completed`,
+                        }
+                      : {}),
+                    ...(completed.hasAudit
+                      ? {
+                          auditUrl: `/api/avowprint/requests/${encodeURIComponent(completed.id)}/audit`,
+                        }
+                      : {}),
+                  },
+                }
+              : {}),
+          },
+        };
+      });
+    },
     async create(context: AvowContext, input: { kind: "total_loss" | "standalone"; title?: string; claimNumber?: string }) {
       const actor = assertAvowActor(context); const repo = await deps.repository(); const id = deps.id(); const now = deps.now();
       const tl = input.kind === "total_loss" ? initialTLDraft() : null; if (tl) tl.claimNumber = input.claimNumber?.trim() ?? "";

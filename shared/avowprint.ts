@@ -42,7 +42,40 @@ export type AvowAsset = { id: string; slot: AttachmentSlot; filename: string; mi
 export type AvowVersion = { id: string; number: number; sha256: string; size: number; pages: number; filename: string; url: string; revision: number; createdAt: number; build: string; suggestedFields?: Omit<AvowField, "id" | "recipientId">[] };
 export type AvowEvent = { id: string; type: string; description: string; occurredAt: number; actorName: string | null };
 export type AvowDocument = { id: string; avowId: string; kind: "total_loss" | "standalone"; title: string; claimNumber: string | null; revision: number; status: "draft" | "preview_ready"; draft: AvowDraft; assets: AvowAsset[]; versions: AvowVersion[]; currentVersion: AvowVersion | null; events: AvowEvent[]; createdAt: number; updatedAt: number };
-export type AvowSummary = Pick<AvowDocument, "id" | "avowId" | "kind" | "title" | "claimNumber" | "revision" | "status" | "createdAt" | "updatedAt">;
+export type AvowSummaryRequest = {
+  id: string;
+  versionNumber: number;
+  status: import("./avowprintNative").AvowRequestStatus;
+  createdAt: number;
+  expiresAt: number;
+  isCurrentVersion: boolean;
+};
+export type AvowSummaryCompletion = {
+  id: string;
+  versionNumber: number;
+  completedAt?: number;
+  completedUrl?: string;
+  auditUrl?: string;
+};
+/** List-only metadata. Draft state stays independent of immutable request history.
+ * No snapshots, recipients, signer links, tokens or storage keys belong here. */
+export type AvowSummarySigning = {
+  latestRequest?: AvowSummaryRequest;
+  latestCompleted?: AvowSummaryCompletion;
+  awaitingSignatures: boolean;
+};
+export type AvowSummary = Pick<
+  AvowDocument,
+  | "id"
+  | "avowId"
+  | "kind"
+  | "title"
+  | "claimNumber"
+  | "revision"
+  | "status"
+  | "createdAt"
+  | "updatedAt"
+> & { signing?: AvowSummarySigning };
 // Draft-only endpoint compatibility. Runtime native signing readiness is reported
 // by avowprintSigning.readiness, not by a hosted-provider selection switch.
 export const signingReadiness = { enabled: false as const, engine: "native" as const, reasons: ["Use the native AvowPrint signing service to check its configured seal and shared email sender.", "The draft-only endpoint never dispatches signing invitations."] };

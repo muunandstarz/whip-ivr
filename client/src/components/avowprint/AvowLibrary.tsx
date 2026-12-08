@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { Link } from "wouter";
 import {
   ArrowRight,
@@ -11,11 +11,11 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import type { AvowDocument } from "@shared/avowprint";
+import type { AvowSummary } from "@shared/avowprint";
 
 type LibraryFile = Pick<
-  AvowDocument,
-  "id" | "title" | "claimNumber" | "avowId" | "status" | "updatedAt"
+  AvowSummary,
+  "id" | "title" | "claimNumber" | "avowId" | "status" | "updatedAt" | "signing"
 >;
 type Props = {
   kind: "total_loss" | "standalone";
@@ -29,6 +29,37 @@ type Props = {
   loading: boolean;
   error: string | null;
 };
+
+const filters = ["All", "Drafts", "Awaiting signatures", "Completed"] as const;
+type StatusFilter = (typeof filters)[number];
+const requestLabels = {
+  active: "Awaiting signatures",
+  completing: "Finalizing signed PDF",
+  completed: "Completed",
+  declined: "Declined",
+  voided: "Voided",
+};
+function isDraft(file: LibraryFile) {
+  const request = file.signing?.latestRequest;
+  return file.status === "draft" || !request?.isCurrentVersion;
+}
+function matchesStatus(file: LibraryFile, filter: StatusFilter) {
+  if (filter === "Completed") return !!file.signing?.latestCompleted;
+  if (filter === "Awaiting signatures")
+    return file.signing?.awaitingSignatures === true;
+  if (filter === "Drafts") return isDraft(file);
+  return true;
+}
+// Only use this exact request's existing authenticated same-origin endpoints.
+// Never turn optional DTO content into an external/signer-token/private-key link.
+function retainedUrl(
+  id: string,
+  url: string | undefined,
+  kind: "completed" | "audit"
+) {
+  const expected = `/api/avowprint/requests/${encodeURIComponent(id)}/${kind}`;
+  return url === expected ? expected : undefined;
+}
 
 /** Presentation only: ownership, mount freshness and all operations stay in the workspace. */
 export function AvowLibrary({
@@ -44,6 +75,15 @@ export function AvowLibrary({
   error,
 }: Props) {
   const standalone = kind === "standalone";
+  const [filter, setFilter] = useState<StatusFilter>("All");
+  const visibleFiles = files?.filter(file => matchesStatus(file, filter));
+  const showEmpty = !loading && !error && visibleFiles?.length === 0;
+  const emptyFilterLabel =
+    filter === "Drafts"
+      ? "No draft files"
+      : filter === "Awaiting signatures"
+        ? "No files awaiting signatures"
+        : "No completed files";
   return (
     <div className="space-y-7">
       <section
@@ -64,7 +104,7 @@ export function AvowLibrary({
                 : "mt-3 text-2xl font-semibold tracking-tight"
             }
           >
-            {standalone ? "AvowPrint" : "Total Loss Settlement Packets"}
+            {standalone ? "AvowPrint" : "Total Loss file library"}
           </h1>
           {standalone && (
             <h2 className="avow-intro__title">
@@ -75,7 +115,7 @@ export function AvowLibrary({
           <p className="mt-3 max-w-lg text-sm leading-6 text-muted-foreground">
             {standalone
               ? "Prepare a document, collect signatures and keep the completed copy in one place. Linked to a claim, or entirely on its own."
-              : "One saved file for the letter, release, state power of attorney, supporting documents and every signing request."}
+              : "Find your saved settlements, releases and signed packets here. Reopen a file for its draft, supporting documents and complete signing history."}
           </p>
           <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-3">
             <Button
@@ -150,7 +190,8 @@ export function AvowLibrary({
           <div>
             <h2 className="text-base font-semibold">Your saved files</h2>
             <p className="mt-1 text-xs text-muted-foreground">
-              Drafts, reviewed PDFs and their signing history.
+              Reopen a file to review every signing request and completed
+              version.
             </p>
           </div>
           <Input
@@ -160,6 +201,24 @@ export function AvowLibrary({
             value={query}
             onChange={event => onQuery(event.target.value)}
           />
+        </div>
+        <div
+          role="group"
+          aria-label="Filter files by status"
+          className="flex flex-wrap gap-2 border-b border-border px-5 pb-4"
+        >
+          {filters.map(value => (
+            <Button
+              key={value}
+              type="button"
+              size="sm"
+              variant={filter === value ? "default" : "outline"}
+              aria-pressed={filter === value}
+              onClick={() => setFilter(value)}
+            >
+              {value}
+            </Button>
+          ))}
         </div>
         {error && (
           <p
@@ -177,56 +236,151 @@ export function AvowLibrary({
             Loading your files…
           </p>
         )}
-        {files?.length === 0 && (
+        {showEmpty && (
           <div className="avow-empty">
             <div className="avow-empty__icon">
               <FolderOpen className="h-7 w-7" aria-hidden="true" />
             </div>
             <p className="mt-5 text-base font-semibold">
-              {query.trim()
-                ? "No matching files."
-                : "Your next signature starts here."}
+              {filter !== "All"
+                ? `${emptyFilterLabel}${query.trim() ? " match your search" : ""}.`
+                : query.trim()
+                  ? "No matching files."
+                  : "Your next signature starts here."}
             </p>
             <p className="mt-2 max-w-sm text-sm leading-6 text-muted-foreground">
-              {query.trim()
-                ? "Try another title, claim reference or AvowPrint ID."
-                : "Create your first file to prepare a PDF for signature. Your saved documents and request history will appear here."}
+              {filter !== "All"
+                ? filter === "Completed"
+                  ? "Completed versions appear here, even when a file has a newer draft. Try All to see your other saved files."
+                  : filter === "Awaiting signatures"
+                    ? "Files with an unexpired request awaiting signatures appear here. Try All to see drafts and completed versions."
+                    : "Files with a current unsent draft or PDF appear here. Try All to see signing history."
+                : query.trim()
+                  ? "Try another title, claim reference or AvowPrint ID."
+                  : "Create your first file to prepare a PDF for signature. Your saved documents and request history will appear here."}
             </p>
           </div>
         )}
-        {files?.map(file => (
-          <button
-            key={file.id}
-            onClick={() => onOpen(file.id)}
-            className="avow-file-row"
-          >
-            <span className="avow-file-row__icon">
-              <FileText className="h-5 w-5" aria-hidden="true" />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block break-words text-sm font-semibold">
-                {file.title}
-              </span>
-              <span className="mt-1 block text-xs leading-5 text-muted-foreground">
-                {file.claimNumber || "Independent document"} · Updated{" "}
-                {new Date(file.updatedAt).toLocaleString()}
-              </span>
-              <span className="mt-1 block break-all text-[11px] text-muted-foreground">
-                {file.avowId}
-              </span>
-            </span>
-            <span className="avow-file-row__status">
-              {file.status === "preview_ready" && (
-                <Check className="h-3 w-3" aria-hidden="true" />
-              )}
-              {file.status === "preview_ready" ? "PDF generated" : "Draft"}
-            </span>
-            <ArrowRight
-              className="hidden h-4 w-4 shrink-0 text-muted-foreground sm:block"
-              aria-hidden="true"
-            />
-          </button>
-        ))}
+        {!loading &&
+          visibleFiles?.map(file => {
+            const signing = file.signing;
+            const request = signing?.latestRequest;
+            const completed = signing?.latestCompleted;
+            const completedUrl =
+              completed &&
+              retainedUrl(completed.id, completed.completedUrl, "completed");
+            const auditUrl =
+              completed &&
+              retainedUrl(completed.id, completed.auditUrl, "audit");
+            const requestStatus =
+              request &&
+              (request.status === "active" && request.expiresAt <= Date.now()
+                ? "Expired"
+                : requestLabels[request.status]);
+            return (
+              <div key={file.id} className="avow-file-row flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => onOpen(file.id)}
+                  className="flex min-w-0 flex-1 items-center gap-3 rounded-md text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+                  aria-label={`Open file: ${file.title}`}
+                >
+                  <span className="avow-file-row__icon">
+                    <FileText className="h-5 w-5" aria-hidden="true" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block break-words text-sm font-semibold">
+                      {file.title}
+                    </span>
+                    <span className="mt-1 block text-xs leading-5 text-muted-foreground">
+                      {file.claimNumber || "Independent document"} · Updated{" "}
+                      {new Date(file.updatedAt).toLocaleString()}
+                    </span>
+                    <span className="mt-1 block break-all text-[11px] text-muted-foreground">
+                      {file.avowId}
+                    </span>
+                  </span>
+                  <span className="avow-file-row__status">
+                    {file.status === "preview_ready" && (
+                      <Check className="h-3 w-3" aria-hidden="true" />
+                    )}
+                    {request?.isCurrentVersion &&
+                    file.status === "preview_ready"
+                      ? requestStatus
+                      : file.status === "preview_ready"
+                        ? "PDF generated"
+                        : "Draft"}
+                  </span>
+                  <ArrowRight
+                    className="hidden h-4 w-4 shrink-0 text-muted-foreground sm:block"
+                    aria-hidden="true"
+                  />
+                </button>
+                {signing && (
+                  <div className="w-full space-y-2 text-xs leading-5 text-muted-foreground">
+                    <p>
+                      {file.status === "draft"
+                        ? "Current draft · not sent"
+                        : !request?.isCurrentVersion
+                          ? "Current PDF · not sent"
+                          : "Current PDF · signing request created"}
+                    </p>
+                    {request && requestStatus && (
+                      <p>
+                        Latest request · version {request.versionNumber} ·{" "}
+                        {requestStatus}
+                      </p>
+                    )}
+                    {signing.awaitingSignatures &&
+                      request?.status !== "active" && (
+                        <p>
+                          Earlier request awaiting signatures · reopen file for
+                          details
+                        </p>
+                      )}
+                    {completed && (
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                        <span className="inline-flex items-center gap-1 font-medium text-foreground">
+                          <Check className="h-3 w-3" aria-hidden="true" />
+                          Completed · version {completed.versionNumber}
+                          {completed.completedAt != null
+                            ? ` · ${new Date(completed.completedAt).toLocaleDateString()}`
+                            : ""}
+                        </span>
+                        {completedUrl && (
+                          <a
+                            href={completedUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-semibold text-blue-700 underline underline-offset-2 dark:text-blue-300"
+                            aria-label={`Download signed PDF, version ${completed.versionNumber}, ${file.title}`}
+                          >
+                            Download signed PDF
+                          </a>
+                        )}
+                        {auditUrl && (
+                          <a
+                            href={auditUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="underline underline-offset-2"
+                            aria-label={`Download audit record, version ${completed.versionNumber}, ${file.title}`}
+                          >
+                            Audit record
+                          </a>
+                        )}
+                        {!completedUrl && (
+                          <span>
+                            Reopen file for completed request details.
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
       </section>
       {standalone && (
         <div className="avow-library-note">

@@ -28,6 +28,7 @@ export type TLPacketFormProps = {
   onAttachmentsChange: (selection: AttachmentSelection) => void;
   onUpload: (slot: AttachmentSlot, files: File[]) => Promise<void>;
   disabled?: boolean;
+  prefill?: React.ReactNode;
 };
 
 type PacketSlot = (typeof packetSlots)[number];
@@ -450,6 +451,7 @@ export function TLPacketForm({
   onAttachmentsChange,
   onUpload,
   disabled = false,
+  prefill,
 }: TLPacketFormProps) {
   const id = useId();
   const uploadLock = useRef(false);
@@ -700,7 +702,10 @@ export function TLPacketForm({
       aria-busy={busy}
       className="min-w-0 space-y-4 text-slate-800"
     >
-      <section className={sectionClass} aria-labelledby={`${id}-claim-heading`}>
+      <section
+        className={sectionClass}
+        aria-labelledby={`${id}-sources-heading`}
+      >
         <div className="mb-4 flex items-start gap-3">
           <span
             aria-hidden="true"
@@ -709,6 +714,140 @@ export function TLPacketForm({
             01
           </span>
           <div>
+            <h2
+              id={`${id}-sources-heading`}
+              className="text-base font-semibold"
+            >
+              Packet source documents
+            </h2>
+            <p className="mt-1 text-xs leading-relaxed text-slate-500">
+              Order: letter → release → POA → CCC → driver’s license →
+              registration → title. Four independent zones; nothing is inferred
+              from filenames.
+            </p>
+          </div>
+        </div>
+        <p className="mb-4 text-sm leading-relaxed text-slate-600">
+          Collect all packet sources first, then read the CCC report and review
+          the packet details. If a source is truly unavailable, enter its
+          reviewed missing-source note. Manual editing remains available.
+        </p>
+        <div className="mb-4">
+          {field("claimState", "Claim state / release governing law", {
+            required: true,
+            help: "Use the claim state, not an automatic tax jurisdiction. Tax is reviewed separately below.",
+          })}
+        </div>
+        <fieldset
+          disabled={busy}
+          aria-label="Packet attachment uploads"
+          aria-busy={uploading !== null}
+          className="grid min-w-0 gap-4 xl:grid-cols-2"
+        >
+          {packetSlots.map(slot => (
+            <UploadZone
+              key={slot}
+              slot={slot}
+              assets={assets}
+              selectedIds={attachments[slot]}
+              unavailable={isUnavailable(slot)}
+              note={value.unavailable[slot]}
+              disabled={busy}
+              uploading={uploading === slot}
+              error={uploadErrors[slot]}
+              onUpload={files => void upload(slot, files)}
+              onSelect={ids => selectSources(slot, ids)}
+              onUnavailable={checked => unavailable(slot, checked)}
+              onNote={note => updateNote(slot, note)}
+            />
+          ))}
+        </fieldset>
+        <div className="mt-5 border-t border-slate-200 pt-4">
+          <h3 className="text-sm font-semibold text-slate-800">
+            Power of attorney source · all four variants
+          </h3>
+          {maryland ? (
+            <div className="mt-4 rounded-lg border border-violet-100 bg-violet-50/40 p-4 text-sm leading-relaxed text-slate-700">
+              <p className="font-semibold text-violet-800">
+                Supplied authentic Maryland Restricted Power of Attorney ·
+                VR-470 (12-25)
+              </p>
+              <p className="mt-2">
+                Uses the state’s original form artwork, not a redrawn or
+                relabeled form. Fixed and not editable: Titling; Whip Inc -
+                Samantha Stone; Whip Inc.; Samantha Stone; Title Clerk; 14670
+                Southlawn Lane, Rockville, MD 20850.
+              </p>
+              <p className="mt-2">
+                Title clerk representative signature, execution capacity and
+                date remain blank for completion. Owner / co-owner signature and
+                date remain blank for signing. Electronic-title
+                identity-proofing requirements are not satisfied merely by an
+                email link.
+              </p>
+              {(attachments.poa.length > 0 ||
+                value.poaFormName !== MD_FORM.poaFormName ||
+                value.poaFormNumber !== MD_FORM.poaFormNumber) && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    change(MD_FORM);
+                    onAttachmentsChange({ ...attachments, poa: [] });
+                  }}
+                  className={`${buttonClass} mt-3`}
+                >
+                  Use supplied Maryland form
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="mt-4 space-y-4">
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm leading-relaxed text-amber-900">
+                A non-Maryland claim requires the actual approved form for its
+                claim state and its correct form name / number. The Maryland
+                VR-470 must never be relabeled. Uploading is not legal approval;
+                verify the form before use. Its fields are not guessed or
+                auto-filled: place appropriate signing/text fields later in the
+                PDF editor.
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                {field("poaFormName", "Approved state POA form name", {
+                  required: true,
+                })}
+                {field(
+                  "poaFormNumber",
+                  "Approved state POA form number / revision",
+                  { required: true }
+                )}
+              </div>
+              <UploadZone
+                slot="poa"
+                assets={assets}
+                selectedIds={attachments.poa}
+                disabled={busy}
+                uploading={uploading === "poa"}
+                error={uploadErrors.poa}
+                onUpload={files => void upload("poa", files)}
+                onSelect={ids => selectSources("poa", ids)}
+              />
+            </div>
+          )}
+        </div>
+      </section>
+
+      {prefill}
+
+      <section className={sectionClass} aria-labelledby={`${id}-claim-heading`}>
+        <div className="mb-4 flex items-start gap-3">
+          <span
+            aria-hidden="true"
+            className="rounded-lg bg-teal-50 px-2.5 py-1 text-xs font-semibold text-teal-700"
+          >
+            03
+          </span>
+          <div>
+            <p className="text-xs font-medium text-teal-700">Packet details</p>
             <h2 id={`${id}-claim-heading`} className="text-base font-semibold">
               Claim & claimant
             </h2>
@@ -746,10 +885,6 @@ export function TLPacketForm({
           {field("dateOfLoss", "Date of loss", {
             type: "date",
             required: true,
-          })}
-          {field("claimState", "Claim state / release governing law", {
-            required: true,
-            help: "Use the claim state, not an automatic tax jurisdiction. Tax is reviewed separately below.",
           })}
           {field("claimantName", "Claimant full legal name", {
             required: true,
@@ -852,12 +987,6 @@ export function TLPacketForm({
         aria-labelledby={`${id}-amount-heading`}
       >
         <div className="mb-4 flex items-start gap-3">
-          <span
-            aria-hidden="true"
-            className="rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700"
-          >
-            02
-          </span>
           <div>
             <h2 id={`${id}-amount-heading`} className="text-base font-semibold">
               Settlement calculation
@@ -992,72 +1121,6 @@ export function TLPacketForm({
           and address use the claim fields above. Verify these against the title
           and odometer disclosure.
         </p>
-        {maryland ? (
-          <div className="mt-4 rounded-lg border border-violet-100 bg-violet-50/40 p-4 text-sm leading-relaxed text-slate-700">
-            <p className="font-semibold text-violet-800">
-              Supplied authentic Maryland Restricted Power of Attorney · VR-470
-              (12-25)
-            </p>
-            <p className="mt-2">
-              Uses the state’s original form artwork, not a redrawn or relabeled
-              form. Fixed and not editable: Titling; Whip Inc - Samantha Stone;
-              Whip Inc.; Samantha Stone; Title Clerk; 14670 Southlawn Lane,
-              Rockville, MD 20850.
-            </p>
-            <p className="mt-2">
-              Title clerk representative signature, execution capacity and date
-              remain blank for completion. Owner / co-owner signature and date
-              remain blank for signing. Electronic-title identity-proofing
-              requirements are not satisfied merely by an email link.
-            </p>
-            {(attachments.poa.length > 0 ||
-              value.poaFormName !== MD_FORM.poaFormName ||
-              value.poaFormNumber !== MD_FORM.poaFormNumber) && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  change(MD_FORM);
-                  onAttachmentsChange({ ...attachments, poa: [] });
-                }}
-                className={`${buttonClass} mt-3`}
-              >
-                Use supplied Maryland form
-              </button>
-            )}
-          </div>
-        ) : (
-          <div className="mt-4 space-y-4">
-            <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm leading-relaxed text-amber-900">
-              A non-Maryland claim requires the actual approved form for its
-              claim state and its correct form name / number. The Maryland
-              VR-470 must never be relabeled. Uploading is not legal approval;
-              verify the form before use. Its fields are not guessed or
-              auto-filled: place appropriate signing/text fields later in the
-              PDF editor.
-            </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              {field("poaFormName", "Approved state POA form name", {
-                required: true,
-              })}
-              {field(
-                "poaFormNumber",
-                "Approved state POA form number / revision",
-                { required: true }
-              )}
-            </div>
-            <UploadZone
-              slot="poa"
-              assets={assets}
-              selectedIds={attachments.poa}
-              disabled={busy}
-              uploading={uploading === "poa"}
-              error={uploadErrors.poa}
-              onUpload={files => void upload("poa", files)}
-              onSelect={ids => selectSources("poa", ids)}
-            />
-          </div>
-        )}
         <div className="mt-4 grid min-w-0 gap-4 sm:grid-cols-2">
           {field("vehicleMake", "POA vehicle make")}
           {field("modelYear", "POA model year", { inputMode: "numeric" })}
@@ -1106,57 +1169,6 @@ export function TLPacketForm({
           unresolved source gaps, not fabricated additions to this packet.
         </p>
       </details>
-
-      <section
-        className={sectionClass}
-        aria-labelledby={`${id}-sources-heading`}
-      >
-        <div className="mb-4 flex items-start gap-3">
-          <span
-            aria-hidden="true"
-            className="rounded-lg bg-teal-50 px-2.5 py-1 text-xs font-semibold text-teal-700"
-          >
-            03
-          </span>
-          <div>
-            <h2
-              id={`${id}-sources-heading`}
-              className="text-base font-semibold"
-            >
-              Packet source documents
-            </h2>
-            <p className="mt-1 text-xs leading-relaxed text-slate-500">
-              Order: letter → release → POA → CCC → driver’s license →
-              registration → title. Four independent zones; nothing is inferred
-              from filenames.
-            </p>
-          </div>
-        </div>
-        <fieldset
-          disabled={busy}
-          aria-label="Packet attachment uploads"
-          aria-busy={uploading !== null}
-          className="grid min-w-0 gap-4 xl:grid-cols-2"
-        >
-          {packetSlots.map(slot => (
-            <UploadZone
-              key={slot}
-              slot={slot}
-              assets={assets}
-              selectedIds={attachments[slot]}
-              unavailable={isUnavailable(slot)}
-              note={value.unavailable[slot]}
-              disabled={busy}
-              uploading={uploading === slot}
-              error={uploadErrors[slot]}
-              onUpload={files => void upload(slot, files)}
-              onSelect={ids => selectSources(slot, ids)}
-              onUnavailable={checked => unavailable(slot, checked)}
-              onNote={note => updateNote(slot, note)}
-            />
-          ))}
-        </fieldset>
-      </section>
 
       <details className={sectionClass}>
         <summary className="cursor-pointer rounded text-base font-semibold text-violet-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500">

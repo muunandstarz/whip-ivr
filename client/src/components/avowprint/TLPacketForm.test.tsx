@@ -159,6 +159,137 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+describe("TL source-first workflow", () => {
+  it("collects all four source zones first, inserts optional CCC review next, then shows packet details", async () => {
+    props.prefill = (
+      <section aria-label="Synthetic CCC review">
+        02 CCC review insertion
+      </section>
+    );
+    await render();
+    const form = container.querySelector(
+      '[aria-label="Total loss packet form"]'
+    )!;
+    const sources = form.firstElementChild!;
+    const prefill = container.querySelector(
+      '[aria-label="Synthetic CCC review"]'
+    )!;
+    const details = input("claimNumber").closest("section")!;
+    expect(sources.querySelector("h2")?.textContent).toBe(
+      "Packet source documents"
+    );
+    expect(
+      Array.from(
+        sources.querySelectorAll<HTMLElement>("[data-upload-slot]")
+      ).map(item => item.dataset.uploadSlot)
+    ).toEqual(["ccc", "license", "registration", "title"]);
+    expect(sources.nextElementSibling).toBe(prefill);
+    expect(prefill.nextElementSibling).toBe(details);
+    expect(details.textContent).toContain("Packet details");
+    expect(sources.contains(input("claimState"))).toBe(true);
+    expect(container.querySelectorAll('[name="claimState"]')).toHaveLength(1);
+    expect(sources.textContent).toContain("Supplied authentic Maryland");
+    expect(sources.querySelector("details")?.textContent).not.toContain(
+      "Supplied authentic Maryland"
+    );
+    expect(props.onChange).not.toHaveBeenCalled();
+    expect(props.onUpload).not.toHaveBeenCalled();
+  });
+
+  it("keeps every non-Maryland POA source control upfront exactly once without duplicating packet details", async () => {
+    props.value = sample({
+      claimState: "NJ",
+      poaFormName: "Synthetic state form",
+      poaFormNumber: "SYN-123",
+    });
+    props.prefill = <section aria-label="Synthetic CCC review" />;
+    await render();
+    const sources = container.querySelector(
+      '[aria-label="Total loss packet form"]'
+    )!.firstElementChild!;
+    for (const name of ["claimState", "poaFormName", "poaFormNumber"]) {
+      expect(container.querySelectorAll(`[name="${name}"]`)).toHaveLength(1);
+      expect(sources.contains(input(name))).toBe(true);
+      expect(input(name).closest("details")).toBeNull();
+    }
+    expect(container.querySelectorAll('[data-upload-slot="poa"]')).toHaveLength(
+      1
+    );
+    expect(sources.contains(zone("poa"))).toBe(true);
+    expect(container.querySelectorAll("[data-upload-slot]")).toHaveLength(5);
+    expect(container.querySelectorAll('[name="vehicleMake"]')).toHaveLength(1);
+    expect(sources.contains(input("vehicleMake"))).toBe(false);
+  });
+
+  it("supports omission and later insertion of prefill without remounting source or detail controls", async () => {
+    await render(false);
+    const sourceInput = zone("ccc").querySelector("input")!;
+    const claimNumber = input("claimNumber");
+    const form = container.querySelector(
+      '[aria-label="Total loss packet form"]'
+    )!;
+    expect(form.firstElementChild?.nextElementSibling).toBe(
+      claimNumber.closest("section")
+    );
+    props.prefill = <section aria-label="Synthetic CCC review" />;
+    await render(false);
+    expect(zone("ccc").querySelector("input")).toBe(sourceInput);
+    expect(input("claimNumber")).toBe(claimNumber);
+    props.prefill = undefined;
+    await render(false);
+    expect(zone("ccc").querySelector("input")).toBe(sourceInput);
+    expect(input("claimNumber")).toBe(claimNumber);
+  });
+
+  it("retains missing-source notes, selected-source DOM, co-owner data and focus through unrelated manual edits", async () => {
+    props.value = sample({
+      hasCoOwner: true,
+      coOwnerName: "Synthetic Co-owner",
+      coOwnerEmail: "coowner@example.invalid",
+      unavailable: {
+        ccc: "Reviewed report unavailable",
+        license: "",
+        registration: "",
+        title: "",
+      },
+    });
+    props.assets = [asset("synthetic-license")];
+    props.attachments.license = ["synthetic-license"];
+    props.prefill = (
+      <section aria-label="Synthetic CCC review">
+        Manual entry remains available
+      </section>
+    );
+    await render();
+    const retained = zone("license").querySelector("details")!;
+    retained.open = true;
+    const note = zone("ccc").querySelector("textarea")!;
+    const selectedSource = zone("license").querySelector("li")!;
+    const coOwner = input("coOwnerName");
+    const state = input("claimState");
+    const claimant = input("claimantName");
+    claimant.focus();
+    await change(claimant, "Revised Synthetic Claimant");
+    expect(input("claimantName")).toBe(claimant);
+    expect(document.activeElement).toBe(claimant);
+    expect(input("claimState")).toBe(state);
+    expect(input("coOwnerName")).toBe(coOwner);
+    expect(zone("ccc").querySelector("textarea")).toBe(note);
+    expect(note.value).toBe("Reviewed report unavailable");
+    expect(zone("license").querySelector("li")).toBe(selectedSource);
+    expect(zone("license").querySelector("details")).toBe(retained);
+    expect(retained.open).toBe(true);
+    expect(latestAttachments.license).toEqual(["synthetic-license"]);
+    expect(latestDraft.coOwnerEmail).toBe("coowner@example.invalid");
+    expect(
+      container.querySelector('[aria-label="Packet validation issues"]')
+        ?.textContent
+    ).toContain("upload files or mark unavailable");
+    expect(input("claimantName").disabled).toBe(false);
+    expect(props.onUpload).not.toHaveBeenCalled();
+  });
+});
+
 describe("TL exact calculation contract", () => {
   it("subtracts variant 2 salvage before tax and never includes DMV fees", async () => {
     props.value = sample({ variant: "2", dmvFee: "invalid-but-irrelevant" });

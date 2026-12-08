@@ -385,4 +385,23 @@ describe("useAvowDocument operation safety", () => {
     ).toBe(true);
     expect(mocks.save).toHaveBeenCalledTimes(1);
   });
+
+  it.each([true, false])("retains source selection and reports upload failure with throwOnError=%s", async throwOnError => {
+    await render();
+    const before = structuredClone(state.document!);
+    mocks.fetch.mockResolvedValueOnce({ ok: false, json: async () => ({ message: "Synthetic source upload failed" }) });
+    let caught: unknown;
+    await act(async () => {
+      try {
+        await state.upload("document", [new File(["synthetic"], "synthetic.pdf", { type: "application/pdf" })], { throwOnError });
+      } catch (error) { caught = error; }
+    });
+    expect(state.error).toBe("Synthetic source upload failed");
+    expect(state.document).toEqual(before);
+    expect(state.draft!.attachments).toEqual(before.draft.attachments);
+    expect(state.busy).toBe(false);
+    if (throwOnError) expect((caught as Error).message).toBe("Synthetic source upload failed");
+    else expect(caught).toBeUndefined();
+    expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.generate).not.toHaveBeenCalled();
+  });
 });

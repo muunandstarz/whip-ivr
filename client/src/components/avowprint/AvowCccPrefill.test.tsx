@@ -75,13 +75,58 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); });
 describe("rendered retained CCC review and apply", () => {
-  it("makes no automatic request, requires a selected source and explicit per-field review, then uses functional apply", async () => {
+  it("makes no automatic request, selects extracted proposals for review and applies them together only on explicit action", async () => {
     await render(); expect(mocks.read).not.toHaveBeenCalled(); expect(button("Read CCC valuation").disabled).toBe(true);
     await choose(); await click("Read CCC valuation"); expect(mocks.read).toHaveBeenCalledOnce(); expect(mocks.read).toHaveBeenCalledWith({ id: ID, assetId: SOURCE }); expect(change).not.toHaveBeenCalled();
-    expect(container.textContent).toContain("Review before applying"); expect(container.textContent).toContain("CCC sales tax: 570.00"); expect(button("Apply reviewed fields to draft").disabled).toBe(true);
-    await check("Adjusted CCC market value:"); await check("Explicit tax percentage:"); await check("Salvage deduction:");
+    expect(container.textContent).toContain("Review before applying"); expect(container.textContent).toContain("CCC sales tax: 570.00"); expect(button("Apply reviewed fields to draft").disabled).toBe(false);
+    const proposals = Array.from(container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'));
+    expect(proposals).toHaveLength(cccProposals(fields()).length); expect(proposals.every(input => input.checked)).toBe(true);
+    expect(container.textContent).toContain("overwrites the selected current inputs together");
     expect(container.textContent).toContain("Calculated packet total differs"); await click("Apply reviewed fields to draft");
-    expect(change).toHaveBeenCalledOnce(); expect(typeof change.mock.calls[0][0]).toBe("function"); expect(current.tl).toMatchObject({ adjustedValue: "9500.00", taxRate: "6", salvage: "1000.00", claimantName: "", dmvFee: "0", variant: "2", state: "MD", claimState: "MD", edits: { opening: "Keep this edited prose" } });
+    expect(change).toHaveBeenCalledOnce(); expect(typeof change.mock.calls[0][0]).toBe("function"); expect(current.tl).toMatchObject({ adjustedValue: "9500.00", taxRate: "6", salvage: "1000.00", claimantName: "Taylor Sample", dmvFee: "50.00", variant: "2", state: "MD", claimState: "MD", edits: { opening: "Keep this edited prose" } });
+  });
+  it("defaults the sole selected retained report without a request or draft change and keeps that choice on unrelated renders", async () => {
+    current.attachments.ccc = [SOURCE2]; document = file(current);
+    await render();
+    const select = container.querySelector("select")!;
+    expect(select.value).toBe(SOURCE2); expect(button("Read CCC valuation").disabled).toBe(false);
+    expect(mocks.read).not.toHaveBeenCalled(); expect(change).not.toHaveBeenCalled();
+    current = { ...current, recipients: [...current.recipients] }; await render();
+    expect(container.querySelector("select")).toBe(select); expect(select.value).toBe(SOURCE2);
+    expect(mocks.read).not.toHaveBeenCalled(); expect(change).not.toHaveBeenCalled();
+    await click("Read CCC valuation");
+    expect(mocks.read).toHaveBeenCalledWith({ id: ID, assetId: SOURCE2 });
+    expect(change).not.toHaveBeenCalled(); expect(button("Apply reviewed fields to draft").disabled).toBe(false);
+  });
+  it("allows deselecting fields and applies only the remaining reviewed proposals, retaining recipients, attachments and co-owner details", async () => {
+    current.tl = { ...current.tl!, claimantName: "Keep this claimant", hasCoOwner: true, coOwnerName: "Keep co-owner", coOwnerEmail: "coowner@example.invalid" };
+    const previous = current; document = file(current);
+    await render(); await choose(); await click("Read CCC valuation");
+    await check("Claimant name:"); await check("Explicit tax percentage:");
+    expect(current).toBe(previous); expect(change).not.toHaveBeenCalled();
+    await click("Apply reviewed fields to draft");
+    expect(current.tl).toMatchObject({ adjustedValue: "9500.00", taxRate: "5", claimantName: "Keep this claimant", hasCoOwner: true, coOwnerName: "Keep co-owner", coOwnerEmail: "coowner@example.invalid" });
+    expect(current.recipients).toBe(previous.recipients); expect(current.attachments).toBe(previous.attachments);
+    expect(current.fields).toBe(previous.fields); expect(current.tl?.edits).toBe(previous.tl?.edits);
+  });
+  it("does not enable apply when every proposal is deselected or no safe proposals were extracted", async () => {
+    await render(); await choose(); await click("Read CCC valuation");
+    for (const proposal of cccProposals(fields())) await check(`${proposal.label}:`);
+    expect(button("Apply reviewed fields to draft").disabled).toBe(true);
+    await click("Apply reviewed fields to draft"); expect(change).not.toHaveBeenCalled();
+    mocks.read.mockResolvedValueOnce(fields(Object.fromEntries(Object.keys(fields()).map(key => [key, ""]))));
+    await click("Read CCC valuation");
+    expect(container.textContent).toContain("No safely mappable values"); expect(button("Apply reviewed fields to draft").disabled).toBe(true);
+    expect(change).not.toHaveBeenCalled();
+  });
+  it("switches naturally to the remaining sole report and rejects evidence from the previous selection", async () => {
+    await render(); await choose(); await click("Read CCC valuation");
+    current = { ...current, attachments: { ...current.attachments, ccc: [SOURCE2] } }; document = { ...document, revision: 2, draft: structuredClone(current) };
+    await render();
+    expect(container.querySelector("select")?.value).toBe(SOURCE2);
+    expect(container.textContent).toContain("Extracted fields are stale"); expect(button("Apply reviewed fields to draft")).toBeUndefined();
+    expect(mocks.read).toHaveBeenCalledTimes(1); expect(change).not.toHaveBeenCalled();
+    await click("Read CCC valuation"); expect(mocks.read).toHaveBeenLastCalledWith({ id: ID, assetId: SOURCE2 });
   });
   it("never reads with no selected CCC or an unsaved new source selection", async () => {
     current.attachments.ccc = []; await render(); expect(container.textContent).toContain("Upload and select a CCC PDF"); expect(mocks.read).not.toHaveBeenCalled();
@@ -92,19 +137,34 @@ describe("rendered retained CCC review and apply", () => {
     await act(async () => { button("Read CCC valuation").click(); button("Read CCC valuation").click(); }); expect(mocks.read).toHaveBeenCalledOnce();
     await act(async () => wait.resolve(fields())); expect(change).not.toHaveBeenCalled();
   });
-  it.each(["draft", "source", "selection", "account", "document", "source-away-back"])("fences a stale %s callback and retains all inputs", async mode => {
+  it.each(["draft", "source", "selection", "account", "role", "handler", "document", "revision", "source-bytes", "source-away-back"])("fences a stale %s callback and retains all inputs", async mode => {
     const wait = deferred<CccValuationFields>(); mocks.read.mockReturnValueOnce(wait.promise); await render(); await choose(); await click("Read CCC valuation");
     if (mode === "draft") current = { ...current, tl: { ...current.tl!, adjustedValue: "12345.67" } };
     if (mode === "source" || mode === "source-away-back") await choose(SOURCE2);
     if (mode === "source-away-back") await choose(SOURCE);
     if (mode === "selection") current = { ...current, attachments: { ...current.attachments, ccc: [] } };
     if (mode === "account") mocks.user = { ...mocks.user, id: 2 };
+    if (mode === "role") mocks.user = { ...mocks.user, role: "admin" };
+    if (mode === "handler") mocks.user = { ...mocks.user, handlerProfileId: 5 };
     if (mode === "document") document = { ...document, id: SOURCE2 };
+    if (mode === "revision") document = { ...document, revision: 2 };
+    if (mode === "source-bytes") document = { ...document, assets: document.assets.map(asset => asset.id === SOURCE ? { ...asset, sha256: "changed-source" } : asset) };
     await render(); const before = JSON.stringify(current); await act(async () => wait.resolve(fields()));
     expect(change).not.toHaveBeenCalled(); expect(JSON.stringify(current)).toBe(before); expect(container.textContent).toContain("Nothing was applied"); expect(button("Apply reviewed fields to draft")).toBeUndefined();
   });
+  it.each(["account", "revision", "source-bytes", "source-away-back"])("invalidates ready default-selected evidence after %s changes", async mode => {
+    await render(); await choose(); await click("Read CCC valuation");
+    expect(button("Apply reviewed fields to draft").disabled).toBe(false);
+    if (mode === "account") mocks.user = { ...mocks.user, id: 2 };
+    if (mode === "revision") document = { ...document, revision: 2 };
+    if (mode === "source-bytes") document = { ...document, assets: document.assets.map(asset => asset.id === SOURCE ? { ...asset, sha256: "changed-source" } : asset) };
+    if (mode === "source-away-back") { await choose(SOURCE2); await choose(SOURCE); }
+    const before = JSON.stringify(current); await render();
+    expect(button("Apply reviewed fields to draft")).toBeUndefined(); expect(container.textContent).toContain("Extracted fields are stale");
+    expect(JSON.stringify(current)).toBe(before); expect(change).not.toHaveBeenCalled();
+  });
   it("invalidates ready evidence after draft edits and guards a queued apply against the latest functional draft", async () => {
-    await render(); await choose(); await click("Read CCC valuation"); await check("Adjusted CCC market value:");
+    await render(); await choose(); await click("Read CCC valuation");
     // A newer parent state can exist before the component receives its next render.
     current = { ...current, tl: { ...current.tl!, adjustedValue: "12345.67" } }; await click("Apply reviewed fields to draft"); expect(current.tl?.adjustedValue).toBe("12345.67");
     await render(); await click("Read CCC valuation"); current = { ...current, tl: { ...current.tl!, adjustedValue: "54321.00" } }; await render();

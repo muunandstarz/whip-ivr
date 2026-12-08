@@ -443,6 +443,163 @@
   .docgen-section-heading h3 { color: CanvasText; }
 }
 
+/* Inner Document Generator navigation only; never theme the Claims Desk rail
+   or generated/printed document content through these tokens. */
+@media screen {
+  .docgen-navigation {
+    --docgen-nav-surface: #e8f7fb;
+    --docgen-nav-panel: #f5fcff;
+    --docgen-nav-text: #194f90;
+    --docgen-nav-heading: #1d4ed8;
+    --docgen-nav-hover: #d5eff7;
+    --docgen-nav-active: #ffffff;
+    --docgen-nav-active-text: #1d4ed8;
+    --docgen-nav-line: #497c96;
+    --docgen-nav-divider: #b5d9e5;
+    --docgen-nav-focus: #1d4ed8;
+    --docgen-nav-badge: #1d4ed8;
+    --docgen-nav-badge-text: #ffffff;
+    --docgen-nav-notice: #a52828;
+    min-width: 0;
+    max-width: 100%;
+    background-color: var(--docgen-nav-surface);
+    color: var(--docgen-nav-text);
+    border-color: var(--docgen-nav-divider);
+    overflow-wrap: anywhere;
+    color-scheme: light;
+  }
+  .dark .docgen-navigation {
+    --docgen-nav-surface: #153e48;
+    --docgen-nav-panel: #194852;
+    --docgen-nav-text: #d3efff;
+    --docgen-nav-heading: #b9e7ff;
+    --docgen-nav-hover: #245561;
+    --docgen-nav-line: #76b5c7;
+    --docgen-nav-divider: #427e8f;
+    --docgen-nav-focus: #b9e7ff;
+    --docgen-nav-notice: #ffd0cc;
+    color-scheme: dark;
+  }
+  .high-contrast .docgen-navigation {
+    --docgen-nav-surface: #ffffff;
+    --docgen-nav-panel: #ffffff;
+    --docgen-nav-text: #000000;
+    --docgen-nav-heading: #000000;
+    --docgen-nav-hover: #e8f7fb;
+    --docgen-nav-active: #ffffff;
+    --docgen-nav-active-text: #000000;
+    --docgen-nav-line: #000000;
+    --docgen-nav-divider: #000000;
+    --docgen-nav-focus: #000000;
+    --docgen-nav-badge: #000000;
+    --docgen-nav-badge-text: #ffffff;
+    --docgen-nav-notice: #000000;
+    color-scheme: light;
+  }
+  .docgen-navigation .docgen-nav-divider {
+    border-color: var(--docgen-nav-divider);
+  }
+  .docgen-workspace .docgen-navigation .docgen-nav-heading,
+  .docgen-navigation .docgen-nav-resources h3 {
+    color: var(--docgen-nav-heading);
+  }
+  .docgen-navigation .docgen-nav-resources {
+    min-width: 0;
+    background-color: var(--docgen-nav-panel);
+    color: var(--docgen-nav-text);
+    border-color: var(--docgen-nav-divider);
+  }
+  .docgen-workspace .docgen-navigation .docgen-nav-item,
+  .docgen-navigation .docgen-nav-resources :is(a, button) {
+    min-width: 0;
+    max-width: 100%;
+    height: auto;
+    min-height: 2rem;
+    border: 1px solid transparent;
+    background-color: transparent;
+    color: var(--docgen-nav-text);
+    white-space: normal;
+    text-align: left;
+    line-height: 1.4;
+  }
+  .docgen-navigation :is(span, summary, label) {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .docgen-navigation .docgen-nav-resources :is(a, button) span {
+    color: inherit;
+  }
+  .docgen-navigation .docgen-nav-resources [class~="text-red-600"] {
+    color: var(--docgen-nav-notice);
+  }
+  .docgen-navigation .docgen-nav-resources button:disabled {
+    border-color: var(--docgen-nav-line);
+    border-style: dashed;
+    cursor: not-allowed;
+    opacity: 1;
+  }
+  .docgen-navigation :is(.docgen-nav-item, .docgen-nav-resources a):hover {
+    background-color: var(--docgen-nav-hover);
+  }
+  .docgen-workspace .docgen-navigation .docgen-nav-item:is([aria-current="page"], [aria-expanded="true"]),
+  .docgen-navigation .docgen-nav-resources a[aria-current="page"] {
+    background-color: var(--docgen-nav-active);
+    color: var(--docgen-nav-active-text);
+    border-color: var(--docgen-nav-active-text);
+    box-shadow: inset 3px 0 0 var(--docgen-nav-active-text);
+    font-weight: 600;
+  }
+  .docgen-navigation .docgen-nav-select {
+    max-width: 100%;
+    background-color: var(--docgen-nav-panel);
+    color: var(--docgen-nav-text);
+    border-color: var(--docgen-nav-line);
+    text-overflow: ellipsis;
+  }
+  .docgen-navigation .docgen-nav-select :is(option, optgroup) {
+    background-color: var(--docgen-nav-panel);
+    color: var(--docgen-nav-text);
+  }
+  .docgen-workspace .docgen-navigation .docgen-nav-count {
+    flex-shrink: 0;
+    background-color: var(--docgen-nav-badge);
+    color: var(--docgen-nav-badge-text);
+  }
+  .docgen-navigation :is(button, a, select, summary):focus-visible {
+    outline: 3px solid var(--docgen-nav-focus);
+    outline-offset: 2px;
+  }
+}
+
+@media screen and (forced-colors: active) {
+  .docgen-navigation,
+  .dark .docgen-navigation,
+  .high-contrast .docgen-navigation {
+    --docgen-nav-surface: Canvas;
+    --docgen-nav-panel: Canvas;
+    --docgen-nav-text: CanvasText;
+    --docgen-nav-heading: LinkText;
+    --docgen-nav-hover: Canvas;
+    --docgen-nav-active: Highlight;
+    --docgen-nav-active-text: HighlightText;
+    --docgen-nav-line: ButtonText;
+    --docgen-nav-divider: ButtonText;
+    --docgen-nav-focus: Highlight;
+    --docgen-nav-badge: Highlight;
+    --docgen-nav-badge-text: HighlightText;
+    --docgen-nav-notice: CanvasText;
+    forced-color-adjust: auto;
+  }
+  .docgen-navigation :is(button, a, select, summary):focus-visible {
+    outline: 3px solid Highlight !important;
+  }
+  .docgen-navigation .docgen-nav-resources button:disabled {
+    color: GrayText;
+    border-color: GrayText;
+  }
+}
+
 /* Printed documents retain the original printer-neutral treatment. */
 @media print {
 .document-neutral [class*="bg-[#ff6221]"],
