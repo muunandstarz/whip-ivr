@@ -50,7 +50,7 @@ describe("Existing-POI lessor isolated Chromium acceptance", () => {
           d.querySelector('[data-k="poiCoverageReviewed"]').click();
           assert(!d.querySelector('#prt').disabled,'Existing baseline gate not satisfied');
           selector.value='sunbeam';selector.dispatchEvent(new w.Event('change',{bubbles:true}));
-          assert(lessor(d.querySelector('#pv'))==='Sunbeam Fleet','Sunbeam preview must contain name only');
+          assert(lessor(d.querySelector('#pv'))==='Sunbeam Fleet<br>7901 4th N, Suite 300<br>St. Petersburg, FL 33702','Sunbeam preview must contain the exact supplied address');
           assert(!d.querySelector('#prt').disabled,'Lessor added an unexpected gate');
           for(const key of ['member','mno','vin','vehicle','eff','exp','pn'])assert(d.querySelectorAll('[data-k="'+key+'"]').length===1,'Duplicate input '+key);
           const preview=d.querySelector('#pv').innerHTML;
@@ -62,7 +62,7 @@ describe("Existing-POI lessor isolated Chromium acceptance", () => {
           w=frame.contentWindow;d=frame.contentDocument;
           await wait(()=>d.querySelector('#poiLessor'));
           assert(d.querySelector('#poiLessor').value==='sunbeam','Local reload lost lessor');
-          assert(lessor(d.querySelector('#pv'))==='Sunbeam Fleet','Reload preview changed lessor');
+          assert(lessor(d.querySelector('#pv'))==='Sunbeam Fleet<br>7901 4th N, Suite 300<br>St. Petersburg, FL 33702','Reload preview changed lessor');
           const reloadLessor=lessor(d.querySelector('#pv'));
           d.querySelector('[data-seg="sourceMode"][data-v="new"]').click();
           assert(!d.querySelector('#poiLessor'),'Selector leaked after source switch');
@@ -81,7 +81,7 @@ describe("Existing-POI lessor isolated Chromium acceptance", () => {
       const match = /<pre id="result">([\s\S]*?)<\/pre>/.exec(dom); expect(match, dom.slice(0, 1200)).toBeTruthy();
       const result = JSON.parse(match![1].replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&"));
       expect(result.ok, JSON.stringify(result)).toBe(true);
-      expect(result).toMatchObject({ ok: true, filename: "Klutch-Declarations.pdf", pages: 2, footers: 2, previewLessor: "Sunbeam Fleet", exportLessor: "Sunbeam Fleet", printLessor: "Sunbeam Fleet", reloadLessor: "Sunbeam Fleet", samePrint: true, errors: [] });
+      expect(result).toMatchObject({ ok: true, filename: "Klutch-Declarations.pdf", pages: 2, footers: 2, previewLessor: "Sunbeam Fleet<br>7901 4th N, Suite 300<br>St. Petersburg, FL 33702", exportLessor: "Sunbeam Fleet<br>7901 4th N, Suite 300<br>St. Petersburg, FL 33702", printLessor: "Sunbeam Fleet<br>7901 4th N, Suite 300<br>St. Petersburg, FL 33702", reloadLessor: "Sunbeam Fleet<br>7901 4th N, Suite 300<br>St. Petersburg, FL 33702", samePrint: true, errors: [] });
       expect(result.frameWidth).toBe(viewport.width);
       expect(result.text).toContain("SYNTHETIC MEMBER"); expect(result.text).toContain("FL-SYNTHETIC-0042");
       expect(result.text).not.toMatch(/Southlawn|Rockville|Metrocars|Prepared by|Morgan Ellis|uninsured motorist bodily|underinsured/i);

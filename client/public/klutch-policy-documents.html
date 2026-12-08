@@ -559,7 +559,7 @@ function buildForm(){
   if(full){h+=fld("address","Street address",6)+fld("city","City",3)+fld("cst","State",1)+fld("zip","ZIP",2)}
   h+=`<div class="s6"><label>VIN</label><div class="pb"><input data-k="vin" value="${esc(F.vin||"")}" maxlength="17" style="text-transform:uppercase"><button class="b ghost" data-act="decode">Decode</button></div><div id="vinmsg" class="note" style="margin-top:4px"></div></div>`;
   h+=fld("vehicle","Year, make, model",6);
-  if(d==="dec"&&F.sourceMode==="poi")h+=`<div class="s6"><label for="poiLessor">Vehicle lessor</label><select id="poiLessor" data-k="poiLessor"><option value="metrocars" ${F.poiLessor!=="sunbeam"?"selected":""}>MetroCars Leasing Corp</option><option value="sunbeam" ${F.poiLessor==="sunbeam"?"selected":""}>Sunbeam Fleet</option></select><div class="note" style="margin-top:4px">Used only on this existing-POI declaration. Sunbeam Fleet prints by name only; no address was supplied. Issued policy records and other documents are unchanged.</div></div>`;
+  if(d==="dec"&&F.sourceMode==="poi")h+=`<div class="s6"><label for="poiLessor">Vehicle lessor</label><select id="poiLessor" data-k="poiLessor"><option value="metrocars" ${F.poiLessor!=="sunbeam"?"selected":""}>MetroCars Leasing Corp</option><option value="sunbeam" ${F.poiLessor==="sunbeam"?"selected":""}>Sunbeam Fleet</option></select><div class="note" style="margin-top:4px">The selected lessor's name and address print on this existing-POI declaration. Confirm the lessor against the member agreement or POI.</div></div>`;
  }
  if(d!=="dop"&&F.sourceMode!=="existing"){
   h+=sec("Coverage elections");
@@ -803,7 +803,7 @@ function buildDoc(d,pol,claim,s){
    <div class="row last"><div class="l"><b>Total premium for policy period</b></div><div class="r"><b>${money(total(c))}</b></div></div></div>
    ${FOOT}</div>`;
   const p2=`<div class="dec"><div class="top"><div></div><div style="font-size:12px;font-weight:700">Policy number ${pol.number}<br><span style="font-weight:400">${esc(nm)}</span></div></div>
-   <div class="secx" style="margin-top:24px"><h2>Vehicle lessor</h2><div class="two" style="margin-top:4px"><div>${esc(pol.vehicle)}<br>${esc(pol.vin)}</div><div>${s.sourceMode==="poi"&&!s.issuedTermRendering&&s.poiLessor==="sunbeam"?"Sunbeam Fleet":"Metrocars Leasing Corp<br>14670 Southlawn Lane<br>Rockville, MD 20850"}</div></div></div>
+   <div class="secx" style="margin-top:24px"><h2>Vehicle lessor</h2><div class="two" style="margin-top:4px"><div>${esc(pol.vehicle)}<br>${esc(pol.vin)}</div><div>${s.sourceMode==="poi"&&!s.issuedTermRendering&&s.poiLessor==="sunbeam"?"Sunbeam Fleet<br>7901 4th N, Suite 300<br>St. Petersburg, FL 33702":"Metrocars Leasing Corp<br>14670 Southlawn Lane<br>Rockville, MD 20850"}</div></div></div>
    <div class="secx"><h2>Policy Documents</h2><div class="fine">These declarations summarize your coverage. Refer to your policy for complete terms, conditions, limits, and exclusions. For policy documents or to report a claim, email claims@klutchinsurance.com.</div></div>
    <div style="margin-top:24px;font-size:9px;line-height:1.5;color:#777">Coverage applies to the vehicle(s) listed in these declarations during the applicable policy period, subject to the terms of the lessor’s agreement and the policy’s terms and conditions.</div>${preparedBy()}${FOOT}</div>`;
   return{html:sheet(p1)+sheet(p2),miss:[...new Set(miss)]};

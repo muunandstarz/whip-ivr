@@ -19,9 +19,9 @@ export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
     actionLabel: 'Open Klutch Policy Documents', actionHref: '/kb/klutch-policy-documents',
   },
   {
-    id: 'release-klutch-poi-declarations-20261208', publishedAt: Date.parse('2026-12-08T18:14:00Z'), source: 'release',
+    id: 'release-klutch-poi-declarations-20261208', publishedAt: Date.parse('2026-12-08T18:27:00Z'), source: 'release',
     title: 'Prepare a Klutch DEC from existing POI',
-    message: 'Use Member already has POI to reuse member, vehicle and exact policy dates for the DEC. Choose MetroCars or Sunbeam Fleet as lessor, then preview or print without completing unrelated denial letters.',
+    message: 'Use Member already has POI to reuse member, vehicle and exact policy dates for the DEC. Choose MetroCars or Sunbeam Fleet to include the lessor’s name and address automatically.',
     actionLabel: 'Open Klutch Policy Documents', actionHref: '/kb/klutch-policy-documents',
   },
   {

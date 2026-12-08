@@ -57,7 +57,7 @@ describe("Existing-POI DEC vehicle lessor", () => {
     const before = m.evaluate("JSON.stringify({pn:F.pn,eff:F.eff,exp:F.exp,member:F.member,vin:F.vin,K})");
     expect((m.window.document.querySelector("#prt") as any).disabled).toBe(false);
     m.select("sunbeam", event);
-    expect(m.lessor().innerHTML).toBe("Sunbeam Fleet");
+    expect(m.lessor().innerHTML).toBe("Sunbeam Fleet<br>7901 4th N, Suite 300<br>St. Petersburg, FL 33702");
     expect(m.evaluate("F.poiCoverageReviewed")).toBe(true);
     expect((m.window.document.querySelector("#prt") as any).disabled).toBe(false);
     expect(m.evaluate("JSON.stringify({pn:F.pn,eff:F.eff,exp:F.exp,member:F.member,vin:F.vin,K})")).toBe(before);
@@ -77,12 +77,12 @@ describe("Existing-POI DEC vehicle lessor", () => {
     expect(m.window.document.querySelector('[data-k="poiLessor"]')).toBeNull();
     expect(m.lessor().textContent).toContain("Metrocars Leasing Corp");
     m.evaluate('choosePolicySource("poi")');
-    expect(m.lessor().innerHTML).toBe("Sunbeam Fleet");
+    expect(m.lessor().innerHTML).toBe("Sunbeam Fleet<br>7901 4th N, Suite 300<br>St. Petersburg, FL 33702");
     const stored = JSON.parse(m.window.localStorage.getItem("klutch_form_v3")!);
     expect(stored.poiLessor).toBe("sunbeam");
     const reloaded = await ui(stored);
     expect((reloaded.window.document.querySelector("#poiLessor") as any).value).toBe("sunbeam");
-    expect(reloaded.lessor().innerHTML).toBe("Sunbeam Fleet");
+    expect(reloaded.lessor().innerHTML).toBe("Sunbeam Fleet<br>7901 4th N, Suite 300<br>St. Petersburg, FL 33702");
     reloaded.select("metrocars");
     expect(reloaded.lessor().innerHTML).toBe("Metrocars Leasing Corp<br>14670 Southlawn Lane<br>Rockville, MD 20850");
   });

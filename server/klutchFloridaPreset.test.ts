@@ -7,9 +7,11 @@ import { calculateKlutchPremium, KLUTCH_COVERAGE_RULES, KLUTCH_STATES } from "..
 
 // Pure functions only: no app startup, mysql driver, network, customer files, or writes.
 const active = fs.readFileSync("client/public/klutch-policy-documents.html", "utf8");
-const oldHtml = execFileSync("git", ["show", "HEAD:client/public/klutch-policy-documents.html"], { encoding: "utf8" });
-const oldShared = execFileSync("git", ["show", "HEAD:shared/klutchPolicy.ts"], { encoding: "utf8" });
-const oldWorkspace = execFileSync("git", ["show", "HEAD:client/src/components/KlutchPolicyDocumentsWorkspace.tsx"], { encoding: "utf8" });
+// Historical UM-bearing terms must remain fixed after the current code is checkpointed.
+const historicalBaseline = "3b9ebac7";
+const oldHtml = execFileSync("git", ["show", `${historicalBaseline}:client/public/klutch-policy-documents.html`], { encoding: "utf8" });
+const oldShared = execFileSync("git", ["show", `${historicalBaseline}:shared/klutchPolicy.ts`], { encoding: "utf8" });
+const oldWorkspace = execFileSync("git", ["show", `${historicalBaseline}:client/src/components/KlutchPolicyDocumentsWorkspace.tsx`], { encoding: "utf8" });
 const workspace = fs.readFileSync("client/src/components/KlutchPolicyDocumentsWorkspace.tsx", "utf8");
 const transpile = (source: string) => ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
 const oldModule = vm.createContext({ exports: {} });
