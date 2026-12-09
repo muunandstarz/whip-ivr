@@ -8,6 +8,25 @@ const app = readFileSync(new URL('../client/src/App.tsx', import.meta.url), 'utf
 const docgen = readFileSync(new URL('../client/src/pages/DocGenerator.tsx', import.meta.url), 'utf8');
 
 describe('team-facing published release catalogue', () => {
+  it('dates and links the native email, Total Loss subject and in-document signing updates', () => {
+    const ids = ['release-avowprint-inline-signing-20261208', 'release-tl-file-subject-20261208', 'release-avowprint-branded-emails-20261208'];
+    const notes = ids.map(id => TEAM_RELEASE_NOTES.find(note => note.id === id)!);
+    expect(notes.map(note => note.actionHref)).toEqual(['/avowprint', '/doc-generator?tab=tl-settlement', '/avowprint']);
+    expect(notes.map(note => note.publishedAt)).toEqual(['2026-12-09T01:28:00Z', '2026-12-09T01:27:59Z', '2026-12-09T01:27:58Z'].map(Date.parse));
+    expect(notes[0].message).toContain('see it in place');
+    expect(notes[0].message).toContain('final review');
+    expect(notes[1].message).toContain('full claim number');
+    expect(notes[1].message).toContain('actual signing-email subject');
+    expect(notes[2].message).toContain('final signed PDF attached');
+    const feed = buildTeamUpdates(TEAM_RELEASE_NOTES, [], new Date('2026-12-09T01:28:00Z'));
+    expect(feed.items.slice(0, 3).map(note => note.id)).toEqual(ids);
+    for (const note of notes) {
+      const cutoff = companyBusinessDaysAfter(new Date(note.publishedAt), 2).getTime();
+      expect(buildTeamUpdates([note], [], new Date(cutoff)).items).toEqual([note]);
+      expect(buildTeamUpdates([note], [], new Date(cutoff + 1)).items).toEqual([]);
+    }
+  });
+
   it('dates and links the rebuilt multi-vehicle Klutch form with the normal two-business-day cutoff', () => {
     const note = TEAM_RELEASE_NOTES.find(note => note.id === 'release-klutch-multi-vehicle-model-20261208')!;
     expect(note.publishedAt).toBe(Date.parse('2026-12-08T23:24:00Z'));

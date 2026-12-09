@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   autoRender: true,
   rendered: undefined as undefined | (() => void),
   previewError: undefined as undefined | (() => void),
+  renderedPages: [1, 2, 3],
 }));
 vi.mock("@/lib/trpc", () => ({
   trpc: {
@@ -50,6 +51,12 @@ vi.mock("@/components/DocgenPdfPreview", () => ({
     allowDownload: boolean;
     onFirstPageRendered?: () => void;
     onPreviewError?: () => void;
+    renderPageOverlay?: (page: {
+      pageNumber: number;
+      pageCount: number;
+      width: number;
+      height: number;
+    }) => React.ReactNode;
   }) => {
     React.useEffect(() => {
       mocks.rendered = props.onFirstPageRendered;
@@ -62,7 +69,21 @@ vi.mock("@/components/DocgenPdfPreview", () => ({
         "data-pdf-preview": props.src,
         "data-download-enabled": String(props.allowDownload),
       },
-      "Synthetic actual PDF renderer"
+      "Synthetic actual PDF renderer",
+      ...[1, 2, 3].map(pageNumber =>
+        React.createElement(
+          "div",
+          { key: pageNumber, "data-pdf-page-host": pageNumber },
+          mocks.renderedPages.includes(pageNumber)
+            ? props.renderPageOverlay?.({
+                pageNumber,
+                pageCount: 3,
+                width: 600,
+                height: 800,
+              })
+            : null
+        )
+      )
     );
   },
 }));
@@ -186,13 +207,22 @@ async function enter(
     node.dispatchEvent(new Event("change", { bubbles: true }));
   });
 }
+async function selectField(id: string) {
+  const node = host.querySelector<HTMLElement>(
+    `[data-avow-field-target="${id}"]`
+  );
+  if (!node) throw new Error(`Missing synthetic PDF target: ${id}`);
+  await click(node);
+}
 async function reviewSignature() {
+  await selectField("signature");
   await click(button("Type signature"));
   await enter(
     host.querySelector<HTMLInputElement>("#avow-field-0")!,
     "Synthetic Typed Signature"
   );
   await click(host.querySelector<HTMLInputElement>('input[type="checkbox"]')!);
+  await click(button("Apply field"));
   await click(button("Review your entries"));
 }
 async function confirmConsent() {
@@ -229,6 +259,7 @@ beforeEach(() => {
   mocks.autoRender = true;
   mocks.rendered = undefined;
   mocks.previewError = undefined;
+  mocks.renderedPages = [1, 2, 3];
   vi.stubGlobal("fetch", mocks.fetch);
   let url = 0;
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
@@ -421,12 +452,15 @@ describe("assigned fields and intentional native signing", () => {
     );
     await mount();
     expect(host.textContent).not.toContain("foreign-secret");
+    await selectField("name");
     const name = host.querySelector<HTMLInputElement>("#avow-field-1")!;
-    const date = host.querySelector<HTMLInputElement>("#avow-field-2")!;
     expect(name.readOnly).toBe(true);
     expect(name.value).toBe("Synthetic Signer");
+    await click(button("Next field"));
+    const date = host.querySelector<HTMLInputElement>("#avow-field-2")!;
     expect(date.readOnly).toBe(true);
-    expect(date.value).toBe("Set by server when you sign (UTC)");
+    expect(date.value).toBe("Date at final signing");
+    await click(button("Back to document"));
     await click(button("Review your entries"));
     expect(host.textContent).toContain("Complete this required field");
     expect(mocks.submit).not.toHaveBeenCalled();
@@ -459,6 +493,7 @@ describe("assigned fields and intentional native signing", () => {
   });
   it("defaults to Draw and reviews handwritten strokes before explicit adoption and exact consent submission", async () => {
     await mount();
+    await selectField("signature");
     expect(host.querySelector("#avow-field-0")?.tagName).toBe("CANVAS");
     const pad = host.querySelector<HTMLCanvasElement>("#avow-field-0")!;
     for (const [type, x, y] of [
@@ -481,11 +516,12 @@ describe("assigned fields and intentional native signing", () => {
         )
       );
     }
-    await click(button("Review your entries"));
+    await click(button("Apply field"));
     expect(host.textContent).toContain("Confirm that you adopt this drawing");
     await click(
       host.querySelector<HTMLInputElement>('input[type="checkbox"]')!
     );
+    await click(button("Apply field"));
     await click(button("Review your entries"));
     expect(
       host.querySelector('canvas[aria-label="Your drawn signature"]')
@@ -516,6 +552,7 @@ describe("assigned fields and intentional native signing", () => {
     expect(host.textContent).toContain("Your signature was not confirmed");
     expect(host.textContent).not.toContain(TOKEN_A);
     await click(button("Back to your entries"));
+    await selectField("signature");
     expect(host.querySelector<HTMLInputElement>("#avow-field-0")!.value).toBe(
       "Synthetic Typed Signature"
     );
@@ -525,6 +562,7 @@ describe("assigned fields and intentional native signing", () => {
   });
   it("resets field-specific signature adoption when the typed signature changes", async () => {
     await mount();
+    await selectField("signature");
     await click(button("Type signature"));
     await enter(
       host.querySelector<HTMLInputElement>("#avow-field-0")!,
@@ -540,7 +578,7 @@ describe("assigned fields and intentional native signing", () => {
     expect(
       host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked
     ).toBe(false);
-    await click(button("Review your entries"));
+    await click(button("Apply field"));
     expect(host.textContent).toContain("Confirm that you adopt");
   });
   it("never enables signing when server consent does not match the shared exact terms", async () => {
@@ -643,11 +681,12 @@ describe("secure binary PDF lifecycle and generation fences", () => {
     expect(mocks.submit).not.toHaveBeenCalled();
     expect(host.textContent).toContain("Document unavailable");
     expect(host.querySelector("#avow-consent")).toBeNull();
-    expect(host.querySelector<HTMLInputElement>("#avow-field-0")?.value).toBe(
-      "Synthetic Typed Signature"
-    );
+    expect(host.querySelector("#avow-field-0")).toBeNull();
     expect(button("Review your entries").disabled).toBe(true);
     await click(button("Retry PDF"));
+    expect(
+      host.querySelector('[data-avow-field-target="signature"]')?.textContent
+    ).toContain("Synthetic Typed Signature");
     await click(button("Review your entries"));
     expect(host.querySelector<HTMLInputElement>("#avow-consent")?.checked).toBe(
       false
@@ -818,5 +857,201 @@ describe("secure binary PDF lifecycle and generation fences", () => {
     expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:synthetic-1");
     await act(async () => pending.resolve(pdfResponse()));
     expect(URL.createObjectURL).toHaveBeenCalledOnce();
+  });
+});
+
+describe("document-anchored signing editor", () => {
+  it("handles an empty assigned list without constructing an invalid field title", async () => {
+    mocks.open.mockResolvedValue(request({ fields: [] }));
+    await mount();
+    expect(host.textContent).toContain("No signing fields are assigned to you");
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    expect(button("Review your entries").disabled).toBe(true);
+    expect(mocks.submit).not.toHaveBeenCalled();
+  });
+  it("keeps typed and drawn entries on the actual PDF during browsing, final review, and the same signed session", async () => {
+    await mount();
+    await reviewSignature();
+    expect(
+      host.querySelector('[data-avow-field-target="signature"]')?.textContent
+    ).toBe("Synthetic Typed Signature");
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    expect(host.textContent).toContain("3 of 3 fields ready");
+    await confirmConsent();
+    await click(button("Sign document"));
+    expect(
+      host.querySelector('[data-avow-field-target="signature"]')
+    ).toBeNull();
+    expect(
+      host.querySelector('[data-avow-field-preview="signature"]')?.textContent
+    ).toBe("Synthetic Typed Signature");
+    expect(
+      host.querySelector('[data-avow-field-preview="date"]')?.textContent
+    ).toBe(new Date(1_800_000_000_000).toISOString().slice(0, 10));
+    expect(mocks.fetch).toHaveBeenCalledOnce();
+    expect(mocks.submit).toHaveBeenCalledOnce();
+  });
+  it("returns review edits to entry and requires fresh adoption and both final confirmations", async () => {
+    await mount();
+    await reviewSignature();
+    await confirmConsent();
+    const staleSubmit = button("Sign document");
+    await act(async () => {
+      host
+        .querySelector<HTMLButtonElement>(
+          '[data-avow-field-target="signature"]'
+        )!
+        .click();
+      staleSubmit.click();
+    });
+    expect(mocks.submit).not.toHaveBeenCalled();
+    expect(host.querySelector("#avow-consent")).toBeNull();
+    expect(host.querySelector<HTMLInputElement>("#avow-field-0")!.value).toBe(
+      "Synthetic Typed Signature"
+    );
+    await enter(
+      host.querySelector<HTMLInputElement>("#avow-field-0")!,
+      "Changed Synthetic Signature"
+    );
+    expect(
+      host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked
+    ).toBe(false);
+    await click(button("Apply field"));
+    expect(host.textContent).toContain(
+      "Confirm that you adopt this typed name"
+    );
+    await click(
+      host.querySelector<HTMLInputElement>('input[type="checkbox"]')!
+    );
+    await click(button("Apply field"));
+    expect(
+      host.querySelector('[data-avow-field-target="signature"]')?.textContent
+    ).toBe("Changed Synthetic Signature");
+    await click(button("Review your entries"));
+    expect(host.querySelector<HTMLInputElement>("#avow-consent")!.checked).toBe(
+      false
+    );
+    expect(host.querySelector<HTMLInputElement>("#avow-intent")!.checked).toBe(
+      false
+    );
+    expect(button("Sign document").disabled).toBe(true);
+  });
+  it("supports page-by-page navigation and text, initials and checkbox editing with only one active editor", async () => {
+    mocks.open.mockResolvedValue(
+      request({
+        fields: [
+          field("signature", "signature"),
+          { ...field("initials", "initials"), page: 2 },
+          { ...field("text", "text"), page: 3 },
+          { ...field("checkbox", "checkbox"), page: 3 },
+        ],
+      })
+    );
+    await mount();
+    await selectField("signature");
+    await click(button("Type signature"));
+    await enter(
+      host.querySelector<HTMLInputElement>("#avow-field-0")!,
+      "Synthetic Signature"
+    );
+    await click(
+      host.querySelector<HTMLInputElement>('input[type="checkbox"]')!
+    );
+    await click(button("Next field"));
+    expect(host.querySelector("#avow-field-0")).toBeNull();
+    expect(host.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+    await enter(host.querySelector<HTMLInputElement>("#avow-field-1")!, "SS");
+    await click(button("Next field"));
+    await enter(
+      host.querySelector<HTMLInputElement>("#avow-field-2")!,
+      "Synthetic answer"
+    );
+    await click(button("Next field"));
+    await click(host.querySelector<HTMLInputElement>("#avow-field-3")!);
+    await click(button("Apply field"));
+    expect(
+      host.querySelector('[data-avow-field-target="initials"]')?.textContent
+    ).toBe("SS");
+    expect(
+      host.querySelector('[data-avow-field-target="text"]')?.textContent
+    ).toBe("Synthetic answer");
+    expect(
+      host.querySelector('[data-avow-field-target="checkbox"]')?.textContent
+    ).toBe("✓");
+    await click(button("Review your entries"));
+    await confirmConsent();
+    await click(button("Sign document"));
+    expect(mocks.submit.mock.calls[0][0].values).toEqual({
+      signature: "Synthetic Signature",
+      initials: "SS",
+      text: "Synthetic answer",
+      checkbox: true,
+    });
+  });
+  it("does not open a field editor before its actual page has rendered", async () => {
+    mocks.open.mockResolvedValue(
+      request({ fields: [{ ...field("signature", "signature"), page: 3 }] })
+    );
+    mocks.renderedPages = [1];
+    await mount();
+    const nav = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="Go to Synthetic signature on page 3"]'
+    )!;
+    await click(nav);
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    expect(host.textContent).toContain("Loading the selected PDF page");
+    mocks.renderedPages = [1, 3];
+    await act(async () => root.render(React.createElement(AvowSign)));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await flush();
+    expect(host.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(host.querySelector("#avow-field-0")).not.toBeNull();
+    expect(mocks.submit).not.toHaveBeenCalled();
+  });
+  it("has no implicit form submit or final signature action on Enter in the field editor", async () => {
+    await mount();
+    await selectField("signature");
+    await click(button("Type signature"));
+    const input = host.querySelector<HTMLInputElement>("#avow-field-0")!;
+    await enter(input, "Synthetic Name");
+    await act(async () =>
+      input.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true })
+      )
+    );
+    expect(host.querySelector("form")).toBeNull();
+    expect(host.querySelector("#avow-consent")).toBeNull();
+    expect(mocks.submit).not.toHaveBeenCalled();
+  });
+  it("does not overlay a completed PDF or invent submitted entries in a freshly opened signed invitation", async () => {
+    mocks.open.mockResolvedValue(
+      request({
+        canSign: false,
+        recipient: {
+          ...request().recipient,
+          status: "signed",
+          signedAt: 1_800_000_000_000,
+        },
+      })
+    );
+    await mount();
+    expect(
+      host.querySelector('[data-avow-field-preview="signature"]')
+    ).toBeNull();
+    expect(
+      host.querySelector('[data-avow-field-preview="name"]')?.textContent
+    ).toBe("Synthetic Signer");
+    mocks.open.mockResolvedValue(
+      request({
+        completed: true,
+        status: "completed",
+        canSign: false,
+        recipient: { ...request().recipient, status: "signed" },
+      })
+    );
+    await rotate();
+    expect(
+      host.querySelector("[data-avow-field-preview], [data-avow-field-target]")
+    ).toBeNull();
   });
 });

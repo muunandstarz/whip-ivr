@@ -7,6 +7,24 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-avowprint-inline-signing-20261208', publishedAt: Date.parse('2026-12-09T01:28:00Z'), source: 'release',
+    title: 'Click and sign directly on the document',
+    message: 'Recipients can click their assigned fields while reading, then draw or type a signature and see it in place. Completed entries remain visible on the document during final review before the signer confirms and submits.',
+    actionLabel: 'Open AvowPrint', actionHref: '/avowprint',
+  },
+  {
+    id: 'release-tl-file-subject-20261208', publishedAt: Date.parse('2026-12-09T01:27:59Z'), source: 'release',
+    title: 'Confirm the Total Loss name and full claim number',
+    message: 'The Total Loss form shows the claimant name and full claim number beside the file title, with a preview of the actual signing-email subject. Use the name and claim number for the title; a custom title stays intact until you choose to replace it.',
+    actionLabel: 'Open Total Loss Settlement', actionHref: '/doc-generator?tab=tl-settlement',
+  },
+  {
+    id: 'release-avowprint-branded-emails-20261208', publishedAt: Date.parse('2026-12-09T01:27:58Z'), source: 'release',
+    title: 'AvowPrint emails use the official Whip and AvowPrint logos',
+    message: 'Signing invitations and reminders use the rebuilt email layout with a clear document link and expiration details. Completion emails keep the final signed PDF attached for recipients and the requesting handler.',
+    actionLabel: 'Open AvowPrint', actionHref: '/avowprint',
+  },
+  {
     id: 'release-avowprint-sent-status-20261208', publishedAt: Date.parse('2026-12-09T00:35:00Z'), source: 'release',
     title: 'Sent Total Loss files open signing status',
     message: 'Sent files open signer progress and completed copies, with resend and per-signer reminder controls; Delete draft is hidden. Document views and signatures show recorded times; email opens are not tracked.',

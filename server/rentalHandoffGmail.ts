@@ -356,11 +356,15 @@ export type RentalPacketGmailInput = {
   requestId: string;
 };
 
-/** Internal transactional mail only. HTML is intentionally ignored; text is required. */
+/** Internal transactional mail only; a plain-text fallback is always required. */
 export type SharedNotificationGmailInput = {
   to: string;
   subject: string;
   text: string;
+  /** Optional server-built HTML, at most 128 KiB UTF-8. Never accept public HTML:
+   * callers must escape dynamic content and use fixed authorized asset URLs.
+   * This transport does not sanitize/render HTML or fetch its remote assets.
+   */
   html?: string;
   /** One server-authorized PDF only; validated and copied before credential awaits. */
   pdfAttachment?: { filename: string; bytes: Buffer };
@@ -392,6 +396,19 @@ function notificationSubject(value: unknown): string {
   }
   words.push(`=?UTF-8?B?${Buffer.from(part, "utf8").toString("base64")}?=`);
   return words.join("\r\n ");
+}
+
+function notificationHtml(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || !value.trim() ||
+      Buffer.byteLength(value, "utf8") > 128 * 1024 ||
+      /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(value))
+    throw new Error("A notification HTML body of 1–128 KiB valid UTF-8 without body controls is required.");
+  // Buffer's UTF-8 encoder replaces lone surrogates. Reject malformed Unicode
+  // instead of silently changing a server-built template during MIME encoding.
+  if (Buffer.from(value, "utf8").toString("utf8") !== value)
+    throw new Error("A notification HTML body of 1–128 KiB valid UTF-8 without body controls is required.");
+  return value;
 }
 
 function notificationPdfAttachment(value: unknown): SharedNotificationGmailInput["pdfAttachment"] {
@@ -786,21 +803,45 @@ export function createRentalSenderGmail(deps: {
    */
   async function sharedNotification(input: SharedNotificationGmailInput): Promise<{ messageId: string }> {
     oauthConfig();
-    if (!input || typeof input.to !== "string" || /[\r\n]/.test(input.to))
+    if (!input || typeof input !== "object" || Array.isArray(input))
       throw new Error("A single valid notification email address is required.");
-    const recipient = emailAddress(input.to.trim());
-    const subject = notificationSubject(input.subject);
-    if (typeof input.text !== "string" || !input.text || Buffer.byteLength(input.text, "utf8") > 128 * 1024)
+    // Snapshot every caller-owned value before credentials can yield. Strings are
+    // immutable; attachment validation also copies the mutable binary Buffer.
+    const { to, subject: rawSubject, text, html: rawHtml, pdfAttachment: rawPdf } = input;
+    if (typeof to !== "string" || /[\r\n]/.test(to))
+      throw new Error("A single valid notification email address is required.");
+    const recipient = emailAddress(to.trim());
+    const subject = notificationSubject(rawSubject);
+    if (typeof text !== "string" || !text || Buffer.byteLength(text, "utf8") > 128 * 1024)
       throw new Error("A notification text body of 1–128 KB is required.");
-    const text = input.text;
-    const pdfAttachment = notificationPdfAttachment(input.pdfAttachment);
+    const html = notificationHtml(rawHtml);
+    const pdfAttachment = notificationPdfAttachment(rawPdf);
     const token = await accessForOwner(
       RENTAL_SHARED_GMAIL_OWNER,
       "The shared Gmail account must be connected before sending notifications."
     );
-    // Ignore optional HTML intentionally: invitations/completions always retain
-    // their explicit text fallback, with no HTML rendering or remote asset fetch.
     const boundary = pdfAttachment ? `avowprint_${randomBytes(18).toString("hex")}` : undefined;
+    // Distinct prefixes keep nested boundaries different even if random bytes
+    // happened to repeat. Base64 body lines cannot collide with MIME delimiters.
+    const alternative = html !== undefined ? `avowprint_alt_${randomBytes(18).toString("hex")}` : undefined;
+    const plain = [
+      "Content-Type: text/plain; charset=UTF-8",
+      "Content-Transfer-Encoding: base64",
+      "",
+      chunkBase64(Buffer.from(text, "utf8")),
+    ];
+    const body = alternative ? [
+      `Content-Type: multipart/alternative; boundary="${alternative}"`,
+      "",
+      `--${alternative}`,
+      ...plain,
+      `--${alternative}`,
+      "Content-Type: text/html; charset=UTF-8",
+      "Content-Transfer-Encoding: base64",
+      "",
+      chunkBase64(Buffer.from(html!, "utf8")),
+      `--${alternative}--`,
+    ] : plain;
     const mime = [
       `From: AvowPrint by Whip <${token.email}>`,
       `To: ${recipient}`,
@@ -810,10 +851,7 @@ export function createRentalSenderGmail(deps: {
         `Content-Type: multipart/mixed; boundary="${boundary}"`,
         "",
         `--${boundary}`,
-        "Content-Type: text/plain; charset=UTF-8",
-        "Content-Transfer-Encoding: base64",
-        "",
-        chunkBase64(Buffer.from(text, "utf8")),
+        ...body,
         `--${boundary}`,
         "Content-Type: application/pdf",
         "Content-Transfer-Encoding: base64",
@@ -823,10 +861,7 @@ export function createRentalSenderGmail(deps: {
         `--${boundary}--`,
         "",
       ] : [
-        "Content-Type: text/plain; charset=UTF-8",
-        "Content-Transfer-Encoding: base64",
-        "",
-        chunkBase64(Buffer.from(text, "utf8")),
+        ...body,
         "",
       ]),
     ].join("\r\n");

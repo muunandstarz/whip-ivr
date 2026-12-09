@@ -19,7 +19,10 @@ export type AvowNotificationInput = {
   to: string;
   subject: string;
   text: string;
-  /** Intentionally ignored: notifications are UTF-8 plain text, not HTML. */
+  /** Optional server-built HTML (128 KiB UTF-8 maximum), sent alongside required
+   * text. Never pass public HTML: escape dynamic content and use fixed authorized
+   * asset URLs upstream. The shared transport does not sanitize or fetch HTML.
+   */
   html?: string;
   /** One server-authorized PDF; the shared transport validates and snapshots it. */
   pdfAttachment?: { filename: string; bytes: Buffer };

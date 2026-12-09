@@ -16,6 +16,11 @@ import {
   parseAvowDrawnSignature,
 } from "@shared/avowprintSignature";
 import DocgenPdfPreview from "@/components/DocgenPdfPreview";
+import * as Dialog from "@radix-ui/react-dialog";
+import {
+  AvowSigningOverlay,
+  avowFieldLabel,
+} from "@/components/avowprint/AvowSigningOverlay";
 import { trpc } from "@/lib/trpc";
 import type { AvowField } from "@shared/avowprint";
 import {
@@ -291,6 +296,12 @@ function SignerSession({
   const [adopted, setAdopted] = useState<Record<string, boolean>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [review, setReview] = useState(false);
+  const reviewRef = useRef(false);
+  const [selectedFieldId, setSelectedFieldId] = useState<string | null>(null);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [pendingFieldId, setPendingFieldId] = useState<string | null>(null);
+  const documentHost = useRef<HTMLDivElement>(null);
+  const returnFocus = useRef<HTMLElement | null>(null);
   const [consent, setConsent] = useState(false);
   const [intent, setIntent] = useState(false);
   const [declining, setDeclining] = useState(false);
@@ -389,6 +400,14 @@ function SignerSession({
 
   const assigned = request ? assignedSigningFields(request) : [];
   const signed = request?.recipient.status === "signed";
+  const overlayFields =
+    request &&
+    request.recipient.status !== "cc" &&
+    request.recipient.status !== "waiting"
+      ? request.fields.filter(
+          field => field.recipientId === request.recipient.id
+        )
+      : [];
   const canSign =
     !!request &&
     request.status === "active" &&
@@ -411,9 +430,12 @@ function SignerSession({
     if (!live()) return;
     renderedPdfRef.current = null;
     setRenderedPdf(null);
+    reviewRef.current = false;
     setReview(false);
     setConsent(false);
     setIntent(false);
+    setEditorOpen(false);
+    setPendingFieldId(null);
     setPdf(previous =>
       previous
         ? { status: "unavailable", completed: previous.completed }
@@ -421,6 +443,10 @@ function SignerSession({
     );
   }, [live]);
   const update = (id: string, value: string | boolean) => {
+    reviewRef.current = false;
+    setReview(false);
+    setConsent(false);
+    setIntent(false);
     setValues(previous => ({ ...previous, [id]: value }));
     setAdopted(previous => ({ ...previous, [id]: false }));
     setErrors(previous => {
@@ -430,8 +456,94 @@ function SignerSession({
     });
     setActionError("");
   };
-  const reviewEntries = (event: React.FormEvent) => {
-    event.preventDefault();
+  const selectField = (field: AvowField) => {
+    if (
+      !live() ||
+      actionLock.current ||
+      loading ||
+      !canSign ||
+      !sourceReady ||
+      declining ||
+      renderedPdfRef.current !== pdf?.url
+    )
+      return;
+    const page = Array.from(
+      documentHost.current?.querySelectorAll<HTMLElement>(
+        "[data-pdf-page-host]"
+      ) ?? []
+    ).find(node => node.dataset.pdfPageHost === String(field.page));
+    if (
+      !page ||
+      !assigned.some(assignedField => assignedField.id === field.id)
+    ) {
+      setActionError(
+        "This field's PDF page is unavailable. Contact the sender before signing."
+      );
+      return;
+    }
+    reviewRef.current = false;
+    setReview(false);
+    setConsent(false);
+    setIntent(false);
+    setSelectedFieldId(field.id);
+    setEditorOpen(false);
+    setPendingFieldId(field.id);
+    returnFocus.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    setActionError("");
+    page?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  };
+  useEffect(() => {
+    if (!pendingFieldId || !sourceReady || !canSign || loading || busy) return;
+    const node = documentHost.current;
+    if (!node) return;
+    const openWhenRendered = () => {
+      const target = Array.from(
+        node.querySelectorAll<HTMLElement>("[data-avow-field-target]")
+      ).find(element => element.dataset.avowFieldTarget === pendingFieldId);
+      if (!target) return false;
+      target.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+      returnFocus.current = target;
+      setPendingFieldId(null);
+      setEditorOpen(true);
+      return true;
+    };
+    if (openWhenRendered()) return;
+    const observer = new MutationObserver(() => {
+      if (openWhenRendered()) observer.disconnect();
+    });
+    observer.observe(node, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [pendingFieldId, sourceReady, canSign, loading, busy]);
+  useEffect(() => {
+    if (!canSign || loading || !sourceReady) {
+      setEditorOpen(false);
+      setPendingFieldId(null);
+    }
+  }, [canSign, loading, sourceReady]);
+  const applyField = () => {
+    const selected = assigned.find(field => field.id === selectedFieldId);
+    if (
+      !selected ||
+      !live() ||
+      actionLock.current ||
+      !canSign ||
+      !sourceReady ||
+      loading ||
+      renderedPdfRef.current !== pdf?.url
+    )
+      return;
+    const next = validateSigningEntries([selected], values, adopted);
+    setErrors(previous => {
+      const remaining = { ...previous };
+      delete remaining[selected.id];
+      return { ...remaining, ...next };
+    });
+    if (!Object.keys(next).length) setEditorOpen(false);
+  };
+  const reviewEntries = () => {
     if (
       !live() ||
       actionLock.current ||
@@ -443,7 +555,13 @@ function SignerSession({
       return;
     const next = validateSigningEntries(assigned, values, adopted);
     setErrors(next);
-    if (Object.keys(next).length) return;
+    if (Object.keys(next).length) {
+      const first = assigned.find(field => next[field.id]);
+      if (first) selectField(first);
+      return;
+    }
+    setEditorOpen(false);
+    reviewRef.current = true;
     setReview(true);
     setConsent(false);
     setIntent(false);
@@ -460,6 +578,9 @@ function SignerSession({
     )
       throw new Error("Invitation changed");
     setRequest(result);
+    reviewRef.current = false;
+    setEditorOpen(false);
+    setPendingFieldId(null);
     setReview(false);
     setDeclining(false);
     setConsent(false);
@@ -474,6 +595,7 @@ function SignerSession({
       request.expiresAt <= Date.now() ||
       !canSign ||
       !review ||
+      !reviewRef.current ||
       !consent ||
       !intent ||
       !consentMatches ||
@@ -484,6 +606,7 @@ function SignerSession({
     const next = validateSigningEntries(assigned, values, adopted);
     setErrors(next);
     if (Object.keys(next).length) {
+      reviewRef.current = false;
       setReview(false);
       return;
     }
@@ -624,7 +747,7 @@ function SignerSession({
   const dateValue =
     signedAt !== undefined && Number.isFinite(signedAt)
       ? new Date(signedAt).toISOString().slice(0, 10)
-      : "Set by server when you sign (UTC)";
+      : "Date at final signing";
   const displayedValue = (field: AvowField) =>
     field.type === "name"
       ? request.recipient.name
@@ -702,18 +825,44 @@ function SignerSession({
           ) : pdf?.status === "ready" &&
             pdf.url &&
             pdf.completed === completed ? (
-            <DocgenPdfPreview
-              src={pdf.url}
-              title={
-                completed
-                  ? "Completed signing document"
-                  : "Document to review before signing"
-              }
-              allowDownload={false}
-              onFirstPageRendered={onFirstPageRendered}
-              onPreviewError={onPreviewError}
-              className="h-[65vh] min-h-[360px] rounded-lg border-slate-200 bg-slate-100 text-slate-900 lg:h-[76vh]"
-            />
+            <div ref={documentHost}>
+              <DocgenPdfPreview
+                src={pdf.url}
+                title={
+                  completed
+                    ? "Completed signing document"
+                    : "Document to review before signing"
+                }
+                allowDownload={false}
+                onFirstPageRendered={onFirstPageRendered}
+                onPreviewError={onPreviewError}
+                renderPageOverlay={
+                  !completed
+                    ? page => (
+                        <AvowSigningOverlay
+                          page={page}
+                          fields={overlayFields}
+                          recipientId={request.recipient.id}
+                          values={values}
+                          name={request.recipient.name}
+                          date={dateValue}
+                          interactive={
+                            canSign &&
+                            sourceReady &&
+                            !loading &&
+                            !busy &&
+                            !declining
+                          }
+                          selectedFieldId={selectedFieldId}
+                          errors={errors}
+                          onSelectField={selectField}
+                        />
+                      )
+                    : undefined
+                }
+                className="h-[65vh] min-h-[360px] rounded-lg border-slate-200 bg-slate-100 text-slate-900 lg:h-[76vh]"
+              />
+            </div>
           ) : pdf?.status === "unavailable" ? (
             <div
               role="alert"
@@ -844,7 +993,7 @@ function SignerSession({
               <p className="mt-3 border-b border-slate-200 pb-5 text-sm leading-relaxed text-slate-600">
                 {review
                   ? "Check your entries against the PDF. Nothing is submitted until you select Sign document."
-                  : "Read the complete PDF, then fill in only the fields assigned to you. Name and date fields are set by the server."}
+                  : "Click a highlighted field as you read the PDF. Your entries appear where you sign. Name and date fields are set by the server."}
               </p>
               {!consentMatches && (
                 <p
@@ -855,151 +1004,280 @@ function SignerSession({
                   unavailable. Contact the sender.
                 </p>
               )}
-              {!review ? (
-                <form onSubmit={reviewEntries} noValidate className="mt-6">
-                  <fieldset disabled={!!busy} className="space-y-5">
-                    {assigned.map((field, index) => (
-                      <div key={field.id}>
-                        <label
-                          htmlFor={`avow-field-${index}`}
-                          className="block break-words text-sm font-semibold leading-relaxed text-slate-800"
-                        >
-                          {field.label ||
-                            `${field.type[0].toUpperCase()}${field.type.slice(1)}`}{" "}
-                          <span className="text-xs font-normal text-slate-500">
-                            · page {field.page}{" "}
-                            {field.required ? "· required" : "· optional"}
-                          </span>
-                        </label>
-                        {field.type === "checkbox" ? (
-                          <div className="mt-2 flex items-center gap-2">
+              <div className="mt-4">
+                <p role="status" className="text-sm font-medium text-slate-700">
+                  {
+                    assigned.filter(
+                      field =>
+                        !validateSigningEntries([field], values, adopted)[
+                          field.id
+                        ]
+                    ).length
+                  }{" "}
+                  of {assigned.length} fields ready
+                </p>
+                <p className="mt-1 text-xs text-slate-500">
+                  {sourceReady
+                    ? "Select a field on the PDF or below."
+                    : "Waiting for the original PDF to render. Fields are not editable yet."}
+                </p>
+                <nav
+                  aria-label="Your assigned fields"
+                  className="mt-3 max-h-48 space-y-1 overflow-auto"
+                >
+                  {assigned.map(field => (
+                    <button
+                      key={field.id}
+                      type="button"
+                      aria-label={`Go to ${avowFieldLabel(field)} on page ${field.page}`}
+                      disabled={loading || !!busy || !sourceReady || declining}
+                      onClick={() => selectField(field)}
+                      className="flex min-h-11 w-full items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2 text-left text-xs text-slate-700 hover:bg-blue-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-700 disabled:opacity-50"
+                    >
+                      <span className="min-w-0 break-words">
+                        {avowFieldLabel(field)} · page {field.page}
+                      </span>
+                      <span
+                        className={
+                          errors[field.id]
+                            ? "text-red-700"
+                            : "shrink-0 text-slate-500"
+                        }
+                      >
+                        {errors[field.id]
+                          ? "Needs attention"
+                          : field.type === "name" || field.type === "date"
+                            ? "Automatic"
+                            : validateSigningEntries([field], values, adopted)[
+                                  field.id
+                                ]
+                              ? "Required"
+                              : values[field.id]
+                                ? "Ready"
+                                : "Optional"}
+                      </span>
+                    </button>
+                  ))}
+                </nav>
+                {pendingFieldId && (
+                  <p role="status" className="mt-3 text-sm text-blue-800">
+                    Loading the selected PDF page before opening its field…
+                  </p>
+                )}
+              </div>
+              <Dialog.Root
+                open={editorOpen && canSign && sourceReady && !loading}
+                onOpenChange={setEditorOpen}
+              >
+                <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/40" />
+                <Dialog.Content
+                  className="fixed left-1/2 top-1/2 z-50 max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border border-slate-200 bg-white p-4 text-slate-900 shadow-xl sm:p-6 [color-scheme:light]"
+                  onCloseAutoFocus={event => {
+                    event.preventDefault();
+                    if (returnFocus.current?.isConnected)
+                      returnFocus.current.focus({ preventScroll: true });
+                  }}
+                >
+                  <Dialog.Title className="text-lg font-semibold">
+                    {assigned.find(field => field.id === selectedFieldId)
+                      ?.label || "Your assigned field"}
+                  </Dialog.Title>
+                  <Dialog.Description className="mt-2 text-sm text-slate-600">
+                    Apply this field to see it on the PDF. Nothing is submitted
+                    until final review and Sign document.
+                  </Dialog.Description>
+                  <fieldset
+                    disabled={!!busy || !canSign || !sourceReady || loading}
+                    className="mt-4 space-y-4"
+                  >
+                    {assigned.map((field, index) =>
+                      field.id === selectedFieldId ? (
+                        <div key={field.id}>
+                          <label
+                            htmlFor={`avow-field-${index}`}
+                            className="block break-words text-sm font-semibold leading-relaxed text-slate-800"
+                          >
+                            {field.label ||
+                              `${field.type[0].toUpperCase()}${field.type.slice(1)}`}{" "}
+                            <span className="text-xs font-normal text-slate-500">
+                              · page {field.page}{" "}
+                              {field.required ? "· required" : "· optional"}
+                            </span>
+                          </label>
+                          {field.type === "checkbox" ? (
+                            <div className="mt-2 flex items-center gap-2">
+                              <input
+                                id={`avow-field-${index}`}
+                                type="checkbox"
+                                checked={values[field.id] === true}
+                                onChange={event =>
+                                  update(field.id, event.target.checked)
+                                }
+                                aria-required={field.required}
+                                aria-invalid={!!errors[field.id]}
+                                aria-describedby={
+                                  errors[field.id]
+                                    ? `avow-error-${index}`
+                                    : undefined
+                                }
+                                className="h-5 w-5 shrink-0 accent-[#2457eb] focus-visible:ring-2 focus-visible:ring-[#2457eb] focus-visible:ring-offset-2"
+                              />
+                              <span className="text-sm text-slate-600">
+                                Check to confirm this field
+                              </span>
+                            </div>
+                          ) : field.type === "signature" ? (
+                            <AvowSignatureInput
+                              id={`avow-field-${index}`}
+                              value={String(values[field.id] ?? "")}
+                              onChange={value => update(field.id, value)}
+                              required={field.required}
+                              invalid={!!errors[field.id]}
+                              describedBy={`avow-hint-${index}${errors[field.id] ? ` avow-error-${index}` : ""}`}
+                              disabled={
+                                !!busy || !canSign || !sourceReady || loading
+                              }
+                            />
+                          ) : (
                             <input
                               id={`avow-field-${index}`}
-                              type="checkbox"
-                              checked={values[field.id] === true}
-                              onChange={event =>
-                                update(field.id, event.target.checked)
+                              type="text"
+                              value={
+                                field.type === "name"
+                                  ? request.recipient.name
+                                  : field.type === "date"
+                                    ? dateValue
+                                    : String(values[field.id] ?? "")
+                              }
+                              readOnly={
+                                field.type === "name" || field.type === "date"
                               }
                               aria-required={field.required}
                               aria-invalid={!!errors[field.id]}
-                              aria-describedby={
-                                errors[field.id]
-                                  ? `avow-error-${index}`
-                                  : undefined
+                              aria-describedby={`avow-hint-${index}${errors[field.id] ? ` avow-error-${index}` : ""}`}
+                              maxLength={field.type === "text" ? 10000 : 256}
+                              autoComplete="off"
+                              spellCheck={false}
+                              onChange={event =>
+                                update(field.id, event.target.value)
                               }
-                              className="h-5 w-5 shrink-0 accent-[#2457eb] focus-visible:ring-2 focus-visible:ring-[#2457eb] focus-visible:ring-offset-2"
+                              className={`${input} ${field.type === "date" || field.type === "name" ? "bg-slate-50 text-slate-500" : ""}`}
                             />
-                            <span className="text-sm text-slate-600">
-                              Check to confirm this field
-                            </span>
-                          </div>
-                        ) : field.type === "signature" ? (
-                          <AvowSignatureInput
-                            id={`avow-field-${index}`}
-                            value={String(values[field.id] ?? "")}
-                            onChange={value => update(field.id, value)}
-                            required={field.required}
-                            invalid={!!errors[field.id]}
-                            describedBy={`avow-hint-${index}${errors[field.id] ? ` avow-error-${index}` : ""}`}
-                            disabled={!!busy}
-                          />
-                        ) : (
-                          <input
-                            id={`avow-field-${index}`}
-                            type="text"
-                            value={
-                              field.type === "name"
-                                ? request.recipient.name
-                                : field.type === "date"
-                                  ? dateValue
-                                  : String(values[field.id] ?? "")
-                            }
-                            readOnly={
-                              field.type === "name" || field.type === "date"
-                            }
-                            aria-required={field.required}
-                            aria-invalid={!!errors[field.id]}
-                            aria-describedby={`avow-hint-${index}${errors[field.id] ? ` avow-error-${index}` : ""}`}
-                            maxLength={field.type === "text" ? 10000 : 256}
-                            autoComplete="off"
-                            spellCheck={false}
-                            onChange={event =>
-                              update(field.id, event.target.value)
-                            }
-                            className={`${input} ${field.type === "date" || field.type === "name" ? "bg-slate-50 text-slate-500" : ""}`}
-                          />
-                        )}
-                        <p
-                          id={`avow-hint-${index}`}
-                          className="mt-2 text-xs leading-relaxed text-slate-500"
-                        >
-                          {field.type === "signature"
-                            ? "Type your name or draw the signature you intend to adopt. Your invitation identity is retained in either case."
-                            : field.type === "date"
-                              ? "The authoritative signing date is assigned by the server in UTC, not your device clock."
-                              : field.type === "name"
-                                ? "Your name is supplied by the invitation and confirmed by the server."
-                                : field.type === "initials"
-                                  ? "Type your initials."
-                                  : "This entry belongs to your assigned field on the PDF."}
-                        </p>
-                        {field.type === "signature" && (
-                          <label className="mt-3 flex items-start gap-2.5 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed text-slate-700">
-                            <input
-                              type="checkbox"
-                              checked={adopted[field.id] === true}
-                              onChange={event => {
-                                setAdopted(previous => ({
-                                  ...previous,
-                                  [field.id]: event.target.checked,
-                                }));
-                                setErrors(previous => {
-                                  const next = { ...previous };
-                                  delete next[field.id];
-                                  return next;
-                                });
-                              }}
-                              className="mt-0.5 h-4 w-4 shrink-0 accent-[#2457eb] focus-visible:ring-2 focus-visible:ring-[#2457eb] focus-visible:ring-offset-2"
-                            />
-                            I adopt this{" "}
-                            {isAvowDrawnSignature(values[field.id])
-                              ? "drawing"
-                              : "typed name"}{" "}
-                            as my electronic signature for this field.
-                          </label>
-                        )}
-                        {errors[field.id] && (
+                          )}
                           <p
-                            id={`avow-error-${index}`}
-                            role="alert"
-                            className="mt-2 text-sm text-red-700"
+                            id={`avow-hint-${index}`}
+                            className="mt-2 text-xs leading-relaxed text-slate-500"
                           >
-                            {errors[field.id]}
+                            {field.type === "signature"
+                              ? "Type your name or draw the signature you intend to adopt. Your invitation identity is retained in either case."
+                              : field.type === "date"
+                                ? "The authoritative signing date is assigned by the server in UTC, not your device clock."
+                                : field.type === "name"
+                                  ? "Your name is supplied by the invitation and confirmed by the server."
+                                  : field.type === "initials"
+                                    ? "Type your initials."
+                                    : "This entry belongs to your assigned field on the PDF."}
                           </p>
-                        )}
-                      </div>
-                    ))}
-                    {!assigned.length && (
-                      <p role="alert" className="text-sm text-amber-800">
-                        No signing fields are assigned to you. Contact the
-                        sender before continuing.
-                      </p>
+                          {field.type === "signature" && (
+                            <label className="mt-3 flex items-start gap-2.5 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed text-slate-700">
+                              <input
+                                type="checkbox"
+                                checked={adopted[field.id] === true}
+                                onChange={event => {
+                                  setAdopted(previous => ({
+                                    ...previous,
+                                    [field.id]: event.target.checked,
+                                  }));
+                                  setErrors(previous => {
+                                    const next = { ...previous };
+                                    delete next[field.id];
+                                    return next;
+                                  });
+                                }}
+                                className="mt-0.5 h-4 w-4 shrink-0 accent-[#2457eb] focus-visible:ring-2 focus-visible:ring-[#2457eb] focus-visible:ring-offset-2"
+                              />
+                              I adopt this{" "}
+                              {isAvowDrawnSignature(values[field.id])
+                                ? "drawing"
+                                : "typed name"}{" "}
+                              as my electronic signature for this field.
+                            </label>
+                          )}
+                          {errors[field.id] && (
+                            <p
+                              id={`avow-error-${index}`}
+                              role="alert"
+                              className="mt-2 text-sm text-red-700"
+                            >
+                              {errors[field.id]}
+                            </p>
+                          )}
+                        </div>
+                      ) : null
                     )}
-                    <button
-                      className={`${primary} w-full`}
-                      type="submit"
-                      disabled={
-                        loading ||
-                        !!busy ||
-                        !sourceReady ||
-                        !consentMatches ||
-                        !assigned.length
-                      }
-                    >
-                      Review your entries
-                    </button>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        className={primary}
+                        onClick={applyField}
+                      >
+                        Apply field
+                      </button>
+                      <button
+                        type="button"
+                        className={secondary}
+                        disabled={
+                          !assigned.some(
+                            field => field.id === selectedFieldId
+                          ) ||
+                          assigned.findIndex(
+                            field => field.id === selectedFieldId
+                          ) ===
+                            assigned.length - 1
+                        }
+                        onClick={() => {
+                          const index = assigned.findIndex(
+                            field => field.id === selectedFieldId
+                          );
+                          const next = assigned[index + 1];
+                          if (next) selectField(next);
+                        }}
+                      >
+                        Next field
+                      </button>
+                      <Dialog.Close asChild>
+                        <button type="button" className={secondary}>
+                          Back to document
+                        </button>
+                      </Dialog.Close>
+                    </div>
                   </fieldset>
-                </form>
+                </Dialog.Content>
+              </Dialog.Root>
+              {!review ? (
+                <div className="mt-5">
+                  {!assigned.length && (
+                    <p role="alert" className="mb-3 text-sm text-amber-800">
+                      No signing fields are assigned to you. Contact the sender
+                      before continuing.
+                    </p>
+                  )}
+                  <button
+                    className={`${primary} w-full`}
+                    type="button"
+                    onClick={reviewEntries}
+                    disabled={
+                      loading ||
+                      !!busy ||
+                      !sourceReady ||
+                      !consentMatches ||
+                      !assigned.length ||
+                      declining
+                    }
+                  >
+                    Review your entries
+                  </button>
+                </div>
               ) : (
                 <div className="mt-5">
                   <dl className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-slate-50 px-4">
@@ -1089,6 +1367,7 @@ function SignerSession({
                       className={`${secondary} w-full`}
                       type="button"
                       onClick={() => {
+                        reviewRef.current = false;
                         setReview(false);
                         setConsent(false);
                         setIntent(false);

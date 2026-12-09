@@ -5,6 +5,8 @@ import { and, asc, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import type { AvowNotificationInput } from "./avowprintNotifications";
 import { RENTAL_GMAIL_MAX_PDF_BYTES } from "./rentalHandoffGmail";
+import { buildAvowprintEmail } from "./avowprintEmailTemplate";
+import { avowSigningEmailSubject } from "../shared/avowprintFileTitle";
 import {
   avowDraftValidationMessage,
   validateSigningFields,
@@ -924,10 +926,10 @@ export function createAvowPrintSigningService(
         if (delivery.kind !== "invitation" && row.status !== "completed")
           return null;
         let to: string;
-        let text: string;
+        let actionUrl: string;
         if (delivery.kind === "sender_completion") {
           to = row.snapshot.senderEmail;
-          text = `AvowPrint ${row.snapshot.avowId} — ${row.snapshot.title} is complete. The final signed PDF, including the Certificate of Completion and document seal, is attached. Sign in to access the retained sealed PDF and audit: ${deps.origin()}/avowprint/${encodeURIComponent(row.documentId)}\nThe self-issued seal provides integrity, not independent identity or public Adobe trust.`;
+          actionUrl = `${deps.origin()}/avowprint/${encodeURIComponent(row.documentId)}`;
         } else {
           if (!recipient || recipient.revokedAt) return null;
           const token = decryptSmall(
@@ -937,7 +939,7 @@ export function createAvowPrintSigningService(
             43
           ).toString();
           to = recipient.signer.email;
-          text = `${delivery.kind === "invitation" ? "Review and electronically sign" : "Your completed signed PDF is attached"}: ${row.snapshot.title}\nAvowPrint ${row.snapshot.avowId}\n${deps.origin()}/avowprint/sign#token=${token}\nThis private link expires ${new Date(row.expiresAt).toISOString()}. Do not forward it. Email-link possession is not independent identity verification. The document seal is self-issued, not public Adobe trust.`;
+          actionUrl = `${deps.origin()}/avowprint/sign#token=${token}`;
         }
         await tx.patchDelivery(delivery.id, {
           status: "uncertain",
@@ -952,7 +954,21 @@ export function createAvowPrintSigningService(
           delivery.recipientId === "sender" ? undefined : delivery.recipientId
         );
         return {
-          delivery, recipient, to, text, title: row.snapshot.title,
+          delivery, recipient, to, title: row.snapshot.title,
+          emailInput: {
+            kind: delivery.kind,
+            documentKind: row.snapshot.source.manifest.kind === "total_loss" ? "tl_packet" as const : "standalone" as const,
+            title: row.snapshot.title,
+            avowId: row.snapshot.avowId,
+            claimNumber: row.snapshot.claimNumber ?? undefined,
+            recipientName: delivery.kind === "sender_completion" ? undefined : recipient?.signer.name,
+            actionUrl,
+            expiresAt: delivery.kind === "sender_completion" ? undefined : row.expiresAt,
+            // The requesting account email was resolved and frozen at send time.
+            // Do not pair a different document signatory's name with this address.
+            handlerEmail: row.snapshot.senderEmail,
+            copyOnly: recipient?.signer.role === "cc",
+          },
           isCompletion: delivery.kind !== "invitation",
           completed: row.completed,
           filename: `AvowPrint-${row.snapshot.avowId.replace(/[^A-Za-z0-9_-]/g, "_")}-completed.pdf`,
@@ -977,12 +993,12 @@ export function createAvowPrintSigningService(
           pdfAttachment = { filename: job.filename, bytes };
           preparationError = undefined;
         }
+        const email = buildAvowprintEmail(job.emailInput);
         const result = await deps.notify({
           to: job.to,
-          subject: `AvowPrint: ${job.title}`
-            .replace(/[\r\n\x00-\x1f\x7f]/g, " ")
-            .slice(0, 256),
-          text: job.text,
+          subject: avowSigningEmailSubject(job.title),
+          text: email.text,
+          html: email.html,
           ...(pdfAttachment ? { pdfAttachment } : {}),
         });
         if (!result.messageId)

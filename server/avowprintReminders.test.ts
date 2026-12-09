@@ -20,7 +20,7 @@ function fixture() {
   const signer = { id: "signer", name: "Synthetic Signer", email: "signer@example.test", role: "signer" as const, order: 1, color: "#123456", status: "invited" as const, delivery: "accepted" as const };
   let state = {
     request: { id, documentId: doc, versionId: randomUUID(), ownerUserId: 7, status: "active" as any, createdAt: now - 1_000, expiresAt: now + 30 * 86_400_000, keyId: randomUUID(), completedAt: null, completed: null, audit: null, certificateFingerprint: null,
-      snapshot: { avowId: "AVOW-SYNTHETIC", title: "Synthetic Total Loss", claimNumber: "TEST", source: { id: randomUUID(), number: 1, sha256: "a".repeat(64), size: 123, storageKey: "avowprint-private/test", filename: "synthetic.pdf" }, recipients: [signer], fields: [], routing: "parallel" as const, senderEmail: "owner@example.test", consent: { version: "test", text: AVOW_CONSENT, sha256: "b".repeat(64) } } },
+      snapshot: { avowId: "AVOW-SYNTHETIC", title: "Synthetic Total Loss", claimNumber: "TEST", source: { id: randomUUID(), number: 1, sha256: "a".repeat(64), size: 123, storageKey: "avowprint-private/test", filename: "synthetic.pdf", manifest: { kind: "total_loss", title: "Synthetic Total Loss", claimNumber: "TEST" } }, recipients: [signer], fields: [], routing: "parallel" as const, senderEmail: "owner@example.test", consent: { version: "test", text: AVOW_CONSENT, sha256: "b".repeat(64) } } },
     recipients: [{ id: recipientRowId, requestId: id, recipientId: "signer", signer: copy(signer) as any, tokenHash: sha256(token), tokenEncrypted: encryptAvowBytes(Buffer.from(token), `token:${recipientRowId}`, secret).toString("base64"), revokedAt: null as number | null }],
     deliveries: [{ id: randomUUID(), requestId: id, recipientId: "signer", kind: "invitation" as const, status: "accepted" as any, attempts: 1, messageId: "original-accepted", lastAttemptAt: now - 120_000 }],
     submissions: [] as any[], events: [] as any[], reminders: [] as AvowSigningReminderRow[],
@@ -79,6 +79,10 @@ describe("durable unsigned signer reminders (synthetic only)", () => {
     await f.native.reminderHeartbeat(f.task()); expect(f.notify).not.toHaveBeenCalled(); f.due();
     await Promise.all([f.native.reminderHeartbeat(f.task()), f.native.reminderHeartbeat(f.task()), f.native.reminderHeartbeat(f.task())]);
     expect(f.notify).toHaveBeenCalledTimes(1); expect(f.notify.mock.calls[0][0].text).toContain(f.token); expect(f.state().deliveries[0].attempts).toBe(2); expect(f.state().reminders[0]).toMatchObject({ status: "scheduled", nextAt: f.now() + 86_400_000 });
+    expect(f.notify.mock.calls[0][0].subject).toBe("AvowPrint: Synthetic Total Loss");
+    expect(f.notify.mock.calls[0][0].html).toContain("Total Loss settlement packet");
+    expect(f.notify.mock.calls[0][0].html).toContain("avowprint-official-wordmark_49d55a0f.png");
+    expect(f.notify.mock.calls[0][0].html).toContain("whip-official-email_e2c32253.png");
     await f.native.reminderHeartbeat(f.task()); expect(f.notify).toHaveBeenCalledTimes(1);
   });
   it("handles one-time reminders without replay on platform retries", async () => {

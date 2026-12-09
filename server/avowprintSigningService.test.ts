@@ -702,6 +702,11 @@ describe("completed packet email attachments", () => {
       expect(message.text).toContain("attached");
       expect(message.text).toContain("https://synthetic.test/avowprint/");
       expect(message.text).not.toContain("AVOWENC1");
+      expect(message.html).toContain("Signing complete");
+      expect(message.html).toContain("attached");
+      expect(message.html).not.toContain("Review and sign");
+      expect(message.html).toContain("owner@example.test");
+      expect(message.html).not.toMatch(/storageKey|AVOWENC1|passphrase/);
     }
     expect(completions.find(([m]) => m.to === "owner@example.test")![0].text).toContain("audit");
     expect(completions.some(([m]) => m.to === "sender@example.test")).toBe(false);
@@ -1447,6 +1452,13 @@ describe("mandatory native Total Loss co-owner signing", () => {
     expect(request.recipients.filter(r => r.role === "signer")).toHaveLength(2);
     expect(f.state().requests[0].snapshot.fields).toHaveLength(16);
     expect(f.notify).toHaveBeenCalledTimes(routing === "sequential" ? 1 : 2);
+    for (const [message] of f.notify.mock.calls) {
+      expect(message.html).toContain("Total Loss settlement packet");
+      expect(message.html).toContain("Review and sign packet");
+      expect(message.html).toContain(f.state().requests[0].snapshot.claimNumber!);
+      expect(message.html).toContain("/avowprint/sign#token=");
+      expect(message.pdfAttachment).toBeUndefined();
+    }
     if (routing === "sequential") expect((await f.service.open(access, { token: f.token("co-owner") })).canSign).toBe(false);
     const first = await f.service.submit(access, f.input("claimant"));
     expect(first.status).toBe("active");
@@ -2029,4 +2041,33 @@ describe("native drawn and typed signature submissions", () => {
     const audit = JSON.parse((await f.service.ownerArtifact(owner, { id: sent.id, kind: "audit" })).bytes.toString());
     expect(audit.submissions[0].receiptSha256).toBe(prior.receiptSha256);
   }, 30000);
+});
+
+describe("branded native AvowPrint notification dispatch", () => {
+  it("uses the frozen file title, current recipient and same secure link on selected resend", async () => {
+    const f = await fixture();
+    const title = "Jordan Example — TEST-204";
+    f.state().documents[0].title = title;
+    f.state().versions[0].manifest.title = title;
+    const row = await f.service.send(owner, f.sendInput);
+    const message = f.notify.mock.calls[0][0];
+    expect(message.subject).toBe(`AvowPrint: ${title}`);
+    expect(message.html).toContain(title);
+    expect(message.html).toContain("Signer 0");
+    expect(message.html).toContain("Document ready for your signature");
+    expect(message.html).not.toContain("Total Loss settlement packet");
+    expect(message.html).toContain(`https://synthetic.test/avowprint/sign#token=${f.token("r0")}`);
+    expect(message.text).toContain(`https://synthetic.test/avowprint/sign#token=${f.token("r0")}`);
+    expect(message.html).toContain("EST");
+    expect(message.html).toContain("owner@example.test");
+    expect(f.state().requests[0].snapshot.title).toBe(title);
+    f.state().documents[0].title = "Later unsaved title";
+    f.clock(f.now() + 60_001);
+    await f.service.resendSigner(owner, { id: row.id, recipientId: "r0", invitationAttempts: 1 });
+    const resend = f.notify.mock.calls[1][0];
+    expect(resend.subject).toBe(message.subject);
+    expect(resend.html).toBe(message.html);
+    expect(resend.text).toBe(message.text);
+    expect(resend.pdfAttachment).toBeUndefined();
+  });
 });

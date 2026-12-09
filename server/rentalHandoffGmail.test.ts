@@ -554,6 +554,7 @@ describe("Gmail rental PDF delivery", () => {
     (packet as any).pan = "4111111111111111";
     (packet as any).cvv = "123";
     (packet as any).senderEmail = "spoof@example.test";
+    (packet as any).html = "<p>Notification HTML must not change rental packets</p>";
     expect(await gmail.sendRentalPacketGmail(packet)).toEqual({
       providerId: "gmail-provider-123",
       senderEmail: "staff@example.test",
@@ -578,7 +579,7 @@ describe("Gmail rental PDF delivery", () => {
     expect(mime).toContain("Content-Type: application/pdf\r\n");
     expect(mime).toContain("For roadside assistance, call (855) 861-9875.");
     expect(mime).not.toMatch(
-      /Whip|Klutch|RRG|4111111111111111|spoof@example.test|cached-refresh|cached-access/
+      /Whip|Klutch|RRG|4111111111111111|spoof@example.test|cached-refresh|cached-access|multipart\/alternative|text\/html|Notification HTML|Content-ID:/
     );
     expect(mime.replace(/\r\n/g, "")).not.toContain("\n");
     const base64 =
