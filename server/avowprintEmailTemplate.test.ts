@@ -78,9 +78,10 @@ describe("pure native email presentation", () => {
     containsBoth(message, "Total Loss settlement packet");
     containsBoth(message, "Hello Synthetic Recipient,");
     containsBoth(message, "Synthetic settlement packet");
-    containsBoth(message, "AvowPrint reference: AVOW-SYNTHETIC-123");
+    expect(message.text).not.toContain(input().avowId);
+    expect(message.html).not.toContain(input().avowId);
     containsBoth(message, "Claim number: CLAIM-SYNTHETIC-456");
-    containsBoth(message, "Review and sign packet");
+    containsBoth(message, "Click here to review and sign");
     containsBoth(message, "Questions? Contact your requesting handler:");
     containsBoth(message, "synthetic.handler@example.test");
     expect(hrefs(message.html).filter(url => url.startsWith("https:"))).toEqual(
@@ -88,7 +89,10 @@ describe("pure native email presentation", () => {
     );
     expect(
       message.text.split("\n").filter(line => line === input().actionUrl)
-    ).toHaveLength(2);
+    ).toHaveLength(1);
+    expect(visible(message.html)).not.toContain(input().actionUrl);
+    expect(visible(message.html)).not.toContain("synthetic-token");
+    expect(visible(message.html)).toContain("Open your document");
   });
 
   it("is deterministic, preserves inputs, and needs no clock, DB or network", () => {
@@ -121,7 +125,7 @@ describe("pure native email presentation", () => {
       input({ documentKind: "standalone", claimNumber: undefined })
     );
     containsBoth(message, "Document ready for your signature");
-    containsBoth(message, "Review and sign document");
+    containsBoth(message, "Click here to review and sign");
     expect(message.text).not.toContain("Total Loss");
     expect(visible(message.html)).not.toContain("Total Loss");
     expect(message.text).not.toContain("Claim number:");
@@ -324,7 +328,7 @@ describe("strict action URL and HTML escaping", () => {
     expect(visible(message.html)).toContain(hostile);
   });
 
-  it("preserves the exact action and safely escapes query/fragment attributes and fallback text", () => {
+  it("preserves the exact action and safely escapes href attributes without displaying the URL", () => {
     const actionUrl = `https://example.test/sign?doc=synthetic&note="quoted"&apostrophe='value'#token=abc&state=<synthetic>`;
     const message = buildAvowprintEmail(input({ actionUrl }));
     expect(hrefs(message.html).filter(url => url.startsWith("https:"))).toEqual(
@@ -332,10 +336,12 @@ describe("strict action URL and HTML escaping", () => {
     );
     expect(
       message.text.split("\n").filter(line => line === actionUrl)
-    ).toHaveLength(2);
+    ).toHaveLength(1);
     expect(message.html).toContain("&amp;note=&quot;quoted&quot;");
     expect(message.html).toContain("&lt;synthetic&gt;");
-    expect(visible(message.html)).toContain(actionUrl);
+    expect(visible(message.html)).not.toContain(actionUrl);
+    expect(visible(message.html)).not.toContain("token=abc");
+    expect(visible(message.html)).toContain("Open your document");
   });
 
   it("does not authorize or rewrite a different HTTPS origin; caller owns that authorization", () => {
@@ -617,8 +623,10 @@ describe("fixed public PNG assets and email-safe fallback layout", () => {
     expect(images[2]).toContain('alt=""');
     const withoutImages = message.html.replace(/<img\b[^>]*>/g, "");
     expect(visible(withoutImages)).toContain("Total Loss settlement packet");
-    expect(visible(withoutImages)).toContain("Review and sign packet");
-    expect(visible(withoutImages)).toContain(input().actionUrl);
+    expect(visible(withoutImages)).toContain("Click here to review and sign");
+    expect(visible(withoutImages)).toContain("Open your document");
+    expect(visible(withoutImages)).not.toContain(input().actionUrl);
+    expect(hrefs(withoutImages)).toContain(input().actionUrl);
     expect(visible(withoutImages)).toContain("AvowPrint by Whip");
   });
 
@@ -641,7 +649,7 @@ describe("fixed public PNG assets and email-safe fallback layout", () => {
     );
   });
 
-  it("keeps all action, expiry, claim and contact facts in the live HTML text and plain alternative", () => {
+  it("keeps expiry, claim and contact facts readable while keeping private URLs behind short link text", () => {
     const message = buildAvowprintEmail(
       input({
         handlerName: "Synthetic Requester",
@@ -651,9 +659,7 @@ describe("fixed public PNG assets and email-safe fallback layout", () => {
     const stripped = visible(message.html);
     for (const fact of [
       input().title,
-      input().avowId,
       input().claimNumber!,
-      input().actionUrl,
       "Synthetic Requester",
       "202-555-0104",
       input().handlerEmail!,
@@ -662,5 +668,35 @@ describe("fixed public PNG assets and email-safe fallback layout", () => {
       expect(message.text).toContain(fact);
       expect(stripped).toContain(fact);
     }
+    expect(message.text).toContain(input().actionUrl);
+    expect(stripped).not.toContain(input().actionUrl);
+    expect(hrefs(message.html)).toContain(input().actionUrl);
+    expect(message.text).not.toContain(input().avowId);
+    expect(message.html).not.toContain(input().avowId);
+  });
+
+  it.each(["invitation", "completion", "sender_completion"] as const)(
+    "omits the reference and displayed URL for %s without changing the secure destination",
+    kind => {
+      for (const documentKind of ["tl_packet", "standalone"] as const) {
+        for (const copyOnly of [false, true]) {
+          const message = buildAvowprintEmail(input({ kind, documentKind, copyOnly }));
+          expect(message.text).not.toContain(input().avowId);
+          expect(message.html).not.toContain(input().avowId);
+          expect(message.text).not.toContain("AvowPrint reference:");
+          expect(visible(message.html)).not.toContain(input().actionUrl);
+          expect(hrefs(message.html).filter(url => url.startsWith("https:"))).toEqual([input().actionUrl, input().actionUrl]);
+          expect(message.text.split("\n").filter(line => line === input().actionUrl)).toHaveLength(1);
+        }
+      }
+    }
+  );
+
+  it("never displays an internal reference even when its value is valid HTML-sensitive text", () => {
+    const avowId = "INTERNAL-ONLY<&>REF";
+    const message = buildAvowprintEmail(input({ avowId }));
+    expect(message.text).not.toContain(avowId);
+    expect(visible(message.html)).not.toContain(avowId);
+    expect(hrefs(message.html)).toContain(input().actionUrl);
   });
 });

@@ -101,7 +101,7 @@ function validatedActionUrl(value: string): string {
     authority.includes("@")
   )
     throw invalid();
-  // Preserve the exact authorized action in HTML, plain text, and fallback copy.
+  // Preserve the exact authorized action in HTML hrefs and the plain-text alternative.
   return value;
 }
 
@@ -196,7 +196,8 @@ export function buildAvowprintEmail(input: AvowprintEmailInput): {
   if (input.copyOnly !== undefined && typeof input.copyOnly !== "boolean")
     throw new Error("Invalid AvowPrint email copyOnly flag.");
   const title = requiredText(input.title, "document title", 1000);
-  const avowId = requiredText(input.avowId, "AvowPrint reference", 256);
+  // Required internal request metadata stays validated, but is not displayed in email.
+  requiredText(input.avowId, "AvowPrint reference", 256);
   const actionUrl = validatedActionUrl(input.actionUrl);
   const recipientName = optionalText(input.recipientName, 256);
   const claimNumber = optionalText(input.claimNumber, 256);
@@ -236,7 +237,7 @@ export function buildAvowprintEmail(input: AvowprintEmailInput): {
     instruction = tl
       ? "Please review your Total Loss settlement packet and complete the required signature fields. Use the private link below to get started."
       : "Please review your document and complete the required signature fields. Use the private link below to get started.";
-    actionLabel = tl ? "Review and sign packet" : "Review and sign document";
+    actionLabel = "Click here to review and sign";
   }
   const attachmentNote = completed
     ? "The final signed PDF, including the Certificate of Completion and document seal, is attached."
@@ -256,16 +257,12 @@ export function buildAvowprintEmail(input: AvowprintEmailInput): {
     greeting,
     "",
     title,
-    `AvowPrint reference: ${avowId}`,
     ...(claimNumber ? [`Claim number: ${claimNumber}`] : []),
     "",
     instruction,
     ...(attachmentNote ? ["", attachmentNote] : []),
     "",
     `${actionLabel}:`,
-    actionUrl,
-    "",
-    "If the button does not work, copy and paste this link into your browser:",
     actionUrl,
     ...(expiry ? ["", expiry] : []),
     "",
@@ -322,15 +319,13 @@ export function buildAvowprintEmail(input: AvowprintEmailInput): {
         <tr><td class="body-pad" style="padding:28px 32px 8px;">
           <p style="${paragraph}">${e(greeting)}</p>
           <p style="margin:0 0 8px;color:#0f172a;font-size:18px;font-weight:bold;line-height:26px;overflow-wrap:anywhere;">${e(title)}</p>
-          <p style="margin:0 0 20px;color:#64748b;font-size:12px;line-height:20px;overflow-wrap:anywhere;">AvowPrint reference: ${e(avowId)}</p>
           <p style="${paragraph}">${e(instruction)}</p>
           ${attachmentNote ? `<p style="${paragraph}">${e(attachmentNote)}</p>` : ""}
           ${claimNumber ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:20px 0;border-collapse:collapse;"><tr><td bgcolor="#f1f5f9" style="padding:12px 16px;background-color:#f1f5f9;border-left:3px solid #7196bc;font-size:14px;line-height:22px;color:#334155;overflow-wrap:anywhere;"><strong>Claim number:</strong> ${e(claimNumber)}</td></tr></table>` : ""}
           <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:22px 0;border-collapse:separate;">
             <tr><td align="center" bgcolor="#142d4e" style="background-color:#142d4e;border-radius:8px;mso-padding-alt:15px 24px;"><a href="${e(actionUrl)}" style="display:inline-block;padding:15px 24px;border:1px solid #142d4e;border-radius:8px;color:#ffffff;font-size:16px;line-height:22px;font-weight:bold;text-decoration:none;">${e(actionLabel)}</a></td></tr>
           </table>
-          <p style="margin:0 0 8px;color:#64748b;font-size:12px;line-height:19px;">If the button does not work, copy and paste this link into your browser:</p>
-          <p style="margin:0 0 22px;font-size:12px;line-height:20px;word-break:break-all;overflow-wrap:anywhere;"><a href="${e(actionUrl)}" style="color:#1e3a5f;text-decoration:underline;word-break:break-all;">${e(actionUrl)}</a></p>
+          <p style="margin:0 0 22px;color:#64748b;font-size:12px;line-height:20px;">Button not working? <a href="${e(actionUrl)}" style="color:#1e3a5f;text-decoration:underline;">Open your document</a>.</p>
           ${expiry ? `<p style="margin:0 0 18px;color:#334155;font-size:13px;line-height:21px;">${e(expiry)}</p>` : ""}
         </td></tr>
         <tr><td class="body-pad" style="padding:8px 32px 24px;">

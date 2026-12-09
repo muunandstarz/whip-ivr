@@ -14,6 +14,7 @@ import {
 import {
   AvowSignatureSetup,
   ownSignatureFields,
+  nextOwnSignatureField,
   signatureTemplateError,
 } from "@/components/avowprint/AvowSignatureSetup";
 import {
@@ -324,6 +325,7 @@ function SignerSession({
   const reviewedRevision = useRef(-1);
   const [selectedFieldId, setSelectedFieldId] = useState<string | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
+  const [uniqueFieldId, setUniqueFieldId] = useState<string | null>(null);
   const [pendingFieldId, setPendingFieldId] = useState<string | null>(null);
   const documentHost = useRef<HTMLDivElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
@@ -551,32 +553,41 @@ function SignerSession({
     });
     return true;
   };
-  const applyTemplate = (all: boolean) => {
+  const certifyTemplate = () => {
     if (!canEdit() || !signatures.length) return false;
     const selected = templateRef.current;
     const error = signatureTemplateError(selected.value, selected.adopted);
     setTemplateError(error);
     if (error) return false;
     setSignatureTemplate({ ...selected, saved: true });
-    if (all) {
-      setValues(previous => ({
-        ...previous,
-        ...Object.fromEntries(
-          signatures.map(field => [field.id, selected.value])
-        ),
-      }));
-      setAdopted(previous => ({
-        ...previous,
-        ...Object.fromEntries(signatures.map(field => [field.id, true])),
-      }));
-      setErrors(previous => {
-        const next = { ...previous };
-        signatures.forEach(field => delete next[field.id]);
-        return next;
-      });
-      setEditorOpen(false);
-      setPendingFieldId(null);
-    }
+    return true;
+  };
+  const applyTemplate = () => {
+    if (!canEdit() || !signatures.length) return false;
+    const selected = templateRef.current;
+    if (
+      !selected.saved ||
+      signatureTemplateError(selected.value, selected.adopted)
+    )
+      return false;
+    invalidateReview();
+    setValues(previous => ({
+      ...previous,
+      ...Object.fromEntries(
+        signatures.map(field => [field.id, selected.value])
+      ),
+    }));
+    setAdopted(previous => ({
+      ...previous,
+      ...Object.fromEntries(signatures.map(field => [field.id, true])),
+    }));
+    setErrors(previous => {
+      const next = { ...previous };
+      signatures.forEach(field => delete next[field.id]);
+      return next;
+    });
+    setEditorOpen(false);
+    setPendingFieldId(null);
     return true;
   };
   const useSavedSignature = (field: AvowField) => {
@@ -594,6 +605,8 @@ function SignerSession({
       return next;
     });
     setActionError("");
+    setEditorOpen(false);
+    setPendingFieldId(null);
   };
   const adoptField = (field: AvowField, checked: boolean) => {
     if (!canEdit() || !signatures.some(own => own.id === field.id)) return;
@@ -660,6 +673,7 @@ function SignerSession({
     }
     invalidateReview();
     setSelectedFieldId(field.id);
+    setUniqueFieldId(null);
     setEditorOpen(false);
     setPendingFieldId(field.id);
     returnFocus.current =
@@ -668,6 +682,17 @@ function SignerSession({
         : null;
     setActionError("");
     page?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  };
+  const nextSignature = () => {
+    if (!canEdit() || !request) return;
+    const next = nextOwnSignatureField(
+      assigned,
+      request.recipient.id,
+      values,
+      adopted,
+      selectedFieldId
+    );
+    if (next) selectField(next);
   };
   useEffect(() => {
     if (
@@ -967,7 +992,43 @@ function SignerSession({
           </span>
         </p>
       </div>
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(320px,390px)] lg:gap-7">
+      {canSign && signatures.length > 0 && (
+        <AvowSignatureSetup
+          key={invitationIdentity(request)}
+          value={template.value}
+          adopted={template.adopted}
+          saved={template.saved}
+          count={signatures.length}
+          remaining={
+            !!nextOwnSignatureField(
+              assigned,
+              request.recipient.id,
+              values,
+              adopted,
+              selectedFieldId
+            )
+          }
+          replacing={
+            signatures.filter(
+              field =>
+                typeof values[field.id] === "string" &&
+                String(values[field.id]).trim()
+            ).length
+          }
+          disabled={loading || !!busy || !sourceReady || declining || !canSign}
+          error={templateError}
+          onChange={changeTemplate}
+          onAdopt={adoptTemplate}
+          onEdit={editTemplate}
+          onCertify={certifyTemplate}
+          onApply={applyTemplate}
+          onNext={nextSignature}
+        />
+      )}
+      <div
+        data-avow-document-grid
+        className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(320px,390px)] lg:gap-7"
+      >
         <section
           aria-label="Document review"
           className="min-w-0 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:p-4"
@@ -1188,30 +1249,6 @@ function SignerSession({
                   unavailable. Contact the sender.
                 </p>
               )}
-              {signatures.length > 0 && !editorOpen && !pendingFieldId && (
-                <AvowSignatureSetup
-                  key={invitationIdentity(request)}
-                  value={template.value}
-                  adopted={template.adopted}
-                  saved={template.saved}
-                  count={signatures.length}
-                  replacing={
-                    signatures.filter(
-                      field =>
-                        typeof values[field.id] === "string" &&
-                        String(values[field.id]).trim()
-                    ).length
-                  }
-                  disabled={
-                    loading || !!busy || !sourceReady || declining || !canSign
-                  }
-                  error={templateError}
-                  onChange={changeTemplate}
-                  onAdopt={adoptTemplate}
-                  onEdit={editTemplate}
-                  onApply={applyTemplate}
-                />
-              )}
               <div className="mt-4">
                 <p role="status" className="text-sm font-medium text-slate-700">
                   {
@@ -1229,44 +1266,53 @@ function SignerSession({
                     ? "Select a field on the PDF or below."
                     : "Waiting for the original PDF to render. Fields are not editable yet."}
                 </p>
-                <nav
-                  aria-label="Your assigned fields"
-                  className="mt-3 max-h-48 space-y-1 overflow-auto"
-                >
-                  {writable.map(field => (
-                    <button
-                      key={field.id}
-                      type="button"
-                      aria-label={`Go to ${avowFieldLabel(field)} on page ${field.page}`}
-                      disabled={loading || !!busy || !sourceReady || declining}
-                      onClick={() => selectField(field)}
-                      className="flex min-h-11 w-full items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2 text-left text-xs text-slate-700 hover:bg-blue-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-700 disabled:opacity-50"
-                    >
-                      <span className="min-w-0 break-words">
-                        {avowFieldLabel(field)} · page {field.page}
-                      </span>
-                      <span
-                        className={
-                          errors[field.id]
-                            ? "text-red-700"
-                            : "shrink-0 text-slate-500"
+                <details className="mt-3">
+                  <summary className="min-h-11 cursor-pointer rounded py-3 text-xs font-semibold text-slate-700 focus-visible:ring-2 focus-visible:ring-blue-700">
+                    Your assigned fields
+                  </summary>
+                  <nav
+                    aria-label="Your assigned fields"
+                    className="mt-3 max-h-48 space-y-1 overflow-auto"
+                  >
+                    {writable.map(field => (
+                      <button
+                        key={field.id}
+                        type="button"
+                        aria-label={`Go to ${avowFieldLabel(field)} on page ${field.page}`}
+                        disabled={
+                          loading || !!busy || !sourceReady || declining
                         }
+                        onClick={() => selectField(field)}
+                        className="flex min-h-11 w-full items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2 text-left text-xs text-slate-700 hover:bg-blue-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-700 disabled:opacity-50"
                       >
-                        {errors[field.id]
-                          ? "Needs attention"
-                          : field.type === "name" || field.type === "date"
-                            ? "Automatic"
-                            : validateSigningEntries([field], values, adopted)[
-                                  field.id
-                                ]
-                              ? "Required"
-                              : values[field.id]
-                                ? "Ready"
-                                : "Optional"}
-                      </span>
-                    </button>
-                  ))}
-                </nav>
+                        <span className="min-w-0 break-words">
+                          {avowFieldLabel(field)} · page {field.page}
+                        </span>
+                        <span
+                          className={
+                            errors[field.id]
+                              ? "text-red-700"
+                              : "shrink-0 text-slate-500"
+                          }
+                        >
+                          {errors[field.id]
+                            ? "Needs attention"
+                            : field.type === "name" || field.type === "date"
+                              ? "Automatic"
+                              : validateSigningEntries(
+                                    [field],
+                                    values,
+                                    adopted
+                                  )[field.id]
+                                ? "Required"
+                                : values[field.id]
+                                  ? "Ready"
+                                  : "Optional"}
+                        </span>
+                      </button>
+                    ))}
+                  </nav>
+                </details>
                 {pendingFieldId && (
                   <p role="status" className="mt-3 text-sm text-blue-800">
                     Loading the selected PDF page before opening its field…
@@ -1340,38 +1386,63 @@ function SignerSession({
                             </div>
                           ) : field.type === "signature" ? (
                             <>
-                              {template.saved && template.adopted && (
-                                <div className="mt-3">
-                                  <button
-                                    type="button"
-                                    className={secondary}
-                                    onClick={() => useSavedSignature(field)}
-                                  >
-                                    Use saved signature
-                                  </button>
-                                  <p className="mt-2 text-xs text-slate-600">
-                                    Use the signature you already adopted, or
-                                    draw/type a different one below. A changed
-                                    signature needs its own adoption.
-                                  </p>
-                                </div>
+                              {template.saved &&
+                                template.adopted &&
+                                uniqueFieldId !== field.id && (
+                                  <div className="mt-3 space-y-3">
+                                    <p className="text-xs font-medium text-teal-800">
+                                      Your certified signature
+                                    </p>
+                                    <div className="w-40 max-w-full overflow-hidden">
+                                      {isAvowDrawnSignature(template.value) ? (
+                                        <AvowDrawnSignaturePreview
+                                          value={template.value}
+                                        />
+                                      ) : (
+                                        <p className="break-words font-serif text-xl italic">
+                                          {template.value}
+                                        </p>
+                                      )}
+                                    </div>
+                                    <button
+                                      type="button"
+                                      className={primary}
+                                      onClick={() => useSavedSignature(field)}
+                                    >
+                                      Apply signature
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className={secondary}
+                                      onClick={() => {
+                                        if (canEdit())
+                                          setUniqueFieldId(field.id);
+                                      }}
+                                    >
+                                      Use a different signature
+                                    </button>
+                                  </div>
+                                )}
+                              {(!template.saved ||
+                                !template.adopted ||
+                                uniqueFieldId === field.id) && (
+                                <AvowSignatureInput
+                                  key={`${field.id}-${reuseRevision}`}
+                                  id={`avow-field-${index}`}
+                                  value={String(values[field.id] ?? "")}
+                                  onChange={value => update(field.id, value)}
+                                  required={field.required}
+                                  invalid={!!errors[field.id]}
+                                  describedBy={`avow-hint-${index}${errors[field.id] ? ` avow-error-${index}` : ""}`}
+                                  disabled={
+                                    !!busy ||
+                                    !canSign ||
+                                    !sourceReady ||
+                                    loading ||
+                                    declining
+                                  }
+                                />
                               )}
-                              <AvowSignatureInput
-                                key={`${field.id}-${reuseRevision}`}
-                                id={`avow-field-${index}`}
-                                value={String(values[field.id] ?? "")}
-                                onChange={value => update(field.id, value)}
-                                required={field.required}
-                                invalid={!!errors[field.id]}
-                                describedBy={`avow-hint-${index}${errors[field.id] ? ` avow-error-${index}` : ""}`}
-                                disabled={
-                                  !!busy ||
-                                  !canSign ||
-                                  !sourceReady ||
-                                  loading ||
-                                  declining
-                                }
-                              />
                             </>
                           ) : (
                             <input
@@ -1390,37 +1461,47 @@ function SignerSession({
                               className={input}
                             />
                           )}
-                          <p
-                            id={`avow-hint-${index}`}
-                            className="mt-2 text-xs leading-relaxed text-slate-500"
-                          >
-                            {field.type === "signature"
-                              ? "Type your name or draw the signature you intend to adopt. Your invitation identity is retained in either case."
-                              : field.type === "date"
-                                ? "The authoritative signing date is assigned by the server in UTC, not your device clock."
-                                : field.type === "name"
-                                  ? "Your name is supplied by the invitation and confirmed by the server."
-                                  : field.type === "initials"
-                                    ? "Type your initials."
-                                    : "This entry belongs to your assigned field on the PDF."}
-                          </p>
-                          {field.type === "signature" && (
-                            <label className="mt-3 flex items-start gap-2.5 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed text-slate-700">
-                              <input
-                                type="checkbox"
-                                checked={adopted[field.id] === true}
-                                onChange={event =>
-                                  adoptField(field, event.target.checked)
-                                }
-                                className="mt-0.5 h-4 w-4 shrink-0 accent-[#2457eb] focus-visible:ring-2 focus-visible:ring-[#2457eb] focus-visible:ring-offset-2"
-                              />
-                              I adopt this{" "}
-                              {isAvowDrawnSignature(values[field.id])
-                                ? "drawing"
-                                : "typed name"}{" "}
-                              as my electronic signature for this field.
-                            </label>
+                          {!(
+                            field.type === "signature" &&
+                            template.saved &&
+                            template.adopted &&
+                            uniqueFieldId !== field.id
+                          ) && (
+                            <p
+                              id={`avow-hint-${index}`}
+                              className="mt-2 text-xs leading-relaxed text-slate-500"
+                            >
+                              {field.type === "signature"
+                                ? "Type your name or draw the signature you intend to adopt. Your invitation identity is retained in either case."
+                                : field.type === "date"
+                                  ? "The authoritative signing date is assigned by the server in UTC, not your device clock."
+                                  : field.type === "name"
+                                    ? "Your name is supplied by the invitation and confirmed by the server."
+                                    : field.type === "initials"
+                                      ? "Type your initials."
+                                      : "This entry belongs to your assigned field on the PDF."}
+                            </p>
                           )}
+                          {field.type === "signature" &&
+                            (!template.saved ||
+                              !template.adopted ||
+                              uniqueFieldId === field.id) && (
+                              <label className="mt-3 flex items-start gap-2.5 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed text-slate-700">
+                                <input
+                                  type="checkbox"
+                                  checked={adopted[field.id] === true}
+                                  onChange={event =>
+                                    adoptField(field, event.target.checked)
+                                  }
+                                  className="mt-0.5 h-4 w-4 shrink-0 accent-[#2457eb] focus-visible:ring-2 focus-visible:ring-[#2457eb] focus-visible:ring-offset-2"
+                                />
+                                I adopt this{" "}
+                                {isAvowDrawnSignature(values[field.id])
+                                  ? "drawing"
+                                  : "typed name"}{" "}
+                                as my electronic signature for this field.
+                              </label>
+                            )}
                           {errors[field.id] && (
                             <p
                               id={`avow-error-${index}`}
@@ -1434,13 +1515,21 @@ function SignerSession({
                       ) : null
                     )}
                     <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        className={primary}
-                        onClick={applyField}
-                      >
-                        Apply field
-                      </button>
+                      {!(
+                        assigned.find(field => field.id === selectedFieldId)
+                          ?.type === "signature" &&
+                        template.saved &&
+                        template.adopted &&
+                        uniqueFieldId !== selectedFieldId
+                      ) && (
+                        <button
+                          type="button"
+                          className={primary}
+                          onClick={applyField}
+                        >
+                          Apply field
+                        </button>
+                      )}
                       <button
                         type="button"
                         className={secondary}

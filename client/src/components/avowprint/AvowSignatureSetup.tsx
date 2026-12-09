@@ -1,4 +1,5 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
 import type { AvowField } from "@shared/avowprint";
 import {
   isAvowDrawnSignature,
@@ -37,8 +38,33 @@ export function signatureTemplateError(
     : "Confirm that you adopt this as your electronic signature.";
 }
 
+/** Navigation never fills a field, and includes blank optional signatures. */
+export function nextOwnSignatureField(
+  fields: AvowField[],
+  recipientId: string,
+  values: Record<string, string | boolean>,
+  adopted: Record<string, boolean>,
+  currentId: string | null
+): AvowField | undefined {
+  const signatures = ownSignatureFields(fields, recipientId).sort(
+    (a, b) => a.page - b.page || a.y - b.y || a.x - b.x
+  );
+  const current = signatures.findIndex(field => field.id === currentId);
+  const ordered = [
+    ...signatures.slice(current + 1),
+    ...signatures.slice(0, current + 1),
+  ];
+  return ordered.find(field => {
+    const value = values[field.id];
+    return (
+      typeof value !== "string" ||
+      !!signatureTemplateError(value, adopted[field.id] === true)
+    );
+  });
+}
+
 const control =
-  "min-h-11 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-700 disabled:opacity-50";
+  "min-h-11 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-700 disabled:opacity-50 sm:text-sm";
 
 /** Controlled by the current invitation session; never reads or writes storage. */
 export function AvowSignatureSetup({
@@ -46,126 +72,174 @@ export function AvowSignatureSetup({
   adopted,
   saved,
   count,
+  remaining,
   replacing,
   disabled,
   error,
   onChange,
   onAdopt,
   onEdit,
+  onCertify,
   onApply,
+  onNext,
 }: {
   value: string;
   adopted: boolean;
   saved: boolean;
   count: number;
+  remaining: boolean;
   replacing: number;
   disabled: boolean;
   error: string;
   onChange: (value: string) => void;
   onAdopt: (adopted: boolean) => void;
   onEdit: () => boolean;
-  onApply: (all: boolean) => boolean;
+  onCertify: () => boolean;
+  onApply: () => boolean;
+  onNext: () => void;
 }) {
-  const [editing, setEditing] = useState(!saved);
+  const [editing, setEditing] = useState(false);
+  useEffect(() => {
+    if (disabled) setEditing(false);
+  }, [disabled]);
   return (
     <section
-      aria-label="Create your signature"
-      className="mt-5 rounded-lg border border-blue-200 bg-blue-50/40 p-4"
+      aria-label="Your signature toolbar"
+      className="mb-5 w-full rounded-lg border border-blue-200 bg-blue-50/40 px-3 py-2.5 sm:px-4"
     >
-      <h3 className="text-base font-semibold text-slate-900">
-        Create your signature
-      </h3>
-      <p className="mt-2 text-xs leading-relaxed text-slate-600">
-        Draw or type a signature, then adopt it. Keep it for this invitation
-        only. You can still create a different signature in any field.
-      </p>
-      {editing || !saved ? (
-        <fieldset disabled={disabled} className="mt-3">
-          <AvowSignatureInput
-            id="avow-signature-template"
-            value={value}
-            onChange={onChange}
-            disabled={disabled}
-            invalid={!!error}
-            describedBy="avow-signature-template-hint"
-          />
-          <label className="mt-3 flex items-start gap-2 text-xs leading-relaxed text-slate-700">
-            <input
-              id="avow-signature-template-adoption"
-              type="checkbox"
-              checked={adopted}
-              onChange={event => onAdopt(event.target.checked)}
-              className="mt-0.5 h-4 w-4 shrink-0 accent-blue-700"
-            />
-            I adopt this as my electronic signature for the signature fields I
-            choose in this document.
-          </label>
-        </fieldset>
-      ) : (
-        <div className="mt-3">
-          {isAvowDrawnSignature(value) ? (
-            <AvowDrawnSignaturePreview value={value} />
-          ) : (
-            <p className="break-words font-serif text-xl italic">{value}</p>
-          )}
-          <p role="status" className="mt-2 text-xs text-teal-800">
-            Your adopted signature is saved for this invitation.
+      <div className="grid grid-cols-[minmax(0,1fr)_128px] items-center gap-2 sm:flex sm:flex-wrap sm:gap-x-4">
+        <div className="min-w-0 flex-1">
+          <p role="status" className="text-sm font-semibold text-slate-900">
+            {saved ? "Signature certified" : "Your signature"}
           </p>
-          <button
-            type="button"
-            className={`${control} mt-2`}
-            disabled={disabled}
-            onClick={() => {
-              if (onEdit()) setEditing(true);
-            }}
-          >
-            Change signature
-          </button>
+          <p className={`${saved ? "hidden sm:block" : ""} text-xs text-slate-600`}>
+            {saved
+              ? "Choose a signature spot or apply to all."
+              : "Create once for this invitation. Nothing is submitted."}
+          </p>
         </div>
-      )}
-      <p
-        id="avow-signature-template-hint"
-        className="mt-3 text-xs leading-relaxed text-slate-600"
-      >
-        Apply to all fills only your {count} assigned signature{" "}
-        {count === 1 ? "field" : "fields"}. Initials, text, checkboxes,
-        automatic name/date and other recipients’ fields stay unchanged.
-        {replacing > 0
-          ? ` This replaces ${replacing} of your already entered signatures.`
-          : ""}{" "}
-        Apply individually saves the signature without filling any fields.
-      </p>
-      {error && (
-        <p role="alert" className="mt-2 text-sm text-red-700">
-          {error}
+        {saved && (
+          <div
+            data-avow-template-preview
+            className="w-32 max-w-full shrink-0 overflow-hidden"
+          >
+            {isAvowDrawnSignature(value) ? (
+              <AvowDrawnSignaturePreview value={value} />
+            ) : (
+              <p className="truncate font-serif text-lg italic" title={value}>
+                {value}
+              </p>
+            )}
+          </div>
+        )}
+        <Dialog.Root
+          open={editing && !disabled}
+          onOpenChange={open => {
+            if (!open) setEditing(false);
+            else if (!disabled && onEdit()) setEditing(true);
+          }}
+        >
+          <Dialog.Trigger asChild>
+            <button type="button" className={control} disabled={disabled}>
+              {saved ? "Change signature" : "Create signature"}
+            </button>
+          </Dialog.Trigger>
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/40" />
+          <Dialog.Content className="fixed left-1/2 top-1/2 z-50 max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border border-slate-200 bg-white p-4 text-slate-900 shadow-xl sm:p-6 [color-scheme:light]">
+            <Dialog.Title className="text-lg font-semibold">
+              Create your signature
+            </Dialog.Title>
+            <Dialog.Description className="mt-2 text-sm text-slate-600">
+              <span id="avow-signature-template-hint">
+                Draw or type, then certify your signature. No fields are filled
+                yet.
+              </span>
+            </Dialog.Description>
+            <fieldset disabled={disabled} className="mt-3">
+              <AvowSignatureInput
+                id="avow-signature-template"
+                value={value}
+                onChange={onChange}
+                disabled={disabled}
+                invalid={!!error}
+                describedBy="avow-signature-template-hint"
+              />
+              <label className="mt-3 flex items-start gap-2 text-sm leading-relaxed text-slate-700">
+                <input
+                  id="avow-signature-template-adoption"
+                  type="checkbox"
+                  checked={adopted}
+                  onChange={event => onAdopt(event.target.checked)}
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-blue-700"
+                />
+                I certify that this is my signature and adopt it as my
+                electronic signature for the fields I choose in this document.
+              </label>
+              {error && (
+                <p role="alert" className="mt-2 text-sm text-red-700">
+                  {error}
+                </p>
+              )}
+              <div className="mt-4 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className="min-h-11 rounded-lg border border-blue-700 bg-blue-700 px-3 py-2 text-sm font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-700 disabled:opacity-50"
+                  onClick={() => {
+                    if (onCertify()) setEditing(false);
+                  }}
+                >
+                  Certify signature
+                </button>
+                <Dialog.Close asChild>
+                  <button type="button" className={control}>
+                    Cancel
+                  </button>
+                </Dialog.Close>
+              </div>
+            </fieldset>
+          </Dialog.Content>
+        </Dialog.Root>
+        {saved && (
+          <>
+            {remaining ? (
+              <button
+                type="button"
+                className={control}
+                disabled={disabled}
+                onClick={onNext}
+              >
+                Next signature
+              </button>
+            ) : (
+              <p role="status" className="text-xs font-medium text-teal-800">
+                All signature fields ready.
+                <span className="sr-only sm:not-sr-only"> Review your entries when ready.</span>
+              </p>
+            )}
+            <button
+              type="button"
+              className={`${control} col-span-2 sm:col-auto`}
+              disabled={disabled}
+              aria-describedby="avow-signature-apply-hint"
+              onClick={onApply}
+            >
+              Apply to all signature fields
+            </button>
+          </>
+        )}
+      </div>
+      {saved && (
+        <p
+          id="avow-signature-apply-hint"
+          className="mt-1 text-xs text-slate-600"
+        >
+          Only your {count} assigned signature{" "}
+          {count === 1 ? "field" : "fields"}.
+          {replacing > 0
+            ? ` This replaces ${replacing} of your already entered signatures.`
+            : " Other fields stay unchanged."}
         </p>
       )}
-      <div className="mt-3 flex flex-wrap gap-2">
-        <button
-          type="button"
-          className={control}
-          disabled={disabled}
-          onClick={() => {
-            if (onApply(true)) setEditing(false);
-          }}
-        >
-          Apply to all signature fields
-        </button>
-        <button
-          type="button"
-          className={control}
-          disabled={disabled}
-          onClick={() => {
-            if (onApply(false)) setEditing(false);
-          }}
-        >
-          Apply individually
-        </button>
-      </div>
-      <p className="mt-2 text-xs text-slate-500">
-        Nothing is submitted. Review your entries and give final consent before
-        Sign document.
-      </p>
     </section>
   );
 }

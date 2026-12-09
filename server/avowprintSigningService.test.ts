@@ -1454,7 +1454,8 @@ describe("mandatory native Total Loss co-owner signing", () => {
     expect(f.notify).toHaveBeenCalledTimes(routing === "sequential" ? 1 : 2);
     for (const [message] of f.notify.mock.calls) {
       expect(message.html).toContain("Total Loss settlement packet");
-      expect(message.html).toContain("Review and sign packet");
+      expect(message.html).toContain("Click here to review and sign");
+      expect(message.html).not.toContain(f.state().requests[0].snapshot.avowId);
       expect(message.html).toContain(f.state().requests[0].snapshot.claimNumber!);
       expect(message.html).toContain("/avowprint/sign#token=");
       expect(message.pdfAttachment).toBeUndefined();

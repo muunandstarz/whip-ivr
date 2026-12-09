@@ -3,6 +3,7 @@ import type { AvowField } from "@shared/avowprint";
 import { encodeAvowDrawnSignature } from "@shared/avowprintSignature";
 import {
   ownSignatureFields,
+  nextOwnSignatureField,
   signatureTemplateError,
 } from "./AvowSignatureSetup";
 
@@ -81,5 +82,70 @@ describe("signature template boundary", () => {
       );
       expect(signatureTemplateError(value, true)).toBe("");
     }
+  });
+});
+
+describe("remaining own signature navigation", () => {
+  const fields = [
+    { ...field("later", "signature"), page: 3 },
+    field("text", "text"),
+    { ...field("optional", "signature", "synthetic-signer", false), page: 2 },
+    field("first", "signature"),
+    field("name", "name"),
+    field("date", "date"),
+    field("initials", "initials"),
+    field("checkbox", "checkbox"),
+    field("foreign", "signature", "synthetic-other"),
+  ];
+  it("orders the actual PDF spots, cycles remaining blanks, and includes optional own signatures only", () => {
+    expect(
+      nextOwnSignatureField(fields, "synthetic-signer", {}, {}, null)?.id
+    ).toBe("first");
+    expect(
+      nextOwnSignatureField(fields, "synthetic-signer", {}, {}, "first")?.id
+    ).toBe("optional");
+    expect(
+      nextOwnSignatureField(fields, "synthetic-signer", {}, {}, "later")?.id
+    ).toBe("first");
+    expect(
+      nextOwnSignatureField(fields, "synthetic-other", {}, {}, null)?.id
+    ).toBe("foreign");
+    expect(
+      nextOwnSignatureField(fields, "missing", {}, {}, null)
+    ).toBeUndefined();
+  });
+  it("skips only valid adopted signatures, not empty, uncertified or malformed ink", () => {
+    const values = {
+      first: "Synthetic First",
+      optional: "Synthetic Optional",
+      later: "avow-draw:v1:[]",
+    };
+    expect(
+      nextOwnSignatureField(
+        fields,
+        "synthetic-signer",
+        values,
+        { first: true },
+        null
+      )?.id
+    ).toBe("optional");
+    expect(
+      nextOwnSignatureField(
+        fields,
+        "synthetic-signer",
+        values,
+        { first: true, optional: true, later: true },
+        null
+      )?.id
+    ).toBe("later");
+    expect(
+      nextOwnSignatureField(
+        fields,
+        "synthetic-signer",
+        { ...values, later: "Synthetic Later" },
+        { first: true, optional: true, later: true },
+        null
+      )
+    ).toBeUndefined();
   });
 });

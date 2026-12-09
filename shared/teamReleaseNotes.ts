@@ -7,6 +7,12 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-avowprint-compact-signature-toolbar-20261208', publishedAt: Date.parse('2026-12-09T04:51:00Z'), source: 'release',
+    title: 'Start signing above the document',
+    message: 'A compact bar above the PDF lets signers create and certify, then jump to the next signature spot or apply to all their signature fields. Emails use short linked text without a reference number; final review and consent stay separate.',
+    actionLabel: 'Open AvowPrint', actionHref: '/avowprint',
+  },
+  {
     id: 'release-avowprint-signature-reuse-20261208', publishedAt: Date.parse('2026-12-09T02:37:00Z'), source: 'release',
     title: 'Create one signature and choose where to apply it',
     message: 'Create your signature once, then apply it to all of your signature fields or use it one field at a time. Name and date fill automatically; your entries stay visible on the PDF for final review.',
