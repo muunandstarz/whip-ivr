@@ -229,6 +229,28 @@ async function confirmConsent() {
   await click(host.querySelector<HTMLInputElement>("#avow-consent")!);
   await click(host.querySelector<HTMLInputElement>("#avow-intent")!);
 }
+async function createTemplate(
+  value = "Synthetic Reusable Signature",
+  adopt = true
+) {
+  await click(button("Type signature"));
+  await enter(
+    host.querySelector<HTMLInputElement>("#avow-signature-template")!,
+    value
+  );
+  if (adopt)
+    await click(
+      host.querySelector<HTMLInputElement>("#avow-signature-template-adoption")!
+    );
+}
+function fieldAdoption() {
+  return host.querySelector<HTMLInputElement>(
+    '[role="dialog"] input[type="checkbox"]'
+  )!;
+}
+function target(id: string) {
+  return host.querySelector<HTMLElement>(`[data-avow-field-target="${id}"]`)!;
+}
 async function rotate(token = TOKEN_B) {
   await act(async () => {
     window.history.replaceState({}, "", `/avowprint/sign#token=${token}`);
@@ -452,14 +474,34 @@ describe("assigned fields and intentional native signing", () => {
     );
     await mount();
     expect(host.textContent).not.toContain("foreign-secret");
-    await selectField("name");
-    const name = host.querySelector<HTMLInputElement>("#avow-field-1")!;
-    expect(name.readOnly).toBe(true);
-    expect(name.value).toBe("Synthetic Signer");
-    await click(button("Next field"));
-    const date = host.querySelector<HTMLInputElement>("#avow-field-2")!;
-    expect(date.readOnly).toBe(true);
-    expect(date.value).toBe("Date at final signing");
+    const name = host.querySelector<HTMLElement>(
+      '[data-avow-field-preview="name"]'
+    )!;
+    expect(name.tagName).toBe("DIV");
+    expect(name.className).toContain("pointer-events-none");
+    expect(name.textContent).toBe("Synthetic Signer");
+    const date = host.querySelector<HTMLElement>(
+      '[data-avow-field-preview="date"]'
+    )!;
+    expect(date.tagName).toBe("DIV");
+    expect(date.className).toContain("pointer-events-none");
+    expect(date.textContent).toBe("Date at final signing");
+    expect(
+      host.querySelector(
+        '[data-avow-field-target="name"], [data-avow-field-target="date"]'
+      )
+    ).toBeNull();
+    expect(
+      host.querySelector(
+        'button[aria-label="Go to Synthetic name on page 1"], button[aria-label="Go to Synthetic date on page 1"]'
+      )
+    ).toBeNull();
+    await click(name);
+    await click(date);
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    await selectField("signature");
+    expect(button("Next field").disabled).toBe(true);
+    expect(host.querySelector("#avow-field-1, #avow-field-2")).toBeNull();
     await click(button("Back to document"));
     await click(button("Review your entries"));
     expect(host.textContent).toContain("Complete this required field");
@@ -1053,5 +1095,705 @@ describe("document-anchored signing editor", () => {
     expect(
       host.querySelector("[data-avow-field-preview], [data-avow-field-target]")
     ).toBeNull();
+  });
+});
+
+describe("invitation-only reusable signature setup", () => {
+  it("starts with an empty Draw pad, never prefills a name or applies ink on navigation, and never stores the template", async () => {
+    const storage = vi.spyOn(Storage.prototype, "setItem");
+    await mount();
+    expect(host.querySelector("#avow-signature-template")?.tagName).toBe(
+      "CANVAS"
+    );
+    expect(
+      host.querySelector<HTMLInputElement>("#avow-signature-template-adoption")
+        ?.checked
+    ).toBe(false);
+    expect(target("signature").textContent).toBe("Click to sign");
+    await createTemplate();
+    await click(button("Apply individually"));
+    expect(host.textContent).toContain(
+      "Your adopted signature is saved for this invitation"
+    );
+    expect(target("signature").textContent).toBe("Click to sign");
+    await selectField("signature");
+    expect(host.querySelector("#avow-field-0")?.tagName).toBe("CANVAS");
+    expect(fieldAdoption().checked).toBe(false);
+    await click(button("Back to document"));
+    expect(target("signature").textContent).toBe("Click to sign");
+    expect(storage).not.toHaveBeenCalled();
+    expect(mocks.fetch).toHaveBeenCalledOnce();
+    expect(mocks.open).toHaveBeenCalledOnce();
+    expect(mocks.submit).not.toHaveBeenCalled();
+  });
+
+  it("blocks empty, whitespace, malformed reserved ink and missing adoption for both explicit apply choices", async () => {
+    await mount();
+    for (const choice of [
+      "Apply individually",
+      "Apply to all signature fields",
+    ]) {
+      await click(button(choice));
+      expect(host.textContent).toContain(
+        "Create a signature before continuing"
+      );
+      expect(target("signature").textContent).toBe("Click to sign");
+    }
+    await createTemplate("   ");
+    await click(button("Apply individually"));
+    expect(host.textContent).toContain("Create a signature before continuing");
+    await enter(
+      host.querySelector<HTMLInputElement>("#avow-signature-template")!,
+      "avow-draw:v1:[]"
+    );
+    await click(
+      host.querySelector<HTMLInputElement>("#avow-signature-template-adoption")!
+    );
+    await click(button("Apply to all signature fields"));
+    expect(host.textContent).toContain("Clear and redraw a complete signature");
+    await enter(
+      host.querySelector<HTMLInputElement>("#avow-signature-template")!,
+      "Synthetic Not Yet Adopted"
+    );
+    for (const choice of [
+      "Apply individually",
+      "Apply to all signature fields",
+    ]) {
+      await click(button(choice));
+      expect(host.textContent).toContain(
+        "Confirm that you adopt this as your electronic signature"
+      );
+      expect(host.textContent).not.toContain("Your adopted signature is saved");
+      expect(target("signature").textContent).toBe("Click to sign");
+    }
+    expect(mocks.submit).not.toHaveBeenCalled();
+  });
+
+  it("applies all required and optional own signatures only, explains replacement, and preserves all other entries and the frozen submission hash", async () => {
+    mocks.open.mockResolvedValue(
+      request({
+        fields: [
+          field("signature", "signature"),
+          field("name", "name"),
+          field("date", "date"),
+          field("second", "signature"),
+          field("optional", "signature", false),
+          field("initials", "initials"),
+          field("text", "text"),
+          field("checkbox", "checkbox"),
+          field("foreign-signature", "signature", true, "synthetic-other"),
+        ],
+      })
+    );
+    await mount();
+    await selectField("signature");
+    await click(button("Type signature"));
+    await enter(
+      host.querySelector<HTMLInputElement>("#avow-field-0")!,
+      "Synthetic Previous Signature"
+    );
+    await click(fieldAdoption());
+    await click(button("Apply field"));
+    await selectField("initials");
+    await enter(host.querySelector<HTMLInputElement>("#avow-field-5")!, "SY");
+    await click(button("Apply field"));
+    await selectField("text");
+    await enter(
+      host.querySelector<HTMLInputElement>("#avow-field-6")!,
+      "Synthetic preserved answer"
+    );
+    await click(button("Apply field"));
+    await selectField("checkbox");
+    await click(host.querySelector<HTMLInputElement>("#avow-field-7")!);
+    await click(button("Apply field"));
+    expect(host.textContent).toContain(
+      "This replaces 1 of your already entered signatures"
+    );
+    await createTemplate();
+    await click(button("Apply to all signature fields"));
+    for (const id of ["signature", "second", "optional"])
+      expect(target(id).textContent).toBe("Synthetic Reusable Signature");
+    expect(target("initials").textContent).toBe("SY");
+    expect(target("text").textContent).toBe("Synthetic preserved answer");
+    expect(target("checkbox").textContent).toBe("✓");
+    expect(host.textContent).not.toContain("foreign-signature");
+    expect(
+      host.querySelector('[data-avow-field-preview="name"]')?.textContent
+    ).toBe("Synthetic Signer");
+    expect(
+      host.querySelector('[data-avow-field-preview="date"]')?.textContent
+    ).toBe("Date at final signing");
+    expect(mocks.submit).not.toHaveBeenCalled();
+    await click(button("Review your entries"));
+    const review = host.querySelector("dl")!;
+    expect(review.textContent).toContain("Synthetic Reusable Signature");
+    expect(review.textContent).toContain("Synthetic Signer");
+    expect(review.textContent).toContain("Date at final signing");
+    expect(button("Sign document").disabled).toBe(true);
+    await confirmConsent();
+    await click(button("Sign document"));
+    expect(mocks.submit).toHaveBeenCalledOnce();
+    expect(mocks.submit.mock.calls[0][0]).toMatchObject({
+      sourceSha256: SHA,
+      consent: true,
+      values: {
+        signature: "Synthetic Reusable Signature",
+        second: "Synthetic Reusable Signature",
+        optional: "Synthetic Reusable Signature",
+        initials: "SY",
+        text: "Synthetic preserved answer",
+        checkbox: true,
+      },
+    });
+    expect(Object.keys(mocks.submit.mock.calls[0][0].values)).toEqual([
+      "signature",
+      "second",
+      "optional",
+      "initials",
+      "text",
+      "checkbox",
+    ]);
+  });
+
+  it("reuses an unchanged adopted template individually without redrawing or renewed adoption and still allows a distinct typed signature", async () => {
+    mocks.open.mockResolvedValue(
+      request({
+        fields: [
+          field("signature", "signature"),
+          field("second", "signature"),
+          field("distinct", "signature"),
+        ],
+      })
+    );
+    await mount();
+    await createTemplate();
+    await click(button("Apply individually"));
+    for (const id of ["signature", "second", "distinct"])
+      expect(target(id).textContent).toBe("Click to sign");
+    for (const [id, index] of [
+      ["signature", 0],
+      ["second", 1],
+    ] as const) {
+      await selectField(id);
+      expect(fieldAdoption().checked).toBe(false);
+      expect(host.querySelector(`#avow-field-${index}`)?.tagName).toBe(
+        "CANVAS"
+      );
+      await click(button("Use saved signature"));
+      expect(fieldAdoption().checked).toBe(true);
+      expect(
+        host.querySelector<HTMLInputElement>(`#avow-field-${index}`)?.value
+      ).toBe("Synthetic Reusable Signature");
+      await click(button("Apply field"));
+    }
+    await selectField("distinct");
+    await click(button("Use saved signature"));
+    await enter(
+      host.querySelector<HTMLInputElement>("#avow-field-2")!,
+      "Synthetic Distinct Signature"
+    );
+    expect(fieldAdoption().checked).toBe(false);
+    await click(button("Apply field"));
+    expect(host.textContent).toContain("Confirm that you adopt");
+    await click(fieldAdoption());
+    await click(button("Apply field"));
+    await click(button("Review your entries"));
+    expect(host.querySelector("dl")?.textContent).toContain(
+      "Synthetic Distinct Signature"
+    );
+    await confirmConsent();
+    await click(button("Sign document"));
+    expect(mocks.submit.mock.calls[0][0].values).toEqual({
+      signature: "Synthetic Reusable Signature",
+      second: "Synthetic Reusable Signature",
+      distinct: "Synthetic Distinct Signature",
+    });
+  });
+
+  it("skips interleaved automatic name/date fields in Next navigation while retaining them in final review", async () => {
+    mocks.open.mockResolvedValue(
+      request({
+        fields: [
+          field("name", "name"),
+          field("signature", "signature"),
+          field("date", "date"),
+          field("text", "text"),
+          field("name2", "name"),
+        ],
+      })
+    );
+    await mount();
+    await createTemplate();
+    await click(button("Apply to all signature fields"));
+    await selectField("signature");
+    await click(button("Next field"));
+    expect(host.querySelector("#avow-field-1")).toBeNull();
+    expect(host.querySelector("#avow-field-2")).toBeNull();
+    expect(host.querySelector("#avow-field-3")).not.toBeNull();
+    expect(button("Next field").disabled).toBe(true);
+    await enter(
+      host.querySelector<HTMLInputElement>("#avow-field-3")!,
+      "Synthetic answer"
+    );
+    await click(button("Apply field"));
+    const nav = host.querySelector('nav[aria-label="Your assigned fields"]')!;
+    expect(nav.querySelectorAll("button")).toHaveLength(2);
+    await click(button("Review your entries"));
+    expect(host.querySelector("dl")?.textContent).toContain("Synthetic Signer");
+    expect(host.querySelector("dl")?.textContent).toContain(
+      "Date at final signing"
+    );
+  });
+
+  it("reapplies a global template only by explicit action, resets review and final confirmations, and fences stale submit/review clicks", async () => {
+    await mount();
+    await createTemplate();
+    await click(button("Apply to all signature fields"));
+    await click(button("Review your entries"));
+    await confirmConsent();
+    const sign = button("Sign document");
+    const apply = button("Apply to all signature fields");
+    await act(async () => {
+      apply.click();
+      sign.click();
+    });
+    expect(mocks.submit).not.toHaveBeenCalled();
+    expect(host.querySelector("#avow-consent")).toBeNull();
+    await click(button("Review your entries"));
+    expect(host.querySelector<HTMLInputElement>("#avow-consent")?.checked).toBe(
+      false
+    );
+    expect(host.querySelector<HTMLInputElement>("#avow-intent")?.checked).toBe(
+      false
+    );
+    await click(button("Back to your entries"));
+    const staleReview = button("Review your entries");
+    await act(async () => {
+      button("Apply to all signature fields").click();
+      staleReview.click();
+    });
+    expect(host.querySelector("#avow-consent")).toBeNull();
+  });
+
+  it("template changes clear its adoption and saved state plus review/consent/intent, without silently replacing existing ink", async () => {
+    await mount();
+    await createTemplate();
+    await click(button("Apply to all signature fields"));
+    await click(button("Review your entries"));
+    await confirmConsent();
+    const staleSign = button("Sign document");
+    await act(async () => {
+      button("Change signature").click();
+      staleSign.click();
+    });
+    expect(mocks.submit).not.toHaveBeenCalled();
+    expect(host.querySelector("#avow-consent")).toBeNull();
+    expect(
+      host.querySelector<HTMLInputElement>("#avow-signature-template-adoption")
+        ?.checked
+    ).toBe(false);
+    await enter(
+      host.querySelector<HTMLInputElement>("#avow-signature-template")!,
+      "Synthetic Revised Template"
+    );
+    expect(target("signature").textContent).toBe(
+      "Synthetic Reusable Signature"
+    );
+    await click(button("Apply individually"));
+    expect(host.textContent).toContain(
+      "Confirm that you adopt this as your electronic signature"
+    );
+    await click(
+      host.querySelector<HTMLInputElement>("#avow-signature-template-adoption")!
+    );
+    await click(button("Draw signature"));
+    expect(
+      host.querySelector<HTMLInputElement>("#avow-signature-template-adoption")
+        ?.checked
+    ).toBe(false);
+    expect(host.querySelector("#avow-signature-template")?.tagName).toBe(
+      "CANVAS"
+    );
+    await selectField("signature");
+    expect(
+      Array.from(host.querySelectorAll("button")).some(
+        node => node.textContent === "Use saved signature"
+      )
+    ).toBe(false);
+    expect(host.querySelector<HTMLInputElement>("#avow-field-0")?.value).toBe(
+      "Synthetic Reusable Signature"
+    );
+    expect(fieldAdoption().checked).toBe(true);
+  });
+
+  it("can apply drawn template ink to all signatures and review the same visible canonical strokes", async () => {
+    mocks.open.mockResolvedValue(
+      request({
+        fields: [field("signature", "signature"), field("second", "signature")],
+      })
+    );
+    await mount();
+    const pad = host.querySelector<HTMLCanvasElement>(
+      "#avow-signature-template"
+    )!;
+    for (const [type, x, y] of [
+      ["pointerdown", 30, 100],
+      ["pointermove", 100, 30],
+      ["pointermove", 200, 120],
+      ["pointermove", 300, 40],
+      ["pointerup", 500, 110],
+    ] as const) {
+      await act(async () =>
+        pad.dispatchEvent(
+          new PointerEvent(type, {
+            bubbles: true,
+            pointerId: 1,
+            pointerType: "pen",
+            clientX: x,
+            clientY: y,
+            button: 0,
+          })
+        )
+      );
+    }
+    await click(
+      host.querySelector<HTMLInputElement>("#avow-signature-template-adoption")!
+    );
+    await click(button("Apply to all signature fields"));
+    for (const id of ["signature", "second"])
+      expect(
+        target(id).querySelector(
+          'svg[aria-label="Your drawn signature on the document"]'
+        )
+      ).not.toBeNull();
+    await click(button("Review your entries"));
+    expect(
+      host.querySelectorAll('dl canvas[aria-label="Your drawn signature"]')
+    ).toHaveLength(2);
+    expect(host.textContent).not.toContain("avow-draw:");
+    await confirmConsent();
+    await click(button("Sign document"));
+    const values = mocks.submit.mock.calls[0][0].values;
+    expect(values.signature).toBe(values.second);
+    expect(parseAvowDrawnSignature(values.signature).points).toBe(5);
+  });
+
+  it.each(["recipient", "source", "request"])(
+    "retires the reusable template and ink when refreshed %s identity changes",
+    async kind => {
+      await mount();
+      await createTemplate();
+      await click(button("Apply to all signature fields"));
+      const next =
+        kind === "recipient"
+          ? request({
+              recipient: { ...request().recipient, id: "synthetic-new-signer" },
+              fields: [
+                field(
+                  "new-signature",
+                  "signature",
+                  true,
+                  "synthetic-new-signer"
+                ),
+              ],
+            })
+          : kind === "source"
+            ? request({ sourceSha256: "b".repeat(64) })
+            : request({ id: "synthetic-new-request" });
+      mocks.open.mockResolvedValueOnce(next);
+      await click(button("Check request status"));
+      expect(host.querySelector("#avow-signature-template")?.tagName).toBe(
+        "CANVAS"
+      );
+      expect(
+        host.querySelector<HTMLInputElement>(
+          "#avow-signature-template-adoption"
+        )?.checked
+      ).toBe(false);
+      expect(host.textContent).not.toContain("Synthetic Reusable Signature");
+      expect(
+        target(kind === "recipient" ? "new-signature" : "signature").textContent
+      ).toBe("Click to sign");
+      expect(mocks.fetch).toHaveBeenCalledTimes(2);
+      expect(mocks.submit).not.toHaveBeenCalled();
+    }
+  );
+
+  it("does not reuse a template after capability rotation or accept a same-tick retired apply click", async () => {
+    await mount();
+    await createTemplate();
+    await click(button("Apply individually"));
+    const oldApply = button("Apply to all signature fields");
+    await act(async () => {
+      window.history.replaceState({}, "", `/avowprint/sign#token=${TOKEN_B}`);
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+      oldApply.click();
+    });
+    await flush();
+    expect(host.querySelector("#avow-signature-template")?.tagName).toBe(
+      "CANVAS"
+    );
+    expect(
+      host.querySelector<HTMLInputElement>("#avow-signature-template-adoption")
+        ?.checked
+    ).toBe(false);
+    expect(target("signature").textContent).toBe("Click to sign");
+    expect(host.textContent).not.toContain("Synthetic Reusable Signature");
+    await selectField("signature");
+    expect(
+      Array.from(host.querySelectorAll("button")).some(
+        node => node.textContent === "Use saved signature"
+      )
+    ).toBe(false);
+    expect(mocks.submit).not.toHaveBeenCalled();
+  });
+
+  it("blocks setup before source render and after PDF errors, allowing reuse only after the original renders again", async () => {
+    mocks.autoRender = false;
+    await mount();
+    expect(button("Apply individually").disabled).toBe(true);
+    expect(button("Apply to all signature fields").disabled).toBe(true);
+    expect(
+      host
+        .querySelector("#avow-signature-template")
+        ?.getAttribute("aria-disabled")
+    ).toBe("true");
+    await act(async () => mocks.rendered?.());
+    await createTemplate();
+    await click(button("Apply individually"));
+    const staleApply = button("Apply to all signature fields");
+    await act(async () => {
+      mocks.previewError?.();
+      staleApply.click();
+    });
+    expect(button("Apply to all signature fields").disabled).toBe(true);
+    await click(button("Retry PDF"));
+    expect(button("Apply to all signature fields").disabled).toBe(true);
+    await act(async () => mocks.rendered?.());
+    expect(target("signature").textContent).toBe("Click to sign");
+    await click(button("Apply to all signature fields"));
+    expect(target("signature").textContent).toBe(
+      "Synthetic Reusable Signature"
+    );
+    expect(mocks.submit).not.toHaveBeenCalled();
+  });
+
+  it("fences template apply and field reuse immediately during declining and a pending status check", async () => {
+    await mount();
+    await createTemplate();
+    await click(button("Apply individually"));
+    const staleApply = button("Apply to all signature fields");
+    await act(async () => {
+      button("I do not want to sign").click();
+      staleApply.click();
+    });
+    expect(target("signature")).toBeNull();
+    expect(
+      host.querySelector('[data-avow-field-preview="signature"]')
+    ).toBeNull();
+    expect(button("Apply to all signature fields").disabled).toBe(true);
+    await click(button("Keep reviewing"));
+    expect(target("signature").textContent).toBe("Click to sign");
+    await selectField("signature");
+    const staleUse = button("Use saved signature");
+    const pending = deferred<AvowPublicRequest>();
+    mocks.open.mockReturnValueOnce(pending.promise);
+    await act(async () => {
+      button("Check request status").click();
+      staleUse.click();
+    });
+    await act(async () => pending.resolve(request()));
+    expect(target("signature").textContent).toBe("Click to sign");
+    expect(mocks.submit).not.toHaveBeenCalled();
+  });
+
+  it("blocks same-tick expired apply/reuse actions even before the expiry timer rerenders", async () => {
+    await mount();
+    await createTemplate();
+    await click(button("Apply individually"));
+    const staleApply = button("Apply to all signature fields");
+    await selectField("signature");
+    const staleUse = button("Use saved signature");
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 7_200_000);
+    await act(async () => {
+      staleApply.click();
+      staleUse.click();
+      button("Apply field").click();
+    });
+    expect(target("signature").textContent).toBe("Click to sign");
+    expect(fieldAdoption().checked).toBe(false);
+    expect(mocks.submit).not.toHaveBeenCalled();
+  });
+
+  it("blocks template and field actions while a final submission is action-locked", async () => {
+    const pending = deferred<AvowPublicRequest>();
+    mocks.submit.mockReturnValueOnce(pending.promise);
+    await mount();
+    await createTemplate();
+    await click(button("Apply to all signature fields"));
+    await click(button("Review your entries"));
+    await confirmConsent();
+    const apply = button("Apply to all signature fields");
+    const edit = button("Change signature");
+    await act(async () => {
+      button("Sign document").click();
+      apply.click();
+      edit.click();
+    });
+    expect(mocks.submit).toHaveBeenCalledOnce();
+    expect(host.querySelector("#avow-signature-template-adoption")).toBeNull();
+    expect(host.querySelector<HTMLInputElement>("#avow-consent")?.checked).toBe(
+      true
+    );
+    expect(host.querySelector("dl")?.textContent).toContain(
+      "Synthetic Reusable Signature"
+    );
+    await act(async () =>
+      pending.reject(new Error("synthetic pending failure"))
+    );
+  });
+
+  it.each([
+    "signed",
+    "waiting",
+    "cc",
+    "voided",
+    "declined",
+    "expired",
+    "completing",
+    "completed",
+    "unavailable",
+  ])(
+    "offers no signature setup or reuse after refreshed %s state",
+    async kind => {
+      await mount();
+      await createTemplate();
+      await click(button("Apply individually"));
+      const oldApply = button("Apply to all signature fields");
+      const base = request();
+      const next = ["signed", "waiting", "cc"].includes(kind)
+        ? request({
+            canSign: false,
+            recipient: {
+              ...base.recipient,
+              status: kind as "signed" | "waiting" | "cc",
+            },
+          })
+        : kind === "expired"
+          ? request({ expiresAt: Date.now() - 1 })
+          : kind === "unavailable"
+            ? request({ canSign: false })
+            : request({
+                canSign: false,
+                status: kind as
+                  | "voided"
+                  | "declined"
+                  | "completing"
+                  | "completed",
+                completed: kind === "completed",
+              });
+      mocks.open.mockResolvedValueOnce(next);
+      await click(button("Check request status"));
+      await click(oldApply);
+      expect(
+        host.querySelector('section[aria-label="Create your signature"]')
+      ).toBeNull();
+      expect(host.querySelector('[role="dialog"]')).toBeNull();
+      expect(
+        host.querySelector('[data-avow-field-target="signature"]')
+      ).toBeNull();
+      expect(host.textContent).not.toContain("Synthetic Reusable Signature");
+      expect(mocks.submit).not.toHaveBeenCalled();
+    }
+  );
+});
+
+describe("signature template source and field appearance fences", () => {
+  it("allows a distinct drawing after using a saved typed template without changing the template or another field", async () => {
+    mocks.open.mockResolvedValue(
+      request({
+        fields: [field("signature", "signature"), field("second", "signature")],
+      })
+    );
+    await mount();
+    await createTemplate();
+    await click(button("Apply to all signature fields"));
+    await selectField("second");
+    await click(button("Draw signature"));
+    expect(fieldAdoption().checked).toBe(false);
+    const pad = host.querySelector<HTMLCanvasElement>("#avow-field-1")!;
+    for (const [type, x, y] of [
+      ["pointerdown", 30, 100],
+      ["pointermove", 100, 30],
+      ["pointermove", 200, 120],
+      ["pointermove", 300, 40],
+      ["pointerup", 500, 110],
+    ] as const) {
+      await act(async () =>
+        pad.dispatchEvent(
+          new PointerEvent(type, {
+            bubbles: true,
+            pointerId: 2,
+            pointerType: "pen",
+            clientX: x,
+            clientY: y,
+            button: 0,
+          })
+        )
+      );
+    }
+    await click(button("Apply field"));
+    expect(host.textContent).toContain("Confirm that you adopt this drawing");
+    await click(fieldAdoption());
+    await click(button("Apply field"));
+    expect(target("signature").textContent).toBe(
+      "Synthetic Reusable Signature"
+    );
+    expect(
+      target("second").querySelector(
+        'svg[aria-label="Your drawn signature on the document"]'
+      )
+    ).not.toBeNull();
+    expect(host.textContent).toContain(
+      "Your adopted signature is saved for this invitation"
+    );
+    await click(button("Review your entries"));
+    await confirmConsent();
+    await click(button("Sign document"));
+    expect(mocks.submit.mock.calls[0][0].values.signature).toBe(
+      "Synthetic Reusable Signature"
+    );
+    expect(
+      parseAvowDrawnSignature(mocks.submit.mock.calls[0][0].values.second)
+        .points
+    ).toBe(5);
+  });
+
+  it("ignores retired same-source renderer callbacks until the new owned PDF URL renders", async () => {
+    await mount();
+    await createTemplate();
+    await click(button("Apply individually"));
+    const oldRendered = mocks.rendered;
+    const oldError = mocks.previewError;
+    await act(async () => oldError?.());
+    mocks.autoRender = false;
+    await click(button("Retry PDF"));
+    expect(button("Apply to all signature fields").disabled).toBe(true);
+    await act(async () => {
+      oldRendered?.();
+      oldError?.();
+    });
+    expect(button("Apply to all signature fields").disabled).toBe(true);
+    expect(
+      host.querySelector('[data-pdf-preview="blob:synthetic-2"]')
+    ).not.toBeNull();
+    await act(async () => mocks.rendered?.());
+    expect(button("Apply to all signature fields").disabled).toBe(false);
+    expect(target("signature").textContent).toBe("Click to sign");
+    await click(button("Apply to all signature fields"));
+    expect(target("signature").textContent).toBe(
+      "Synthetic Reusable Signature"
+    );
+    expect(mocks.submit).not.toHaveBeenCalled();
   });
 });

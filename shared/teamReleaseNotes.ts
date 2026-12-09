@@ -7,6 +7,12 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-avowprint-signature-reuse-20261208', publishedAt: Date.parse('2026-12-09T02:37:00Z'), source: 'release',
+    title: 'Create one signature and choose where to apply it',
+    message: 'Create your signature once, then apply it to all of your signature fields or use it one field at a time. Name and date fill automatically; your entries stay visible on the PDF for final review.',
+    actionLabel: 'Open AvowPrint', actionHref: '/avowprint',
+  },
+  {
     id: 'release-avowprint-inline-signing-20261208', publishedAt: Date.parse('2026-12-09T01:28:00Z'), source: 'release',
     title: 'Click and sign directly on the document',
     message: 'Recipients can click their assigned fields while reading, then draw or type a signature and see it in place. Completed entries remain visible on the document during final review before the signer confirms and submits.',

@@ -152,6 +152,45 @@ describe("page-local public signing overlays", () => {
     expect(host.textContent).toContain("Date at final signing");
     expect(host.textContent).not.toMatch(/ATTACK|1900-01-01/);
   });
+  it("never makes automatic name or date fields clickable, focusable or dialog triggers", async () => {
+    const onSelectField = vi.fn();
+    await mount({
+      fields: [field("name", "name"), field("date", "date")],
+      selectedFieldId: "name",
+      onSelectField,
+    });
+    expect(host.querySelector("button, input, [tabindex], [aria-haspopup]"))
+      .toBeNull();
+    expect(host.querySelector("[data-avow-field-target]")).toBeNull();
+    for (const id of ["name", "date"]) {
+      const preview = host.querySelector<HTMLElement>(`[data-avow-field-preview="${id}"]`)!;
+      expect(preview.tagName).toBe("DIV");
+      expect(preview.getAttribute("role")).toBe("img");
+      expect(preview.getAttribute("aria-label")).toContain("server supplied");
+      expect(preview.classList.contains("pointer-events-none")).toBe(true);
+      expect(preview.classList.contains("ring-2")).toBe(false);
+      await act(async () => preview.click());
+    }
+    expect(onSelectField).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("Synthetic Signer");
+    expect(host.textContent).toContain("Date at final signing");
+  });
+  it("keeps signatures, initials, text and checkboxes clickable beside automatic previews", async () => {
+    const onSelectField = vi.fn();
+    const types = ["signature", "initials", "text", "checkbox"] as const;
+    await mount({
+      fields: [...types.map(type => field(type, type)), field("name", "name"), field("date", "date")],
+      onSelectField,
+    });
+    expect(host.querySelectorAll("button")).toHaveLength(4);
+    expect(host.querySelectorAll("[data-avow-field-preview]")).toHaveLength(2);
+    for (const type of types) {
+      const target = host.querySelector<HTMLButtonElement>(`[data-avow-field-target="${type}"]`)!;
+      expect(target.getAttribute("aria-haspopup")).toBe("dialog");
+      await act(async () => target.click());
+      expect(onSelectField).toHaveBeenLastCalledWith(field(type, type));
+    }
+  });
   it("keeps local entries read-only after signing without inventing a drawing on a new session", async () => {
     await mount({
       interactive: false,

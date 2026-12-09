@@ -12,6 +12,11 @@ import {
   AvowSignatureInput,
 } from "@/components/avowprint/AvowSignatureInput";
 import {
+  AvowSignatureSetup,
+  ownSignatureFields,
+  signatureTemplateError,
+} from "@/components/avowprint/AvowSignatureSetup";
+import {
   isAvowDrawnSignature,
   parseAvowDrawnSignature,
 } from "@shared/avowprintSignature";
@@ -38,6 +43,16 @@ const input =
   "mt-2 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-base text-slate-900 shadow-xs placeholder:text-slate-400 focus-visible:border-[#2457eb] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2457eb]/20 disabled:opacity-60";
 type Values = Record<string, string | boolean>;
 type Capability = { token: string; generation: number };
+type SignatureTemplate = { value: string; adopted: boolean; saved: boolean };
+const emptyTemplate = (): SignatureTemplate => ({
+  value: "",
+  adopted: false,
+  saved: false,
+});
+const invitationIdentity = (request: AvowPublicRequest) =>
+  JSON.stringify([request.id, request.recipient.id, request.sourceSha256]);
+const writableField = (field: AvowField) =>
+  field.type !== "name" && field.type !== "date";
 type PdfState = {
   status: "loading" | "unavailable" | "ready";
   url?: string;
@@ -292,11 +307,21 @@ function SignerSession({
   const [loading, setLoading] = useState(true);
   const [openAttempt, setOpenAttempt] = useState(0);
   const [openError, setOpenError] = useState(false);
+  const latestRequest = useRef<AvowPublicRequest | null>(null);
+  const requestIdentity = useRef<string | null>(null);
+  const loadingRef = useRef(true);
   const [values, setValues] = useState<Values>({});
   const [adopted, setAdopted] = useState<Record<string, boolean>>({});
+  const [template, setTemplate] = useState<SignatureTemplate>(emptyTemplate);
+  const templateRef = useRef(template);
+  const [templateError, setTemplateError] = useState("");
+  const [reuseRevision, setReuseRevision] = useState(0);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [review, setReview] = useState(false);
   const reviewRef = useRef(false);
+  const entryRevision = useRef(0);
+  const renderedRevision = entryRevision.current;
+  const reviewedRevision = useRef(-1);
   const [selectedFieldId, setSelectedFieldId] = useState<string | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
   const [pendingFieldId, setPendingFieldId] = useState<string | null>(null);
@@ -304,7 +329,10 @@ function SignerSession({
   const returnFocus = useRef<HTMLElement | null>(null);
   const [consent, setConsent] = useState(false);
   const [intent, setIntent] = useState(false);
+  const consentRef = useRef(false);
+  const intentRef = useRef(false);
   const [declining, setDeclining] = useState(false);
+  const decliningRef = useRef(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState<"sign" | "decline" | null>(null);
   const [actionError, setActionError] = useState("");
@@ -317,6 +345,7 @@ function SignerSession({
   const alive = useRef(true);
   const actionLock = useRef(false);
   const renderedPdfRef = useRef<string | null>(null);
+  const activePdfUrl = useRef<string | null>(null);
   const downloadLock = useRef(false);
   const controllers = useRef(new Set<AbortController>());
   const urls = useRef(new Set<string>());
@@ -335,18 +364,46 @@ function SignerSession({
   }, []);
   useEffect(() => {
     let retired = false;
+    loadingRef.current = true;
     setLoading(true);
     setOpenError(false);
     void open({ token: capability.token })
       .then(result => {
         if (!retired && live()) {
+          const identity = invitationIdentity(result);
+          if (requestIdentity.current !== identity) {
+            requestIdentity.current = identity;
+            templateRef.current = emptyTemplate();
+            setTemplate(templateRef.current);
+            setTemplateError("");
+            setValues({});
+            setAdopted({});
+            setErrors({});
+            setSelectedFieldId(null);
+            setEditorOpen(false);
+            setPendingFieldId(null);
+            activePdfUrl.current = null;
+            renderedPdfRef.current = null;
+            setRenderedPdf(null);
+          }
+          // Status refreshes retire review immediately, including stale same-tick clicks.
+          latestRequest.current = result;
+          entryRevision.current++;
+          reviewRef.current = false;
+          consentRef.current = false;
+          intentRef.current = false;
+          setReview(false);
+          setConsent(false);
+          setIntent(false);
           setRequest(result);
+          loadingRef.current = false;
           setLoading(false);
         }
       })
       .catch(() => {
         if (!retired && live()) {
           setOpenError(true);
+          loadingRef.current = false;
           setLoading(false);
         }
       });
@@ -367,6 +424,7 @@ function SignerSession({
     request?.completed === true && request.status === "completed";
   const documentAllowed = !!request && !expired && !terminal;
   useEffect(() => {
+    activePdfUrl.current = null;
     renderedPdfRef.current = null;
     setRenderedPdf(null);
     if (!documentAllowed) {
@@ -383,6 +441,7 @@ function SignerSession({
         if (retired || !live() || controller.signal.aborted) return;
         owned = URL.createObjectURL(blob);
         urls.current.add(owned);
+        activePdfUrl.current = owned;
         setPdf({ status: "ready", url: owned, completed });
       })
       .catch(() => {
@@ -396,9 +455,22 @@ function SignerSession({
       controllers.current.delete(controller);
       if (owned && urls.current.delete(owned)) URL.revokeObjectURL(owned);
     };
-  }, [capability.token, completed, documentAllowed, pdfAttempt, live]);
+  }, [
+    capability.token,
+    request?.id,
+    request?.recipient.id,
+    request?.sourceSha256,
+    completed,
+    documentAllowed,
+    pdfAttempt,
+    live,
+  ]);
 
   const assigned = request ? assignedSigningFields(request) : [];
+  const writable = assigned.filter(writableField);
+  const signatures = request
+    ? ownSignatureFields(assigned, request.recipient.id)
+    : [];
   const signed = request?.recipient.status === "signed";
   const overlayFields =
     request &&
@@ -420,17 +492,133 @@ function SignerSession({
   const consentMatches = request?.consentText === AVOW_CONSENT;
   const sourceReady =
     pdf?.status === "ready" && !pdf.completed && renderedPdf === pdf.url;
+  const canEdit = () => {
+    const active = latestRequest.current;
+    return (
+      live() &&
+      !actionLock.current &&
+      !loading &&
+      !loadingRef.current &&
+      canSign &&
+      sourceReady &&
+      !declining &&
+      !decliningRef.current &&
+      !!active &&
+      active.expiresAt > Date.now() &&
+      active.status === "active" &&
+      active.canSign &&
+      active.recipient.status !== "signed" &&
+      active.recipient.status !== "waiting" &&
+      active.recipient.status !== "cc" &&
+      !!request &&
+      active === request &&
+      invitationIdentity(active) === invitationIdentity(request) &&
+      renderedPdfRef.current !== null &&
+      renderedPdfRef.current === pdf?.url &&
+      activePdfUrl.current === pdf?.url
+    );
+  };
+  const invalidateReview = () => {
+    entryRevision.current++;
+    reviewRef.current = false;
+    consentRef.current = false;
+    intentRef.current = false;
+    setReview(false);
+    setConsent(false);
+    setIntent(false);
+  };
+  const setSignatureTemplate = (next: SignatureTemplate) => {
+    templateRef.current = next;
+    setTemplate(next);
+    setTemplateError("");
+    invalidateReview();
+    setActionError("");
+  };
+  const changeTemplate = (value: string) => {
+    if (!canEdit()) return;
+    setSignatureTemplate({ value, adopted: false, saved: false });
+  };
+  const adoptTemplate = (adopted: boolean) => {
+    if (!canEdit()) return;
+    setSignatureTemplate({ ...templateRef.current, adopted, saved: false });
+  };
+  const editTemplate = () => {
+    if (!canEdit()) return false;
+    setSignatureTemplate({
+      ...templateRef.current,
+      adopted: false,
+      saved: false,
+    });
+    return true;
+  };
+  const applyTemplate = (all: boolean) => {
+    if (!canEdit() || !signatures.length) return false;
+    const selected = templateRef.current;
+    const error = signatureTemplateError(selected.value, selected.adopted);
+    setTemplateError(error);
+    if (error) return false;
+    setSignatureTemplate({ ...selected, saved: true });
+    if (all) {
+      setValues(previous => ({
+        ...previous,
+        ...Object.fromEntries(
+          signatures.map(field => [field.id, selected.value])
+        ),
+      }));
+      setAdopted(previous => ({
+        ...previous,
+        ...Object.fromEntries(signatures.map(field => [field.id, true])),
+      }));
+      setErrors(previous => {
+        const next = { ...previous };
+        signatures.forEach(field => delete next[field.id]);
+        return next;
+      });
+      setEditorOpen(false);
+      setPendingFieldId(null);
+    }
+    return true;
+  };
+  const useSavedSignature = (field: AvowField) => {
+    if (!canEdit() || !signatures.some(own => own.id === field.id)) return;
+    const saved = templateRef.current;
+    if (!saved.saved || signatureTemplateError(saved.value, saved.adopted))
+      return;
+    invalidateReview();
+    setValues(previous => ({ ...previous, [field.id]: saved.value }));
+    setReuseRevision(previous => previous + 1);
+    setAdopted(previous => ({ ...previous, [field.id]: true }));
+    setErrors(previous => {
+      const next = { ...previous };
+      delete next[field.id];
+      return next;
+    });
+    setActionError("");
+  };
+  const adoptField = (field: AvowField, checked: boolean) => {
+    if (!canEdit() || !signatures.some(own => own.id === field.id)) return;
+    invalidateReview();
+    setAdopted(previous => ({ ...previous, [field.id]: checked }));
+    setErrors(previous => {
+      const next = { ...previous };
+      delete next[field.id];
+      return next;
+    });
+  };
   const onFirstPageRendered = useCallback(() => {
-    if (live() && pdf?.url) {
+    if (live() && pdf?.url && activePdfUrl.current === pdf.url) {
       renderedPdfRef.current = pdf.url;
       setRenderedPdf(pdf.url);
     }
   }, [live, pdf?.url]);
   const onPreviewError = useCallback(() => {
-    if (!live()) return;
+    if (!live() || !pdf?.url || activePdfUrl.current !== pdf.url) return;
+    activePdfUrl.current = null;
     renderedPdfRef.current = null;
     setRenderedPdf(null);
     reviewRef.current = false;
+    consentRef.current = false;
+    intentRef.current = false;
     setReview(false);
     setConsent(false);
     setIntent(false);
@@ -441,12 +629,10 @@ function SignerSession({
         ? { status: "unavailable", completed: previous.completed }
         : previous
     );
-  }, [live]);
+  }, [live, pdf?.url]);
   const update = (id: string, value: string | boolean) => {
-    reviewRef.current = false;
-    setReview(false);
-    setConsent(false);
-    setIntent(false);
+    if (!canEdit() || !writable.some(field => field.id === id)) return;
+    invalidateReview();
     setValues(previous => ({ ...previous, [id]: value }));
     setAdopted(previous => ({ ...previous, [id]: false }));
     setErrors(previous => {
@@ -457,16 +643,7 @@ function SignerSession({
     setActionError("");
   };
   const selectField = (field: AvowField) => {
-    if (
-      !live() ||
-      actionLock.current ||
-      loading ||
-      !canSign ||
-      !sourceReady ||
-      declining ||
-      renderedPdfRef.current !== pdf?.url
-    )
-      return;
+    if (!canEdit() || !writableField(field)) return;
     const page = Array.from(
       documentHost.current?.querySelectorAll<HTMLElement>(
         "[data-pdf-page-host]"
@@ -481,10 +658,7 @@ function SignerSession({
       );
       return;
     }
-    reviewRef.current = false;
-    setReview(false);
-    setConsent(false);
-    setIntent(false);
+    invalidateReview();
     setSelectedFieldId(field.id);
     setEditorOpen(false);
     setPendingFieldId(field.id);
@@ -496,10 +670,19 @@ function SignerSession({
     page?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
   };
   useEffect(() => {
-    if (!pendingFieldId || !sourceReady || !canSign || loading || busy) return;
+    if (
+      !pendingFieldId ||
+      !sourceReady ||
+      !canSign ||
+      loading ||
+      busy ||
+      declining
+    )
+      return;
     const node = documentHost.current;
     if (!node) return;
     const openWhenRendered = () => {
+      if (!canEdit()) return false;
       const target = Array.from(
         node.querySelectorAll<HTMLElement>("[data-avow-field-target]")
       ).find(element => element.dataset.avowFieldTarget === pendingFieldId);
@@ -516,25 +699,17 @@ function SignerSession({
     });
     observer.observe(node, { childList: true, subtree: true });
     return () => observer.disconnect();
-  }, [pendingFieldId, sourceReady, canSign, loading, busy]);
+  }, [pendingFieldId, sourceReady, canSign, loading, busy, declining]);
   useEffect(() => {
-    if (!canSign || loading || !sourceReady) {
+    if (!canSign || loading || !sourceReady || declining) {
       setEditorOpen(false);
       setPendingFieldId(null);
     }
-  }, [canSign, loading, sourceReady]);
+  }, [canSign, loading, sourceReady, declining]);
   const applyField = () => {
-    const selected = assigned.find(field => field.id === selectedFieldId);
-    if (
-      !selected ||
-      !live() ||
-      actionLock.current ||
-      !canSign ||
-      !sourceReady ||
-      loading ||
-      renderedPdfRef.current !== pdf?.url
-    )
-      return;
+    const selected = writable.find(field => field.id === selectedFieldId);
+    if (!selected || !canEdit()) return;
+    invalidateReview();
     const next = validateSigningEntries([selected], values, adopted);
     setErrors(previous => {
       const remaining = { ...previous };
@@ -545,12 +720,10 @@ function SignerSession({
   };
   const reviewEntries = () => {
     if (
-      !live() ||
-      actionLock.current ||
-      loading ||
-      !canSign ||
-      !sourceReady ||
-      renderedPdfRef.current !== pdf?.url
+      !canEdit() ||
+      renderedRevision !== entryRevision.current ||
+      !consentMatches ||
+      !assigned.length
     )
       return;
     const next = validateSigningEntries(assigned, values, adopted);
@@ -561,7 +734,10 @@ function SignerSession({
       return;
     }
     setEditorOpen(false);
+    reviewedRevision.current = entryRevision.current;
     reviewRef.current = true;
+    consentRef.current = false;
+    intentRef.current = false;
     setReview(true);
     setConsent(false);
     setIntent(false);
@@ -577,27 +753,35 @@ function SignerSession({
       result.sourceSha256 !== original.sourceSha256
     )
       throw new Error("Invitation changed");
+    latestRequest.current = result;
     setRequest(result);
+    entryRevision.current++;
     reviewRef.current = false;
+    consentRef.current = false;
+    intentRef.current = false;
     setEditorOpen(false);
     setPendingFieldId(null);
     setReview(false);
+    decliningRef.current = false;
     setDeclining(false);
     setConsent(false);
     setIntent(false);
   };
   const signDocument = async () => {
     if (
-      !live() ||
-      actionLock.current ||
+      !canEdit() ||
       !request ||
       loading ||
       request.expiresAt <= Date.now() ||
       !canSign ||
       !review ||
       !reviewRef.current ||
+      reviewedRevision.current !== entryRevision.current ||
+      renderedRevision !== entryRevision.current ||
       !consent ||
       !intent ||
+      !consentRef.current ||
+      !intentRef.current ||
       !consentMatches ||
       renderedPdfRef.current !== pdf?.url ||
       !sourceReady
@@ -1004,6 +1188,30 @@ function SignerSession({
                   unavailable. Contact the sender.
                 </p>
               )}
+              {signatures.length > 0 && !editorOpen && !pendingFieldId && (
+                <AvowSignatureSetup
+                  key={invitationIdentity(request)}
+                  value={template.value}
+                  adopted={template.adopted}
+                  saved={template.saved}
+                  count={signatures.length}
+                  replacing={
+                    signatures.filter(
+                      field =>
+                        typeof values[field.id] === "string" &&
+                        String(values[field.id]).trim()
+                    ).length
+                  }
+                  disabled={
+                    loading || !!busy || !sourceReady || declining || !canSign
+                  }
+                  error={templateError}
+                  onChange={changeTemplate}
+                  onAdopt={adoptTemplate}
+                  onEdit={editTemplate}
+                  onApply={applyTemplate}
+                />
+              )}
               <div className="mt-4">
                 <p role="status" className="text-sm font-medium text-slate-700">
                   {
@@ -1025,7 +1233,7 @@ function SignerSession({
                   aria-label="Your assigned fields"
                   className="mt-3 max-h-48 space-y-1 overflow-auto"
                 >
-                  {assigned.map(field => (
+                  {writable.map(field => (
                     <button
                       key={field.id}
                       type="button"
@@ -1066,7 +1274,9 @@ function SignerSession({
                 )}
               </div>
               <Dialog.Root
-                open={editorOpen && canSign && sourceReady && !loading}
+                open={
+                  editorOpen && canSign && sourceReady && !loading && !declining
+                }
                 onOpenChange={setEditorOpen}
               >
                 <Dialog.Overlay className="fixed inset-0 z-50 bg-slate-950/40" />
@@ -1087,11 +1297,13 @@ function SignerSession({
                     until final review and Sign document.
                   </Dialog.Description>
                   <fieldset
-                    disabled={!!busy || !canSign || !sourceReady || loading}
+                    disabled={
+                      !!busy || !canSign || !sourceReady || loading || declining
+                    }
                     className="mt-4 space-y-4"
                   >
                     {assigned.map((field, index) =>
-                      field.id === selectedFieldId ? (
+                      writableField(field) && field.id === selectedFieldId ? (
                         <div key={field.id}>
                           <label
                             htmlFor={`avow-field-${index}`}
@@ -1127,31 +1339,45 @@ function SignerSession({
                               </span>
                             </div>
                           ) : field.type === "signature" ? (
-                            <AvowSignatureInput
-                              id={`avow-field-${index}`}
-                              value={String(values[field.id] ?? "")}
-                              onChange={value => update(field.id, value)}
-                              required={field.required}
-                              invalid={!!errors[field.id]}
-                              describedBy={`avow-hint-${index}${errors[field.id] ? ` avow-error-${index}` : ""}`}
-                              disabled={
-                                !!busy || !canSign || !sourceReady || loading
-                              }
-                            />
+                            <>
+                              {template.saved && template.adopted && (
+                                <div className="mt-3">
+                                  <button
+                                    type="button"
+                                    className={secondary}
+                                    onClick={() => useSavedSignature(field)}
+                                  >
+                                    Use saved signature
+                                  </button>
+                                  <p className="mt-2 text-xs text-slate-600">
+                                    Use the signature you already adopted, or
+                                    draw/type a different one below. A changed
+                                    signature needs its own adoption.
+                                  </p>
+                                </div>
+                              )}
+                              <AvowSignatureInput
+                                key={`${field.id}-${reuseRevision}`}
+                                id={`avow-field-${index}`}
+                                value={String(values[field.id] ?? "")}
+                                onChange={value => update(field.id, value)}
+                                required={field.required}
+                                invalid={!!errors[field.id]}
+                                describedBy={`avow-hint-${index}${errors[field.id] ? ` avow-error-${index}` : ""}`}
+                                disabled={
+                                  !!busy ||
+                                  !canSign ||
+                                  !sourceReady ||
+                                  loading ||
+                                  declining
+                                }
+                              />
+                            </>
                           ) : (
                             <input
                               id={`avow-field-${index}`}
                               type="text"
-                              value={
-                                field.type === "name"
-                                  ? request.recipient.name
-                                  : field.type === "date"
-                                    ? dateValue
-                                    : String(values[field.id] ?? "")
-                              }
-                              readOnly={
-                                field.type === "name" || field.type === "date"
-                              }
+                              value={String(values[field.id] ?? "")}
                               aria-required={field.required}
                               aria-invalid={!!errors[field.id]}
                               aria-describedby={`avow-hint-${index}${errors[field.id] ? ` avow-error-${index}` : ""}`}
@@ -1161,7 +1387,7 @@ function SignerSession({
                               onChange={event =>
                                 update(field.id, event.target.value)
                               }
-                              className={`${input} ${field.type === "date" || field.type === "name" ? "bg-slate-50 text-slate-500" : ""}`}
+                              className={input}
                             />
                           )}
                           <p
@@ -1183,17 +1409,9 @@ function SignerSession({
                               <input
                                 type="checkbox"
                                 checked={adopted[field.id] === true}
-                                onChange={event => {
-                                  setAdopted(previous => ({
-                                    ...previous,
-                                    [field.id]: event.target.checked,
-                                  }));
-                                  setErrors(previous => {
-                                    const next = { ...previous };
-                                    delete next[field.id];
-                                    return next;
-                                  });
-                                }}
+                                onChange={event =>
+                                  adoptField(field, event.target.checked)
+                                }
                                 className="mt-0.5 h-4 w-4 shrink-0 accent-[#2457eb] focus-visible:ring-2 focus-visible:ring-[#2457eb] focus-visible:ring-offset-2"
                               />
                               I adopt this{" "}
@@ -1227,19 +1445,19 @@ function SignerSession({
                         type="button"
                         className={secondary}
                         disabled={
-                          !assigned.some(
+                          !writable.some(
                             field => field.id === selectedFieldId
                           ) ||
-                          assigned.findIndex(
+                          writable.findIndex(
                             field => field.id === selectedFieldId
                           ) ===
-                            assigned.length - 1
+                            writable.length - 1
                         }
                         onClick={() => {
-                          const index = assigned.findIndex(
+                          const index = writable.findIndex(
                             field => field.id === selectedFieldId
                           );
-                          const next = assigned[index + 1];
+                          const next = writable[index + 1];
                           if (next) selectField(next);
                         }}
                       >
@@ -1310,7 +1528,11 @@ function SignerSession({
                         id="avow-consent"
                         type="checkbox"
                         checked={consent}
-                        onChange={event => setConsent(event.target.checked)}
+                        onChange={event => {
+                          if (!canEdit() || !reviewRef.current) return;
+                          consentRef.current = event.target.checked;
+                          setConsent(event.target.checked);
+                        }}
                         className="mt-1 h-5 w-5 shrink-0 accent-[#2457eb] focus-visible:ring-2 focus-visible:ring-[#2457eb] focus-visible:ring-offset-2"
                       />
                       {AVOW_CONSENT}
@@ -1320,7 +1542,11 @@ function SignerSession({
                         id="avow-intent"
                         type="checkbox"
                         checked={intent}
-                        onChange={event => setIntent(event.target.checked)}
+                        onChange={event => {
+                          if (!canEdit() || !reviewRef.current) return;
+                          intentRef.current = event.target.checked;
+                          setIntent(event.target.checked);
+                        }}
                         className="mt-1 h-5 w-5 shrink-0 accent-[#2457eb] focus-visible:ring-2 focus-visible:ring-[#2457eb] focus-visible:ring-offset-2"
                       />
                       I intend to electronically sign this document as{" "}
@@ -1367,10 +1593,7 @@ function SignerSession({
                       className={`${secondary} w-full`}
                       type="button"
                       onClick={() => {
-                        reviewRef.current = false;
-                        setReview(false);
-                        setConsent(false);
-                        setIntent(false);
+                        if (canEdit()) invalidateReview();
                       }}
                     >
                       Back to your entries
@@ -1385,6 +1608,16 @@ function SignerSession({
                     className="min-h-10 rounded text-xs font-medium text-slate-600 underline decoration-slate-300 underline-offset-4 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2457eb] focus-visible:ring-offset-2 disabled:opacity-50"
                     disabled={!!busy}
                     onClick={() => {
+                      if (
+                        !live() ||
+                        actionLock.current ||
+                        loadingRef.current ||
+                        !canSign ||
+                        request.expiresAt <= Date.now()
+                      )
+                        return;
+                      invalidateReview();
+                      decliningRef.current = true;
                       setDeclining(true);
                       setActionError("");
                     }}
@@ -1426,7 +1659,18 @@ function SignerSession({
                       <button
                         type="button"
                         className={secondary}
-                        onClick={() => setDeclining(false)}
+                        onClick={() => {
+                          if (
+                            !live() ||
+                            actionLock.current ||
+                            loadingRef.current ||
+                            !canSign ||
+                            request.expiresAt <= Date.now()
+                          )
+                            return;
+                          decliningRef.current = false;
+                          setDeclining(false);
+                        }}
                       >
                         Keep reviewing
                       </button>
@@ -1455,7 +1699,12 @@ function SignerSession({
               type="button"
               className="inline-flex min-h-10 items-center gap-2 rounded text-xs font-medium text-slate-700 hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2457eb] focus-visible:ring-offset-2 disabled:opacity-50"
               disabled={loading || !!busy}
-              onClick={() => setOpenAttempt(value => value + 1)}
+              onClick={() => {
+                if (!live() || actionLock.current || loadingRef.current) return;
+                loadingRef.current = true;
+                invalidateReview();
+                setOpenAttempt(value => value + 1);
+              }}
             >
               <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
               {loading ? "Checking status…" : "Check request status"}

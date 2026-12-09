@@ -145,6 +145,7 @@ export function AvowSigningOverlay({
         )
         .map(field => {
           const automatic = field.type === "name" || field.type === "date";
+          const editable = interactive && !automatic;
           const value =
             field.type === "name"
               ? name
@@ -185,8 +186,8 @@ export function AvowSigningOverlay({
             width: `${field.width}%`,
             height: `${field.height}%`,
           };
-          const className = `absolute flex items-center justify-center overflow-hidden rounded-sm text-slate-900 ${interactive ? `pointer-events-auto border ${errors[field.id] ? "border-red-600 bg-red-50/90" : filled ? "border-teal-600 bg-white/90" : "border-blue-600 bg-blue-50/90"} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-700 focus-visible:ring-offset-1` : "pointer-events-none"} ${interactive && selectedFieldId === field.id ? "ring-2 ring-blue-700" : ""}`;
-          return interactive ? (
+          const className = `absolute flex items-center justify-center overflow-hidden rounded-sm text-slate-900 ${editable ? `pointer-events-auto border ${errors[field.id] ? "border-red-600 bg-red-50/90" : filled ? "border-teal-600 bg-white/90" : "border-blue-600 bg-blue-50/90"} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-700 focus-visible:ring-offset-1` : "pointer-events-none"} ${editable && selectedFieldId === field.id ? "ring-2 ring-blue-700" : ""}`;
+          return editable ? (
             <button
               key={field.id}
               type="button"
