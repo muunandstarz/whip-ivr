@@ -36,6 +36,7 @@ import { pdflibAddPlaceholder } from "@signpdf/placeholder-pdf-lib";
 import { P12Signer } from "@signpdf/signer-p12";
 import { SignPdf } from "@signpdf/signpdf";
 import { fieldSchema, type AvowField } from "../shared/avowprint";
+import { AVOWPRINT_WORDMARK_PNG_BASE64 } from "./avowprintBrandAsset";
 import {
   AVOW_DRAWN_ASPECT,
   isAvowDrawnSignature,
@@ -1223,13 +1224,20 @@ async function renderFields(
   }
 }
 
-function addCertificate(
+async function addCertificate(
   doc: PDFDocument,
   font: PDFFont,
   bold: PDFFont,
   input: AvowCompletionInput,
   fingerprint: string
 ) {
+  // Exact official email/UI wordmark, bundled locally. Embed once and reuse on
+  // overflow pages; never fetch a brand asset while assembling immutable evidence.
+  const wordmark = await doc.embedPng(
+    Buffer.from(AVOWPRINT_WORDMARK_PNG_BASE64, "base64")
+  );
+  const logo = wordmark.scale(170 / wordmark.width);
+  const navy = rgb(20 / 255, 45 / 255, 78 / 255);
   const certificatePages: PDFPage[] = [];
   let page: PDFPage,
     y = 0;
@@ -1239,11 +1247,40 @@ function addCertificate(
     page = doc.addPage([612, 792]);
     certificatePages.push(page);
     y = 714;
-    page.drawText("AvowPrint Certificate of Completion", {
+    page.drawImage(wordmark, {
       x: 42,
+      y: 742,
+      width: logo.width,
+      height: logo.height,
+    });
+    const heading = "Certificate of Completion";
+    page.drawText(heading, {
+      x: 570 - textWidth(bold, heading, 16),
       y: 750,
       font: bold,
       size: 16,
+      color: navy,
+    });
+    page.drawText("by Whip", {
+      x: 42,
+      y: 731,
+      font,
+      size: 8,
+      color: rgb(100 / 255, 116 / 255, 139 / 255),
+    });
+    page.drawRectangle({
+      x: 42,
+      y: 725,
+      width: 528,
+      height: 0.75,
+      color: rgb(219 / 255, 227 / 255, 237 / 255),
+    });
+    page.drawRectangle({
+      x: 42,
+      y: 725,
+      width: 34,
+      height: 1.5,
+      color: navy,
     });
   };
   newPage();
@@ -1678,7 +1715,7 @@ export async function assembleAvowCompletion(
   const font = await doc.embedFont(StandardFonts.Helvetica),
     bold = await doc.embedFont(StandardFonts.HelveticaBold);
   await renderFields(doc, font, input);
-  const certificatePage = addCertificate(
+  const certificatePage = await addCertificate(
     doc,
     font,
     bold,

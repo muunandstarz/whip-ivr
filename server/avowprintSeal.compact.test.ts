@@ -199,7 +199,7 @@ for (const profile of names)
         try {
           result = await assembleAvowCompletion(input);
           const certificateStart = text.mock.calls.findIndex(
-            ([value]) => value === "AvowPrint Certificate of Completion"
+            ([value]) => value === "Certificate of Completion"
           );
           expect(certificateStart).toBeGreaterThan(0);
           const calls = text.mock.calls.slice(0, certificateStart);
@@ -224,7 +224,14 @@ for (const profile of names)
             expect(options!.opacity ?? 1).toBe(1);
             expect(options!.rotate?.angle ?? 0).toBe(0);
           }
-          expect(image).not.toHaveBeenCalled();
+          // Only the appended certificate header uses an image. Human stamps
+          // remain native text/vector marks in their unchanged source rectangles.
+          expect(image).toHaveBeenCalledTimes(result.pages - 2);
+          image.mock.calls.forEach(([, options]) => {
+            expect(options!.x).toBe(42);
+            expect(options!.y).toBe(742);
+            expect(options!.width).toBe(170);
+          });
           expect(line).toHaveBeenCalledTimes(method === "draw" ? 12 : 0);
           if (method === "draw") {
             line.mock.calls.forEach(([options], index) => {

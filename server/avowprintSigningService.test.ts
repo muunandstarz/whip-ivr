@@ -664,6 +664,220 @@ describe("routing and private CC access", () => {
   });
 });
 
+describe("guarded submission receipt fast path", () => {
+  const gate = () => {
+    let release!: () => void;
+    const promise = new Promise<void>(resolve => { release = resolve; });
+    return { promise, release };
+  };
+
+  it.each(["accepted", "uncertain"] as const)(
+    "returns a committed signed receipt with no post-commit repository calls when remaining invitations are %s",
+    async status => {
+      let repository!: AvowSigningRepository;
+      let committed = false;
+      const postCommitCalls: string[] = [];
+      const f = await fixture({
+        routing: "parallel", orders: [1, 1],
+        dependencies: { repository: async () => {
+          if (committed) { postCommitCalls.push("repository"); throw new Error("post-commit repository access"); }
+          return repository;
+        } },
+      });
+      repository = f.repo;
+      await f.service.send(owner, f.sendInput);
+      const remaining = f.state().deliveries.find(d => d.recipientId === "r1")!;
+      remaining.status = status;
+      // A failed invitation for the now-signed recipient is no longer runnable.
+      f.state().deliveries.find(d => d.recipientId === "r0")!.status = "failed";
+      const input = f.submit("r0");
+      const commitReached = gate(), commitRelease = gate();
+      const transact = f.repo.transaction.bind(f.repo);
+      repository = new Proxy(f.repo, { get(target, property, receiver) {
+        const operation = Reflect.get(target, property, receiver);
+        if (typeof operation !== "function") return operation;
+        return (...args: unknown[]) => {
+          if (committed) { postCommitCalls.push(String(property)); throw new Error(`post-commit ${String(property)}`); }
+          return Reflect.apply(operation, target, args);
+        };
+      } });
+      let waitForCommit = true;
+      const transactions = vi.spyOn(f.repo, "transaction").mockImplementation(async fn => {
+        const result = await transact(() => fn(repository));
+        if (waitForCommit) {
+          commitReached.release();
+          await commitRelease.promise;
+        }
+        committed = true;
+        return result;
+      });
+      let settled = false;
+      const submission = f.service.submit(access, input).finally(() => { settled = true; });
+      try {
+        await commitReached.promise;
+        expect(f.state().submissions).toHaveLength(1);
+        expect(f.state().recipients[0].signer.status).toBe("signed");
+        expect(settled).toBe(false);
+      } finally {
+        commitRelease.release();
+      }
+      const receipt = await submission;
+      expect(receipt).toMatchObject({
+        status: "active", completed: false, canSign: false,
+        recipient: { id: "r0", status: "signed", signedAt: f.now() },
+        waitingFor: ["Signer 1"],
+      });
+      expect(transactions).toHaveBeenCalledTimes(1);
+      expect(postCommitCalls).toEqual([]);
+      expect(f.assemble).not.toHaveBeenCalled();
+      expect(f.notify).toHaveBeenCalledTimes(2);
+      expect(remaining.status).toBe(status);
+      const evidence = copy(f.state().submissions);
+      const signedEvents = copy(f.state().events.filter(e => e.type === "signed"));
+
+      // Exact retries use persisted signed status/time, without more evidence or work.
+      committed = false;
+      waitForCommit = false;
+      f.clock(f.now() + 1000);
+      expect(await f.service.submit(access, input)).toEqual(receipt);
+      expect(transactions).toHaveBeenCalledTimes(2);
+      expect(postCommitCalls).toEqual([]);
+      for (const changed of [
+        { ...input, values: { signature0: "Replacement" } },
+        { ...input, timeZone: "UTC" },
+      ]) {
+        committed = false;
+        await expect(f.service.submit(access, changed)).rejects.toMatchObject({ code: "CONFLICT" });
+      }
+      expect(f.state().submissions).toEqual(evidence);
+      expect(f.state().events.filter(e => e.type === "signed")).toEqual(signedEvents);
+      expect(f.assemble).not.toHaveBeenCalled();
+      expect(f.notify).toHaveBeenCalledTimes(2);
+    }
+  );
+
+  it.each(["pending", "failed"] as const)("flushes an eligible %s invitation before returning", async status => {
+    const f = await fixture({ routing: "parallel", orders: [1, 1] });
+    await f.service.send(owner, f.sendInput);
+    const delivery = f.state().deliveries.find(d => d.recipientId === "r1")!;
+    delivery.status = status;
+    const attempts = delivery.attempts;
+    const receipt = await f.service.submit(access, f.submit("r0"));
+    expect(receipt).toMatchObject({ completed: false, recipient: { status: "signed" } });
+    expect(delivery.status).toBe("accepted");
+    expect(delivery.attempts).toBe(attempts + 1);
+    expect(f.notify).toHaveBeenCalledTimes(3);
+    expect(f.notify.mock.lastCall![0].to).toBe("signer1@example.test");
+    expect(f.assemble).not.toHaveBeenCalled();
+  });
+
+  it("awaits the newly activated sequential invitation, then leaves exact duplicates idempotent", async () => {
+    const f = await fixture({ orders: [1, 2] });
+    await f.service.send(owner, f.sendInput);
+    const entered = gate(), release = gate();
+    f.notify.mockImplementationOnce(async () => {
+      entered.release();
+      await release.promise;
+      return { messageId: randomUUID() };
+    });
+    let settled = false;
+    const input = f.submit("r0");
+    const submission = f.service.submit(access, input).finally(() => { settled = true; });
+    try {
+      await entered.promise;
+      expect(f.state().submissions).toHaveLength(1);
+      expect(f.state().recipients.find(r => r.recipientId === "r1")!.signer.status).toBe("invited");
+      expect(f.state().deliveries.find(d => d.recipientId === "r1")!.status).toBe("uncertain");
+      expect(settled).toBe(false);
+      expect(f.assemble).not.toHaveBeenCalled();
+    } finally {
+      release.release();
+    }
+    expect(await submission).toMatchObject({ completed: false, recipient: { status: "signed" } });
+    expect(f.state().deliveries.find(d => d.recipientId === "r1")!.status).toBe("accepted");
+    const evidence = copy(f.state().submissions);
+    await f.service.submit(access, input);
+    expect(f.state().submissions).toEqual(evidence);
+    expect(f.notify).toHaveBeenCalledTimes(2);
+    expect(f.notify.mock.calls.every(([m]) => !m.pdfAttachment)).toBe(true);
+  });
+
+  it("retries finalization for an exact final-signer resubmission after assembly failure", async () => {
+    const f = await fixture({ routing: "parallel", orders: [1, 1] });
+    await f.service.send(owner, f.sendInput);
+    await f.service.submit(access, f.submit("r0"));
+    const input = f.submit("r1");
+    f.assemble.mockRejectedValueOnce(new Error("synthetic seal failure"));
+    expect(await f.service.submit(access, input)).toMatchObject({ status: "active", completed: false, recipient: { status: "signed" } });
+    const evidence = copy(f.state().submissions);
+    expect(evidence).toHaveLength(2);
+    expect(f.state().requests[0].completed).toBeNull();
+    expect(f.state().requests[0].audit).toBeNull();
+    expect(f.state().deliveries.every(d => d.kind === "invitation")).toBe(true);
+    expect(await f.service.submit(access, input)).toMatchObject({ status: "completed", completed: true });
+    expect(f.state().submissions).toEqual(evidence);
+    expect(f.assemble).toHaveBeenCalledTimes(2);
+    expect(f.state().events.filter(e => e.type === "completed")).toHaveLength(1);
+    expect(f.notify.mock.calls.filter(([m]) => m.pdfAttachment)).toHaveLength(3);
+  });
+
+  it("awaits final sealing and retained-PDF email attachments, with concurrent exact retries completing only once", async () => {
+    const f = await fixture({ routing: "parallel", orders: [1, 1], cc: true });
+    await f.service.send(owner, f.sendInput);
+    await f.service.submit(access, f.submit("r0"));
+    const assemblyEntered = gate(), assemblyRelease = gate();
+    const mailEntered = gate(), mailRelease = gate();
+    f.assemble.mockImplementationOnce(async () => {
+      assemblyEntered.release();
+      await assemblyRelease.promise;
+      return { bytes: f.sealed, pages: 2, sha256: sha256(f.sealed), certificateFingerprint: "a".repeat(64) };
+    });
+    f.notify.mockImplementationOnce(async () => {
+      mailEntered.release();
+      await mailRelease.promise;
+      return { messageId: randomUUID() };
+    });
+    let settled = false;
+    const submission = f.service.submit(access, f.submit("r1")).finally(() => { settled = true; });
+    try {
+      await assemblyEntered.promise;
+      expect(f.state().submissions).toHaveLength(2);
+      expect(f.state().requests[0].status).toBe("completing");
+      expect(settled).toBe(false);
+      assemblyRelease.release();
+      await mailEntered.promise;
+      expect(f.state().requests[0]).toMatchObject({ status: "completed", certificateFingerprint: "a".repeat(64) });
+      expect(f.state().requests[0].completed).toBeTruthy();
+      expect(f.state().requests[0].audit).toBeTruthy();
+      expect(f.state().events.filter(e => e.type === "completed")).toHaveLength(1);
+      expect(f.state().deliveries.filter(d => d.kind !== "invitation")).toHaveLength(4);
+      expect(f.notify.mock.lastCall![0].pdfAttachment!.bytes).toEqual(f.sealed);
+      expect(settled).toBe(false);
+    } finally {
+      assemblyRelease.release();
+      mailRelease.release();
+    }
+    expect(await submission).toMatchObject({ status: "completed", completed: true, recipient: { status: "signed" } });
+    const evidence = copy(f.state().submissions);
+    const attempts = f.notify.mock.calls.length;
+    await Promise.all([
+      f.service.submit(access, f.submit("r1")),
+      f.service.submit(access, f.submit("r1")),
+      f.service.submit(access, f.submit("r0")),
+    ]);
+    expect(f.state().submissions).toEqual(evidence);
+    expect(f.assemble).toHaveBeenCalledTimes(1);
+    expect(f.notify).toHaveBeenCalledTimes(attempts);
+    const attachments = f.notify.mock.calls.filter(([m]) => m.pdfAttachment);
+    expect(attachments.map(([m]) => m.to).sort()).toEqual([
+      "copy@example.test", "owner@example.test", "signer0@example.test", "signer1@example.test",
+    ]);
+    expect(attachments.every(([m]) => m.pdfAttachment!.bytes.equals(f.sealed))).toBe(true);
+    expect(f.state().deliveries.every(d => d.status === "accepted")).toBe(true);
+    expect(f.state().events.filter(e => e.type === "completed")).toHaveLength(1);
+  });
+});
+
 describe("completed packet email attachments", () => {
   it("emails an admin requester using the server-resolved account without moving document ownership", async () => {
     const f = await fixture();
@@ -1567,7 +1781,8 @@ describe("real co-owner packet completion", () => {
         expect(page).toContain("Taylor Example"); expect(page).toContain("Casey Example");
         expect(page.match(/Electronically signed via AvowPrint/g)).toHaveLength(2);
       }
-      expect(pages.slice(7).join(" ")).toContain("AvowPrint Certificate of Completion");
+      expect(pages.slice(7).join(" ")).toContain("Certificate of Completion");
+      expect(pages.slice(7).join(" ")).toContain("by Whip");
       if (process.env.AVOW_COOWNER_REVIEW_DIR) {
         const out = process.env.AVOW_COOWNER_REVIEW_DIR; mkdirSync(out, { recursive: true });
         writeFileSync(join(out, "co-owner-completed.pdf"), completed.bytes);

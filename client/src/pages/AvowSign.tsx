@@ -24,6 +24,13 @@ import {
 import DocgenPdfPreview from "@/components/DocgenPdfPreview";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
+  AvowSigningTimeoutError,
+  AVOW_SUBMISSION_RESPONSE_MS,
+  AVOW_STATUS_RESPONSE_MS,
+  AVOW_DOCUMENT_RESPONSE_MS,
+  withAvowSigningDeadline,
+} from "@/lib/avowSigningDeadline";
+import {
   AvowSigningOverlay,
   avowFieldLabel,
 } from "@/components/avowprint/AvowSigningOverlay";
@@ -155,29 +162,43 @@ export async function fetchSigningPdf(
   completed: boolean,
   signal: AbortSignal
 ): Promise<Blob> {
-  const response = await fetch("/api/avowprint/sign/document", {
-    method: "POST",
-    credentials: "omit",
-    cache: "no-store",
-    referrerPolicy: "no-referrer",
-    signal,
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-      Accept: "application/pdf",
-    },
-    body: JSON.stringify({ completed }),
-  });
-  if (
-    !response.ok ||
-    response.headers
-      .get("content-type")
-      ?.split(";", 1)[0]
-      .trim()
-      .toLowerCase() !== "application/pdf"
-  )
-    throw new Error("Document unavailable");
-  return response.blob();
+  const controller = new AbortController();
+  const retire = () => controller.abort();
+  signal.addEventListener("abort", retire, { once: true });
+  try {
+    return await withAvowSigningDeadline(
+      async () => {
+        const response = await fetch("/api/avowprint/sign/document", {
+          method: "POST",
+          credentials: "omit",
+          cache: "no-store",
+          referrerPolicy: "no-referrer",
+          signal: controller.signal,
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+            Accept: "application/pdf",
+          },
+          body: JSON.stringify({ completed }),
+        });
+        if (
+          !response.ok ||
+          response.headers
+            .get("content-type")
+            ?.split(";", 1)[0]
+            .trim()
+            .toLowerCase() !== "application/pdf"
+        )
+          throw new Error("Document unavailable");
+        return response.blob();
+      },
+      AVOW_DOCUMENT_RESPONSE_MS,
+      { signal, onTimeout: retire }
+    );
+  } finally {
+    signal.removeEventListener("abort", retire);
+    controller.abort();
+  }
 }
 
 const safeEntryErrors = new Set([
@@ -380,6 +401,7 @@ function SignerSession({
   const decliningRef = useRef(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState<"sign" | "decline" | null>(null);
+  const [confirmingSubmission, setConfirmingSubmission] = useState(false);
   const [actionError, setActionError] = useState("");
   const [uncertainSubmission, setUncertainSubmission] = useState(false);
   const uncertainSubmissionRef = useRef(false);
@@ -414,7 +436,13 @@ function SignerSession({
     loadingRef.current = true;
     setLoading(true);
     setOpenError(false);
-    void open({ token: capability.token })
+    const controller = new AbortController();
+    controllers.current.add(controller);
+    void withAvowSigningDeadline(
+      () => open({ token: capability.token }),
+      AVOW_STATUS_RESPONSE_MS,
+      { signal: controller.signal }
+    )
       .then(result => {
         if (!retired && live()) {
           const identity = invitationIdentity(result);
@@ -457,9 +485,12 @@ function SignerSession({
           loadingRef.current = false;
           setLoading(false);
         }
-      });
+      })
+      .finally(() => controllers.current.delete(controller));
     return () => {
       retired = true;
+      controller.abort();
+      controllers.current.delete(controller);
     };
   }, [open, capability.token, openAttempt, live]);
   useEffect(() => {
@@ -883,7 +914,10 @@ function SignerSession({
     }
     actionLock.current = true;
     setBusy("sign");
+    setConfirmingSubmission(false);
     setActionError("");
+    const controller = new AbortController();
+    controllers.current.add(controller);
     try {
       const submission: AvowNativeSubmission = {
         token: capability.token,
@@ -892,17 +926,41 @@ function SignerSession({
         values: signingValues(assigned, values),
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       };
-      const result = await submit(submission);
+      const result = await withAvowSigningDeadline(
+        () => submit(submission),
+        AVOW_SUBMISSION_RESPONSE_MS,
+        { signal: controller.signal }
+      );
       if (live()) applyResult(result, request);
     } catch (error) {
       if (live()) {
         uncertainSubmissionRef.current = !knownEntryFailure(error);
         setUncertainSubmission(uncertainSubmissionRef.current);
-        setActionError(signingSubmissionError(error));
+        if (error instanceof AvowSigningTimeoutError) {
+          setConfirmingSubmission(true);
+          try {
+            const recorded = await withAvowSigningDeadline(
+              () => open({ token: capability.token }),
+              AVOW_STATUS_RESPONSE_MS,
+              { signal: controller.signal }
+            );
+            if (live() && recorded.recipient.status === "signed") {
+              applyResult(recorded, request);
+              uncertainSubmissionRef.current = false;
+              setUncertainSubmission(false);
+              return;
+            }
+          } catch {
+            // Status is inconclusive. Keep the replay lock and all entered values.
+          }
+        }
+        if (live()) setActionError(signingSubmissionError(error));
       }
     } finally {
+      controllers.current.delete(controller);
       if (live()) {
         actionLock.current = false;
+        setConfirmingSubmission(false);
         setBusy(null);
       }
     }
@@ -1053,7 +1111,9 @@ function SignerSession({
                     aria-hidden="true"
                     className="h-4 w-4 animate-spin"
                   />
-                  Submitting signature…
+                  {confirmingSubmission
+                    ? "Checking signature status…"
+                    : "Submitting signature…"}
                 </>
               ) : (
                 "Submit signature"

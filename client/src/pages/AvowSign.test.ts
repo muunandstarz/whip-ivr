@@ -310,6 +310,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   window.history.replaceState({}, "", "/");
@@ -764,7 +765,7 @@ describe("secure binary PDF lifecycle and generation fences", () => {
       credentials: "omit",
       cache: "no-store",
       referrerPolicy: "no-referrer",
-      signal: controller.signal,
+      signal: expect.objectContaining({ aborted: true }),
       headers: {
         Authorization: `Bearer ${TOKEN_A}`,
         "Content-Type": "application/json",
@@ -2368,5 +2369,102 @@ describe("last field submission prompt", () => {
       1
     );
     expect(mocks.submit).not.toHaveBeenCalled();
+  });
+});
+
+
+describe("bounded submission response recovery", () => {
+  it("confirms an already recorded signature after a lost response without submitting twice", async () => {
+    const pending = deferred<AvowPublicRequest>();
+    mocks.submit.mockReturnValueOnce(pending.promise);
+    await mount();
+    await createTemplate();
+    await click(button("Apply to all signature fields"));
+    mocks.open.mockResolvedValueOnce(request({
+      recipient: { ...request().recipient, status: "signed", signedAt: Date.now() },
+      canSign: false,
+    }));
+    vi.useFakeTimers();
+    await click(button("Submit signature"));
+    expect(button("Submitting signature…").disabled).toBe(true);
+    await act(async () => vi.advanceTimersByTimeAsync(15_000));
+    expect(host.textContent).toContain("Your signature is recorded");
+    expect(host.textContent).not.toContain("Submitting signature");
+    expect(mocks.submit).toHaveBeenCalledOnce();
+    expect(mocks.open).toHaveBeenCalledTimes(2);
+    await act(async () => pending.resolve(request()));
+    expect(host.textContent).toContain("Your signature is recorded");
+    expect(host.querySelector('[data-avow-signing-heading] button')).toBeNull();
+  });
+
+  it("bounds an inconclusive status check, retains entries and blocks replay until explicit confirmation", async () => {
+    const pending = deferred<AvowPublicRequest>();
+    mocks.submit.mockReturnValueOnce(pending.promise);
+    await mount();
+    await createTemplate();
+    await click(button("Apply to all signature fields"));
+    mocks.open.mockReturnValueOnce(new Promise<AvowPublicRequest>(() => {}));
+    vi.useFakeTimers();
+    await click(button("Submit signature"));
+    await act(async () => vi.advanceTimersByTimeAsync(15_000));
+    expect(button("Checking signature status…").disabled).toBe(true);
+    await act(async () => vi.advanceTimersByTimeAsync(10_000));
+    expect(host.textContent).toContain("Submission outcome unconfirmed");
+    expect(button("Submit signature").disabled).toBe(true);
+    expect(button("Check request status").disabled).toBe(false);
+    expect(target("signature").textContent).toBe("Synthetic Reusable Signature");
+    await click(button("Submit signature"));
+    expect(mocks.submit).toHaveBeenCalledOnce();
+    mocks.open.mockResolvedValueOnce(request({
+      recipient: { ...request().recipient, status: "signed", signedAt: Date.now() },
+      canSign: false,
+    }));
+    await click(button("Check request status"));
+    expect(host.textContent).toContain("Your signature is recorded");
+    await act(async () => pending.reject(new Error("late network failure")));
+    expect(host.textContent).toContain("Your signature is recorded");
+    expect(mocks.submit).toHaveBeenCalledOnce();
+  });
+
+  it("does not unlock a second submit from an active automatic status response while the first POST is unresolved", async () => {
+    mocks.submit.mockReturnValueOnce(new Promise<AvowPublicRequest>(() => {}));
+    await mount();
+    await createTemplate();
+    await click(button("Apply to all signature fields"));
+    vi.useFakeTimers();
+    await click(button("Submit signature"));
+    await act(async () => vi.advanceTimersByTimeAsync(15_000));
+    expect(host.textContent).toContain("Submission outcome unconfirmed");
+    expect(button("Submit signature").disabled).toBe(true);
+    expect(mocks.submit).toHaveBeenCalledOnce();
+  });
+
+  it("clears an endless original-download spinner and allows an explicit download retry", async () => {
+    await mount();
+    mocks.fetch.mockReturnValueOnce(new Promise<Response>(() => {}));
+    vi.useFakeTimers();
+    await click(button("Download original PDF"));
+    expect(button("Downloading…").disabled).toBe(true);
+    const signal = mocks.fetch.mock.calls.at(-1)![1].signal as AbortSignal;
+    await act(async () => vi.advanceTimersByTimeAsync(30_000));
+    expect(signal.aborted).toBe(true);
+    expect(button("Download original PDF").disabled).toBe(false);
+    expect(host.textContent).toContain("The document could not be downloaded");
+    expect(mocks.submit).not.toHaveBeenCalled();
+  });
+
+  it("bounds the full PDF response body, not only response headers", async () => {
+    vi.useFakeTimers();
+    const controller = new AbortController();
+    mocks.fetch.mockResolvedValueOnce({
+      ok: true,
+      headers: new Headers({ "content-type": "application/pdf" }),
+      blob: () => new Promise<Blob>(() => {}),
+    });
+    const pending = fetchSigningPdf(TOKEN_A, false, controller.signal);
+    const assertion = expect(pending).rejects.toMatchObject({ name: "AvowSigningTimeoutError" });
+    await vi.advanceTimersByTimeAsync(30_000);
+    await assertion;
+    expect((mocks.fetch.mock.calls[0][1].signal as AbortSignal).aborted).toBe(true);
   });
 });

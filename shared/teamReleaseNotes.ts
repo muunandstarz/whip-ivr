@@ -7,6 +7,12 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-avowprint-response-recovery-20261209', publishedAt: Date.parse('2026-12-09T16:02:00Z'), source: 'release',
+    title: 'Clear signing confirmations and branded certificates',
+    message: 'Signing checks recorded status after a delayed response instead of spinning indefinitely. New completion certificates carry the official AvowPrint logo; Total Loss and standalone share these improvements.',
+    actionLabel: 'Open AvowPrint', actionHref: '/avowprint',
+  },
+  {
     id: 'release-avowprint-minimal-submit-20261209', publishedAt: Date.parse('2026-12-09T13:46:00Z'), source: 'release',
     title: 'A simpler signing page',
     message: 'Total Loss and standalone invitations share a top-right Submit signature button without the large signing card. Signature consent stays at creation; field navigation, decline and status checks are tucked under More options.',

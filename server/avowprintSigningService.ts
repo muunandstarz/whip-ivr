@@ -1622,7 +1622,7 @@ export function createAvowPrintSigningService(
       rateLimit(context, raw.token);
       const input = nativeSubmitSchema.parse(raw);
       const repo = await deps.repository();
-      const requestId = await repo.transaction(async tx => {
+      const result = await repo.transaction(async tx => {
         const { row, recipient } = await resolveToken(tx, input.token);
         if (input.sourceSha256 !== row.snapshot.source.sha256)
           return fail(
@@ -1642,6 +1642,31 @@ export function createAvowPrintSigningService(
             timeZone: input.timeZone,
           })
         );
+        async function captureReceipt(signedRecipient: RecipientRow) {
+          const ss = await tx.submissions(row.id);
+          const signers = row.snapshot.recipients.filter(r => r.role === "signer");
+          const allSignersSubmitted = ss.length === signers.length &&
+            signers.every(r => ss.some(s => s.recipientId === r.id));
+          const rr = await tx.recipients(row.id);
+          const active = eligible(row, rr);
+          // Match flush eligibility, not just invitation status: activateStage
+          // may have queued the next sequential invitation in this transaction.
+          const needsDelivery = (await tx.deliveries(row.id)).some(d => {
+            if (d.status !== "pending" && d.status !== "failed") return false;
+            const target = rr.find(r => r.recipientId === d.recipientId);
+            if (d.kind === "invitation")
+              return !!target && !target.revokedAt && row.expiresAt > deps.now() &&
+                active.includes(d.recipientId);
+            return row.status === "completed" &&
+              (d.kind === "sender_completion" || (!!target && !target.revokedAt));
+          });
+          return {
+            requestId: row.id,
+            receipt: await publicDto(tx, row, signedRecipient),
+            allSignersSubmitted,
+            needsDelivery,
+          };
+        }
         const prior = (await tx.submissions(row.id)).find(
           s => s.recipientId === recipient.recipientId
         );
@@ -1651,7 +1676,7 @@ export function createAvowPrintSigningService(
               "CONFLICT",
               "This signer already submitted an immutable signature. It cannot be replaced."
             );
-          return row.id;
+          return captureReceipt(recipient);
         }
         if (
           row.status !== "active" ||
@@ -1730,9 +1755,13 @@ export function createAvowPrintSigningService(
           access.ip
         );
         await activateStage(tx, row);
-        return row.id;
+        return captureReceipt({ ...recipient, signer });
       });
       // Signature evidence commits before potentially failing final assembly.
+      // No-work receipts need no finalizer, outbox scan or locking DTO reread.
+      if (!result.allSignersSubmitted && !result.needsDelivery)
+        return result.receipt;
+      const requestId = result.requestId;
       await finalize(requestId);
       await flushDeliveries(requestId);
       return repo.transaction(async tx => {

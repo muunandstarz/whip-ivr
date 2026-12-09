@@ -12,6 +12,7 @@ import {
   PDFHexString,
   PDFName,
   PDFNumber,
+  PDFPage,
   PDFRef,
   PDFString,
   StandardFonts,
@@ -31,6 +32,7 @@ import {
   type AvowCompletionInput,
 } from "./avowprintSeal";
 import type { AvowField } from "../shared/avowprint";
+import { AVOWPRINT_WORDMARK_PNG_BASE64 } from "./avowprintBrandAsset";
 
 const NOW = Date.UTC(2026, 11, 7, 17, 0, 0, 123);
 const sha = (bytes: Uint8Array | string) =>
@@ -357,7 +359,7 @@ describe("AvowPrint organizational final seal", () => {
       2
     );
     expect(content).toContain(input.sourceSha256);
-    expect(content).toContain("AvowPrint Certificate of Completion");
+    expect(content).toContain("Certificate of Completion");
     expect(content).not.toContain("avow-draw:");
     expect(content).not.toContain(drawing.slice(13));
     const loaded = await PDFDocument.load(result!.bytes, {
@@ -514,7 +516,7 @@ describe("AvowPrint organizational final seal", () => {
     expect(content).toContain(input.avowId);
     expect(content).toContain("Ada Lovelace");
     expect(content).toContain("UTC");
-    expect(content).toContain("AvowPrint Certificate of Completion");
+    expect(content).toContain("Certificate of Completion");
     expect(content).toContain(input.sourceSha256);
     expect(content).toContain(input.submissions[0].receiptSha256);
     expect(content).toContain("email-link access only");
@@ -935,6 +937,81 @@ describe("AvowPrint organizational final seal", () => {
         /PNG|remote|Signature/i
       );
     }
+  });
+
+  it("embeds the exact offline official wordmark once, with a two-sided header on every certificate page", async () => {
+    const input = await fixture();
+    input.events = Array.from({ length: 40 }, (_, i) => ({
+      type: "synthetic_brand_audit",
+      occurredAt: NOW - 10000 + i,
+      description: `Unchanged evidence ${i}: ${"recorded UTC evidence ".repeat(5)}`,
+    }));
+    const snapshot = JSON.stringify(input);
+    const png = Buffer.from(AVOWPRINT_WORDMARK_PNG_BASE64, "base64");
+    expect(png.length).toBe(59604);
+    expect(sha(png)).toBe(
+      "a19c2b0e28b00acc011535d65fa6640e624d953592107a2db69d0ffadbafdf54"
+    );
+    const embed = vi.spyOn(PDFDocument.prototype, "embedPng");
+    const images = vi.spyOn(PDFPage.prototype, "drawImage");
+    const text = vi.spyOn(PDFPage.prototype, "drawText");
+    const sign = vi.spyOn(SignPdf.prototype, "sign");
+    const network = vi
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValue(
+        new Error("Network forbidden in native certificate regression")
+      );
+    let result: Awaited<ReturnType<typeof assembleAvowCompletion>>;
+    try {
+      result = await assembleAvowCompletion(input);
+      const certificateCount = result.pages - 1;
+      expect(certificateCount).toBeGreaterThan(1);
+      expect(embed).toHaveBeenCalledTimes(1);
+      expect(
+        Buffer.from(embed.mock.calls[0][0] as Uint8Array).equals(png)
+      ).toBe(true);
+      expect(network).not.toHaveBeenCalled();
+      expect(images).toHaveBeenCalledTimes(certificateCount);
+      images.mock.calls.forEach(([image, options], i) => {
+        expect(image).toBe(images.mock.calls[0][0]);
+        expect([image.width, image.height]).toEqual([1129, 192]);
+        expect(options).toMatchObject({ x: 42, y: 742, width: 170 });
+        expect(options!.height! / options!.width!).toBeCloseTo(192 / 1129, 12);
+        expect(images.mock.invocationCallOrder[i]).toBeLessThan(
+          sign.mock.invocationCallOrder[0]
+        );
+      });
+      const headings = text.mock.calls.filter(
+        ([value]) => value === "Certificate of Completion"
+      );
+      expect(headings).toHaveLength(certificateCount);
+      headings.forEach(([, options]) => {
+        expect(options).toMatchObject({ y: 750, size: 16 });
+        expect(options!.x).toBeGreaterThan(230);
+        const width = Array.from("Certificate of Completion").reduce(
+          (sum, char) => sum + options!.font!.widthOfTextAtSize(char, 16),
+          0
+        );
+        expect(options!.x! + width).toBeCloseTo(570, 8);
+      });
+      expect(
+        text.mock.calls.find(
+          ([value]) => value === `AvowPrint ID: ${input.avowId}`
+        )?.[1]?.y
+      ).toBe(714);
+      expect(sign).toHaveBeenCalledTimes(1);
+    } finally {
+      embed.mockRestore();
+      images.mockRestore();
+      text.mockRestore();
+      sign.mockRestore();
+      network.mockRestore();
+    }
+    expect(JSON.stringify(input)).toBe(snapshot);
+    expect(externalVerify(result!.bytes)).toBe(true);
+    const content = extract(result!.bytes).replace(/\s+/g, " ");
+    for (const event of input.events)
+      expect(content).toContain(event.description);
   });
 
   it("paginates detailed completion evidence without overlap, and seals the full certificate", async () => {
