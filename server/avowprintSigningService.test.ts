@@ -1314,13 +1314,13 @@ it("fits full 24-character request ID in the narrow 160.6 × 15.84 point Marylan
 });
 
 /** Entirely synthetic three-document fixture, encrypted in memory; no DB/email. */
-async function coOwnerFixture(routing: AvowDraft["routing"] = "sequential", real = false, representative = false) {
+async function coOwnerFixture(routing: AvowDraft["routing"] = "sequential", real = false, representative = false, names?: readonly [string, string]) {
   const crypto = real || representative ? await import("./avowprintSeal") : null;
   const f = await fixture({ noKey: !!crypto, dependencies: crypto ? { makeCertificate: crypto.makeSelfIssuedAvowCertificate, validatePdf: crypto.validateAvowSignablePdf, assemble: crypto.assembleAvowCompletion } : {} });
   const tl = { ...initialTLDraft("2026-12-08"), hasCoOwner: true,
-    claimantName: "Taylor Example", claimantEmail: "taylor@example.test",
+    claimantName: names?.[0] ?? "Taylor Example", claimantEmail: "taylor@example.test",
     street: "100 Example Street", city: "Rockville", state: "MD", zip: "20850",
-    coOwnerName: "Casey Example", coOwnerEmail: "casey@example.test",
+    coOwnerName: names?.[1] ?? "Casey Example", coOwnerEmail: "casey@example.test",
     coOwnerStreet: "200 Example Road", coOwnerCity: "Rockville", coOwnerState: "MD", coOwnerZip: "20850",
     salutation: "Taylor and Casey", claimNumber: "SYNTHETIC-JOINT-CLAIM", dateOfLoss: "2026-11-12",
     vehicle: "2019 Honda Civic", vin: "1HGCV1F14KA123456", adjustedValue: "10000.00", taxRate: "6", operatorName: "Jordan Sample" };
@@ -2071,4 +2071,64 @@ describe("branded native AvowPrint notification dispatch", () => {
     expect(resend.text).toBe(message.text);
     expect(resend.pdfAttachment).toBeUndefined();
   });
+});
+
+describe("real narrow Total Loss fields with ordinary-length signer names", () => {
+  it.each(["draw", "type-identical", "type-short"] as const)("accepts %s through real preflight and one final seal without changing the frozen version", async method => {
+    const { execFileSync } = await import("node:child_process");
+    const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const names = ["Taylor Avery Example", "Casey Morgan Example"] as const;
+    const f = await coOwnerFixture("parallel", true, false, names);
+    const originalVersion = copy(f.state().versions[0]);
+    await f.service.initializeSeal(admin, { confirm: true });
+    const sent = await f.service.send(owner, f.sendInput);
+    const frozen = copy(f.state().requests[0].snapshot);
+    expect(frozen.fields.filter(field => field.type === "signature")).toHaveLength(6);
+    expect(frozen.source.sha256).toBe(sha256(f.bytes));
+    const drawing = "avow-draw:v1:[[[0.1,0.6],[0.2,0.2],[0.3,0.7],[0.4,0.3],[0.7,0.5]]]";
+    const input = (id: string) => {
+      const payload = f.input(id);
+      for (const field of frozen.fields.filter(field => field.recipientId === id && field.type === "signature")) {
+        payload.values[field.id] = method === "draw" ? drawing : method === "type-short" ? (id === "claimant" ? "Taylor Example" : "Casey Example") : names[id === "claimant" ? 0 : 1];
+      }
+      return payload;
+    };
+    expect((await f.service.submit(access, input("claimant"))).status).toBe("active");
+    const first = copy(f.state().submissions[0]);
+    expect(f.state().requests[0].completed).toBeNull();
+    expect((await f.service.submit(access, input("co-owner"))).status).toBe("completed");
+    expect(f.state().submissions).toHaveLength(2);
+    expect(f.state().submissions[0]).toEqual(first);
+    expect(f.state().requests[0].snapshot).toEqual(frozen);
+    expect(f.state().versions[0]).toEqual(originalVersion);
+    const completed = await f.service.ownerArtifact(owner, { id: sent.id, kind: "completed" });
+    expect(completed.sha256).toBe(sha256(completed.bytes));
+    const source = completed.bytes.toString("latin1");
+    expect(source.match(/\/ByteRange\b/g)).toHaveLength(1);
+    const range = /\/ByteRange\s*\[\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*\]/.exec(source)!;
+    expect(Number(range[1])).toBe(0);
+    expect(Number(range[3]) + Number(range[4])).toBe(completed.bytes.length);
+    const pdf = await PDFDocument.load(completed.bytes);
+    const seal = pdf.catalog.lookup(PDFName.of("Perms"), PDFDict).lookup(PDFName.of("DocMDP"), PDFDict);
+    expect(seal.lookup(PDFName.of("Reference"), PDFArray).lookup(0, PDFDict).lookup(PDFName.of("TransformParams"), PDFDict).lookup(PDFName.of("P"), PDFNumber).asNumber()).toBe(1);
+    const copies = f.notify.mock.calls.filter(([message]) => message.pdfAttachment);
+    expect(copies.map(([message]) => message.to).sort()).toEqual(["casey@example.test", "owner@example.test", "taylor@example.test"]);
+    expect(copies.every(([message]) => message.pdfAttachment!.bytes.equals(completed.bytes))).toBe(true);
+    const temp = mkdtempSync(join(tmpdir(), "avow-narrow-real-tl-"));
+    try {
+      const path = join(temp, "completed.pdf"); writeFileSync(path, completed.bytes);
+      const signature = execFileSync("pdfsig", ["-nocert", path], { encoding: "utf8" });
+      expect(signature).toContain("Signature is Valid");
+      expect(signature).toContain("Total document signed");
+      const pages = execFileSync("pdftotext", ["-layout", path, "-"], { encoding: "utf8" }).split("\f");
+      for (const page of pages.slice(0, 3)) {
+        for (const name of names) expect(page).toContain(name);
+        expect(page.match(/Electronically signed via AvowPrint/g)).toHaveLength(2);
+        expect(page.match(new RegExp(`ID: ${sent.avowId}`, "g"))).toHaveLength(2);
+        expect(page.match(/2026-12-08 01:00:00\.000 UTC/g)).toHaveLength(2);
+      }
+    } finally { rmSync(temp, { recursive: true, force: true }); }
+  }, 30000);
 });

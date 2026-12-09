@@ -981,7 +981,7 @@ describe("AvowPrint organizational final seal", () => {
         input.fields[0].width = (160.6 / 612) * 100;
         input.fields[0].height = (15.84 / 792) * 100;
         input.recipients[0].name =
-          "A very long recipient name which cannot fit the source line";
+          "An impossible immutable recipient name that exceeds all available source line space ".repeat(3);
         input.submissions[0].values.signature = input.recipients[0].name;
       },
       input => {

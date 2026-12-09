@@ -7,6 +7,12 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-avowprint-top-submit-20261209', publishedAt: Date.parse('2026-12-09T05:34:00Z'), source: 'release',
+    title: 'Submit your signature above the document',
+    message: 'Consent and signature adoption now happen when a signature is created, with Submit signature above the PDF and no bottom reaffirmation. Narrow signature boxes now fit the full name, ink and certification stamp.',
+    actionLabel: 'Open AvowPrint', actionHref: '/avowprint',
+  },
+  {
     id: 'release-avowprint-compact-signature-toolbar-20261208', publishedAt: Date.parse('2026-12-09T04:51:00Z'), source: 'release',
     title: 'Start signing above the document',
     message: 'A compact bar above the PDF lets signers create and certify, then jump to the next signature spot or apply to all their signature fields. Emails use short linked text without a reference number; final review and consent stay separate.',

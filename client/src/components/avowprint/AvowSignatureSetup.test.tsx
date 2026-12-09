@@ -1,7 +1,12 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
+import { describe, expect, it, vi } from "vitest";
 import type { AvowField } from "@shared/avowprint";
+import { AVOW_CONSENT } from "@shared/avowprintNative";
 import { encodeAvowDrawnSignature } from "@shared/avowprintSignature";
 import {
+  AvowSignatureSetup,
   ownSignatureFields,
   nextOwnSignatureField,
   signatureTemplateError,
@@ -148,4 +153,81 @@ describe("remaining own signature navigation", () => {
       )
     ).toBeUndefined();
   });
+});
+
+// Render the actual creation dialog: disclosure, adoption, and intent belong here,
+// not in a later review/recertification step.
+describe("explicit signature creation disclosure", () => {
+  it.each([AVOW_CONSENT, "Changed terms"])(
+    "shows readable frozen terms and named-signer adoption with no automatic check for %s",
+    async consentText => {
+      vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+      const host = document.createElement("div");
+      document.body.append(host);
+      const root = createRoot(host);
+      const onAdopt = vi.fn();
+      const onCertify = vi.fn(() => true);
+      try {
+        await act(async () =>
+          root.render(
+            <AvowSignatureSetup
+              signerName="Synthetic Assigned Signer"
+              documentTitle="Synthetic document"
+              consentText={consentText}
+              value="Synthetic signature"
+              adopted={false}
+              saved={false}
+              count={2}
+              remaining
+              replacing={0}
+              disabled={false}
+              error=""
+              onChange={vi.fn()}
+              onAdopt={onAdopt}
+              onEdit={() => true}
+              onCertify={onCertify}
+              onApply={() => true}
+              onNext={vi.fn()}
+            />
+          )
+        );
+        await act(async () =>
+          host.querySelector<HTMLButtonElement>("button")!.click()
+        );
+        const disclosure = host.querySelector<HTMLElement>(
+          "#avow-signature-records-disclosure"
+        )!;
+        expect(disclosure.textContent).toBe(AVOW_CONSENT);
+        expect(disclosure.closest("details")).toBeNull();
+        const checkbox = host.querySelector<HTMLInputElement>(
+          "#avow-signature-template-adoption"
+        )!;
+        expect(checkbox.checked).toBe(false);
+        expect(checkbox.disabled).toBe(consentText !== AVOW_CONSENT);
+        expect(checkbox.getAttribute("aria-describedby")).toBe(disclosure.id);
+        expect(checkbox.closest("label")?.textContent).toContain(
+          "adopt it as my electronic signature"
+        );
+        expect(checkbox.closest("label")?.textContent).toContain(
+          "I intend to electronically sign this document as Synthetic Assigned Signer"
+        );
+        expect(checkbox.closest("label")?.textContent).toContain(
+          "Synthetic document"
+        );
+        expect(onAdopt).not.toHaveBeenCalled();
+        expect(onCertify).not.toHaveBeenCalled();
+        if (consentText === AVOW_CONSENT) {
+          await act(async () => checkbox.click());
+          expect(onAdopt).toHaveBeenCalledOnce();
+          expect(onAdopt).toHaveBeenCalledWith(true);
+          expect(onCertify).not.toHaveBeenCalled();
+        }
+        expect(host.textContent).not.toContain("Review your entries");
+      } finally {
+        await act(async () => root.unmount());
+        host.remove();
+        vi.unstubAllGlobals();
+      }
+    }
+  );
 });

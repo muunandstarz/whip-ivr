@@ -52,6 +52,14 @@ const emptyTemplate = (): SignatureTemplate => ({
 });
 const invitationIdentity = (request: AvowPublicRequest) =>
   JSON.stringify([request.id, request.recipient.id, request.sourceSha256]);
+const agreementIdentity = (request: AvowPublicRequest) =>
+  JSON.stringify([
+    invitationIdentity(request),
+    request.recipient.name,
+    request.recipient.email,
+    request.expiresAt,
+    request.consentText,
+  ]);
 const writableField = (field: AvowField) =>
   field.type !== "name" && field.type !== "date";
 type PdfState = {
@@ -172,6 +180,40 @@ export async function fetchSigningPdf(
   return response.blob();
 }
 
+const safeEntryErrors = new Set([
+  "Values must match only this signer's assigned frozen fields.",
+  "Automatic identity and UTC date fields cannot be changed.",
+  "Checkbox values must be booleans.",
+  "Every required checkbox must be checked.",
+  "Text values must be valid plain text.",
+  "Complete every required assigned field.",
+  "Drawn signatures are only accepted in assigned signature fields.",
+  "Draw a valid bounded signature in the signing pad.",
+  "Enter a typed name or text; image and remote signature inputs are not accepted.",
+  "Typed signature name must be at most 256 characters.",
+  "These entries cannot fit the frozen signing fields or use unsupported characters. Shorten the text/signature, or ask the sender to void and correct the field layout. No signature was recorded.",
+]);
+function knownEntryFailure(error: unknown): boolean {
+  const failure = error as {
+    message?: unknown;
+    data?: { code?: unknown };
+  } | null;
+  return (
+    failure?.data?.code === "BAD_REQUEST" &&
+    typeof failure.message === "string" &&
+    safeEntryErrors.has(failure.message)
+  );
+}
+export function signingSubmissionError(error: unknown): string {
+  const failure = error as {
+    message?: unknown;
+    data?: { code?: unknown };
+  } | null;
+  if (knownEntryFailure(error))
+    return `${failure!.message} Your entries are still here. Correct them before submitting again.`;
+  return "Your signature was not confirmed. Your entries are still here. Check the request status before trying again; the server decides whether a signature was recorded.";
+}
+
 /** Public entry point. A new fragment immediately retires all work for the old identity. */
 export default function AvowSign() {
   const [capability, setCapability] = useState<Capability | null>(null);
@@ -241,6 +283,12 @@ export default function AvowSign() {
           </div>
         </div>
       </header>
+      <div className="bg-slate-50 px-4 py-2 sm:px-8">
+        <p className="mx-auto max-w-7xl text-xs leading-relaxed text-slate-500">
+          AvowPrint by Whip · Your invitation grants access to this document
+          only. Keep the original invitation private.
+        </p>
+      </div>
       {!captured ? (
         <main className="mx-auto w-full max-w-3xl flex-1 px-5 py-14 sm:py-20">
           <p role="status" className="text-sm text-slate-600">
@@ -274,12 +322,6 @@ export default function AvowSign() {
           }
         />
       )}
-      <footer className="border-t border-slate-200 bg-white px-4 py-6 sm:px-8">
-        <p className="mx-auto max-w-7xl text-xs leading-relaxed text-slate-500">
-          AvowPrint by Whip · Your invitation grants access to this document
-          only. Keep the original invitation private.
-        </p>
-      </footer>
     </div>
   );
 }
@@ -310,6 +352,7 @@ function SignerSession({
   const [openError, setOpenError] = useState(false);
   const latestRequest = useRef<AvowPublicRequest | null>(null);
   const requestIdentity = useRef<string | null>(null);
+  const acceptedIdentity = useRef<string | null>(null);
   const loadingRef = useRef(true);
   const [values, setValues] = useState<Values>({});
   const [adopted, setAdopted] = useState<Record<string, boolean>>({});
@@ -318,16 +361,16 @@ function SignerSession({
   const [templateError, setTemplateError] = useState("");
   const [reuseRevision, setReuseRevision] = useState(0);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [review, setReview] = useState(false);
-  const reviewRef = useRef(false);
   const entryRevision = useRef(0);
   const renderedRevision = entryRevision.current;
-  const reviewedRevision = useRef(-1);
   const [selectedFieldId, setSelectedFieldId] = useState<string | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
   const [uniqueFieldId, setUniqueFieldId] = useState<string | null>(null);
   const [pendingFieldId, setPendingFieldId] = useState<string | null>(null);
   const documentHost = useRef<HTMLDivElement>(null);
+  const submitButton = useRef<HTMLButtonElement>(null);
+  const focusSubmitAfterApply = useRef(false);
+  const submissionPrompted = useRef(false);
   const returnFocus = useRef<HTMLElement | null>(null);
   const [consent, setConsent] = useState(false);
   const [intent, setIntent] = useState(false);
@@ -338,6 +381,8 @@ function SignerSession({
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState<"sign" | "decline" | null>(null);
   const [actionError, setActionError] = useState("");
+  const [uncertainSubmission, setUncertainSubmission] = useState(false);
+  const uncertainSubmissionRef = useRef(false);
   const [pdf, setPdf] = useState<PdfState | null>(null);
   const [pdfAttempt, setPdfAttempt] = useState(0);
   const [renderedPdf, setRenderedPdf] = useState<string | null>(null);
@@ -375,9 +420,6 @@ function SignerSession({
           const identity = invitationIdentity(result);
           if (requestIdentity.current !== identity) {
             requestIdentity.current = identity;
-            templateRef.current = emptyTemplate();
-            setTemplate(templateRef.current);
-            setTemplateError("");
             setValues({});
             setAdopted({});
             setErrors({});
@@ -388,15 +430,22 @@ function SignerSession({
             renderedPdfRef.current = null;
             setRenderedPdf(null);
           }
-          // Status refreshes retire review immediately, including stale same-tick clicks.
+          // Retain explicit agreements only for the same invitation, source, signer and terms.
+          if (acceptedIdentity.current !== agreementIdentity(result)) {
+            acceptedIdentity.current = agreementIdentity(result);
+            submissionPrompted.current = false;
+            focusSubmitAfterApply.current = false;
+            templateRef.current = emptyTemplate();
+            setTemplate(templateRef.current);
+            setTemplateError("");
+            setAdopted({});
+            clearAgreements();
+          }
           latestRequest.current = result;
+          uncertainSubmissionRef.current = false;
+          setUncertainSubmission(false);
+          setActionError("");
           entryRevision.current++;
-          reviewRef.current = false;
-          consentRef.current = false;
-          intentRef.current = false;
-          setReview(false);
-          setConsent(false);
-          setIntent(false);
           setRequest(result);
           loadingRef.current = false;
           setLoading(false);
@@ -420,6 +469,13 @@ function SignerSession({
     return () => window.clearInterval(timer);
   }, [request?.expiresAt]);
   const expired = !!request && request.expiresAt <= now;
+  useEffect(() => {
+    if (!expired) return;
+    templateRef.current = emptyTemplate();
+    setTemplate(templateRef.current);
+    setAdopted({});
+    clearAgreements();
+  }, [expired]);
   const terminal =
     request?.status === "voided" || request?.status === "declined";
   const completed =
@@ -520,32 +576,42 @@ function SignerSession({
       activePdfUrl.current === pdf?.url
     );
   };
-  const invalidateReview = () => {
+  const reviseEntries = () => {
     entryRevision.current++;
-    reviewRef.current = false;
+  };
+  const clearAgreements = () => {
     consentRef.current = false;
     intentRef.current = false;
-    setReview(false);
     setConsent(false);
     setIntent(false);
+  };
+  const acceptAgreements = (checked: boolean) => {
+    if (!canEdit() || !consentMatches) return;
+    consentRef.current = checked;
+    intentRef.current = checked;
+    setConsent(checked);
+    setIntent(checked);
   };
   const setSignatureTemplate = (next: SignatureTemplate) => {
     templateRef.current = next;
     setTemplate(next);
     setTemplateError("");
-    invalidateReview();
+    reviseEntries();
     setActionError("");
   };
   const changeTemplate = (value: string) => {
     if (!canEdit()) return;
+    clearAgreements();
     setSignatureTemplate({ value, adopted: false, saved: false });
   };
   const adoptTemplate = (adopted: boolean) => {
-    if (!canEdit()) return;
+    if (!canEdit() || !consentMatches) return;
+    acceptAgreements(adopted);
     setSignatureTemplate({ ...templateRef.current, adopted, saved: false });
   };
   const editTemplate = () => {
     if (!canEdit()) return false;
+    clearAgreements();
     setSignatureTemplate({
       ...templateRef.current,
       adopted: false,
@@ -554,11 +620,11 @@ function SignerSession({
     return true;
   };
   const certifyTemplate = () => {
-    if (!canEdit() || !signatures.length) return false;
+    if (!canEdit() || !signatures.length || !consentMatches) return false;
     const selected = templateRef.current;
     const error = signatureTemplateError(selected.value, selected.adopted);
     setTemplateError(error);
-    if (error) return false;
+    if (error || !consentRef.current || !intentRef.current) return false;
     setSignatureTemplate({ ...selected, saved: true });
     return true;
   };
@@ -570,7 +636,8 @@ function SignerSession({
       signatureTemplateError(selected.value, selected.adopted)
     )
       return false;
-    invalidateReview();
+    reviseEntries();
+    focusSubmitAfterApply.current = true;
     setValues(previous => ({
       ...previous,
       ...Object.fromEntries(
@@ -595,7 +662,8 @@ function SignerSession({
     const saved = templateRef.current;
     if (!saved.saved || signatureTemplateError(saved.value, saved.adopted))
       return;
-    invalidateReview();
+    reviseEntries();
+    focusSubmitAfterApply.current = true;
     setValues(previous => ({ ...previous, [field.id]: saved.value }));
     setReuseRevision(previous => previous + 1);
     setAdopted(previous => ({ ...previous, [field.id]: true }));
@@ -609,8 +677,14 @@ function SignerSession({
     setPendingFieldId(null);
   };
   const adoptField = (field: AvowField, checked: boolean) => {
-    if (!canEdit() || !signatures.some(own => own.id === field.id)) return;
-    invalidateReview();
+    if (
+      !canEdit() ||
+      !consentMatches ||
+      !signatures.some(own => own.id === field.id)
+    )
+      return;
+    reviseEntries();
+    acceptAgreements(checked);
     setAdopted(previous => ({ ...previous, [field.id]: checked }));
     setErrors(previous => {
       const next = { ...previous };
@@ -629,12 +703,6 @@ function SignerSession({
     activePdfUrl.current = null;
     renderedPdfRef.current = null;
     setRenderedPdf(null);
-    reviewRef.current = false;
-    consentRef.current = false;
-    intentRef.current = false;
-    setReview(false);
-    setConsent(false);
-    setIntent(false);
     setEditorOpen(false);
     setPendingFieldId(null);
     setPdf(previous =>
@@ -645,7 +713,8 @@ function SignerSession({
   }, [live, pdf?.url]);
   const update = (id: string, value: string | boolean) => {
     if (!canEdit() || !writable.some(field => field.id === id)) return;
-    invalidateReview();
+    reviseEntries();
+    if (signatures.some(field => field.id === id)) clearAgreements();
     setValues(previous => ({ ...previous, [id]: value }));
     setAdopted(previous => ({ ...previous, [id]: false }));
     setErrors(previous => {
@@ -671,7 +740,7 @@ function SignerSession({
       );
       return;
     }
-    invalidateReview();
+    reviseEntries();
     setSelectedFieldId(field.id);
     setUniqueFieldId(null);
     setEditorOpen(false);
@@ -734,40 +803,37 @@ function SignerSession({
   const applyField = () => {
     const selected = writable.find(field => field.id === selectedFieldId);
     if (!selected || !canEdit()) return;
-    invalidateReview();
+    reviseEntries();
     const next = validateSigningEntries([selected], values, adopted);
     setErrors(previous => {
       const remaining = { ...previous };
       delete remaining[selected.id];
       return { ...remaining, ...next };
     });
-    if (!Object.keys(next).length) setEditorOpen(false);
+    if (!Object.keys(next).length) {
+      focusSubmitAfterApply.current = true;
+      setEditorOpen(false);
+    }
   };
-  const reviewEntries = () => {
+  useEffect(() => {
     if (
-      !canEdit() ||
-      renderedRevision !== entryRevision.current ||
-      !consentMatches ||
-      !assigned.length
+      !focusSubmitAfterApply.current ||
+      submissionPrompted.current ||
+      editorOpen ||
+      !canSign ||
+      !sourceReady ||
+      !consent ||
+      !intent ||
+      Object.keys(validateSigningEntries(assigned, values, adopted)).length
     )
       return;
-    const next = validateSigningEntries(assigned, values, adopted);
-    setErrors(next);
-    if (Object.keys(next).length) {
-      const first = assigned.find(field => next[field.id]);
-      if (first) selectField(first);
-      return;
-    }
-    setEditorOpen(false);
-    reviewedRevision.current = entryRevision.current;
-    reviewRef.current = true;
-    consentRef.current = false;
-    intentRef.current = false;
-    setReview(true);
-    setConsent(false);
-    setIntent(false);
-    setActionError("");
-  };
+    focusSubmitAfterApply.current = false;
+    submissionPrompted.current = true;
+    submitButton.current?.scrollIntoView?.({
+      block: "nearest",
+      inline: "nearest",
+    });
+  }, [values, adopted, consent, intent, editorOpen, canSign, sourceReady]);
   const applyResult = (
     result: AvowPublicRequest,
     original: AvowPublicRequest
@@ -781,12 +847,9 @@ function SignerSession({
     latestRequest.current = result;
     setRequest(result);
     entryRevision.current++;
-    reviewRef.current = false;
-    consentRef.current = false;
-    intentRef.current = false;
+    clearAgreements();
     setEditorOpen(false);
     setPendingFieldId(null);
-    setReview(false);
     decliningRef.current = false;
     setDeclining(false);
     setConsent(false);
@@ -795,18 +858,17 @@ function SignerSession({
   const signDocument = async () => {
     if (
       !canEdit() ||
+      uncertainSubmissionRef.current ||
       !request ||
       loading ||
       request.expiresAt <= Date.now() ||
       !canSign ||
-      !review ||
-      !reviewRef.current ||
-      reviewedRevision.current !== entryRevision.current ||
       renderedRevision !== entryRevision.current ||
       !consent ||
       !intent ||
       !consentRef.current ||
       !intentRef.current ||
+      acceptedIdentity.current !== agreementIdentity(request) ||
       !consentMatches ||
       renderedPdfRef.current !== pdf?.url ||
       !sourceReady
@@ -815,8 +877,8 @@ function SignerSession({
     const next = validateSigningEntries(assigned, values, adopted);
     setErrors(next);
     if (Object.keys(next).length) {
-      reviewRef.current = false;
-      setReview(false);
+      const first = assigned.find(field => next[field.id]);
+      if (first) selectField(first);
       return;
     }
     actionLock.current = true;
@@ -832,11 +894,12 @@ function SignerSession({
       };
       const result = await submit(submission);
       if (live()) applyResult(result, request);
-    } catch {
-      if (live())
-        setActionError(
-          "Your signature was not confirmed. Your entries are still here. Check the request status before trying again; the server decides whether a signature was recorded."
-        );
+    } catch (error) {
+      if (live()) {
+        uncertainSubmissionRef.current = !knownEntryFailure(error);
+        setUncertainSubmission(uncertainSubmissionRef.current);
+        setActionError(signingSubmissionError(error));
+      }
     } finally {
       if (live()) {
         actionLock.current = false;
@@ -957,16 +1020,6 @@ function SignerSession({
     signedAt !== undefined && Number.isFinite(signedAt)
       ? new Date(signedAt).toISOString().slice(0, 10)
       : "Date at final signing";
-  const displayedValue = (field: AvowField) =>
-    field.type === "name"
-      ? request.recipient.name
-      : field.type === "date"
-        ? dateValue
-        : field.type === "checkbox"
-          ? values[field.id] === true
-            ? "Checked"
-            : "Not checked"
-          : String(values[field.id] ?? "") || "Not provided";
   return (
     <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-7 sm:px-8 sm:py-10">
       <div className="mb-6 flex flex-col justify-between gap-4 border-b border-slate-200 pb-6 sm:mb-8 sm:flex-row sm:items-end sm:gap-8">
@@ -995,6 +1048,9 @@ function SignerSession({
       {canSign && signatures.length > 0 && (
         <AvowSignatureSetup
           key={invitationIdentity(request)}
+          signerName={request.recipient.name}
+          documentTitle={request.title}
+          consentText={request.consentText}
           value={template.value}
           adopted={template.adopted}
           saved={template.saved}
@@ -1015,7 +1071,14 @@ function SignerSession({
                 String(values[field.id]).trim()
             ).length
           }
-          disabled={loading || !!busy || !sourceReady || declining || !canSign}
+          disabled={
+            loading ||
+            !!busy ||
+            !sourceReady ||
+            declining ||
+            !canSign ||
+            !consentMatches
+          }
           error={templateError}
           onChange={changeTemplate}
           onAdopt={adoptTemplate}
@@ -1027,133 +1090,9 @@ function SignerSession({
       )}
       <div
         data-avow-document-grid
-        className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(320px,390px)] lg:gap-7"
+        className="flex flex-col gap-5 [&>section]:w-full"
       >
         <section
-          aria-label="Document review"
-          className="min-w-0 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:p-4"
-        >
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-800">
-              <FileSignature
-                aria-hidden="true"
-                className="h-4 w-4 text-slate-500"
-              />
-              {completed ? "Completed PDF" : "Original PDF"}
-            </h2>
-            {documentAllowed && (
-              <button
-                className={`${secondary} min-h-10 px-3 py-2 text-xs`}
-                onClick={() => void download()}
-                disabled={downloading}
-              >
-                <Download aria-hidden="true" className="h-3.5 w-3.5" />
-                {downloading
-                  ? "Downloading…"
-                  : completed
-                    ? "Download completed PDF"
-                    : "Download original PDF"}
-              </button>
-            )}
-          </div>
-          {downloadError && (
-            <p role="alert" className="mb-3 text-sm text-red-700">
-              The document could not be downloaded. No replacement PDF was
-              generated. Try again or contact the sender.
-            </p>
-          )}
-          {!documentAllowed ? (
-            <div className="rounded-xl border border-slate-200 bg-white p-8 text-sm text-slate-600">
-              The PDF is not available through this{" "}
-              {expired ? "expired" : "closed"} invitation.
-            </div>
-          ) : pdf?.status === "ready" &&
-            pdf.url &&
-            pdf.completed === completed ? (
-            <div ref={documentHost}>
-              <DocgenPdfPreview
-                src={pdf.url}
-                title={
-                  completed
-                    ? "Completed signing document"
-                    : "Document to review before signing"
-                }
-                allowDownload={false}
-                onFirstPageRendered={onFirstPageRendered}
-                onPreviewError={onPreviewError}
-                renderPageOverlay={
-                  !completed
-                    ? page => (
-                        <AvowSigningOverlay
-                          page={page}
-                          fields={overlayFields}
-                          recipientId={request.recipient.id}
-                          values={values}
-                          name={request.recipient.name}
-                          date={dateValue}
-                          interactive={
-                            canSign &&
-                            sourceReady &&
-                            !loading &&
-                            !busy &&
-                            !declining
-                          }
-                          selectedFieldId={selectedFieldId}
-                          errors={errors}
-                          onSelectField={selectField}
-                        />
-                      )
-                    : undefined
-                }
-                className="h-[65vh] min-h-[360px] rounded-lg border-slate-200 bg-slate-100 text-slate-900 lg:h-[76vh]"
-              />
-            </div>
-          ) : pdf?.status === "unavailable" ? (
-            <div
-              role="alert"
-              className="space-y-3 rounded-xl border border-slate-200 bg-white p-7 text-sm"
-            >
-              <h3 className="font-semibold">Document unavailable</h3>
-              <p className="text-slate-600">
-                The actual PDF could not be loaded. No placeholder document is
-                shown. Signing is unavailable until the original can be
-                retrieved.
-              </p>
-              <button
-                className={secondary}
-                onClick={() => setPdfAttempt(value => value + 1)}
-              >
-                Retry PDF
-              </button>
-            </div>
-          ) : (
-            <p
-              role="status"
-              className="flex items-center gap-2 p-8 text-sm text-slate-600"
-            >
-              <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
-              Loading the actual PDF…
-            </p>
-          )}
-          <details className="mt-4 border-t border-slate-200 pt-3 text-xs leading-relaxed text-slate-500">
-            <summary className="cursor-pointer rounded font-medium text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2457eb]">
-              Document fingerprint & signing information
-            </summary>
-            <p className="mt-2">Original SHA-256</p>
-            <p className="mt-1 break-all font-mono">{request.sourceSha256}</p>
-            <p className="mt-2">
-              {request.trust === "self-issued"
-                ? "The document seal uses a self-issued certificate; it is not independently trusted by default."
-                : "The document seal uses an organization-configured certificate. Certificate trust depends on your PDF reader."}
-            </p>
-            <p className="mt-2">
-              This invitation authenticates access to the addressed email link,
-              not independent legal identity. No public audit log is exposed
-              here.
-            </p>
-          </details>
-        </section>
-        <aside
           aria-label="Signing details"
           className="min-w-0 rounded-xl border border-slate-200 border-t-2 border-t-[#2457eb] bg-white p-5 shadow-[0_2px_8px_rgba(15,23,42,0.04)] sm:p-6"
         >
@@ -1174,7 +1113,7 @@ function SignerSession({
           ) : completed || signed ? (
             <Status
               title={
-                completed ? "Document completed" : "Your signature is recorded"
+                signed ? "Your signature is recorded" : "Document completed"
               }
               success
             >
@@ -1227,19 +1166,98 @@ function SignerSession({
             </Status>
           ) : (
             <>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-blue-700">
-                {review ? "02 / Review & confirm" : "01 / Your assigned fields"}
-              </p>
-              <h2 className="mt-2.5 text-xl font-semibold tracking-tight text-slate-950">
-                {review
-                  ? "Ready to make it official?"
-                  : "Review. Complete. Sign."}
-              </h2>
-              <p className="mt-3 border-b border-slate-200 pb-5 text-sm leading-relaxed text-slate-600">
-                {review
-                  ? "Check your entries against the PDF. Nothing is submitted until you select Sign document."
-                  : "Click a highlighted field as you read the PDF. Your entries appear where you sign. Name and date fields are set by the server."}
-              </p>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-semibold text-slate-950">
+                    Complete your assigned fields
+                  </h2>
+                  <p
+                    role="status"
+                    className="mt-1 text-sm font-semibold text-amber-800"
+                  >
+                    Not submitted yet
+                  </p>
+                  <p className="mt-1 text-xs text-slate-600">
+                    Read the PDF and fill your fields. Only Submit signature
+                    sends your entries.
+                  </p>
+                </div>
+                <button
+                  ref={submitButton}
+                  className={primary}
+                  type="button"
+                  disabled={
+                    uncertainSubmission ||
+                    loading ||
+                    !!busy ||
+                    declining ||
+                    !sourceReady ||
+                    !consentMatches ||
+                    !consent ||
+                    !intent
+                  }
+                  onClick={() => void signDocument()}
+                >
+                  {busy === "sign" ? (
+                    <>
+                      <Loader2
+                        aria-hidden="true"
+                        className="h-4 w-4 animate-spin"
+                      />
+                      Submitting signature…
+                    </>
+                  ) : (
+                    "Submit signature"
+                  )}
+                </button>
+              </div>
+              {uncertainSubmission && (
+                <p className="mt-2 text-xs font-medium text-amber-800">
+                  Submission outcome unconfirmed. Check request status before
+                  trying again.
+                </p>
+              )}
+              {signatures.length > 0 ? (
+                <p className="mt-2 text-xs text-slate-600">
+                  {consent && intent
+                    ? "Electronic consent and signature adoption saved for this invitation. Not submitted yet."
+                    : "Create and adopt your signature, accepting the electronic records disclosure and your intent to sign."}
+                </p>
+              ) : (
+                <fieldset
+                  disabled={
+                    loading ||
+                    !!busy ||
+                    !sourceReady ||
+                    declining ||
+                    !consentMatches
+                  }
+                  className="mt-3 space-y-2"
+                >
+                  <legend className="text-sm font-semibold">
+                    Electronic records & signature consent
+                  </legend>
+                  <p
+                    id="avow-records-disclosure"
+                    className="text-xs leading-relaxed text-slate-700"
+                  >
+                    {AVOW_CONSENT}
+                  </p>
+                  <label className="flex items-start gap-2 text-sm text-slate-700">
+                    <input
+                      id="avow-consent"
+                      type="checkbox"
+                      checked={consent && intent}
+                      onChange={event => acceptAgreements(event.target.checked)}
+                      aria-describedby="avow-records-disclosure"
+                      className="mt-0.5 h-4 w-4 shrink-0 accent-blue-700"
+                    />
+                    I agree to the electronic records disclosure above and
+                    intend to electronically sign “{request.title}” as{" "}
+                    {request.recipient.name} by submitting my assigned entries.
+                  </label>
+                </fieldset>
+              )}
               {!consentMatches && (
                 <p
                   role="alert"
@@ -1263,7 +1281,7 @@ function SignerSession({
                 </p>
                 <p className="mt-1 text-xs text-slate-500">
                   {sourceReady
-                    ? "Select a field on the PDF or below."
+                    ? "Select a field on the PDF or use the field list above it."
                     : "Waiting for the original PDF to render. Fields are not editable yet."}
                 </p>
                 <details className="mt-3">
@@ -1340,7 +1358,7 @@ function SignerSession({
                   </Dialog.Title>
                   <Dialog.Description className="mt-2 text-sm text-slate-600">
                     Apply this field to see it on the PDF. Nothing is submitted
-                    until final review and Sign document.
+                    until you select Submit signature above the document.
                   </Dialog.Description>
                   <fieldset
                     disabled={
@@ -1486,21 +1504,41 @@ function SignerSession({
                             (!template.saved ||
                               !template.adopted ||
                               uniqueFieldId === field.id) && (
-                              <label className="mt-3 flex items-start gap-2.5 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs leading-relaxed text-slate-700">
-                                <input
-                                  type="checkbox"
-                                  checked={adopted[field.id] === true}
-                                  onChange={event =>
-                                    adoptField(field, event.target.checked)
-                                  }
-                                  className="mt-0.5 h-4 w-4 shrink-0 accent-[#2457eb] focus-visible:ring-2 focus-visible:ring-[#2457eb] focus-visible:ring-offset-2"
-                                />
-                                I adopt this{" "}
-                                {isAvowDrawnSignature(values[field.id])
-                                  ? "drawing"
-                                  : "typed name"}{" "}
-                                as my electronic signature for this field.
-                              </label>
+                              <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
+                                <p
+                                  id={`avow-disclosure-${index}`}
+                                  className="text-xs leading-relaxed text-slate-700"
+                                >
+                                  {AVOW_CONSENT}
+                                </p>
+                                <label className="mt-3 flex items-start gap-2.5 text-xs leading-relaxed text-slate-700">
+                                  <input
+                                    type="checkbox"
+                                    checked={
+                                      adopted[field.id] === true &&
+                                      consent &&
+                                      intent
+                                    }
+                                    onChange={event =>
+                                      adoptField(field, event.target.checked)
+                                    }
+                                    aria-describedby={`avow-disclosure-${index}`}
+                                    disabled={!consentMatches}
+                                    className="mt-0.5 h-4 w-4 shrink-0 accent-[#2457eb]"
+                                  />
+                                  <span>
+                                    I agree to the electronic records disclosure
+                                    above. I adopt this{" "}
+                                    {isAvowDrawnSignature(values[field.id])
+                                      ? "drawing"
+                                      : "typed name"}{" "}
+                                    as my electronic signature for this field
+                                    and intend to electronically sign “
+                                    {request.title}” as {request.recipient.name}
+                                    .
+                                  </span>
+                                </label>
+                              </div>
                             )}
                           {errors[field.id] && (
                             <p
@@ -1561,135 +1599,6 @@ function SignerSession({
                   </fieldset>
                 </Dialog.Content>
               </Dialog.Root>
-              {!review ? (
-                <div className="mt-5">
-                  {!assigned.length && (
-                    <p role="alert" className="mb-3 text-sm text-amber-800">
-                      No signing fields are assigned to you. Contact the sender
-                      before continuing.
-                    </p>
-                  )}
-                  <button
-                    className={`${primary} w-full`}
-                    type="button"
-                    onClick={reviewEntries}
-                    disabled={
-                      loading ||
-                      !!busy ||
-                      !sourceReady ||
-                      !consentMatches ||
-                      !assigned.length ||
-                      declining
-                    }
-                  >
-                    Review your entries
-                  </button>
-                </div>
-              ) : (
-                <div className="mt-5">
-                  <dl className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-slate-50 px-4">
-                    {assigned.map(field => (
-                      <div key={field.id} className="py-3.5">
-                        <dt className="break-words text-xs font-medium text-slate-500">
-                          {field.label || field.type} · page {field.page}
-                        </dt>
-                        <dd
-                          className={`mt-1.5 break-words text-sm text-slate-900 ${field.type === "signature" ? "font-serif text-lg italic" : ""}`}
-                        >
-                          {field.type === "signature" &&
-                          isAvowDrawnSignature(values[field.id]) ? (
-                            <AvowDrawnSignaturePreview
-                              value={String(values[field.id])}
-                            />
-                          ) : (
-                            displayedValue(field)
-                          )}
-                        </dd>
-                      </div>
-                    ))}
-                  </dl>
-                  <fieldset disabled={!!busy} className="mt-6 space-y-4">
-                    <legend className="mb-3 text-sm font-semibold text-slate-900">
-                      Electronic records & signature consent
-                    </legend>
-                    <label className="flex items-start gap-3 text-sm leading-relaxed text-slate-600">
-                      <input
-                        id="avow-consent"
-                        type="checkbox"
-                        checked={consent}
-                        onChange={event => {
-                          if (!canEdit() || !reviewRef.current) return;
-                          consentRef.current = event.target.checked;
-                          setConsent(event.target.checked);
-                        }}
-                        className="mt-1 h-5 w-5 shrink-0 accent-[#2457eb] focus-visible:ring-2 focus-visible:ring-[#2457eb] focus-visible:ring-offset-2"
-                      />
-                      {AVOW_CONSENT}
-                    </label>
-                    <label className="flex items-start gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm leading-relaxed text-slate-700">
-                      <input
-                        id="avow-intent"
-                        type="checkbox"
-                        checked={intent}
-                        onChange={event => {
-                          if (!canEdit() || !reviewRef.current) return;
-                          intentRef.current = event.target.checked;
-                          setIntent(event.target.checked);
-                        }}
-                        className="mt-1 h-5 w-5 shrink-0 accent-[#2457eb] focus-visible:ring-2 focus-visible:ring-[#2457eb] focus-visible:ring-offset-2"
-                      />
-                      I intend to electronically sign this document as{" "}
-                      {request.recipient.name}.
-                    </label>
-                    <p className="text-xs leading-relaxed text-slate-500">
-                      Selecting Sign document submits your signature for this
-                      exact document fingerprint. The server records the signing
-                      time and determines whether submission is accepted.
-                    </p>
-                    <button
-                      className={`${primary} w-full`}
-                      type="button"
-                      disabled={
-                        loading ||
-                        !!busy ||
-                        declining ||
-                        !consent ||
-                        !intent ||
-                        !sourceReady ||
-                        !consentMatches
-                      }
-                      onClick={() => void signDocument()}
-                    >
-                      {busy === "sign" ? (
-                        <>
-                          <Loader2
-                            aria-hidden="true"
-                            className="h-4 w-4 animate-spin"
-                          />
-                          Submitting signature…
-                        </>
-                      ) : (
-                        <>
-                          <FileSignature
-                            aria-hidden="true"
-                            className="h-4 w-4"
-                          />
-                          Sign document
-                        </>
-                      )}
-                    </button>
-                    <button
-                      className={`${secondary} w-full`}
-                      type="button"
-                      onClick={() => {
-                        if (canEdit()) invalidateReview();
-                      }}
-                    >
-                      Back to your entries
-                    </button>
-                  </fieldset>
-                </div>
-              )}
               <div className="mt-6 border-t border-slate-200 pt-4">
                 {!declining ? (
                   <button
@@ -1705,7 +1614,7 @@ function SignerSession({
                         request.expiresAt <= Date.now()
                       )
                         return;
-                      invalidateReview();
+                      reviseEntries();
                       decliningRef.current = true;
                       setDeclining(true);
                       setActionError("");
@@ -1791,7 +1700,7 @@ function SignerSession({
               onClick={() => {
                 if (!live() || actionLock.current || loadingRef.current) return;
                 loadingRef.current = true;
-                invalidateReview();
+                reviseEntries();
                 setOpenAttempt(value => value + 1);
               }}
             >
@@ -1803,7 +1712,131 @@ function SignerSession({
               the original email invitation to return.
             </p>
           </div>
-        </aside>
+        </section>
+        <section
+          aria-label="Document review"
+          className="min-w-0 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:p-4"
+        >
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <h2 className="flex items-center gap-2 text-sm font-semibold text-slate-800">
+              <FileSignature
+                aria-hidden="true"
+                className="h-4 w-4 text-slate-500"
+              />
+              {completed ? "Completed PDF" : "Original PDF"}
+            </h2>
+            {documentAllowed && (
+              <button
+                className={`${secondary} min-h-10 px-3 py-2 text-xs`}
+                onClick={() => void download()}
+                disabled={downloading}
+              >
+                <Download aria-hidden="true" className="h-3.5 w-3.5" />
+                {downloading
+                  ? "Downloading…"
+                  : completed
+                    ? "Download completed PDF"
+                    : "Download original PDF"}
+              </button>
+            )}
+          </div>
+          {downloadError && (
+            <p role="alert" className="mb-3 text-sm text-red-700">
+              The document could not be downloaded. No replacement PDF was
+              generated. Try again or contact the sender.
+            </p>
+          )}
+          <details className="mb-4 border-t border-slate-200 pt-3 text-xs leading-relaxed text-slate-500">
+            <summary className="cursor-pointer rounded font-medium text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2457eb]">
+              Document fingerprint & signing information
+            </summary>
+            <p className="mt-2">Original SHA-256</p>
+            <p className="mt-1 break-all font-mono">{request.sourceSha256}</p>
+            <p className="mt-2">
+              {request.trust === "self-issued"
+                ? "The document seal uses a self-issued certificate; it is not independently trusted by default."
+                : "The document seal uses an organization-configured certificate. Certificate trust depends on your PDF reader."}
+            </p>
+            <p className="mt-2">
+              This invitation authenticates access to the addressed email link,
+              not independent legal identity. No public audit log is exposed
+              here.
+            </p>
+          </details>
+          {!documentAllowed ? (
+            <div className="rounded-xl border border-slate-200 bg-white p-8 text-sm text-slate-600">
+              The PDF is not available through this{" "}
+              {expired ? "expired" : "closed"} invitation.
+            </div>
+          ) : pdf?.status === "ready" &&
+            pdf.url &&
+            pdf.completed === completed ? (
+            <div ref={documentHost}>
+              <DocgenPdfPreview
+                src={pdf.url}
+                title={
+                  completed
+                    ? "Completed signing document"
+                    : "Document to review before signing"
+                }
+                allowDownload={false}
+                onFirstPageRendered={onFirstPageRendered}
+                onPreviewError={onPreviewError}
+                renderPageOverlay={
+                  !completed
+                    ? page => (
+                        <AvowSigningOverlay
+                          page={page}
+                          fields={overlayFields}
+                          recipientId={request.recipient.id}
+                          values={values}
+                          name={request.recipient.name}
+                          date={dateValue}
+                          interactive={
+                            canSign &&
+                            sourceReady &&
+                            !loading &&
+                            !busy &&
+                            !declining
+                          }
+                          selectedFieldId={selectedFieldId}
+                          errors={errors}
+                          onSelectField={selectField}
+                        />
+                      )
+                    : undefined
+                }
+                className="h-[65vh] min-h-[360px] rounded-lg border-slate-200 bg-slate-100 text-slate-900 lg:h-[76vh]"
+              />
+            </div>
+          ) : pdf?.status === "unavailable" ? (
+            <div
+              role="alert"
+              className="space-y-3 rounded-xl border border-slate-200 bg-white p-7 text-sm"
+            >
+              <h3 className="font-semibold">Document unavailable</h3>
+              <p className="text-slate-600">
+                The actual PDF could not be loaded. No placeholder document is
+                shown. Signing is unavailable until the original can be
+                retrieved.
+              </p>
+              <button
+                className={secondary}
+                onClick={() => setPdfAttempt(value => value + 1)}
+              >
+                Retry PDF
+              </button>
+            </div>
+          ) : (
+            <p
+              role="status"
+              className="flex items-center gap-2 p-8 text-sm text-slate-600"
+            >
+              <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
+              Loading the actual PDF…
+            </p>
+          )}
+        </section>
       </div>
     </main>
   );

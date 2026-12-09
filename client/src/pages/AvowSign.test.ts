@@ -93,6 +93,7 @@ import AvowSign, {
   signingValues,
   takeSigningToken,
   validateSigningEntries,
+  signingSubmissionError,
 } from "./AvowSign";
 
 const TOKEN_A = "A".repeat(43);
@@ -214,7 +215,7 @@ async function selectField(id: string) {
   if (!node) throw new Error(`Missing synthetic PDF target: ${id}`);
   await click(node);
 }
-async function reviewSignature() {
+async function fillSignature() {
   await selectField("signature");
   await click(button("Type signature"));
   await enter(
@@ -223,11 +224,13 @@ async function reviewSignature() {
   );
   await click(host.querySelector<HTMLInputElement>('input[type="checkbox"]')!);
   await click(button("Apply field"));
-  await click(button("Review your entries"));
 }
-async function confirmConsent() {
-  await click(host.querySelector<HTMLInputElement>("#avow-consent")!);
-  await click(host.querySelector<HTMLInputElement>("#avow-intent")!);
+async function expectSavedConsent() {
+  // Signature creation already accepted the exact disclosure and named-signer intent.
+  expect(host.textContent).toContain(
+    "Electronic consent and signature adoption saved"
+  );
+  expect(host.textContent).not.toContain("Review your entries");
 }
 async function createTemplate(
   value = "Synthetic Reusable Signature",
@@ -506,37 +509,49 @@ describe("assigned fields and intentional native signing", () => {
     expect(button("Next field").disabled).toBe(true);
     expect(host.querySelector("#avow-field-1, #avow-field-2")).toBeNull();
     await click(button("Back to document"));
-    await click(button("Review your entries"));
+    await createTemplate();
+    await click(button("Submit signature"));
     expect(host.textContent).toContain("Complete this required field");
     expect(mocks.submit).not.toHaveBeenCalled();
   });
-  it("has a review step and exact consent plus final intent before Sign document, then sends the exact frozen hash", async () => {
+  it("accepts exact disclosure and named signer intent during creation, then submits once without another review", async () => {
     await mount();
-    await reviewSignature();
+    expect(host.textContent).toContain("Not submitted yet");
+    expect(button("Submit signature").disabled).toBe(true);
+    await selectField("signature");
     expect(host.textContent).toContain(AVOW_CONSENT);
+    expect(host.querySelector('[role="dialog"]')?.textContent).toContain(
+      "Synthetic Signer"
+    );
+    await click(button("Type signature"));
+    await enter(
+      host.querySelector<HTMLInputElement>("#avow-field-0")!,
+      "Synthetic Typed Signature"
+    );
+    expect(button("Submit signature").disabled).toBe(true);
+    await click(fieldAdoption());
+    await click(button("Apply field"));
+    expect(button("Submit signature").disabled).toBe(false);
+    expect(host.textContent).not.toContain("Review your entries");
     expect(mocks.submit).not.toHaveBeenCalled();
-    expect(button("Sign document").disabled).toBe(true);
-    await click(host.querySelector<HTMLInputElement>("#avow-consent")!);
-    expect(button("Sign document").disabled).toBe(true);
-    await click(host.querySelector<HTMLInputElement>("#avow-intent")!);
-    await click(button("Sign document"));
+    await click(button("Submit signature"));
     expect(mocks.submit).toHaveBeenCalledOnce();
-    const payload = mocks.submit.mock.calls[0][0];
-    expect(nativeSubmitSchema.parse(payload)).toEqual({
+    expect(nativeSubmitSchema.parse(mocks.submit.mock.calls[0][0])).toEqual({
       token: TOKEN_A,
       sourceSha256: SHA,
       consent: true,
       values: { signature: "Synthetic Typed Signature" },
       timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     });
-    expect(host.textContent).toContain("Electronically signed via AvowPrint");
+    expect(host.textContent).toContain("Your signature is recorded");
+    expect(host.textContent).not.toContain("Not submitted yet");
     expect(host.querySelector("time")?.getAttribute("datetime")).toBe(
       new Date(1_800_000_000_000).toISOString()
     );
-    expect(host.textContent).toContain("AVOW-SYNTHETIC-1");
     expect(host.textContent).toContain("completed PDF is not yet available");
   });
-  it("defaults to Draw and reviews handwritten strokes before explicit adoption and exact consent submission", async () => {
+
+  it("defaults to Draw and displays handwritten strokes before explicit adoption and exact consent submission", async () => {
     await mount();
     await selectField("signature");
     expect(host.querySelector("#avow-field-0")?.tagName).toBe("CANVAS");
@@ -567,13 +582,15 @@ describe("assigned fields and intentional native signing", () => {
       host.querySelector<HTMLInputElement>('input[type="checkbox"]')!
     );
     await click(button("Apply field"));
-    await click(button("Review your entries"));
+    expect(host.textContent).not.toContain("Review your entries");
     expect(
-      host.querySelector('canvas[aria-label="Your drawn signature"]')
+      host.querySelector(
+        'svg[aria-label="Your drawn signature on the document"]'
+      )
     ).not.toBeNull();
     expect(host.textContent).not.toContain("avow-draw:");
-    await confirmConsent();
-    await click(button("Sign document"));
+    await expectSavedConsent();
+    await click(button("Submit signature"));
     const payload = mocks.submit.mock.calls[0][0];
     expect(nativeSubmitSchema.parse(payload)).toEqual(payload);
     expect(parseAvowDrawnSignature(payload.values.signature).points).toBe(5);
@@ -584,9 +601,9 @@ describe("assigned fields and intentional native signing", () => {
     const pending = deferred<AvowPublicRequest>();
     mocks.submit.mockReturnValue(pending.promise);
     await mount();
-    await reviewSignature();
-    await confirmConsent();
-    const sign = button("Sign document");
+    await fillSignature();
+    await expectSavedConsent();
+    const sign = button("Submit signature");
     await act(async () => {
       sign.click();
       sign.click();
@@ -596,7 +613,7 @@ describe("assigned fields and intentional native signing", () => {
     await act(async () => pending.reject(new Error(`private ${TOKEN_A}`)));
     expect(host.textContent).toContain("Your signature was not confirmed");
     expect(host.textContent).not.toContain(TOKEN_A);
-    await click(button("Back to your entries"));
+    expect(host.querySelector("dl")).toBeNull();
     await selectField("signature");
     expect(host.querySelector<HTMLInputElement>("#avow-field-0")!.value).toBe(
       "Synthetic Typed Signature"
@@ -630,7 +647,7 @@ describe("assigned fields and intentional native signing", () => {
     mocks.open.mockResolvedValue(request({ consentText: "Unexpected terms" }));
     await mount();
     expect(host.textContent).toContain("consent terms could not be verified");
-    expect(button("Review your entries").disabled).toBe(true);
+    expect(button("Submit signature").disabled).toBe(true);
     expect(mocks.submit).not.toHaveBeenCalled();
   });
   it("requires an explicit decline confirmation, retains a failed reason, then applies the confirmed server state", async () => {
@@ -704,7 +721,7 @@ describe("assigned fields and intentional native signing", () => {
       expect(host.querySelector("form")).toBeNull();
       expect(
         Array.from(host.querySelectorAll("button")).some(
-          item => item.textContent?.trim() === "Sign document"
+          item => item.textContent?.trim() === "Submit signature"
         )
       ).toBe(false);
       if (["voided", "declined", "expired"].includes(String(_kind)))
@@ -714,40 +731,32 @@ describe("assigned fields and intentional native signing", () => {
 });
 
 describe("secure binary PDF lifecycle and generation fences", () => {
-  it("invalidates rendered review and consent after a PDF error, fencing even a same-tick stale submit click", async () => {
+  it("retains agreements but fences same-tick submit on a PDF error until this source renders again", async () => {
     await mount();
-    await reviewSignature();
-    await confirmConsent();
-    const staleSignButton = button("Sign document");
+    await fillSignature();
+    const staleSubmit = button("Submit signature");
     await act(async () => {
       mocks.previewError?.();
-      staleSignButton.click();
+      staleSubmit.click();
     });
     expect(mocks.submit).not.toHaveBeenCalled();
     expect(host.textContent).toContain("Document unavailable");
-    expect(host.querySelector("#avow-consent")).toBeNull();
-    expect(host.querySelector("#avow-field-0")).toBeNull();
-    expect(button("Review your entries").disabled).toBe(true);
+    expect(button("Submit signature").disabled).toBe(true);
     await click(button("Retry PDF"));
-    expect(
-      host.querySelector('[data-avow-field-target="signature"]')?.textContent
-    ).toContain("Synthetic Typed Signature");
-    await click(button("Review your entries"));
-    expect(host.querySelector<HTMLInputElement>("#avow-consent")?.checked).toBe(
-      false
-    );
-    expect(host.querySelector<HTMLInputElement>("#avow-intent")?.checked).toBe(
-      false
-    );
-    expect(button("Sign document").disabled).toBe(true);
+    expect(target("signature").textContent).toBe("Synthetic Typed Signature");
+    expect(button("Submit signature").disabled).toBe(false);
+    await click(button("Submit signature"));
+    expect(mocks.submit).toHaveBeenCalledOnce();
   });
-  it("does not offer review until the actual PDF renderer reports its first page rendered", async () => {
+
+  it("does not offer signing until the actual PDF renderer reports its first page rendered", async () => {
     mocks.autoRender = false;
     await mount();
     expect(host.querySelector("[data-pdf-preview]")).not.toBeNull();
-    expect(button("Review your entries").disabled).toBe(true);
+    expect(button("Submit signature").disabled).toBe(true);
     await act(async () => mocks.rendered?.());
-    expect(button("Review your entries").disabled).toBe(false);
+    expect(button("Create signature").disabled).toBe(false);
+    expect(button("Submit signature").disabled).toBe(true);
   });
   it("fetches bytes only via authenticated POST, no-store, no-referrer, without a token URL", async () => {
     const controller = new AbortController();
@@ -775,7 +784,7 @@ describe("secure binary PDF lifecycle and generation fences", () => {
     });
     await mount();
     expect(host.textContent).toContain("Document unavailable");
-    expect(button("Review your entries").disabled).toBe(true);
+    expect(button("Submit signature").disabled).toBe(true);
     await click(button("Retry PDF"));
     expect(host.querySelector("[data-pdf-preview]")).not.toBeNull();
     expect(
@@ -849,9 +858,9 @@ describe("secure binary PDF lifecycle and generation fences", () => {
     const old = deferred<AvowPublicRequest>();
     mocks.submit.mockReturnValue(old.promise);
     await mount();
-    await reviewSignature();
-    await confirmConsent();
-    await click(button("Sign document"));
+    await fillSignature();
+    await expectSavedConsent();
+    await click(button("Submit signature"));
     mocks.open.mockResolvedValueOnce(
       request({
         title: "New synthetic invitation",
@@ -906,24 +915,32 @@ describe("secure binary PDF lifecycle and generation fences", () => {
 });
 
 describe("document-anchored signing editor", () => {
-  it("handles an empty assigned list without constructing an invalid field title", async () => {
+  it("offers top explicit electronic consent for a document with no signature fields and never invents a field", async () => {
     mocks.open.mockResolvedValue(request({ fields: [] }));
     await mount();
-    expect(host.textContent).toContain("No signing fields are assigned to you");
     expect(host.querySelector('[role="dialog"]')).toBeNull();
-    expect(button("Review your entries").disabled).toBe(true);
+    expect(host.textContent).toContain(AVOW_CONSENT);
+    expect(button("Submit signature").disabled).toBe(true);
+    await click(host.querySelector<HTMLInputElement>("#avow-consent")!);
+    expect(button("Submit signature").disabled).toBe(false);
     expect(mocks.submit).not.toHaveBeenCalled();
+    await click(button("Submit signature"));
+    expect(mocks.submit.mock.calls[0][0]).toMatchObject({
+      consent: true,
+      values: {},
+    });
   });
-  it("keeps typed and drawn entries on the actual PDF during browsing, final review, and the same signed session", async () => {
+
+  it("keeps typed and drawn entries on the actual PDF during editing, submission, and the same signed session", async () => {
     await mount();
-    await reviewSignature();
+    await fillSignature();
     expect(
       host.querySelector('[data-avow-field-target="signature"]')?.textContent
     ).toBe("Synthetic Typed Signature");
     expect(host.querySelector('[role="dialog"]')).toBeNull();
     expect(host.textContent).toContain("3 of 3 fields ready");
-    await confirmConsent();
-    await click(button("Sign document"));
+    await expectSavedConsent();
+    await click(button("Submit signature"));
     expect(
       host.querySelector('[data-avow-field-target="signature"]')
     ).toBeNull();
@@ -936,51 +953,33 @@ describe("document-anchored signing editor", () => {
     expect(mocks.fetch).toHaveBeenCalledOnce();
     expect(mocks.submit).toHaveBeenCalledOnce();
   });
-  it("returns review edits to entry and requires fresh adoption and both final confirmations", async () => {
+  it("retains consent during navigation but requires fresh combined adoption when the signature itself changes", async () => {
     await mount();
-    await reviewSignature();
-    await confirmConsent();
-    const staleSubmit = button("Sign document");
+    await fillSignature();
+    const staleSubmit = button("Submit signature");
     await act(async () => {
-      host
-        .querySelector<HTMLButtonElement>(
-          '[data-avow-field-target="signature"]'
-        )!
-        .click();
+      target("signature").click();
       staleSubmit.click();
     });
     expect(mocks.submit).not.toHaveBeenCalled();
-    expect(host.querySelector("#avow-consent")).toBeNull();
-    expect(host.querySelector<HTMLInputElement>("#avow-field-0")!.value).toBe(
-      "Synthetic Typed Signature"
-    );
+    expect(fieldAdoption().checked).toBe(true);
     await enter(
       host.querySelector<HTMLInputElement>("#avow-field-0")!,
       "Changed Synthetic Signature"
     );
-    expect(
-      host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked
-    ).toBe(false);
+    expect(fieldAdoption().checked).toBe(false);
+    expect(button("Submit signature").disabled).toBe(true);
     await click(button("Apply field"));
-    expect(host.textContent).toContain(
-      "Confirm that you adopt this typed name"
-    );
-    await click(
-      host.querySelector<HTMLInputElement>('input[type="checkbox"]')!
-    );
+    expect(host.textContent).toContain("Confirm that you adopt");
+    await click(fieldAdoption());
     await click(button("Apply field"));
-    expect(
-      host.querySelector('[data-avow-field-target="signature"]')?.textContent
-    ).toBe("Changed Synthetic Signature");
-    await click(button("Review your entries"));
-    expect(host.querySelector<HTMLInputElement>("#avow-consent")!.checked).toBe(
-      false
+    expect(button("Submit signature").disabled).toBe(false);
+    await click(button("Submit signature"));
+    expect(mocks.submit.mock.calls[0][0].values.signature).toBe(
+      "Changed Synthetic Signature"
     );
-    expect(host.querySelector<HTMLInputElement>("#avow-intent")!.checked).toBe(
-      false
-    );
-    expect(button("Sign document").disabled).toBe(true);
   });
+
   it("supports page-by-page navigation and text, initials and checkbox editing with only one active editor", async () => {
     mocks.open.mockResolvedValue(
       request({
@@ -1023,9 +1022,9 @@ describe("document-anchored signing editor", () => {
     expect(
       host.querySelector('[data-avow-field-target="checkbox"]')?.textContent
     ).toBe("✓");
-    await click(button("Review your entries"));
-    await confirmConsent();
-    await click(button("Sign document"));
+    expect(host.textContent).not.toContain("Review your entries");
+    await expectSavedConsent();
+    await click(button("Submit signature"));
     expect(mocks.submit.mock.calls[0][0].values).toEqual({
       signature: "Synthetic Signature",
       initials: "SS",
@@ -1154,7 +1153,7 @@ describe("invitation-only reusable signature setup", () => {
     expect(mocks.submit).not.toHaveBeenCalled();
   });
 
-  it("navigates only remaining own signatures on real PDF pages, cycles blanks, skips ready fields, and never fills or reviews from Next", async () => {
+  it("navigates only remaining own signatures on real PDF pages, cycles blanks, skips ready fields, and never fills or submits from Next", async () => {
     mocks.open.mockResolvedValue(
       request({
         fields: [
@@ -1223,7 +1222,7 @@ describe("invitation-only reusable signature setup", () => {
     );
     await click(button("Apply signature"));
     expect(host.textContent).toContain(
-      "All signature fields ready. Review your entries when ready."
+      "All signature fields ready. Select Submit signature when ready."
     );
     expect(
       Array.from(host.querySelectorAll("button")).some(
@@ -1244,7 +1243,7 @@ describe("invitation-only reusable signature setup", () => {
         .querySelector('details:has(nav[aria-label="Your assigned fields"])')
         ?.hasAttribute("open")
     ).toBe(false);
-    await click(button("Review your entries"));
+    await click(button("Submit signature"));
     expect(host.querySelector('[role="dialog"]')?.textContent).toContain(
       "Synthetic text"
     );
@@ -1409,14 +1408,14 @@ describe("invitation-only reusable signature setup", () => {
       host.querySelector('[data-avow-field-preview="date"]')?.textContent
     ).toBe("Date at final signing");
     expect(mocks.submit).not.toHaveBeenCalled();
-    await click(button("Review your entries"));
-    const review = host.querySelector("dl")!;
+    expect(host.textContent).not.toContain("Review your entries");
+    const review = host.querySelector("[data-pdf-preview]")!;
     expect(review.textContent).toContain("Synthetic Reusable Signature");
     expect(review.textContent).toContain("Synthetic Signer");
     expect(review.textContent).toContain("Date at final signing");
-    expect(button("Sign document").disabled).toBe(true);
-    await confirmConsent();
-    await click(button("Sign document"));
+    expect(button("Submit signature").disabled).toBe(false);
+    await expectSavedConsent();
+    await click(button("Submit signature"));
     expect(mocks.submit).toHaveBeenCalledOnce();
     expect(mocks.submit.mock.calls[0][0]).toMatchObject({
       sourceSha256: SHA,
@@ -1476,12 +1475,12 @@ describe("invitation-only reusable signature setup", () => {
     expect(host.textContent).toContain("Confirm that you adopt");
     await click(fieldAdoption());
     await click(button("Apply field"));
-    await click(button("Review your entries"));
-    expect(host.querySelector("dl")?.textContent).toContain(
+    expect(host.textContent).not.toContain("Review your entries");
+    expect(host.querySelector("[data-pdf-preview]")?.textContent).toContain(
       "Synthetic Distinct Signature"
     );
-    await confirmConsent();
-    await click(button("Sign document"));
+    await expectSavedConsent();
+    await click(button("Submit signature"));
     expect(mocks.submit.mock.calls[0][0].values).toEqual({
       signature: "Synthetic Reusable Signature",
       second: "Synthetic Reusable Signature",
@@ -1489,7 +1488,7 @@ describe("invitation-only reusable signature setup", () => {
     });
   });
 
-  it("skips interleaved automatic name/date fields in Next navigation while retaining them in final review", async () => {
+  it("skips interleaved automatic name/date fields in Next navigation while retaining them on the PDF", async () => {
     mocks.open.mockResolvedValue(
       request({
         fields: [
@@ -1517,50 +1516,57 @@ describe("invitation-only reusable signature setup", () => {
     await click(button("Apply field"));
     const nav = host.querySelector('nav[aria-label="Your assigned fields"]')!;
     expect(nav.querySelectorAll("button")).toHaveLength(2);
-    await click(button("Review your entries"));
-    expect(host.querySelector("dl")?.textContent).toContain("Synthetic Signer");
-    expect(host.querySelector("dl")?.textContent).toContain(
+    expect(host.textContent).not.toContain("Review your entries");
+    expect(host.querySelector("[data-pdf-preview]")?.textContent).toContain(
+      "Synthetic Signer"
+    );
+    expect(host.querySelector("[data-pdf-preview]")?.textContent).toContain(
       "Date at final signing"
     );
   });
 
-  it("reapplies a global template only by explicit action, resets review and final confirmations, and fences stale submit/review clicks", async () => {
+  it("retains a single certification after apply/Next/text edits and fences same-tick stale submit without review", async () => {
+    mocks.open.mockResolvedValue(
+      request({
+        fields: [field("signature", "signature"), field("text", "text")],
+      })
+    );
     await mount();
     await createTemplate();
-    await click(button("Apply to all signature fields"));
-    await click(button("Review your entries"));
-    await confirmConsent();
-    const sign = button("Sign document");
-    const apply = button("Apply to all signature fields");
-    await act(async () => {
-      apply.click();
-      sign.click();
-    });
-    expect(mocks.submit).not.toHaveBeenCalled();
-    expect(host.querySelector("#avow-consent")).toBeNull();
-    await click(button("Review your entries"));
-    expect(host.querySelector<HTMLInputElement>("#avow-consent")?.checked).toBe(
-      false
-    );
-    expect(host.querySelector<HTMLInputElement>("#avow-intent")?.checked).toBe(
-      false
-    );
-    await click(button("Back to your entries"));
-    const staleReview = button("Review your entries");
+    await click(button("Next signature"));
+    await click(button("Apply signature"));
+    const staleSubmit = button("Submit signature");
     await act(async () => {
       button("Apply to all signature fields").click();
-      staleReview.click();
+      staleSubmit.click();
     });
-    expect(host.querySelector("#avow-consent")).toBeNull();
+    expect(mocks.submit).not.toHaveBeenCalled();
+    expect(host.textContent).toContain(
+      "Electronic consent and signature adoption saved"
+    );
+    await selectField("text");
+    await enter(
+      host.querySelector<HTMLInputElement>("#avow-field-1")!,
+      "Current answer"
+    );
+    await click(button("Apply field"));
+    expect(button("Submit signature").disabled).toBe(false);
+    expect(host.textContent).not.toContain("Review your entries");
+    await click(button("Submit signature"));
+    expect(mocks.submit).toHaveBeenCalledOnce();
+    expect(mocks.submit.mock.calls[0][0].values).toEqual({
+      signature: "Synthetic Reusable Signature",
+      text: "Current answer",
+    });
   });
 
-  it("template changes clear its adoption and saved state plus review/consent/intent, without silently replacing existing ink", async () => {
+  it("template changes require fresh adoption and electronic consent without silently replacing existing ink", async () => {
     await mount();
     await createTemplate();
     await click(button("Apply to all signature fields"));
-    await click(button("Review your entries"));
-    await confirmConsent();
-    const staleSign = button("Sign document");
+    expect(host.textContent).not.toContain("Review your entries");
+    await expectSavedConsent();
+    const staleSign = button("Submit signature");
     await act(async () => {
       button("Change signature").click();
       staleSign.click();
@@ -1603,10 +1609,11 @@ describe("invitation-only reusable signature setup", () => {
     expect(host.querySelector<HTMLInputElement>("#avow-field-0")?.value).toBe(
       "Synthetic Reusable Signature"
     );
-    expect(fieldAdoption().checked).toBe(true);
+    expect(fieldAdoption().checked).toBe(false);
+    expect(button("Submit signature").disabled).toBe(true);
   });
 
-  it("can apply drawn template ink to all signatures and review the same visible canonical strokes", async () => {
+  it("can apply drawn template ink to all signatures and display the same visible canonical strokes", async () => {
     mocks.open.mockResolvedValue(
       request({
         fields: [field("signature", "signature"), field("second", "signature")],
@@ -1648,13 +1655,15 @@ describe("invitation-only reusable signature setup", () => {
           'svg[aria-label="Your drawn signature on the document"]'
         )
       ).not.toBeNull();
-    await click(button("Review your entries"));
+    expect(host.textContent).not.toContain("Review your entries");
     expect(
-      host.querySelectorAll('dl canvas[aria-label="Your drawn signature"]')
+      host.querySelectorAll(
+        'svg[aria-label="Your drawn signature on the document"]'
+      )
     ).toHaveLength(2);
     expect(host.textContent).not.toContain("avow-draw:");
-    await confirmConsent();
-    await click(button("Sign document"));
+    await expectSavedConsent();
+    await click(button("Submit signature"));
     const values = mocks.submit.mock.calls[0][0].values;
     expect(values.signature).toBe(values.second);
     expect(parseAvowDrawnSignature(values.signature).points).toBe(5);
@@ -1797,21 +1806,21 @@ describe("invitation-only reusable signature setup", () => {
     await mount();
     await createTemplate();
     await click(button("Apply to all signature fields"));
-    await click(button("Review your entries"));
-    await confirmConsent();
+    expect(host.textContent).not.toContain("Review your entries");
+    await expectSavedConsent();
     const apply = button("Apply to all signature fields");
     const edit = button("Change signature");
     await act(async () => {
-      button("Sign document").click();
+      button("Submit signature").click();
       apply.click();
       edit.click();
     });
     expect(mocks.submit).toHaveBeenCalledOnce();
     expect(host.querySelector("#avow-signature-template-adoption")).toBeNull();
-    expect(host.querySelector<HTMLInputElement>("#avow-consent")?.checked).toBe(
-      true
+    expect(host.textContent).toContain(
+      "Electronic consent and signature adoption saved"
     );
-    expect(host.querySelector("dl")?.textContent).toContain(
+    expect(host.querySelector("[data-pdf-preview]")?.textContent).toContain(
       "Synthetic Reusable Signature"
     );
     await act(async () =>
@@ -1921,9 +1930,9 @@ describe("signature template source and field appearance fences", () => {
       )
     ).not.toBeNull();
     expect(host.textContent).toContain("Signature certified");
-    await click(button("Review your entries"));
-    await confirmConsent();
-    await click(button("Sign document"));
+    expect(host.textContent).not.toContain("Review your entries");
+    await expectSavedConsent();
+    await click(button("Submit signature"));
     expect(mocks.submit.mock.calls[0][0].values.signature).toBe(
       "Synthetic Reusable Signature"
     );
@@ -1956,6 +1965,374 @@ describe("signature template source and field appearance fences", () => {
     await click(button("Apply to all signature fields"));
     expect(target("signature").textContent).toBe(
       "Synthetic Reusable Signature"
+    );
+    expect(mocks.submit).not.toHaveBeenCalled();
+  });
+});
+
+function expectPdfFinal() {
+  const documentSection = host.querySelector(
+    'section[aria-label="Document review"]'
+  )!;
+  expect(documentSection).not.toBeNull();
+  expect(documentSection.nextElementSibling).toBeNull();
+  const preview = host.querySelector<HTMLElement>("[data-pdf-preview]");
+  if (preview) {
+    let node: HTMLElement = preview;
+    while (node !== host) {
+      expect(
+        node.nextElementSibling,
+        `Content after ${node.tagName}`
+      ).toBeNull();
+      node = node.parentElement!;
+    }
+    for (const selector of [
+      'section[aria-label="Signing details"]',
+      'section[aria-label="Your signature toolbar"]',
+      "summary",
+      "button",
+    ]) {
+      for (const control of host.querySelectorAll(selector)) {
+        if (preview.contains(control)) continue; // Document-local overlay targets are intentional.
+        expect(
+          control.compareDocumentPosition(preview) &
+            Node.DOCUMENT_POSITION_FOLLOWING
+        ).toBeTruthy();
+      }
+    }
+  }
+  expect(host.querySelector("footer, aside")).toBeNull();
+  expect(host.querySelector("[data-avow-document-grid]")?.className).toContain(
+    "flex-col"
+  );
+}
+
+const appearanceFailure =
+  "These entries cannot fit the frozen signing fields or use unsupported characters. Shorten the text/signature, or ask the sender to void and correct the field layout. No signature was recorded.";
+
+describe("top-only explicit submission", () => {
+  it.each([320, 375, 768, 1280, 1920])(
+    "keeps every signing/status/download/fingerprint control before the final PDF at width %i",
+    async width => {
+      vi.stubGlobal("innerWidth", width);
+      await mount();
+      expectPdfFinal();
+      expect(
+        button("Submit signature").getAttribute("aria-label") ??
+          button("Submit signature").textContent
+      ).toBe("Submit signature");
+      await createTemplate();
+      await click(button("Apply to all signature fields"));
+      expectPdfFinal();
+      await selectField("signature");
+      expectPdfFinal();
+      await click(button("Back to document"));
+      await click(button("I do not want to sign"));
+      expectPdfFinal();
+      await click(button("Keep reviewing"));
+      await click(button("Submit signature"));
+      expect(host.textContent).toContain("Your signature is recorded");
+      expectPdfFinal();
+    }
+  );
+
+  it.each([
+    "waiting",
+    "cc",
+    "signed",
+    "completed",
+    "voided",
+    "declined",
+    "expired",
+    "pdf-error",
+  ])(
+    "keeps status and document information top-only in %s state",
+    async kind => {
+      const base = request();
+      const req = ["waiting", "cc", "signed"].includes(kind)
+        ? {
+            ...base,
+            canSign: false,
+            recipient: {
+              ...base.recipient,
+              status: kind as "waiting" | "cc" | "signed",
+            },
+          }
+        : kind === "completed"
+          ? {
+              ...base,
+              completed: true,
+              status: "completed" as const,
+              canSign: false,
+              recipient: { ...base.recipient, status: "signed" as const },
+            }
+          : kind === "expired"
+            ? { ...base, expiresAt: Date.now() - 1 }
+            : ["voided", "declined"].includes(kind)
+              ? {
+                  ...base,
+                  status: kind as "voided" | "declined",
+                  canSign: false,
+                }
+              : base;
+      mocks.open.mockResolvedValue(req);
+      if (kind === "pdf-error")
+        mocks.fetch.mockRejectedValueOnce(new Error("synthetic offline"));
+      await mount();
+      expectPdfFinal();
+      expect(mocks.submit).not.toHaveBeenCalled();
+    }
+  );
+
+  it("shows the exact safe appearance rejection at the top, retains consent and entries, and allows an explicit corrected retry", async () => {
+    mocks.submit.mockRejectedValueOnce({
+      data: { code: "BAD_REQUEST" },
+      message: appearanceFailure,
+    });
+    await mount();
+    await createTemplate();
+    await click(button("Apply to all signature fields"));
+    await click(button("Submit signature"));
+    expect(mocks.submit).toHaveBeenCalledOnce();
+    expect(host.textContent).toContain(appearanceFailure);
+    expect(host.textContent).toContain("Not submitted yet");
+    expect(host.textContent).toContain(
+      "Electronic consent and signature adoption saved"
+    );
+    expect(host.textContent).not.toContain(
+      "consent terms could not be verified"
+    );
+    expect(target("signature").textContent).toBe(
+      "Synthetic Reusable Signature"
+    );
+    expect(button("Submit signature").disabled).toBe(false);
+    expectPdfFinal();
+    await click(button("Submit signature"));
+    expect(mocks.submit).toHaveBeenCalledTimes(2);
+    expect(host.textContent).toContain("Your signature is recorded");
+  });
+
+  it("requires a successful explicit status check after an unknown outcome and retains the same invitation's agreements", async () => {
+    const base = request();
+    mocks.open.mockResolvedValue(base);
+    mocks.submit.mockRejectedValueOnce(
+      new Error(`private database ${TOKEN_A}`)
+    );
+    await mount();
+    await createTemplate();
+    await click(button("Apply to all signature fields"));
+    const staleSubmit = button("Submit signature");
+    await click(staleSubmit);
+    expect(button("Submit signature").disabled).toBe(true);
+    expect(host.textContent).toContain("Submission outcome unconfirmed");
+    expect(host.textContent).not.toContain(TOKEN_A);
+    expect(host.textContent).not.toContain("private database");
+    await click(staleSubmit);
+    expect(mocks.submit).toHaveBeenCalledOnce();
+    mocks.open.mockRejectedValueOnce(new Error("private status error"));
+    await click(button("Check request status"));
+    expect(button("Submit signature").disabled).toBe(true);
+    expect(host.textContent).toContain(
+      "Electronic consent and signature adoption saved"
+    );
+    await click(button("Check request status"));
+    expect(button("Submit signature").disabled).toBe(false);
+    expect(host.textContent).not.toContain("Submission outcome unconfirmed");
+    expect(host.textContent).toContain(
+      "Electronic consent and signature adoption saved"
+    );
+    expect(target("signature").textContent).toBe(
+      "Synthetic Reusable Signature"
+    );
+    expect(mocks.submit).toHaveBeenCalledOnce();
+    await click(button("Submit signature"));
+    expect(mocks.submit).toHaveBeenCalledTimes(2);
+  });
+
+  it("never retries if the explicit status check confirms this signature already recorded", async () => {
+    const base = request();
+    mocks.open.mockResolvedValue(base);
+    mocks.submit.mockRejectedValueOnce(
+      new Error("synthetic uncertain outcome")
+    );
+    await mount();
+    await fillSignature();
+    const staleSubmit = button("Submit signature");
+    await click(staleSubmit);
+    mocks.open.mockResolvedValueOnce({
+      ...base,
+      canSign: false,
+      recipient: { ...base.recipient, status: "signed" },
+    });
+    await click(button("Check request status"));
+    expect(host.textContent).toContain("Your signature is recorded");
+    expect(host.textContent).not.toContain("Not submitted yet");
+    await click(staleSubmit);
+    expect(mocks.submit).toHaveBeenCalledOnce();
+    expectPdfFinal();
+  });
+
+  it("validates initials, text and checkbox-only documents without requiring a signature template or repeated consent", async () => {
+    mocks.open.mockResolvedValue(
+      request({
+        fields: [
+          field("initials", "initials"),
+          field("text", "text"),
+          field("checkbox", "checkbox"),
+          field("name", "name"),
+          field("date", "date"),
+          field("foreign", "text", true, "another-signer"),
+        ],
+      })
+    );
+    await mount();
+    expect(
+      host.querySelector('section[aria-label="Your signature toolbar"]')
+    ).toBeNull();
+    await click(host.querySelector<HTMLInputElement>("#avow-consent")!);
+    await click(button("Submit signature"));
+    expect(mocks.submit).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("Complete this required field");
+    await enter(host.querySelector<HTMLInputElement>("#avow-field-0")!, "SS");
+    await click(button("Next field"));
+    await enter(
+      host.querySelector<HTMLInputElement>("#avow-field-1")!,
+      "Synthetic answer"
+    );
+    await click(button("Next field"));
+    expect(host.textContent).toContain("This required box must be checked");
+    await click(host.querySelector<HTMLInputElement>("#avow-field-2")!);
+    await click(button("Apply field"));
+    expect(host.querySelector<HTMLInputElement>("#avow-consent")?.checked).toBe(
+      true
+    );
+    expect(button("Submit signature").disabled).toBe(false);
+    await click(button("Submit signature"));
+    expect(mocks.submit).toHaveBeenCalledOnce();
+    expect(mocks.submit.mock.calls[0][0]).toMatchObject({
+      consent: true,
+      sourceSha256: SHA,
+      values: { initials: "SS", text: "Synthetic answer", checkbox: true },
+    });
+  });
+
+  it("fences an old submit closure after a same-tick text mutation then submits the latest entries without a review click", async () => {
+    mocks.open.mockResolvedValue(
+      request({
+        fields: [field("signature", "signature"), field("text", "text")],
+      })
+    );
+    await mount();
+    await createTemplate();
+    await click(button("Apply to all signature fields"));
+    await selectField("text");
+    await enter(
+      host.querySelector<HTMLInputElement>("#avow-field-1")!,
+      "Old answer"
+    );
+    const submitNode = button("Submit signature");
+    const propsKey = Object.keys(submitNode).find(key =>
+      key.startsWith("__reactProps$")
+    )!;
+    const staleHandler = (
+      submitNode as unknown as Record<string, { onClick: () => void }>
+    )[propsKey].onClick;
+    const text = host.querySelector<HTMLInputElement>("#avow-field-1")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )!.set!.call(text, "Latest answer");
+      text.dispatchEvent(new Event("input", { bubbles: true }));
+      text.dispatchEvent(new Event("change", { bubbles: true }));
+      staleHandler();
+    });
+    expect(mocks.submit).not.toHaveBeenCalled();
+    await click(button("Apply field"));
+    expect(button("Submit signature").disabled).toBe(false);
+    await click(button("Submit signature"));
+    expect(mocks.submit).toHaveBeenCalledOnce();
+    expect(mocks.submit.mock.calls[0][0].values.text).toBe("Latest answer");
+  });
+
+  it.each(["name", "email", "expiry", "consent"])(
+    "requires fresh agreement when refreshed %s context changes",
+    async kind => {
+      const base = request();
+      mocks.open.mockResolvedValue(base);
+      await mount();
+      await createTemplate();
+      await click(button("Apply to all signature fields"));
+      const next =
+        kind === "name"
+          ? {
+              ...base,
+              recipient: { ...base.recipient, name: "Changed Synthetic Name" },
+            }
+          : kind === "email"
+            ? {
+                ...base,
+                recipient: {
+                  ...base.recipient,
+                  email: "changed@example.invalid",
+                },
+              }
+            : kind === "expiry"
+              ? { ...base, expiresAt: base.expiresAt + 1000 }
+              : { ...base, consentText: "Changed terms" };
+      mocks.open.mockResolvedValueOnce(next);
+      await click(button("Check request status"));
+      expect(button("Submit signature").disabled).toBe(true);
+      expect(host.textContent).not.toContain(
+        "Electronic consent and signature adoption saved"
+      );
+      expect(button("Create signature").disabled).toBe(kind === "consent");
+      expect(mocks.submit).not.toHaveBeenCalled();
+    }
+  );
+
+  it("never treats arbitrary BAD_REQUEST, internal or network text as a safe validation message", () => {
+    for (const error of [
+      null,
+      new Error(TOKEN_A),
+      { data: { code: "BAD_REQUEST" }, message: `private ${TOKEN_A}` },
+      { data: { code: "INTERNAL_SERVER_ERROR" }, message: appearanceFailure },
+    ]) {
+      expect(signingSubmissionError(error)).toContain(
+        "Check the request status"
+      );
+      expect(signingSubmissionError(error)).not.toContain(TOKEN_A);
+      expect(signingSubmissionError(error)).not.toContain(
+        "No signature was recorded"
+      );
+    }
+    expect(
+      signingSubmissionError({
+        data: { code: "BAD_REQUEST" },
+        message: appearanceFailure,
+      })
+    ).toContain(appearanceFailure);
+  });
+});
+
+describe("last field submission prompt", () => {
+  it("scrolls the explicit top Submit into view only once after the last required entry and never submits automatically", async () => {
+    const scroll = vi
+      .spyOn(HTMLElement.prototype, "scrollIntoView")
+      .mockImplementation(() => {});
+    await mount();
+    await createTemplate();
+    const submit = button("Submit signature");
+    await click(button("Apply to all signature fields"));
+    expect(scroll.mock.instances.filter(node => node === submit)).toHaveLength(
+      1
+    );
+    expect(host.textContent).toContain("Not submitted yet");
+    expect(button("Submit signature").disabled).toBe(false);
+    expect(mocks.submit).not.toHaveBeenCalled();
+    await click(button("Apply to all signature fields"));
+    expect(scroll.mock.instances.filter(node => node === submit)).toHaveLength(
+      1
     );
     expect(mocks.submit).not.toHaveBeenCalled();
   });

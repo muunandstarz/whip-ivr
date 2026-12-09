@@ -995,6 +995,104 @@ function renderDrawnSignature(
       });
     }
 }
+type SignatureLayout = {
+  metadataSize: number;
+  metadataWidth: number;
+  metadataLeading: number;
+  idFont: PDFFont;
+  nameFont: PDFFont;
+  nameSize: number;
+  nameLines: string[];
+  nameLeading: number;
+  leftWidth: number;
+  availableHeight: number;
+  drawingHeight: number;
+};
+
+/** Plan before emitting any marks. The first candidate is the historical layout,
+ * including its font sizes, spacing and coordinates. Compact candidates change
+ * only the derived appearance, never the frozen rectangle, source or evidence.
+ * Times-Roman is a native readable alternative, not horizontal text scaling.
+ * Courier bounds the width of arbitrary ID glyphs without dropping characters.
+ */
+async function signatureLayout(
+  doc: PDFDocument,
+  font: PDFFont,
+  metadata: string[],
+  names: string,
+  box: Bounds,
+  drawing: boolean,
+  image: boolean,
+  fieldId: string
+): Promise<SignatureLayout> {
+  const inset = 0.5;
+  metadata.forEach(line => supported(font, line));
+  supported(font, names.replace(/[\r\n]/g, ""));
+  const availableHeight = box.height - inset * 2 - (image ? 16 : 0);
+  const candidate = (
+    metadataSize: number,
+    metadataLeading: number,
+    idFont: PDFFont,
+    nameFont: PDFFont,
+    nameGap: number,
+    columnAllowance = 2
+  ): SignatureLayout | undefined => {
+    const metadataWidth = Math.max(
+      ...metadata.map((line, index) =>
+        textWidth(index === 2 ? idFont : font, line, metadataSize)
+      )
+    );
+    // Both outer insets are 0.5 pt. An allowance of 2 preserves the old 1 pt
+    // column gutter; compact candidates retain a positive 0.5 pt gutter.
+    const leftWidth = box.width - metadataWidth - columnAllowance;
+    if (
+      leftWidth < 40 ||
+      Math.max(font.heightAtSize(metadataSize), idFont.heightAtSize(metadataSize)) +
+        2 * metadataLeading + inset * 2 > box.height + 0.001
+    ) return;
+    for (let nameSize = 10; nameSize >= MIN_FONT; nameSize--) {
+      const nameLines = wrap(nameFont, names, nameSize, leftWidth);
+      const nameHeight =
+        nameLines.length * nameFont.heightAtSize(nameSize) +
+        (nameLines.length - 1) * nameGap;
+      if (nameHeight > availableHeight + 0.001) continue;
+      const drawingHeight = drawing
+        ? Math.min(24, availableHeight - nameHeight - 1)
+        : 0;
+      if (drawing && drawingHeight < 4) continue;
+      return {
+        metadataSize, metadataWidth, metadataLeading, idFont, nameFont,
+        nameSize, nameLines,
+        nameLeading: nameFont.heightAtSize(nameSize) + nameGap,
+        leftWidth, availableHeight, drawingHeight,
+      };
+    }
+  };
+  const legacy = candidate(5, 4.9, font, font, 1);
+  if (legacy) return legacy;
+  // Legacy PNGs keep their historical reserved image area. Do not squeeze or
+  // reinterpret retained image evidence to make an otherwise invalid field fit.
+  if (!image) {
+    const compact = await doc.embedFont(StandardFonts.TimesRoman);
+    const id = await doc.embedFont(StandardFonts.Courier);
+    for (const metadataSize of [5, 4.75, 4.5, 4.25, 4]) {
+      for (const idFont of [font, id]) {
+        for (const nameFont of [font, compact]) {
+          for (const gap of [1, 0.25]) {
+            const layout = candidate(
+              metadataSize, metadataSize * 0.98, idFont, nameFont, gap, 1.5
+            );
+            if (layout) return layout;
+          }
+        }
+      }
+    }
+  }
+  return fail(
+    `Signature ${fieldId} does not fit the full signer/adopted name at 8 pt${drawing ? " and drawing" : ""}, full AvowPrint ID and metadata at 4 pt minimum. Enlarge the field width/height; nothing was clipped or truncated.`
+  );
+}
+
 async function renderFields(
   doc: PDFDocument,
   font: PDFFont,
@@ -1057,74 +1155,40 @@ async function renderFields(
         utc(submission.signedAt),
         `ID: ${input.avowId}`,
       ];
-      const metadataSize = 5,
-        leading = 4.9,
-        inset = 0.5;
-      metadata.forEach(line => supported(font, line));
-      const metadataWidth = Math.max(
-        ...metadata.map(line => textWidth(font, line, metadataSize))
-      );
-      const leftWidth = box.width - metadataWidth - 2;
-      if (leftWidth < 40)
-        fail(
-          `Signature ${field.id} cannot fit the full AvowPrint ID beside the signer. Enlarge its width; IDs are never truncated.`
-        );
-      const metadataX = box.x + box.width - metadataWidth - inset;
-      const ascender = font.heightAtSize(metadataSize, { descender: false });
-      if (
-        font.heightAtSize(metadataSize) + 2 * leading + inset * 2 >
-        box.height + 0.001
-      )
-        fail("Signature metadata cannot fit the field height.");
-      metadata.forEach((line, index) =>
-        page.drawText(line, {
-          x: metadataX,
-          y: box.y + box.height - inset - ascender - index * leading,
-          font,
-          size: metadataSize,
-        })
-      );
       const names =
         image || drawing || string === signer.name
           ? signer.name
           : `${string}\n${signer.name}`;
-      let size = 10,
-        nameLines = wrap(font, names, size, leftWidth);
-      const availableHeight = box.height - inset * 2 - (image ? 16 : 0);
-      while (
-        size > 8 &&
-        (nameLines.length * font.heightAtSize(size) +
-          (nameLines.length - 1) * 1 >
-          availableHeight ||
-          nameLines.some(line => textWidth(font, line, size) > leftWidth))
-      ) {
-        size--;
-        nameLines = wrap(font, names, size, leftWidth);
-      }
-      const nameHeight =
-        nameLines.length * font.heightAtSize(size) + (nameLines.length - 1);
-      if (nameHeight > availableHeight + 0.001)
-        fail(
-          `Signature ${field.id} signer name does not fit at 8 pt. Enlarge the field width/height; the signer name is never clipped.`
-        );
-      const drawingHeight = drawing
-        ? Math.min(24, availableHeight - nameHeight - 1)
-        : 0;
-      if (drawing && drawingHeight < 4)
-        fail(
-          `Signature ${field.id} drawing and actor name do not fit. Use a typed signature or request a corrected field layout.`
-        );
+      const layout = await signatureLayout(
+        doc, font, metadata, names, box, !!drawing, !!image, field.id
+      );
+      const {
+        metadataSize, metadataWidth, metadataLeading, idFont, nameFont,
+        nameSize, nameLines, nameLeading, leftWidth, availableHeight,
+        drawingHeight,
+      } = layout;
+      const inset = 0.5;
+      const metadataX = box.x + box.width - metadataWidth - inset;
+      metadata.forEach((line, index) => {
+        const chosen = index === 2 ? idFont : font;
+        page.drawText(line, {
+          x: metadataX,
+          y: box.y + box.height - inset -
+            chosen.heightAtSize(metadataSize, { descender: false }) -
+            index * metadataLeading,
+          font: chosen,
+          size: metadataSize,
+        });
+      });
       const nameTop =
         box.y + availableHeight + inset - (drawing ? drawingHeight + 1 : 0);
       nameLines.forEach((line, index) =>
         page.drawText(line, {
           x: box.x + inset,
-          y:
-            nameTop -
-            font.heightAtSize(size, { descender: false }) -
-            index * (font.heightAtSize(size) + 1),
-          font,
-          size,
+          y: nameTop - nameFont.heightAtSize(nameSize, { descender: false }) -
+            index * nameLeading,
+          font: nameFont,
+          size: nameSize,
         })
       );
       if (drawing)
@@ -1451,7 +1515,8 @@ function validateRecords(input: AvowCompletionInput, doc: PDFDocument) {
  * this with its frozen original/fields/ID and proposed values BEFORE retaining
  * the immutable submission. No keys, storage or network access are involved.
  * It uses the same renderer as final assembly, including 8 pt minimum signer
- * name, exact 5 pt three-line metadata and bounded PNG appearances. Long names
+ * name, full three-line metadata (5 pt by default, 4 pt minimum fallback)
+ * and bounded PNG appearances. Long names
  * and PNGs cannot universally fit a frozen 160.6 × 15.84 pt source rectangle;
  * reject at submit instead of discovering overflow after the last signer.
  */

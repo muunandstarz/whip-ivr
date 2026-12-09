@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import type { AvowField } from "@shared/avowprint";
+import { AVOW_CONSENT } from "@shared/avowprintNative";
 import {
   isAvowDrawnSignature,
   parseAvowDrawnSignature,
@@ -68,6 +69,9 @@ const control =
 
 /** Controlled by the current invitation session; never reads or writes storage. */
 export function AvowSignatureSetup({
+  signerName,
+  documentTitle,
+  consentText,
   value,
   adopted,
   saved,
@@ -83,6 +87,9 @@ export function AvowSignatureSetup({
   onApply,
   onNext,
 }: {
+  signerName: string;
+  documentTitle: string;
+  consentText: string;
   value: string;
   adopted: boolean;
   saved: boolean;
@@ -112,7 +119,9 @@ export function AvowSignatureSetup({
           <p role="status" className="text-sm font-semibold text-slate-900">
             {saved ? "Signature certified" : "Your signature"}
           </p>
-          <p className={`${saved ? "hidden sm:block" : ""} text-xs text-slate-600`}>
+          <p
+            className={`${saved ? "hidden sm:block" : ""} text-xs text-slate-600`}
+          >
             {saved
               ? "Choose a signature spot or apply to all."
               : "Create once for this invitation. Nothing is submitted."}
@@ -164,16 +173,28 @@ export function AvowSignatureSetup({
                 invalid={!!error}
                 describedBy="avow-signature-template-hint"
               />
+              <p
+                id="avow-signature-records-disclosure"
+                className="mt-3 text-xs leading-relaxed text-slate-700"
+              >
+                {AVOW_CONSENT}
+              </p>
               <label className="mt-3 flex items-start gap-2 text-sm leading-relaxed text-slate-700">
                 <input
                   id="avow-signature-template-adoption"
                   type="checkbox"
                   checked={adopted}
+                  disabled={disabled || consentText !== AVOW_CONSENT}
+                  aria-describedby="avow-signature-records-disclosure"
                   onChange={event => onAdopt(event.target.checked)}
                   className="mt-0.5 h-4 w-4 shrink-0 accent-blue-700"
                 />
-                I certify that this is my signature and adopt it as my
-                electronic signature for the fields I choose in this document.
+                <span>
+                  I agree to the electronic records disclosure above. I certify
+                  that this is my signature and adopt it as my electronic
+                  signature for the fields I choose in “{documentTitle}”. I
+                  intend to electronically sign this document as {signerName}.
+                </span>
               </label>
               {error && (
                 <p role="alert" className="mt-2 text-sm text-red-700">
@@ -212,8 +233,7 @@ export function AvowSignatureSetup({
               </button>
             ) : (
               <p role="status" className="text-xs font-medium text-teal-800">
-                All signature fields ready.
-                <span className="sr-only sm:not-sr-only"> Review your entries when ready.</span>
+                All signature fields ready. Select Submit signature when ready.
               </p>
             )}
             <button
