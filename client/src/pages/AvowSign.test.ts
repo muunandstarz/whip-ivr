@@ -227,9 +227,7 @@ async function fillSignature() {
 }
 async function expectSavedConsent() {
   // Signature creation already accepted the exact disclosure and named-signer intent.
-  expect(host.textContent).toContain(
-    "Electronic consent and signature adoption saved"
-  );
+  expect(button("Submit signature").disabled).toBe(false);
   expect(host.textContent).not.toContain("Review your entries");
 }
 async function createTemplate(
@@ -516,7 +514,7 @@ describe("assigned fields and intentional native signing", () => {
   });
   it("accepts exact disclosure and named signer intent during creation, then submits once without another review", async () => {
     await mount();
-    expect(host.textContent).toContain("Not submitted yet");
+    expect(host.textContent).not.toContain("Complete your assigned fields");
     expect(button("Submit signature").disabled).toBe(true);
     await selectField("signature");
     expect(host.textContent).toContain(AVOW_CONSENT);
@@ -938,7 +936,7 @@ describe("document-anchored signing editor", () => {
       host.querySelector('[data-avow-field-target="signature"]')?.textContent
     ).toBe("Synthetic Typed Signature");
     expect(host.querySelector('[role="dialog"]')).toBeNull();
-    expect(host.textContent).toContain("3 of 3 fields ready");
+    expect(button("Submit signature").disabled).toBe(false);
     await expectSavedConsent();
     await click(button("Submit signature"));
     expect(
@@ -1541,9 +1539,7 @@ describe("invitation-only reusable signature setup", () => {
       staleSubmit.click();
     });
     expect(mocks.submit).not.toHaveBeenCalled();
-    expect(host.textContent).toContain(
-      "Electronic consent and signature adoption saved"
-    );
+    expect(button("Submit signature").disabled).toBe(false);
     await selectField("text");
     await enter(
       host.querySelector<HTMLInputElement>("#avow-field-1")!,
@@ -1817,9 +1813,7 @@ describe("invitation-only reusable signature setup", () => {
     });
     expect(mocks.submit).toHaveBeenCalledOnce();
     expect(host.querySelector("#avow-signature-template-adoption")).toBeNull();
-    expect(host.textContent).toContain(
-      "Electronic consent and signature adoption saved"
-    );
+    expect(button("Submitting signature…").disabled).toBe(true);
     expect(host.querySelector("[data-pdf-preview]")?.textContent).toContain(
       "Synthetic Reusable Signature"
     );
@@ -2011,6 +2005,54 @@ const appearanceFailure =
   "These entries cannot fit the frozen signing fields or use unsupported characters. Shorten the text/signature, or ask the sender to void and correct the field layout. No signature was recorded.";
 
 describe("top-only explicit submission", () => {
+  it.each(["Total Loss packet", "Standalone document"])(
+    "removes the oversized card and puts the sole Submit at the top right for %s",
+    async kind => {
+      mocks.open.mockResolvedValue(request({ title: `Synthetic ${kind}` }));
+      await mount();
+      const heading = host.querySelector<HTMLElement>(
+        "[data-avow-signing-heading]"
+      )!;
+      const submit = button("Submit signature");
+      expect(heading.contains(submit)).toBe(true);
+      expect(submit.parentElement?.className).toContain("justify-between");
+      expect(
+        host.querySelectorAll("[data-avow-signing-heading] button")
+      ).toHaveLength(1);
+      const details = host.querySelector<HTMLElement>(
+        'section[aria-label="Signing details"]'
+      )!;
+      expect(details.className).not.toMatch(/border|rounded|shadow|p-5|p-6/);
+      expect(host.textContent).not.toContain("Complete your assigned fields");
+      expect(host.textContent).not.toContain("Not submitted yet");
+      expect(host.textContent).not.toContain("fields ready");
+      expect(host.textContent).not.toContain(
+        "Electronic consent and signature adoption saved"
+      );
+      expect(
+        host.querySelector<HTMLDetailsElement>("[data-avow-signing-options]")
+          ?.open
+      ).toBe(false);
+      expectPdfFinal();
+      await createTemplate();
+      await click(button("Apply to all signature fields"));
+      expect(submit.disabled).toBe(false);
+      expect(mocks.submit).not.toHaveBeenCalled();
+      await click(submit);
+      expect(mocks.submit).toHaveBeenCalledOnce();
+      expect(mocks.submit.mock.calls[0][0]).toMatchObject({
+        consent: true,
+        sourceSha256: SHA,
+        values: { signature: "Synthetic Reusable Signature" },
+      });
+      expect(host.textContent).toContain("Your signature is recorded");
+      expect(
+        host.querySelector("[data-avow-signing-heading] button")
+      ).toBeNull();
+      expectPdfFinal();
+    }
+  );
+
   it.each([320, 375, 768, 1280, 1920])(
     "keeps every signing/status/download/fingerprint control before the final PDF at width %i",
     async width => {
@@ -2095,10 +2137,8 @@ describe("top-only explicit submission", () => {
     await click(button("Submit signature"));
     expect(mocks.submit).toHaveBeenCalledOnce();
     expect(host.textContent).toContain(appearanceFailure);
-    expect(host.textContent).toContain("Not submitted yet");
-    expect(host.textContent).toContain(
-      "Electronic consent and signature adoption saved"
-    );
+    expect(host.textContent).not.toContain("Complete your assigned fields");
+    expect(button("Submit signature").disabled).toBe(false);
     expect(host.textContent).not.toContain(
       "consent terms could not be verified"
     );
@@ -2132,15 +2172,10 @@ describe("top-only explicit submission", () => {
     mocks.open.mockRejectedValueOnce(new Error("private status error"));
     await click(button("Check request status"));
     expect(button("Submit signature").disabled).toBe(true);
-    expect(host.textContent).toContain(
-      "Electronic consent and signature adoption saved"
-    );
     await click(button("Check request status"));
     expect(button("Submit signature").disabled).toBe(false);
     expect(host.textContent).not.toContain("Submission outcome unconfirmed");
-    expect(host.textContent).toContain(
-      "Electronic consent and signature adoption saved"
-    );
+    expect(button("Submit signature").disabled).toBe(false);
     expect(target("signature").textContent).toBe(
       "Synthetic Reusable Signature"
     );
@@ -2283,9 +2318,7 @@ describe("top-only explicit submission", () => {
       mocks.open.mockResolvedValueOnce(next);
       await click(button("Check request status"));
       expect(button("Submit signature").disabled).toBe(true);
-      expect(host.textContent).not.toContain(
-        "Electronic consent and signature adoption saved"
-      );
+      expect(host.textContent).not.toContain("Signature certified");
       expect(button("Create signature").disabled).toBe(kind === "consent");
       expect(mocks.submit).not.toHaveBeenCalled();
     }
@@ -2327,7 +2360,7 @@ describe("last field submission prompt", () => {
     expect(scroll.mock.instances.filter(node => node === submit)).toHaveLength(
       1
     );
-    expect(host.textContent).toContain("Not submitted yet");
+    expect(host.textContent).not.toContain("Complete your assigned fields");
     expect(button("Submit signature").disabled).toBe(false);
     expect(mocks.submit).not.toHaveBeenCalled();
     await click(button("Apply to all signature fields"));

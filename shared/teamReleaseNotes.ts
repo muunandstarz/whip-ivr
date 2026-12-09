@@ -7,6 +7,12 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-avowprint-minimal-submit-20261209', publishedAt: Date.parse('2026-12-09T13:46:00Z'), source: 'release',
+    title: 'A simpler signing page',
+    message: 'Total Loss and standalone invitations share a top-right Submit signature button without the large signing card. Signature consent stays at creation; field navigation, decline and status checks are tucked under More options.',
+    actionLabel: 'Open AvowPrint', actionHref: '/avowprint',
+  },
+  {
     id: 'release-avowprint-top-submit-20261209', publishedAt: Date.parse('2026-12-09T05:34:00Z'), source: 'release',
     title: 'Submit your signature above the document',
     message: 'Consent and signature adoption now happen when a signature is created, with Submit signature above the PDF and no bottom reaffirmation. Narrow signature boxes now fit the full name, ink and certification stamp.',

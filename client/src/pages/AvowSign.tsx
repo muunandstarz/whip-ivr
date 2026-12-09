@@ -1022,25 +1022,54 @@ function SignerSession({
       : "Date at final signing";
   return (
     <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-7 sm:px-8 sm:py-10">
-      <div className="mb-6 flex flex-col justify-between gap-4 border-b border-slate-200 pb-6 sm:mb-8 sm:flex-row sm:items-end sm:gap-8">
-        <div className="min-w-0 flex-1">
-          <p className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-blue-700">
-            {completed ? "Completed document" : "Your document, your decision"}
+      <div
+        data-avow-signing-heading
+        className="mb-4 border-b border-slate-200 pb-4"
+      >
+        <div className="flex items-center justify-between gap-3">
+          <p className="min-w-0 text-[11px] font-semibold uppercase tracking-[0.12em] text-blue-700">
+            {completed ? "Completed document" : "Your document"}
           </p>
-          <h1 className="break-words text-2xl font-semibold leading-tight tracking-tight text-slate-950 sm:text-3xl">
-            {request.title}
-          </h1>
-          <p className="mt-3 break-words text-xs text-slate-500">
-            AvowID{" "}
-            <span className="font-mono text-slate-700">{request.avowId}</span>
-          </p>
+          {canSign && (
+            <button
+              ref={submitButton}
+              className={`${primary} shrink-0 px-3 text-xs sm:text-sm`}
+              type="button"
+              disabled={
+                uncertainSubmission ||
+                loading ||
+                !!busy ||
+                declining ||
+                !sourceReady ||
+                !consentMatches ||
+                !consent ||
+                !intent
+              }
+              onClick={() => void signDocument()}
+            >
+              {busy === "sign" ? (
+                <>
+                  <Loader2
+                    aria-hidden="true"
+                    className="h-4 w-4 animate-spin"
+                  />
+                  Submitting signature…
+                </>
+              ) : (
+                "Submit signature"
+              )}
+            </button>
+          )}
         </div>
-        <p className="min-w-0 text-sm text-slate-500 sm:max-w-[40%] sm:text-right">
+        <h1 className="mt-2 break-words text-xl font-semibold leading-tight tracking-tight text-slate-950 sm:text-3xl">
+          {request.title}
+        </h1>
+        <p className="mt-2 min-w-0 text-xs text-slate-500">
           For{" "}
           <span className="break-words font-medium text-slate-800">
             {request.recipient.name}
           </span>
-          <span className="mt-1.5 block break-all text-xs">
+          <span className="ml-2 break-all text-xs">
             {request.recipient.email}
           </span>
         </p>
@@ -1092,10 +1121,7 @@ function SignerSession({
         data-avow-document-grid
         className="flex flex-col gap-5 [&>section]:w-full"
       >
-        <section
-          aria-label="Signing details"
-          className="min-w-0 rounded-xl border border-slate-200 border-t-2 border-t-[#2457eb] bg-white p-5 shadow-[0_2px_8px_rgba(15,23,42,0.04)] sm:p-6"
-        >
+        <section aria-label="Signing details" className="min-w-0 space-y-3">
           {request.status === "voided" ? (
             <Status title="This request was voided">
               The sender has cancelled this request. You cannot sign it.
@@ -1166,64 +1192,13 @@ function SignerSession({
             </Status>
           ) : (
             <>
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <h2 className="text-lg font-semibold text-slate-950">
-                    Complete your assigned fields
-                  </h2>
-                  <p
-                    role="status"
-                    className="mt-1 text-sm font-semibold text-amber-800"
-                  >
-                    Not submitted yet
-                  </p>
-                  <p className="mt-1 text-xs text-slate-600">
-                    Read the PDF and fill your fields. Only Submit signature
-                    sends your entries.
-                  </p>
-                </div>
-                <button
-                  ref={submitButton}
-                  className={primary}
-                  type="button"
-                  disabled={
-                    uncertainSubmission ||
-                    loading ||
-                    !!busy ||
-                    declining ||
-                    !sourceReady ||
-                    !consentMatches ||
-                    !consent ||
-                    !intent
-                  }
-                  onClick={() => void signDocument()}
-                >
-                  {busy === "sign" ? (
-                    <>
-                      <Loader2
-                        aria-hidden="true"
-                        className="h-4 w-4 animate-spin"
-                      />
-                      Submitting signature…
-                    </>
-                  ) : (
-                    "Submit signature"
-                  )}
-                </button>
-              </div>
               {uncertainSubmission && (
                 <p className="mt-2 text-xs font-medium text-amber-800">
                   Submission outcome unconfirmed. Check request status before
                   trying again.
                 </p>
               )}
-              {signatures.length > 0 ? (
-                <p className="mt-2 text-xs text-slate-600">
-                  {consent && intent
-                    ? "Electronic consent and signature adoption saved for this invitation. Not submitted yet."
-                    : "Create and adopt your signature, accepting the electronic records disclosure and your intent to sign."}
-                </p>
-              ) : (
+              {signatures.length === 0 && (
                 <fieldset
                   disabled={
                     loading ||
@@ -1267,76 +1242,163 @@ function SignerSession({
                   unavailable. Contact the sender.
                 </p>
               )}
-              <div className="mt-4">
-                <p role="status" className="text-sm font-medium text-slate-700">
-                  {
-                    assigned.filter(
-                      field =>
-                        !validateSigningEntries([field], values, adopted)[
-                          field.id
-                        ]
-                    ).length
-                  }{" "}
-                  of {assigned.length} fields ready
-                </p>
-                <p className="mt-1 text-xs text-slate-500">
-                  {sourceReady
-                    ? "Select a field on the PDF or use the field list above it."
-                    : "Waiting for the original PDF to render. Fields are not editable yet."}
-                </p>
-                <details className="mt-3">
-                  <summary className="min-h-11 cursor-pointer rounded py-3 text-xs font-semibold text-slate-700 focus-visible:ring-2 focus-visible:ring-blue-700">
-                    Your assigned fields
-                  </summary>
-                  <nav
-                    aria-label="Your assigned fields"
-                    className="mt-3 max-h-48 space-y-1 overflow-auto"
-                  >
-                    {writable.map(field => (
-                      <button
-                        key={field.id}
-                        type="button"
-                        aria-label={`Go to ${avowFieldLabel(field)} on page ${field.page}`}
-                        disabled={
-                          loading || !!busy || !sourceReady || declining
-                        }
-                        onClick={() => selectField(field)}
-                        className="flex min-h-11 w-full items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2 text-left text-xs text-slate-700 hover:bg-blue-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-700 disabled:opacity-50"
-                      >
-                        <span className="min-w-0 break-words">
-                          {avowFieldLabel(field)} · page {field.page}
-                        </span>
-                        <span
-                          className={
-                            errors[field.id]
-                              ? "text-red-700"
-                              : "shrink-0 text-slate-500"
+              <details data-avow-signing-options>
+                <summary className="min-h-11 cursor-pointer rounded py-3 text-xs font-medium text-slate-600 focus-visible:ring-2 focus-visible:ring-blue-700">
+                  More options
+                </summary>
+                <div className="space-y-3">
+                  <details className="mt-3">
+                    <summary className="min-h-11 cursor-pointer rounded py-3 text-xs font-semibold text-slate-700 focus-visible:ring-2 focus-visible:ring-blue-700">
+                      Your assigned fields
+                    </summary>
+                    <nav
+                      aria-label="Your assigned fields"
+                      className="mt-3 max-h-48 space-y-1 overflow-auto"
+                    >
+                      {writable.map(field => (
+                        <button
+                          key={field.id}
+                          type="button"
+                          aria-label={`Go to ${avowFieldLabel(field)} on page ${field.page}`}
+                          disabled={
+                            loading || !!busy || !sourceReady || declining
                           }
+                          onClick={() => selectField(field)}
+                          className="flex min-h-11 w-full items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2 text-left text-xs text-slate-700 hover:bg-blue-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-700 disabled:opacity-50"
                         >
-                          {errors[field.id]
-                            ? "Needs attention"
-                            : field.type === "name" || field.type === "date"
-                              ? "Automatic"
-                              : validateSigningEntries(
-                                    [field],
-                                    values,
-                                    adopted
-                                  )[field.id]
-                                ? "Required"
-                                : values[field.id]
-                                  ? "Ready"
-                                  : "Optional"}
-                        </span>
+                          <span className="min-w-0 break-words">
+                            {avowFieldLabel(field)} · page {field.page}
+                          </span>
+                          <span
+                            className={
+                              errors[field.id]
+                                ? "text-red-700"
+                                : "shrink-0 text-slate-500"
+                            }
+                          >
+                            {errors[field.id]
+                              ? "Needs attention"
+                              : field.type === "name" || field.type === "date"
+                                ? "Automatic"
+                                : validateSigningEntries(
+                                      [field],
+                                      values,
+                                      adopted
+                                    )[field.id]
+                                  ? "Required"
+                                  : values[field.id]
+                                    ? "Ready"
+                                    : "Optional"}
+                          </span>
+                        </button>
+                      ))}
+                    </nav>
+                  </details>
+
+                  <div className="border-t border-slate-200 pt-3">
+                    {!declining ? (
+                      <button
+                        type="button"
+                        className="min-h-10 rounded text-xs font-medium text-slate-600 underline decoration-slate-300 underline-offset-4 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2457eb] focus-visible:ring-offset-2 disabled:opacity-50"
+                        disabled={!!busy}
+                        onClick={() => {
+                          if (
+                            !live() ||
+                            actionLock.current ||
+                            loadingRef.current ||
+                            !canSign ||
+                            request.expiresAt <= Date.now()
+                          )
+                            return;
+                          reviseEntries();
+                          decliningRef.current = true;
+                          setDeclining(true);
+                          setActionError("");
+                        }}
+                      >
+                        I do not want to sign
                       </button>
-                    ))}
-                  </nav>
-                </details>
-                {pendingFieldId && (
-                  <p role="status" className="mt-3 text-sm text-blue-800">
-                    Loading the selected PDF page before opening its field…
-                  </p>
-                )}
-              </div>
+                    ) : (
+                      <fieldset disabled={!!busy} className="space-y-3">
+                        <legend className="mb-2 text-sm font-semibold">
+                          Decline this request?
+                        </legend>
+                        <p className="text-xs leading-relaxed text-slate-500">
+                          This closes the signing request. No signature will be
+                          submitted by this action.
+                        </p>
+                        <label
+                          htmlFor="avow-decline-reason"
+                          className="block text-sm"
+                        >
+                          Reason (required)
+                        </label>
+                        <textarea
+                          id="avow-decline-reason"
+                          value={reason}
+                          onChange={event => setReason(event.target.value)}
+                          maxLength={1000}
+                          rows={3}
+                          className={input}
+                        />
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            className={`${button} bg-red-50 text-red-700`}
+                            disabled={loading || !!busy || !reason.trim()}
+                            onClick={() => void declineDocument()}
+                          >
+                            {busy === "decline"
+                              ? "Declining…"
+                              : "Decline document"}
+                          </button>
+                          <button
+                            type="button"
+                            className={secondary}
+                            onClick={() => {
+                              if (
+                                !live() ||
+                                actionLock.current ||
+                                loadingRef.current ||
+                                !canSign ||
+                                request.expiresAt <= Date.now()
+                              )
+                                return;
+                              decliningRef.current = false;
+                              setDeclining(false);
+                            }}
+                          >
+                            Keep reviewing
+                          </button>
+                        </div>
+                      </fieldset>
+                    )}
+                  </div>
+                  {!uncertainSubmission && !openError && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        className="inline-flex min-h-10 items-center gap-2 rounded text-xs font-medium text-slate-700 hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2457eb] focus-visible:ring-offset-2 disabled:opacity-50"
+                        disabled={loading || !!busy}
+                        onClick={() => {
+                          if (
+                            !live() ||
+                            actionLock.current ||
+                            loadingRef.current
+                          )
+                            return;
+                          loadingRef.current = true;
+                          reviseEntries();
+                          setOpenAttempt(value => value + 1);
+                        }}
+                      >
+                        <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
+                        {loading ? "Checking status…" : "Check request status"}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </details>
               <Dialog.Root
                 open={
                   editorOpen && canSign && sourceReady && !loading && !declining
@@ -1599,84 +1661,12 @@ function SignerSession({
                   </fieldset>
                 </Dialog.Content>
               </Dialog.Root>
-              <div className="mt-6 border-t border-slate-200 pt-4">
-                {!declining ? (
-                  <button
-                    type="button"
-                    className="min-h-10 rounded text-xs font-medium text-slate-600 underline decoration-slate-300 underline-offset-4 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2457eb] focus-visible:ring-offset-2 disabled:opacity-50"
-                    disabled={!!busy}
-                    onClick={() => {
-                      if (
-                        !live() ||
-                        actionLock.current ||
-                        loadingRef.current ||
-                        !canSign ||
-                        request.expiresAt <= Date.now()
-                      )
-                        return;
-                      reviseEntries();
-                      decliningRef.current = true;
-                      setDeclining(true);
-                      setActionError("");
-                    }}
-                  >
-                    I do not want to sign
-                  </button>
-                ) : (
-                  <fieldset disabled={!!busy} className="space-y-3">
-                    <legend className="mb-2 text-sm font-semibold">
-                      Decline this request?
-                    </legend>
-                    <p className="text-xs leading-relaxed text-slate-500">
-                      This closes the signing request. No signature will be
-                      submitted by this action.
-                    </p>
-                    <label
-                      htmlFor="avow-decline-reason"
-                      className="block text-sm"
-                    >
-                      Reason (required)
-                    </label>
-                    <textarea
-                      id="avow-decline-reason"
-                      value={reason}
-                      onChange={event => setReason(event.target.value)}
-                      maxLength={1000}
-                      rows={3}
-                      className={input}
-                    />
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        className={`${button} bg-red-50 text-red-700`}
-                        disabled={loading || !!busy || !reason.trim()}
-                        onClick={() => void declineDocument()}
-                      >
-                        {busy === "decline" ? "Declining…" : "Decline document"}
-                      </button>
-                      <button
-                        type="button"
-                        className={secondary}
-                        onClick={() => {
-                          if (
-                            !live() ||
-                            actionLock.current ||
-                            loadingRef.current ||
-                            !canSign ||
-                            request.expiresAt <= Date.now()
-                          )
-                            return;
-                          decliningRef.current = false;
-                          setDeclining(false);
-                        }}
-                      >
-                        Keep reviewing
-                      </button>
-                    </div>
-                  </fieldset>
-                )}
-              </div>
             </>
+          )}
+          {pendingFieldId && (
+            <p role="status" className="mt-3 text-sm text-blue-800">
+              Loading the selected PDF page before opening its field…
+            </p>
           )}
           {actionError && (
             <p
@@ -1692,26 +1682,25 @@ function SignerSession({
               unchanged.
             </p>
           )}
-          <div className="mt-5 border-t border-slate-200 pt-4">
-            <button
-              type="button"
-              className="inline-flex min-h-10 items-center gap-2 rounded text-xs font-medium text-slate-700 hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2457eb] focus-visible:ring-offset-2 disabled:opacity-50"
-              disabled={loading || !!busy}
-              onClick={() => {
-                if (!live() || actionLock.current || loadingRef.current) return;
-                loadingRef.current = true;
-                reviseEntries();
-                setOpenAttempt(value => value + 1);
-              }}
-            >
-              <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
-              {loading ? "Checking status…" : "Check request status"}
-            </button>
-            <p className="mt-2 text-xs leading-relaxed text-slate-500">
-              No Whip account is required. After leaving or reloading, reopen
-              the original email invitation to return.
-            </p>
-          </div>
+          {(!canSign || uncertainSubmission || openError) && (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                className="inline-flex min-h-10 items-center gap-2 rounded text-xs font-medium text-slate-700 hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2457eb] focus-visible:ring-offset-2 disabled:opacity-50"
+                disabled={loading || !!busy}
+                onClick={() => {
+                  if (!live() || actionLock.current || loadingRef.current)
+                    return;
+                  loadingRef.current = true;
+                  reviseEntries();
+                  setOpenAttempt(value => value + 1);
+                }}
+              >
+                <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />
+                {loading ? "Checking status…" : "Check request status"}
+              </button>
+            </div>
+          )}
         </section>
         <section
           aria-label="Document review"

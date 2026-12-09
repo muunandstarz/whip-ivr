@@ -1,0 +1,157 @@
+{
+  "routes": [
+    {
+      "path": "/"
+    },
+    {
+      "path": "/intake"
+    },
+    {
+      "path": "/intake/new"
+    },
+    {
+      "path": "/intake/:id"
+    },
+    {
+      "path": "/analytics"
+    },
+    {
+      "path": "/handler-queue"
+    },
+    {
+      "path": "/call-tracking"
+    },
+    {
+      "path": "/claims-qa/audit/:id"
+    },
+    {
+      "path": "/claims-qa"
+    },
+    {
+      "path": "/qa/audit/:id"
+    },
+    {
+      "path": "/qa"
+    },
+    {
+      "path": "/handlers/:id"
+    },
+    {
+      "path": "/softphone"
+    },
+    {
+      "path": "/ivr-setup"
+    },
+    {
+      "path": "/my-dashboard"
+    },
+    {
+      "path": "/claims-workspace"
+    },
+    {
+      "path": "/tickets"
+    },
+    {
+      "path": "/users"
+    },
+    {
+      "path": "/settings"
+    },
+    {
+      "path": "/callback-log"
+    },
+    {
+      "path": "/training/presenter"
+    },
+    {
+      "path": "/training"
+    },
+    {
+      "path": "/reference-hub"
+    },
+    {
+      "path": "/reports"
+    },
+    {
+      "path": "/loss-intake"
+    },
+    {
+      "path": "/rental-handoff/:id"
+    },
+    {
+      "path": "/rental-handoff"
+    },
+    {
+      "path": "/doc-generator"
+    },
+    {
+      "path": "/avowprint/sign"
+    },
+    {
+      "path": "/avowprint/:id"
+    },
+    {
+      "path": "/avowprint"
+    },
+    {
+      "path": "/medical-bill-review"
+    },
+    {
+      "path": "/pip-bill-review"
+    },
+    {
+      "path": "/mail-bot"
+    },
+    {
+      "path": "/mailroom/:id"
+    },
+    {
+      "path": "/mailroom"
+    },
+    {
+      "path": "/my-mailroom"
+    },
+    {
+      "path": "/pro-rata"
+    },
+    {
+      "path": "/kb/liability-guide"
+    },
+    {
+      "path": "/kb/denied-escalation"
+    },
+    {
+      "path": "/kb/markets"
+    },
+    {
+      "path": "/kb/total-recon"
+    },
+    {
+      "path": "/kb/reference-hub"
+    },
+    {
+      "path": "/kb/glossary"
+    },
+    {
+      "path": "/kb/resources"
+    },
+    {
+      "path": "/kb/vehicle-anatomy"
+    },
+    {
+      "path": "/kb/klutch-policy-documents"
+    },
+    {
+      "path": "/kb/acord-coi"
+    },
+    {
+      "path": "/kb/metrocars-coi"
+    },
+    {
+      "path": "/kb/metrocars-coi-original"
+    },
+    {
+      "path": "/lou-calculator"
+    }
+  ]
+}
