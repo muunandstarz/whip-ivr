@@ -46,13 +46,21 @@ export function createAvowWorkspaceService(overrides: Partial<{
     return access;
   }
   return {
+    async senderReadiness(context: AvowContext) {
+      const actor = assertAvowActor(context); const access = await assertWorkspaceAccess(actor);
+      if (!access.workspaceAdmin) error("FORBIDDEN", "Workspace administrator access is required.");
+      return { ready: (await deps.readiness()).ready };
+    },
     async me(context: AvowContext) {
-      if (!context.user) return { authorized: false, role: "none" as const, owner: false, claimsAccess: false, profile: { userId: 0, name: "", email: "", title: "" }, senderReady: false };
-      const actor = assertAvowActor(context); const access = await getApplicationAccess(actor);
-      const db = await deps.database(); const [member] = await db.select().from(avowWorkspaceMembers).where(eq(avowWorkspaceMembers.userId, actor.id));
-      const [user] = await db.select().from(users).where(eq(users.id, actor.id));
-      const readiness = access.workspace ? await deps.readiness() : { ready: false };
-      return { authorized: access.workspace, role: access.workspaceAdmin ? "admin" as const : access.workspace ? "member" as const : "none" as const, owner: access.companyOwner, claimsAccess: access.claimsDesk, profile: { userId: actor.id, name: member?.profileName || user?.name || "", email: user?.email || "", title: member?.title || "" }, senderReady: readiness.ready };
+      const google = context.workspaceUser;
+      if (google?.avowGoogleVerified !== true) return { googleAuthenticated: false, authorized: false, role: "none" as const, owner: false, claimsAccess: false, profile: { userId: 0, name: "", email: "", title: "" }, senderReady: false, nativeAdmin: false };
+      const actor = assertAvowActor({ ...context, user: google }); const db = await deps.database();
+      const [member] = await db.select().from(avowWorkspaceMembers).where(eq(avowWorkspaceMembers.userId, actor.id)).limit(1);
+      const access = resolveApplicationAccess(google, member, ENV.ownerOpenId);
+      const claims = context.userClaims ?? (context.readClaimsUser ? await context.readClaimsUser() : null);
+      const sameClaims = claims && claims.id === actor.id ? claims : null;
+      const claimsAccess = !!sameClaims && sameClaims.avowGoogleVerified !== true && resolveApplicationAccess(sameClaims, member, ENV.ownerOpenId).claimsDesk;
+      return { googleAuthenticated: true, authorized: access.workspace, role: access.workspaceAdmin ? "admin" as const : access.workspace ? "member" as const : "none" as const, owner: access.companyOwner, claimsAccess, profile: { userId: actor.id, name: member?.profileName || google.name || "", email: google.email || "", title: member?.title || "" }, senderReady: false, nativeAdmin: claimsAccess && sameClaims?.role === "admin" };
     },
     async profile(context: AvowContext, input: { name: string; title: string }) {
       const actor = assertAvowActor(context); await assertWorkspaceAccess(actor); const db = await deps.database();
@@ -132,7 +140,9 @@ export function createAvowWorkspaceService(overrides: Partial<{
       return { success: true as const };
     },
     async accept(context: AvowContext, input: { token: string }) {
-      const actor = assertAvowActor(context); const db = await deps.database();
+      const actor = assertAvowActor(context);
+      if (actor.avowGoogleVerified !== true) error("FORBIDDEN", "Sign in with the invited Google workspace account.");
+      const db = await deps.database();
       await db.transaction(async tx => {
         // Resolve immutable issuer metadata without a lock, then use the same
         // membership -> invitation -> recipient lock order as administration.

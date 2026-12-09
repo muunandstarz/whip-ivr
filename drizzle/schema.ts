@@ -21,6 +21,7 @@ export * from "./avowprintSigningSchema";
 export * from "./avowprintReminderSchema";
 export * from "./klutchSignoffSchema";
 export * from "./avowWorkspaceSchema";
+export * from "./avowGoogleSchema";
 
 export const users = mysqlTable("users", {
   id: int("id").autoincrement().primaryKey(),

@@ -153,10 +153,10 @@ export const appRouter = router({
   training: trainingRouter,
   academyPresenter: academyPresenterRouter,
   auth: router({
-    me: publicProcedure.query((opts) => opts.ctx.user),
+    me: publicProcedure.query(async (opts) => opts.ctx.userClaims ?? opts.ctx.user ?? (opts.ctx.resolveClaimsUser ? await opts.ctx.resolveClaimsUser() : null)),
     // Admission belongs to the native signed-in account, never its Handler View.
     // Workspace me remains strict because it exposes profile/admin information.
-    access: publicProcedure.query(({ ctx }) => getApplicationAccess(ctx.user)),
+    access: publicProcedure.query(async ({ ctx }) => getApplicationAccess(ctx.userClaims ?? ctx.user ?? (ctx.resolveClaimsUser ? await ctx.resolveClaimsUser() : null))),
     logout: publicProcedure.mutation(({ ctx }) => {
       const cookieOptions = getSessionCookieOptions(ctx.req);
       ctx.res.clearCookie(COOKIE_NAME, { ...cookieOptions, maxAge: -1 });

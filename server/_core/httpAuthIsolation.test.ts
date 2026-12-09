@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
+const googleAuth = vi.hoisted(() => vi.fn());
+vi.mock("../avowGoogleAuth", () => ({ authenticateAvowGoogleRequest: googleAuth, begin: vi.fn(), finish: vi.fn(), isAvowGoogleState: vi.fn() }));
 // Import must never initialize the server; vitest sets NODE_ENV=test.
 import { classifyHttpApplicationAccess, createHttpApplicationGate, fetchAircallRecording, isAllowedAircallRecordingUrl } from "./index";
 const noAccess = { claimsDesk: false, workspace: false, workspaceAdmin: false, companyOwner: false };
@@ -12,7 +14,7 @@ async function request(path: string, method = "GET") {
   res.status.mockReturnValue(res); const next = vi.fn();
   await gate(req, res, next); return { req, res, next };
 }
-beforeEach(() => { vi.clearAllMocks(); authenticate.mockResolvedValue(user); claims.mockRejectedValue(new Error("No Claims admission")); access.mockResolvedValue({ ...noAccess, workspace: true }); });
+beforeEach(() => { vi.clearAllMocks(); googleAuth.mockResolvedValue(null); authenticate.mockResolvedValue(user); claims.mockRejectedValue(new Error("No Claims admission")); access.mockResolvedValue({ ...noAccess, workspace: true }); });
 
 describe("HTTP authorization precedes parsing and business handlers", () => {
   it.each([
@@ -47,11 +49,29 @@ describe("HTTP authorization precedes parsing and business handlers", () => {
   it("admits exact native Avow artifacts through either app and denies no-access actors", async () => {
     const id = "12345678-1234-1234-1234-123456789012";
     const path = `/api/avowprint/requests/${id}/completed`;
+    googleAuth.mockResolvedValueOnce({ ...user, avowGoogleVerified: true });
     const member = await request(path); expect(member.next).toHaveBeenCalledOnce();
     access.mockResolvedValueOnce({ ...noAccess, claimsDesk: true }); const legacy = await request(path); expect(legacy.next).toHaveBeenCalledOnce();
     access.mockResolvedValueOnce(noAccess); const denied = await request(path); expect(denied.res.status).toHaveBeenCalledWith(403);
     expect(classifyHttpApplicationAccess("GET", `/api/avowprint/walkthroughs/intro/video`)).toBe("avow");
     expect(classifyHttpApplicationAccess("GET", "/api/avowprint/futurePrivateRead")).toBe("claims");
+  });
+  it("an unrelated nonmember Google cookie cannot block an admitted Claims raw request", async () => {
+    const google = { ...user, id: 99, avowGoogleVerified: true };
+    googleAuth.mockResolvedValueOnce(google);
+    access.mockResolvedValueOnce(noAccess).mockResolvedValueOnce({ ...noAccess, claimsDesk: true });
+    const result = await request("/api/avowprint/seal/certificate");
+    expect(result.next).toHaveBeenCalledOnce(); expect(access).toHaveBeenNthCalledWith(1, google); expect(access).toHaveBeenNthCalledWith(2, user);
+  });
+  it("a Manus-only workspace entitlement does not admit company raw endpoints", async () => {
+    const result = await request("/api/avowprint/artifacts/12345678-1234-1234-1234-123456789012");
+    expect(result.res.status).toHaveBeenCalledWith(403); expect(result.next).not.toHaveBeenCalled();
+  });
+  it.each(["GET", "HEAD"])("only the exact Google login entry is public for %s", async method => {
+    const result = await request("/api/avowprint/google/start", method);
+    expect(result.next).toHaveBeenCalledOnce(); expect(authenticate).not.toHaveBeenCalled();
+    expect(classifyHttpApplicationAccess(method, "/api/avowprint/google/start/extra")).toBe("claims");
+    expect(classifyHttpApplicationAccess("POST", "/api/avowprint/google/start")).toBe("claims");
   });
   it("requires verified cron identity for exact callbacks, including the formerly anonymous digest", async () => {
     const path = "/api/scheduled/dailyDigest";

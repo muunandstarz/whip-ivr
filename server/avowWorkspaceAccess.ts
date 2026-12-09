@@ -6,7 +6,7 @@ import { avowDocuments } from "../drizzle/avowprintSchema";
 import { avowWorkspaceDocuments, avowWorkspaceMembers } from "../drizzle/avowWorkspaceSchema";
 
 export type AppAccess = { claimsDesk: boolean; workspace: boolean; workspaceAdmin: boolean; companyOwner: boolean };
-export type AccessActor = { id: number; openId?: string; role?: string; isCron?: boolean };
+export type AccessActor = { id: number; openId?: string; role?: string; isCron?: boolean; avowGoogleVerified?: true };
 const denied: AppAccess = { claimsDesk: false, workspace: false, workspaceAdmin: false, companyOwner: false };
 export function resolveApplicationAccess(user: AccessActor | null | undefined, member: { claimsAccess: boolean; role: string; active: boolean } | undefined, ownerOpenId: string): AppAccess {
   if (!user || user.isCron || user.id <= 0) return { ...denied };
@@ -22,12 +22,17 @@ export async function getApplicationAccess(user: AccessActor | null | undefined)
   if (!user || user.isCron || user.id <= 0) return { ...denied };
   const db = await workspaceDb();
   const [member] = await db.select().from(avowWorkspaceMembers).where(eq(avowWorkspaceMembers.userId, user.id)).limit(1);
-  return resolveApplicationAccess(user, member, ENV.ownerOpenId);
+  const raw = resolveApplicationAccess(user, member, ENV.ownerOpenId);
+  // Google is a workspace proof only. It must never bootstrap or inherit the
+  // legacy Claims Desk surface, even when the linked account is the owner.
+  if (user.avowGoogleVerified !== true) return { ...raw, workspace: false, workspaceAdmin: false };
+  return { ...raw, claimsDesk: false, workspace: raw.workspace, workspaceAdmin: raw.workspaceAdmin, companyOwner: raw.companyOwner };
 }
 export async function assertClaimsAccess(user: AccessActor | null | undefined) {
   if (!(await getApplicationAccess(user)).claimsDesk) throw new TRPCError({ code: "FORBIDDEN", message: "Your account does not have Claims Desk access." });
 }
 export async function assertWorkspaceAccess(user: AccessActor | null | undefined): Promise<AppAccess> {
+  if (user?.avowGoogleVerified !== true) throw new TRPCError({ code: "FORBIDDEN", message: "A verified Google workspace session is required." });
   const access = await getApplicationAccess(user);
   if (!access.workspace) throw new TRPCError({ code: "FORBIDDEN", message: "An active AvowPrint workspace invitation is required." });
   return access;
@@ -54,6 +59,12 @@ export async function checkAvowResourceAccess(actor: AccessActor, documentId: st
   const [doc] = await db.select({ ownerUserId: avowDocuments.ownerUserId }).from(avowDocuments).where(eq(avowDocuments.id, documentId)).limit(1);
   const access = await getApplicationAccess(actor);
   const company = await getWorkspaceDocumentScope(documentId);
-  const allowed = !!doc && (mode === "write" ? canWriteAvowResource(access, company, actor, doc.ownerUserId) : canReadAvowResource(access, company));
+  // Company files require the marker, active membership, and the sender for
+  // writes. Legacy files require an actual Manus Claims admission.
+  const trustedCompany = company && actor.avowGoogleVerified === true && access.workspace;
+  const trustedLegacy = !company && actor.avowGoogleVerified !== true && access.claimsDesk;
+  const allowed = !!doc && (company
+    ? trustedCompany && (mode === "read" || (actor.id === doc.ownerUserId && canWriteAvowResource(access, true, actor, doc.ownerUserId)))
+    : trustedLegacy && (mode === "read" || canWriteAvowResource(access, false, actor, doc.ownerUserId)));
   if (!allowed) throw new TRPCError({ code: "NOT_FOUND", message: "AvowPrint file not found." });
 }

@@ -8,6 +8,7 @@ import {
   avowPrintSigningService,
 } from "./avowprintSigningService";
 import type { AvowActor, AvowContext } from "./avowprintService";
+import { getAvowSigningRequestDocumentId, resolveAvowPrincipal } from "./avowPrincipal";
 
 export type AvowSigningApiDependencies = {
   authenticate(req: Request): Promise<AvowActor | null>;
@@ -83,7 +84,7 @@ export function registerAvowPrintSigningApi(
     },
     ...overrides,
   };
-  async function context(req: Request): Promise<AvowContext> {
+  async function context(req: Request, requestId?: string): Promise<AvowContext> {
     if (req.headers["sec-fetch-site"] === "cross-site")
       throw new TRPCError({
         code: "FORBIDDEN",
@@ -100,7 +101,9 @@ export function registerAvowPrintSigningApi(
         code: "FORBIDDEN",
         message: "Exit Handler View before using AvowPrint.",
       });
-    const ctx = { user: await deps.authenticate(req), req };
+    const documentId = requestId ? await getAvowSigningRequestDocumentId(requestId) : null;
+    const principal = await resolveAvowPrincipal(req, documentId ?? undefined, deps.authenticate);
+    const ctx: AvowContext = { user: principal?.actor ?? null, userClaims: principal && !principal.google ? principal.actor : null, workspaceUser: principal?.google ? principal.actor : null, req };
     assertNativeAvowActor(ctx);
     return ctx;
   }
@@ -139,8 +142,8 @@ export function registerAvowPrintSigningApi(
     app.get(`/api/avowprint/requests/:id/${kind}`, async (req, res) => {
       privacy(res);
       try {
-        const ctx = await context(req);
         const id = z.string().uuid().parse(req.params.id);
+        const ctx = await context(req, id);
         sendArtifact(res, await deps.service.ownerArtifact(ctx, { id, kind }));
       } catch (error) {
         safeError(res, error);

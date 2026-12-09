@@ -8,6 +8,9 @@ import { toolByteRange } from "./academyToolsApi";
 import { validToolAsset } from "./academyToolsAssets";
 import { ACADEMY_IMAGE_CDN_ORIGIN } from "../shared/trainingAcademySecurity";
 import { WALKTHROUGH_ASSETS } from "./avowprintWalkthroughAssets";
+import { authenticateAvowGoogleRequest } from "./avowGoogleAuth";
+import { getApplicationAccess } from "./avowWorkspaceAccess";
+import type { AvowActor } from "./avowprintService";
 
 const VERSION = "avowprint-20261208-v2";
 const IDS = new Set(["total-loss", "standalone"]);
@@ -33,7 +36,22 @@ function privateMedia(res: Response) {
 export const walkthroughMediaHandler: RequestHandler = async (req, res) => {
   privateMedia(res);
   // Never trust req.user, caller-selected identity headers or cron credentials.
-  const user = await sdk.authenticateRequest(req).catch(() => null);
+  const id = typeof req.params.id === "string" ? req.params.id : "";
+  let user: AvowActor | null = null;
+  let admitted = false;
+  // Total-loss help must never invoke Google or inherit its workspace admission.
+  // Standalone help can use Google alone, but only with current active admission.
+  if (id === "standalone") {
+    const google = await authenticateAvowGoogleRequest(req).catch(() => null);
+    if (google?.avowGoogleVerified === true && Number.isSafeInteger(google.id) && google.id > 0 && !(google as AvowActor).isCron) {
+      const access = await getApplicationAccess(google).catch(() => null);
+      if (access?.workspace) { user = google; admitted = true; }
+    }
+  }
+  if (!user) {
+    const claims = await sdk.authenticateRequest(req).catch(() => null);
+    if (claims && (claims as AvowActor & { avowGoogleVerified?: boolean }).avowGoogleVerified !== true) user = claims;
+  }
   if (!user || !Number.isSafeInteger(user.id) || user.id <= 0 || user.isCron) {
     res.status(401).type("text").send("Sign in to open walkthrough media."); return;
   }
@@ -42,7 +60,10 @@ export const walkthroughMediaHandler: RequestHandler = async (req, res) => {
   const preview = req.headers["x-impersonate-handler-id"];
   const flags = user as typeof user & { isImpersonating?: boolean; impersonating?: boolean };
   if (flags.isImpersonating || flags.impersonating || (preview !== undefined &&
-    (user.role !== "admin" || typeof preview !== "string" || !/^[1-9]\d*$/.test(preview) || !Number.isSafeInteger(Number(preview))))) {
+    (admitted || user.role !== "admin" || typeof preview !== "string" || !/^[1-9]\d*$/.test(preview) || !Number.isSafeInteger(Number(preview))))) {
+    res.status(403).type("text").send("Media unavailable for this identity."); return;
+  }
+  if (!admitted && !(await getApplicationAccess(user).catch(() => null))?.claimsDesk) {
     res.status(403).type("text").send("Media unavailable for this identity."); return;
   }
   const fetchSite = req.headers["sec-fetch-site"];
@@ -56,7 +77,6 @@ export const walkthroughMediaHandler: RequestHandler = async (req, res) => {
     res.status(403).type("text").send("Same-origin media only."); return;
   }
 
-  const id = typeof req.params.id === "string" ? req.params.id : "";
   const resource = typeof req.params.resource === "string" ? req.params.resource : "";
   const set = IDS.has(id) && Object.hasOwn(WALKTHROUGH_ASSETS, id) ? WALKTHROUGH_ASSETS[id] : undefined;
   const asset = set && RESOURCES.has(resource) && Object.hasOwn(set, resource)

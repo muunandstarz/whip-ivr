@@ -5,6 +5,7 @@ import { z } from "zod";
 import { attachmentSlots } from "../shared/avowprint";
 import { assertAvowActor, avowPrintService, MAX_FILE_BYTES, MAX_UPLOAD_BYTES, type AvowActor, type AvowContext } from "./avowprintService";
 import { registerWalkthroughApi } from "./avowprintWalkthroughApi";
+import { resolveAvowPrincipal, resolveAvowPrincipalForResource } from "./avowPrincipal";
 
 const idSchema = z.string().uuid();
 const multipartSchema = z.object({ slot: z.enum(attachmentSlots), revision: z.string().regex(/^[1-9]\d*$/).transform(Number).refine(n => Number.isSafeInteger(n) && n <= 2_147_483_646) }).strict();
@@ -91,15 +92,16 @@ export function registerAvowPrintApi(app: Express, overrides: Partial<AvowApiDep
     service: avowPrintService, ...overrides,
   };
   const upload = multer({ storage: boundedMemoryStorage(), limits: { fileSize: MAX_FILE_BYTES, files: 20, fields: 2, fieldSize: 256, fieldNameSize: 32, parts: 22 } }).array("files", 20);
-  async function context(req: Request): Promise<AvowContext> {
+  async function context(req: Request, documentId?: string): Promise<AvowContext> {
     // Reject preview headers even before authentication performs its own user lookup.
     if (Object.keys(req.headers).some(k => k.toLowerCase() === "x-impersonate-handler-id")) throw new TRPCError({ code: "FORBIDDEN", message: "Exit Handler View before using AvowPrint." });
-    const ctx = { user: await deps.authenticate(req), req }; assertAvowActor(ctx); return ctx;
+    const principal = await resolveAvowPrincipal(req, documentId, deps.authenticate);
+    const ctx: AvowContext = { user: principal?.actor ?? null, userClaims: principal && !principal.google ? principal.actor : null, workspaceUser: principal?.google ? principal.actor : null, req }; assertAvowActor(ctx); return ctx;
   }
   app.post("/api/avowprint/documents/:id/assets", async (req, res) => {
     try {
       assertAvowSameOrigin(req);
-      const ctx = await context(req); const id = idSchema.parse(req.params.id);
+      const id = idSchema.parse(req.params.id); const ctx = await context(req, id);
       await deps.service.authorize(ctx, id); // Before multer consumes ANY file data.
       const contentLength = req.headers["content-length"];
       if (contentLength && Number(contentLength) > MAX_UPLOAD_BYTES + 1024 * 1024) throw new TRPCError({ code: "BAD_REQUEST", message: "Upload request exceeds 100 MB plus multipart overhead." });
@@ -113,7 +115,9 @@ export function registerAvowPrintApi(app: Express, overrides: Partial<AvowApiDep
   app.get("/api/avowprint/artifacts/:id", async (req, res) => {
     try {
       if (req.headers["sec-fetch-site"] === "cross-site") throw new TRPCError({ code: "FORBIDDEN", message: "Cross-site artifact requests are not accepted." });
-      const ctx = await context(req); const id = idSchema.parse(req.params.id);
+      if (Object.keys(req.headers).some(k => k.toLowerCase() === "x-impersonate-handler-id")) throw new TRPCError({ code: "FORBIDDEN", message: "Exit Handler View before using AvowPrint." });
+      const id = idSchema.parse(req.params.id); const principal = await resolveAvowPrincipalForResource(req, id, deps.authenticate);
+      const ctx: AvowContext = { user: principal?.actor ?? null, userClaims: principal && !principal.google ? principal.actor : null, workspaceUser: principal?.google ? principal.actor : null, req }; assertAvowActor(ctx);
       const artifact = await deps.service.artifact(ctx, { id });
       if (res.destroyed) return;
       const name = artifact.filename.replace(/[^a-zA-Z0-9._ -]/g, "_").slice(0, 240) || "document";

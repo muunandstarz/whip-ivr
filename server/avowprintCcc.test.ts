@@ -5,6 +5,8 @@ import { createAvowCccReader, avowCccInput } from "./avowprintCcc";
 import { createAvowPrintService, type AvowContext, type AvowRepository } from "./avowprintService";
 import type { AvowDocumentRow, AvowAssetRow } from "../drizzle/avowprintSchema";
 import { avowprintRouter } from "./routers/avowprint";
+import * as applicationAccess from "./avowWorkspaceAccess";
+import { router } from "./_core/trpc";
 
 beforeAll(() => { process.env.DATABASE_URL = ""; });
 const context = (id = 1): AvowContext => ({ user: { id, role: "user", name: "Synthetic User" }, req: { headers: {} } });
@@ -102,9 +104,14 @@ describe("private retained CCC evidence reader", () => {
   });
   it("the actual router rejects unauthenticated and impersonated callers and extra input", async () => {
     const input = { id: randomUUID(), assetId: randomUUID() };
-    await expect(avowprintRouter.createCaller({ ...context(), user: null } as any).readCccValuation(input)).rejects.toMatchObject({ code: "UNAUTHORIZED" });
-    await expect(avowprintRouter.createCaller({ ...context(), user: { id: 1, impersonating: true } } as any).readCccValuation(input)).rejects.toMatchObject({ code: "FORBIDDEN" });
-    await expect(avowprintRouter.createCaller(context() as any).readCccValuation({ ...input, url: "https://untrusted.invalid" } as any)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    const mounted = router({ avowprint: avowprintRouter });
+    const callerContext = (value: AvowContext) => ({ ...value, res: { setHeader: vi.fn() }, userClaims: value.user, workspaceUser: null, resolveClaimsUser: async () => value.user });
+    const admission = vi.spyOn(applicationAccess, "getApplicationAccess").mockResolvedValue({ claimsDesk: true, workspace: false, workspaceAdmin: false, companyOwner: false });
+    try {
+      await expect(mounted.createCaller(callerContext({ ...context(), user: null }) as any).avowprint.readCccValuation(input)).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+      await expect(mounted.createCaller(callerContext({ ...context(), user: { id: 1, impersonating: true } }) as any).avowprint.readCccValuation(input)).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(mounted.createCaller(callerContext(context()) as any).avowprint.readCccValuation({ ...input, url: "https://untrusted.invalid" } as any)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    } finally { admission.mockRestore(); }
   });
 });
 

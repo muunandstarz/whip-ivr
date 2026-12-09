@@ -21,8 +21,8 @@ export const MAX_FILE_BYTES = 50 * 1024 * 1024;
 export const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
 export const MAX_ARTIFACT_BYTES = 150 * 1024 * 1024;
 export const MAX_PAGES = 250;
-export type AvowActor = { id: number; openId?: string; name?: string | null; role?: string; handlerProfileId?: number | null; impersonating?: boolean; isImpersonating?: boolean; isCron?: boolean };
-export type AvowContext = { user: AvowActor | null; req?: { headers?: Record<string, unknown> }; /** Trusted server create marker; never read from request input. */ workspace?: boolean };
+export type AvowActor = { id: number; openId?: string; name?: string | null; email?: string | null; role?: string; handlerProfileId?: number | null; impersonating?: boolean; isImpersonating?: boolean; isCron?: boolean; avowGoogleVerified?: true };
+export type AvowContext = { user: AvowActor | null; userClaims?: AvowActor | null; workspaceUser?: (AvowActor & { avowGoogleVerified?: true }) | null; resolveClaimsUser?: () => Promise<AvowActor | null>; readClaimsUser?: () => Promise<AvowActor | null>; req?: { headers?: Record<string, unknown> }; /** Trusted server create marker; never read from request input. */ workspace?: boolean };
 
 export type AvowApplicationAccess = { claimsDesk: boolean; workspace: boolean; workspaceAdmin: boolean; companyOwner: boolean };
 /** Injectable only at service construction, never from a native request. */

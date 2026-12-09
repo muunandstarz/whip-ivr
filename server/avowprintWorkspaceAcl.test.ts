@@ -12,9 +12,10 @@ const dbMock = vi.hoisted(() => ({ getDb: vi.fn() }));
 vi.mock("./db", () => ({ getDb: dbMock.getDb }));
 const now = 1_800_000_000_000;
 const secret = "synthetic-workspace-acl-not-production";
-const owner: AvowContext = { user: { id: 7, role: "user", openId: "owner-native" } };
-const reader: AvowContext = { user: { id: 8, role: "user", openId: "reader-native" } };
-const admin: AvowContext = { user: { id: 9, role: "admin", openId: "global-admin" } };
+const owner: AvowContext = { user: { id: 7, role: "user", openId: "owner-native", email: "owner@drivewhip.com", avowGoogleVerified: true } };
+const reader: AvowContext = { user: { id: 8, role: "user", openId: "reader-native", avowGoogleVerified: true } };
+const admin: AvowContext = { user: { id: 9, role: "admin", openId: "global-admin", avowGoogleVerified: true } };
+function manus(context: AvowContext): AvowContext { const { avowGoogleVerified, ...user } = context.user!; return { ...context, user }; }
 function fixture(company = true) {
   const active = new Set([7, 8, 9]);
   const claims = new Set([7, 9, 10]);
@@ -23,11 +24,11 @@ function fixture(company = true) {
   if (company) scopes.add(doc.id);
   const documents = [structuredClone(doc)], events: any[] = [], assets: any[] = [], versions: any[] = [];
   const permissions: AvowPermissionPolicy = {
-    applications: vi.fn(async actor => ({ claimsDesk: claims.has(actor.id), workspace: active.has(actor.id), workspaceAdmin: actor.id === 9, companyOwner: actor.id === 7 })),
+    applications: vi.fn(async actor => ({ claimsDesk: actor.avowGoogleVerified !== true && claims.has(actor.id), workspace: actor.avowGoogleVerified === true && active.has(actor.id), workspaceAdmin: actor.avowGoogleVerified === true && actor.id === 9, companyOwner: actor.id === 7 })),
     scope: vi.fn(async id => scopes.has(id)),
     resource: vi.fn(async (actor, id, mode) => {
       const d = documents.find(d => d.id === id);
-      const scope = scopes.has(id), app = scope ? active.has(actor.id) : claims.has(actor.id);
+      const scope = scopes.has(id), app = scope ? actor.avowGoogleVerified === true && active.has(actor.id) : actor.avowGoogleVerified !== true && claims.has(actor.id);
       if (!d || !app || (mode === "write" && actor.id !== d.ownerUserId && (scope || actor.role !== "admin"))) throw new TRPCError({ code: "NOT_FOUND" });
     }),
   };
@@ -62,7 +63,7 @@ function signing(f: ReturnType<typeof fixture>) {
   const recipient: any = { id: randomUUID(), requestId: row.id, recipientId: "signer", signer, revokedAt: null };
   const reminders: any[] = [], events: any[] = [];
   const repo: AvowSigningRepository = {
-    document: async id => f.documents.find(d => d.id === id), ownerActor: async id => ({ id, role: "user", openId: "owner-native" }),
+    document: async id => f.documents.find(d => d.id === id), ownerActor: async id => ({ id, role: "user", openId: "owner-native", email: "owner@drivewhip.com" }),
     request: async id => id === row.id ? structuredClone(row) : undefined, requests: async () => [structuredClone(row)], forVersion: async () => structuredClone(row),
     recipients: async () => [structuredClone(recipient)], events: async () => structuredClone(events), key: async () => undefined, deliveries: async () => [structuredClone(delivery)], submissions: async () => [],
     reminders: async () => structuredClone(reminders), reminderByTaskUid: async uid => structuredClone(reminders.find(r => r.scheduleCronTaskUid === uid)),
@@ -71,7 +72,8 @@ function signing(f: ReturnType<typeof fixture>) {
     transaction: async fn => fn(repo),
   } as unknown as AvowSigningRepository;
   const notify = vi.fn(async () => ({ messageId: "synthetic-accepted" })), create = vi.fn(async () => ({ taskUid: "synthetic-task" })), remove = vi.fn(async () => {});
-  const service = createAvowPrintSigningService({ repository: async () => repo, permissions: f.permissions, read: f.read, notify, secret: () => secret, now: () => now, id: randomUUID, origin: () => "https://synthetic.example.test", reminders: { deployed: () => true, session: async () => "synthetic-session", create, remove } });
+  const scheduledActor = vi.fn(async (actor: AvowActor) => actor.id === 7 && actor.email === "owner@drivewhip.com" && f.active.has(actor.id) ? { ...actor, avowGoogleVerified: true as const } : undefined);
+  const service = createAvowPrintSigningService({ repository: async () => repo, permissions: f.permissions, scheduledActor, read: f.read, notify, secret: () => secret, now: () => now, id: randomUUID, origin: () => "https://synthetic.example.test", reminders: { deployed: () => true, session: async () => "synthetic-session", create, remove } });
   return { row, repo, service, notify, create, remove, delivery, recipient, reminders, events, bytes };
 }
 beforeEach(() => { process.env.DATABASE_URL = ""; });
@@ -108,9 +110,9 @@ describe("native permanent company file ACL (no database or provider writes)", (
     const f = fixture(false);
     await expect(f.service.get(reader, { id: f.doc.id })).rejects.toBeDefined();
     await expect(f.service.get({ user: { id: 10, role: "user" } }, { id: f.doc.id })).rejects.toBeDefined();
-    expect(await f.service.get(admin, { id: f.doc.id })).toMatchObject({ canWrite: true, readOnly: false });
+    expect(await f.service.get(manus(admin), { id: f.doc.id })).toMatchObject({ canWrite: true, readOnly: false });
     await expect(f.service.list(reader, { scope: "team_completed" })).rejects.toMatchObject({ code: "FORBIDDEN" });
-    await expect(f.service.list(owner, { scope: "team_completed" })).resolves.toEqual([]);
+    await expect(f.service.list(manus(owner), { scope: "team_completed" })).resolves.toEqual([]);
     await expect(f.service.get({ ...reader, workspace: true }, { id: f.doc.id })).rejects.toBeDefined();
   });
   it("rechecks membership after slow upload preparation under document lock without attaching new assets", async () => {
@@ -202,7 +204,7 @@ describe("native legacy SQL privacy fences", () => {
     });
     dbMock.getDb.mockResolvedValue({ select });
     const service = createAvowPrintService({ permissions: f.permissions });
-    await service.list(owner, { scope, query: "synthetic%_" });
+    await service.list(manus(owner), { scope, query: "synthetic%_" });
     expect(calls).toHaveLength(1);
     const query = new MySqlDialect().sqlToQuery(calls[0].where);
     expect(query.sql).toContain("not exists (select 1 from `avowprint_workspace_documents`");

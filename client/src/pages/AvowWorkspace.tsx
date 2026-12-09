@@ -3,6 +3,8 @@ import { Link, useLocation, useRoute, useSearch } from "wouter";
 import { FileSignature, LogOut, UserRound, UsersRound } from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { getLoginUrl } from "@/const";
+import { companyGoogleError, getCompanyGoogleLoginUrl } from "@/lib/avowGoogle";
+import { CompanyAvowIntro } from "@/components/avowprint/CompanyAvowIntro";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AvowBrand } from "@/components/avowprint/AvowBrand";
@@ -301,7 +303,7 @@ export function AvowWorkspaceJoin() {
   const [, navigate] = useLocation();
   const token = new URLSearchParams(search).get("token") || "";
   const validToken = /^[A-Za-z0-9_-]{43}$/.test(token);
-  const auth = trpc.auth.me.useQuery(undefined, {
+  const me = trpc.avowWorkspace.me.useQuery(undefined, {
     retry: false,
     refetchOnMount: "always",
     refetchOnWindowFocus: true,
@@ -313,7 +315,7 @@ export function AvowWorkspaceJoin() {
   const [attempted, setAttempted] = useState(false);
   const lock = useRef(false);
   async function acceptInvitation() {
-    if (lock.current || attempted || !validToken || !auth.data) return;
+    if (lock.current || attempted || !validToken || !me.data?.googleAuthenticated) return;
     lock.current = true;
     setAttempted(true);
     setError(null);
@@ -341,9 +343,9 @@ export function AvowWorkspaceJoin() {
           Join the company AvowPrint workspace
         </h1>
         <p className="mt-3 text-sm leading-6 text-muted-foreground">
-          Accept your employee invitation with the signed-in account matching
-          the intended work email. The invitation link verifies access to that
-          mailbox. Joining does not grant Claims access.
+          Use the Google Workspace account matching your invited work email at
+          drivewhip.com or drivewhip.page. Your invitation controls access to the
+          company workspace; joining does not grant Claims access.
         </p>
         {accepted ? (
           <div className="mt-5 space-y-4">
@@ -365,30 +367,29 @@ export function AvowWorkspaceJoin() {
             This invitation link is missing or invalid. Ask a workspace
             administrator for a valid invitation.
           </p>
-        ) : auth.isLoading || !auth.isFetchedAfterMount ? (
+        ) : me.isLoading || !me.isFetchedAfterMount ? (
           <p role="status" className="mt-5 text-sm">
-            Checking your signed-in account…
+            Opening your invitation…
           </p>
-        ) : !auth.data ? (
+        ) : !me.data?.googleAuthenticated ? (
           <div className="mt-5 space-y-3">
-            {auth.error && (
+            {me.error && (
               <p role="alert" className="text-sm text-red-700">
-                Could not check your account. {auth.error.message}
+                Could not check your account. {me.error.message}
               </p>
             )}
             <p className="text-sm text-muted-foreground">
-              Sign in with your work account, then reopen this invitation link
-              if you are taken to another page.
+              Sign in with Google. You’ll return to this invitation afterward.
             </p>
             <Button asChild>
-              <a href={getLoginUrl()}>Sign in to accept invitation</a>
+              <a href={getCompanyGoogleLoginUrl(token)}>Continue with Google</a>
             </Button>
           </div>
         ) : (
           <div className="mt-5 space-y-4">
             <p className="break-all text-sm">
               Signed in as{" "}
-              {auth.data.email || "an account with no verified email"}
+              {me.data.profile.email}
             </p>
             <p className="text-xs leading-5 text-muted-foreground">
               All new workspace files are visible to every authorized member.
@@ -404,7 +405,7 @@ export function AvowWorkspaceJoin() {
               </p>
             )}
             <Button
-              disabled={accept.isPending || attempted || !auth.data.email}
+              disabled={accept.isPending || attempted || !me.data.profile.email}
               onClick={() => void acceptInvitation()}
             >
               {accept.isPending
@@ -428,83 +429,64 @@ export function AvowWorkspaceJoin() {
 export default function AvowCompanyWorkspace() {
   const [, params] = useRoute("/avowprint/workspace/:id");
   const [, navigate] = useLocation();
-  const auth = trpc.auth.me.useQuery(undefined, {
-    retry: false,
-    refetchOnMount: "always",
-    refetchOnWindowFocus: true,
-  });
+  const search = useSearch();
   const me = trpc.avowWorkspace.me.useQuery(undefined, {
-    enabled: auth.isFetchedAfterMount && !!auth.data,
     retry: false,
     refetchOnMount: "always",
     refetchOnWindowFocus: true,
   });
-  const logout = trpc.auth.logout.useMutation();
+  const logout = trpc.avowWorkspace.logout.useMutation();
   const utils = trpc.useUtils();
   const [area, setArea] = useState<"files" | "profile" | "members">("files");
   const [logoutError, setLogoutError] = useState<string | null>(null);
+  const senderReadiness = trpc.avowWorkspace.senderReadiness.useQuery(undefined, {
+    enabled: area === "members" && me.isFetchedAfterMount && me.data?.authorized === true && (me.data.owner || me.data.role === "admin"),
+    retry: false,
+    refetchOnMount: "always",
+  });
   async function signOut() {
     setLogoutError(null);
     try {
       await logout.mutateAsync();
-      utils.auth.me.setData(undefined, null);
-      utils.avowWorkspace.me.setData(undefined, undefined);
-      await utils.invalidate();
+      await utils.avowWorkspace.invalidate();
     } catch (failure) {
       setLogoutError(
         failure instanceof Error ? failure.message : "Could not sign out."
       );
     }
   }
-  if (auth.isLoading || !auth.isFetchedAfterMount)
-    return (
-      <CompanyShell>
-        <p role="status">Loading your account…</p>
-      </CompanyShell>
-    );
-  if (!auth.data)
-    return (
-      <CompanyShell>
-        <section className="max-w-xl rounded-xl border border-border bg-card p-6 text-card-foreground">
-          <h1 className="text-2xl font-semibold">
-            Company AvowPrint workspace
-          </h1>
-          <p className="mt-3 text-sm text-muted-foreground">
-            Sign in with your work account. Workspace access is separate from
-            Claims access and requires an employee invitation.
-          </p>
-          {auth.error && (
-            <p role="alert" className="mt-3 text-sm text-red-700">
-              {auth.error.message}
-            </p>
-          )}
-          <Button asChild className="mt-5">
-            <a href={getLoginUrl()}>Sign in</a>
-          </Button>
-        </section>
-      </CompanyShell>
-    );
   if (me.isLoading || !me.isFetchedAfterMount)
     return (
       <CompanyShell>
-        <p role="status">Checking workspace access…</p>
+        <p role="status">Opening AvowPrint…</p>
       </CompanyShell>
     );
   if (me.error)
     return (
       <CompanyShell>
         <div role="alert" className="space-y-3">
-          <h1 className="text-xl font-semibold">
-            Could not open the company workspace
-          </h1>
+          <h1 className="text-xl font-semibold">Could not open AvowPrint</h1>
           <p className="text-sm">{me.error.message}</p>
           <Button variant="outline" onClick={() => void me.refetch()}>
-            Retry access check
+            Try opening again
           </Button>
         </div>
       </CompanyShell>
     );
-  if (!me.data?.authorized)
+  if (!me.data?.googleAuthenticated)
+    return (
+      <>
+        <CompanyAvowIntro loginUrl={getCompanyGoogleLoginUrl()} error={companyGoogleError(search)} />
+        {new URLSearchParams(search).get("googleError") === "link_required" && (
+          <div className="mx-auto max-w-xl px-6 pb-8 text-center">
+            <Button asChild variant="outline">
+              <a href={getLoginUrl()}>Confirm my existing account</a>
+            </Button>
+          </div>
+        )}
+      </>
+    );
+  if (!me.data.authorized)
     return (
       <CompanyShell
         actions={
@@ -526,7 +508,7 @@ export default function AvowCompanyWorkspace() {
             open the employee invitation sent to your work email.
           </p>
           <p className="mt-3 break-all text-xs text-muted-foreground">
-            Signed in as {auth.data.email}
+            Signed in with Google as {me.data.profile.email}
           </p>
           {logoutError && (
             <p role="alert" className="mt-3 text-sm text-red-700">
@@ -614,7 +596,7 @@ export default function AvowCompanyWorkspace() {
             key={params.id}
             id={params.id}
             currentUserId={access.profile.userId}
-            nativeAdmin={auth.data.role === "admin"}
+            nativeAdmin={access.nativeAdmin}
             claimsAccess={access.claimsAccess}
           />
         ) : area === "profile" ? (
@@ -627,7 +609,7 @@ export default function AvowCompanyWorkspace() {
           <CompanyAvowMembers
             owner={access.owner}
             currentUserId={access.profile.userId}
-            senderReady={access.senderReady}
+            senderReady={senderReadiness.data?.ready === true}
           />
         ) : (
           <CompanyLibrary />

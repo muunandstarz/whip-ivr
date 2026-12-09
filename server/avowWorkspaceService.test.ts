@@ -20,8 +20,8 @@ function fakeDatabase(rows: unknown[][]) {
   };
   return { db, writes, queue };
 }
-const actor = { id: 2, openId: "member-open-id", name: "Member", role: "user", handlerProfileId: null };
-const admin = { id: 3, openId: "admin-open-id", name: "Administrator", role: "user", handlerProfileId: null };
+const actor = { id: 2, openId: "member-open-id", name: "Member", role: "user", handlerProfileId: null, avowGoogleVerified: true as const };
+const admin = { id: 3, openId: "admin-open-id", name: "Administrator", role: "user", handlerProfileId: null, avowGoogleVerified: true as const };
 const memberRow = { userId: 3, claimsAccess: false, role: "admin", active: true };
 const inviteRow = { id: "invite-id", email: "member@drivewhip.com", name: "Invited Member", status: "pending", issuerUserId: 3, expiresAt: 2000, revision: 1 };
 const token = "a".repeat(43);

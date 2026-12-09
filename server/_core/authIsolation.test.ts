@@ -5,13 +5,14 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock("../avowWorkspaceAccess", () => ({ getApplicationAccess: h.access, assertClaimsAccess: h.claims, assertWorkspaceAccess: h.workspace }));
 vi.mock("./sdk", () => ({ sdk: { authenticateRequest: h.authenticate } }));
+vi.mock("../avowPrincipal", () => ({ getAvowOperationDocumentId: async () => null, isCompanyDocument: async () => false }));
 import { adminProcedure, classifyProcedureApplicationAccess, protectedProcedure, publicProcedure, router } from "./trpc";
 import { createContext } from "./context";
 import { resolveRentalActor } from "../rentalHandoffSecurity";
 
 const noAccess = { claimsDesk: false, workspace: false, workspaceAdmin: false, companyOwner: false };
 const user = { id: 7, openId: "workspace-member", name: "Member", role: "admin", handlerProfileId: null };
-const makeContext = (actor: any = user) => ({ user: actor, req: { headers: {} } as any, res: { setHeader: vi.fn() } as any });
+const makeContext = (actor: any = user) => ({ user: actor, userClaims: actor, resolveClaimsUser: async () => actor, workspaceUser: actor ? { ...actor, avowGoogleVerified: true as const } : null, req: { headers: {} } as any, res: { setHeader: vi.fn() } as any });
 const read = vi.fn(() => "private");
 const fixture = router({
   auth: router({ me: publicProcedure.query(({ ctx }) => ctx.user), logout: publicProcedure.mutation(() => ({ ok: true })) }),
@@ -42,6 +43,7 @@ describe("application admission is inherited by every procedure", () => {
     expect(h.claims).toHaveBeenCalledTimes(4);
   });
   it("checks mixed operations independently, without an allowed Avow call admitting a Claims call", async () => {
+    h.access.mockResolvedValueOnce({ ...noAccess, claimsDesk: true });
     const caller = fixture.createCaller(makeContext());
     const results = await Promise.allSettled([caller.avowprint.list(), caller.qa.scores(), caller.legacyPublic()]);
     expect(results.map(result => result.status)).toEqual(["fulfilled", "rejected", "rejected"]);
@@ -99,14 +101,14 @@ describe("application admission is inherited by every procedure", () => {
 describe("handler impersonation requires Claims admission", () => {
   it("does not turn workspace admin into a handler", async () => {
     const ctx = await createContext({ req: { headers: { "x-impersonate-handler-id": "42" } } as any, res: {} as any, info: {} as any });
-    expect(ctx.user?.handlerProfileId).toBeNull();
+    expect((await ctx.resolveClaimsUser())?.handlerProfileId).toBeNull();
   });
   it("preserves admitted Claims admin preview, with strict integer parsing", async () => {
     h.access.mockResolvedValue({ ...noAccess, claimsDesk: true });
     const valid = await createContext({ req: { headers: { "x-impersonate-handler-id": "42" } } as any, res: {} as any, info: {} as any });
-    expect(valid.user?.handlerProfileId).toBe(42);
+    expect((await valid.resolveClaimsUser())?.handlerProfileId).toBe(42);
     const invalid = await createContext({ req: { headers: { "x-impersonate-handler-id": "42junk" } } as any, res: {} as any, info: {} as any });
-    expect(invalid.user?.handlerProfileId).toBeNull();
+    expect((await invalid.resolveClaimsUser())?.handlerProfileId).toBeNull();
   });
 });
 

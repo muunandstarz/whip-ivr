@@ -7,6 +7,12 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-avowprint-company-google-20261209', publishedAt: Date.parse('2026-12-09T23:10:00Z'), source: 'release',
+    title: 'Google sign-in for company AvowPrint',
+    message: 'The bright company welcome page now uses Google sign-in for drivewhip.com and drivewhip.page accounts, with invitations still controlling access. Refresh uses one entry check instead of separate account and access screens; Claims and external signing keep their existing login methods.',
+    actionLabel: 'Open company AvowPrint', actionHref: '/avowprint/workspace',
+  },
+  {
     id: 'release-avowprint-company-workspace-20261209', publishedAt: Date.parse('2026-12-09T21:16:00Z'), source: 'release',
     title: 'A separate company-wide AvowPrint workspace',
     message: 'Authorized members can view company workspace files and signing status without Claims Desk access. The company owner appoints workspace admins, who can preview invitations and invite members; existing Claims and Total Loss files stay separate.',

@@ -255,6 +255,8 @@ export type AvowSealInput = {
 export interface AvowSigningDependencies {
   repository(): Promise<AvowSigningRepository>;
   permissions?: AvowPermissionPolicy;
+  /** Construction-only scheduled owner proof; never supplied by a public context. */
+  scheduledActor?(actor: AvowActor): Promise<(AvowActor & { avowGoogleVerified: true }) | undefined>;
   put(key: string, bytes: Buffer, mime: string): Promise<{ key: string }>;
   read(key: string, maximum: number): Promise<Buffer>;
   secret(): string;
@@ -361,6 +363,29 @@ export function assertNativeAvowActor(ctx: AvowContext): AvowActor {
   )
     fail("FORBIDDEN", "Exit Handler View before using AvowPrint.");
   return assertAvowActor(ctx);
+}
+async function verifiedScheduledCompanyActor(actor: AvowActor): Promise<(AvowActor & { avowGoogleVerified: true }) | undefined> {
+  const email = (actor as AvowActor & { email?: string | null }).email;
+  if (!Number.isSafeInteger(actor.id) || actor.id <= 0 || actor.isCron || actor.impersonating || actor.isImpersonating || typeof email !== "string") return undefined;
+  const normalized = email.trim().toLowerCase();
+  if (normalized.length > 320 || !/^[^\s@]+@(drivewhip\.com|drivewhip\.page)$/.test(normalized)) return undefined;
+  const { getDb } = await import("./db");
+  const db = await getDb();
+  if (!db) return undefined;
+  const { avowGoogleIdentities } = await import("../drizzle/avowGoogleSchema");
+  const { avowWorkspaceMembers } = await import("../drizzle/avowWorkspaceSchema");
+  const { resolveApplicationAccess } = await import("./avowWorkspaceAccess");
+  const { ENV } = await import("./_core/env");
+  const [binding] = await db.select({ identity: avowGoogleIdentities, member: avowWorkspaceMembers })
+    .from(avowGoogleIdentities)
+    .leftJoin(avowWorkspaceMembers, eq(avowWorkspaceMembers.userId, avowGoogleIdentities.userId))
+    .where(eq(avowGoogleIdentities.userId, actor.id)).limit(1);
+  const identity = binding?.identity;
+  if (!identity || identity.userId !== actor.id || identity.email !== normalized || !["drivewhip.com", "drivewhip.page"].includes(identity.hd) || !/^[\x21-\x7e]{1,255}$/.test(identity.sub)) return undefined;
+  if (!resolveApplicationAccess(actor, binding.member ?? undefined, ENV.ownerOpenId).workspace) return undefined;
+  // A persisted Google binding plus current raw entitlement is sufficient for
+  // this internal cron path. No browser cookie is read, created or returned.
+  return { ...actor, avowGoogleVerified: true };
 }
 const defaults: AvowSigningDependencies = {
   async repository() {
@@ -540,8 +565,12 @@ export function createAvowPrintSigningService(
   async function authorizedReminderOwner(repo: AvowSigningRepository, row: RequestRow): Promise<boolean> {
     if (!permissions) return true; // Explicit injected legacy memory adapters only.
     try {
-      const actor = await repo.ownerActor?.(row.ownerUserId);
+      let actor = await repo.ownerActor?.(row.ownerUserId);
       if (!actor || actor.id !== row.ownerUserId) return false;
+      if (await permissions.scope(row.documentId)) {
+        actor = await (deps.scheduledActor ?? verifiedScheduledCompanyActor)(actor);
+        if (!actor || actor.id !== row.ownerUserId || (actor as AvowActor & { avowGoogleVerified?: true }).avowGoogleVerified !== true) return false;
+      }
       await requestAccess(actor, row, "write");
       return true;
     } catch { return false; } // Revocation or unavailable policy cannot send.
@@ -943,10 +972,10 @@ export function createAvowPrintSigningService(
         const row = await tx.request(requestId, true);
         if (!row || ["voided", "declined"].includes(row.status)) return null;
         if (nativeActor) await requestAccess(nativeActor, row, "write");
-        if (reminderClaim && !await authorizedReminderOwner(tx, row)) return null;
         if (reminderClaim) {
           const reminder = await tx.reminderByTaskUid?.(reminderClaim.taskUid);
           if (!reminder || reminder.requestId !== requestId || reminder.id !== reminderClaim.id || reminder.revision !== reminderClaim.revision || reminder.status !== "paused") return null;
+          if (!await authorizedReminderOwner(tx, row)) return null;
         }
         const delivery = (await tx.deliveries(requestId)).find(
           d => d.id === candidate.id

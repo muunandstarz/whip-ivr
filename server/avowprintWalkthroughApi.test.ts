@@ -6,8 +6,10 @@ import type { Server } from "node:http";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ToolAssetSet } from "./academyToolsAssets";
 
-const mocks = vi.hoisted(() => ({ auth: vi.fn(), signed: vi.fn(), registry: {} as Record<string, ToolAssetSet> }));
+const mocks = vi.hoisted(() => ({ auth: vi.fn(), google: vi.fn(), access: vi.fn(), signed: vi.fn(), registry: {} as Record<string, ToolAssetSet> }));
 vi.mock("./_core/sdk", () => ({ sdk: { authenticateRequest: mocks.auth } }));
+vi.mock("./avowGoogleAuth", () => ({ authenticateAvowGoogleRequest: mocks.google }));
+vi.mock("./avowWorkspaceAccess", () => ({ getApplicationAccess: mocks.access }));
 vi.mock("./storage", () => ({ storageGetSignedUrl: mocks.signed }));
 vi.mock("./avowprintWalkthroughAssets", () => ({ WALKTHROUGH_ASSETS: mocks.registry }));
 import { registerWalkthroughApi, walkthroughMediaHandler } from "./avowprintWalkthroughApi";
@@ -77,6 +79,11 @@ beforeEach(() => {
       mime: mimes[resource],
     };
   }
+  // Explicit synthetic Claims admission for the same authenticated team member;
+  // identity alone no longer admits walkthroughs. Scope regressions live in the
+  // separate walkthrough scope test with denied/nonmember/Google-only fixtures.
+  mocks.google.mockResolvedValue(null);
+  mocks.access.mockImplementation(async actor => ({ claimsDesk: actor?.id === 41 && actor.avowGoogleVerified !== true, workspace: false, workspaceAdmin: false, companyOwner: false }));
   mocks.auth.mockResolvedValue({ id: 41, role: "user", handlerProfileId: 6 });
   mocks.signed.mockResolvedValue(signedUrl);
   upstream.mockImplementation(async (_url, init) => {

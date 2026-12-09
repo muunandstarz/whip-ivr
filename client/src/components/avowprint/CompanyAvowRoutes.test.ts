@@ -32,9 +32,12 @@ describe("company route and provider isolation", () => {
     );
   });
   it("uses native global role rather than workspace administration for seal controls", () => {
-    expect(workspace).toContain('nativeAdmin={auth.data.role === "admin"}');
+    expect(workspace).toContain('nativeAdmin={access.nativeAdmin}');
     expect(workspace).not.toContain('nativeAdmin={access.role === "admin"}');
     expect(workspace).not.toContain("localStorage");
     expect(workspace).not.toContain("console.log");
+  });
+  it("gates sender readiness to a verified strict administrator members area", () => {
+    expect(workspace).toContain("enabled: area === \"members\" && me.isFetchedAfterMount && me.data?.authorized === true && (me.data.owner || me.data.role === \"admin\")");
   });
 });

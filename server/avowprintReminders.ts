@@ -22,9 +22,13 @@ export function avowReminderDeploymentReady() {
 export async function avowReminderSession(context: AvowContext, actor: AvowActor) {
   const header = context.req?.headers?.cookie;
   const token = parseCookie(typeof header === "string" ? header : "")[COOKIE_NAME];
-  if (!token) return fail("UNAUTHORIZED", "Sign in with an application session to manage reminders.");
-  const user = await sdk.authenticateRequest(context.req as Request);
-  if (user.isCron || user.id !== actor.id) return fail("FORBIDDEN", "Reminder scheduling requires the native account's application session.");
+  const google = (actor as AvowActor & { avowGoogleVerified?: true }).avowGoogleVerified === true;
+  const matchingSession = "Reminder scheduling requires a matching Claims application session for this native account. Sign in to Claims with the same account before managing reminders.";
+  if (!token) return fail(google ? "PRECONDITION_FAILED" : "UNAUTHORIZED", google ? matchingSession : "Sign in with an application session to manage reminders.");
+  let user;
+  try { user = await sdk.authenticateRequest(context.req as Request); }
+  catch (error) { if (google) return fail("PRECONDITION_FAILED", matchingSession); throw error; }
+  if (user.isCron || user.id !== actor.id) return fail(google ? "PRECONDITION_FAILED" : "FORBIDDEN", google ? matchingSession : "Reminder scheduling requires the native account's application session.");
   return token; // Decoded cookie value, never the raw Cookie header or owner fallback.
 }
 export interface AvowReminderDependencies {

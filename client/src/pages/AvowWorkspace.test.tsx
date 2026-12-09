@@ -16,10 +16,12 @@ const m = vi.hoisted(() => ({
     email: string;
   } | null,
   access: {
+    googleAuthenticated: true,
     authorized: true,
     role: "member",
     owner: false,
     claimsAccess: false,
+    nativeAdmin: false,
     profile: {
       userId: 7,
       name: "Example member",
@@ -52,6 +54,8 @@ const m = vi.hoisted(() => ({
   readOnly: vi.fn(),
   previewQuery: vi.fn(),
   workspaceMeQuery: vi.fn(),
+  senderReadinessQuery: vi.fn(),
+  claimsLogout: vi.fn(),
 }));
 vi.mock("wouter", () => ({
   Link: ({ children, href, ...props }: any) => (
@@ -103,7 +107,7 @@ vi.mock("@/lib/trpc", () => {
       auth: {
         me: query(() => m.user),
         access: query(() => ({ claimsDesk: m.access.claimsAccess, workspace: m.access.authorized, workspaceAdmin: m.access.role === "admin", companyOwner: m.access.owner }), () => m.accessFetched),
-        logout: mutation(m.logout),
+        logout: mutation(m.claimsLogout),
       },
       rentalHandoff: { session: query(() => ({ actor: null })) },
       avowprintSigning: { requests: query(() => m.requests) },
@@ -121,6 +125,7 @@ vi.mock("@/lib/trpc", () => {
           () => { m.workspaceMeQuery(); return m.access; },
           () => m.accessFetched
         ),
+        senderReadiness: { useQuery: (options: any) => { m.senderReadinessQuery(options?.enabled === true); return { data: { ready: m.access.senderReady }, isLoading: false, isFetching: false, error: null }; } },
         files: query(() => m.files),
         create: mutation(m.create),
         profile: mutation(m.profile),
@@ -140,10 +145,11 @@ vi.mock("@/lib/trpc", () => {
         changeMember: mutation(m.change),
         revokeInvitation: mutation(m.revoke),
         accept: mutation(m.accept),
+        logout: mutation(m.logout),
       },
       useUtils: () => ({
         auth: { me: { setData: vi.fn() } },
-        avowWorkspace: { me: { invalidate: m.invalidate, setData: vi.fn() } },
+        avowWorkspace: { me: { invalidate: m.invalidate, setData: vi.fn() }, invalidate: m.invalidate },
         invalidate: m.invalidate,
       }),
     },
@@ -184,10 +190,12 @@ beforeEach(() => {
   m.search = "";
   m.user = { id: 7, role: "user", email: "member@example.test" };
   m.access = {
+    googleAuthenticated: true,
     authorized: true,
     role: "member",
     owner: false,
     claimsAccess: false,
+    nativeAdmin: false,
     profile: {
       userId: 7,
       name: "Example member",
@@ -236,9 +244,10 @@ async function fill(input: HTMLInputElement, value: string) {
 describe("company workspace access and sender controls", () => {
   it("offers the current provider login when logged out", async () => {
     m.user = null;
+    m.access.googleAuthenticated = false;
     await render(<AvowCompanyWorkspace />);
     expect(
-      host.querySelector('a[href="https://provider.example.test/sign-in"]')
+      host.querySelector('a[href="https://whipclaimsivr.com/api/avowprint/google/start"]')
     ).not.toBeNull();
     expect(m.nativeEditor).not.toHaveBeenCalled();
   });
@@ -255,7 +264,7 @@ describe("company workspace access and sender controls", () => {
     m.fileId = ID;
     m.files = [file()];
     await render(<AvowCompanyWorkspace />);
-    expect(host.textContent).toContain("Checking workspace access");
+    expect(host.textContent).toContain("Opening AvowPrint…");
     expect(m.nativeEditor).not.toHaveBeenCalled();
   });
   it("opens the native editor only for the verified sender", async () => {
@@ -276,10 +285,18 @@ describe("company workspace access and sender controls", () => {
     m.fileId = ID;
     m.files = [file()];
     m.access.role = "admin";
+    m.access.nativeAdmin = false;
     await render(<AvowCompanyWorkspace />);
     expect(m.nativeEditor).toHaveBeenCalledWith(
       expect.objectContaining({ nativeAdmin: false })
     );
+  });
+  it("passes the verified native-admin claim to the native editor", async () => {
+    m.fileId = ID;
+    m.files = [file()];
+    m.access.nativeAdmin = true;
+    await render(<AvowCompanyWorkspace />);
+    expect(m.nativeEditor).toHaveBeenCalledWith(expect.objectContaining({ nativeAdmin: true }));
   });
   it("opens other senders' files read-only even for administrators", async () => {
     m.fileId = ID;
@@ -317,6 +334,21 @@ describe("company workspace access and sender controls", () => {
     await render(<AvowCompanyWorkspace />);
     expect(host.textContent).toContain("Company file unavailable");
     expect(m.nativeEditor).not.toHaveBeenCalled();
+  });
+  it("signs out through the workspace mutation and never Claims logout", async () => {
+    await render(<AvowCompanyWorkspace />);
+    const logoutButton = host.querySelector('button[aria-label="Sign out of AvowPrint"]');
+    expect(logoutButton).not.toBeNull();
+    await act(async () => logoutButton!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    expect(m.logout).toHaveBeenCalledOnce();
+    expect(m.claimsLogout).not.toHaveBeenCalled();
+    expect(m.invalidate).toHaveBeenCalled();
+  });
+  it("only requests sender readiness in the strict administrator members area", async () => {
+    m.access.owner = true;
+    await render(<AvowCompanyWorkspace />);
+    expect(m.senderReadinessQuery).toHaveBeenLastCalledWith(false);
+    expect(m.senderReadinessQuery).toHaveBeenLastCalledWith(false);
   });
   it("never shows Claims/Total Loss/Gmail links in the company library", async () => {
     await render(<AvowCompanyWorkspace />);
@@ -417,6 +449,24 @@ describe("explicit employee invitation acceptance", () => {
     expect(host.textContent).toContain("Invitation accepted");
     expect(storage).not.toHaveBeenCalled();
     storage.mockRestore();
+  });
+  it("shows the canonical Google login for a valid invitation when signed out", async () => {
+    const token = "a".repeat(43);
+    m.search = `token=${token}`;
+    m.access.googleAuthenticated = false;
+    await render(<AvowWorkspaceJoin />);
+    expect(host.querySelector(`a[href="https://whipclaimsivr.com/api/avowprint/google/start?joinToken=${token}"]`)).not.toBeNull();
+    expect(m.accept).not.toHaveBeenCalled();
+  });
+  it("accepts a valid invitation for a Google-authenticated nonmember only on click", async () => {
+    const token = "b".repeat(43);
+    m.search = `token=${token}`;
+    m.access.authorized = false;
+    m.access.googleAuthenticated = true;
+    await render(<AvowWorkspaceJoin />);
+    expect(m.accept).not.toHaveBeenCalled();
+    await click("Accept invitation");
+    expect(m.accept).toHaveBeenCalledWith({ token });
   });
   it("does not accept invalid or missing tokens", async () => {
     m.search = "token=invalid";

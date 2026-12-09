@@ -3,12 +3,13 @@ import { initTRPC, TRPCError } from "@trpc/server";
 import superjson from "superjson";
 import type { TrpcContext } from "./context";
 import { assertClaimsAccess, assertWorkspaceAccess, getApplicationAccess } from "../avowWorkspaceAccess";
+import { getAvowOperationDocumentId, isCompanyDocument } from "../avowPrincipal";
 
 const t = initTRPC.context<TrpcContext>().create({ transformer: superjson });
 
 export type ProcedureApplicationPolicy = "public" | "identity" | "workspace" | "avow" | "claims" | "independent";
 const PUBLIC_OPERATIONS = new Set([
-  "auth.me", "auth.logout", "auth.access", "avowWorkspace.me", // Neutral identity/access projections, including anonymous sessions.
+  "auth.me", "auth.logout", "auth.access", "avowWorkspace.me", "avowWorkspace.logout", // Neutral identity/access projections, including anonymous sessions.
   "system.health", "errors.report", // Bounded health/ingest only; never private reads.
   "avowprintSigning.open", "avowprintSigning.submit", "avowprintSigning.decline",
 ]);
@@ -38,17 +39,53 @@ export function classifyProcedureApplicationAccess(path: string): ProcedureAppli
   return "claims";
 }
 
-const applicationGate = t.middleware(async ({ ctx, path, next }) => {
+const applicationGate = t.middleware(async ({ ctx, path, next, getRawInput }) => {
   const policy = classifyProcedureApplicationAccess(path);
-  if (policy === "public" || policy === "independent") return next();
-  if (!ctx.user) throw new TRPCError({ code: "UNAUTHORIZED", message: UNAUTHED_ERR_MSG });
-  if (policy === "claims") await assertClaimsAccess(ctx.user);
-  if (policy === "workspace") await assertWorkspaceAccess(ctx.user);
-  if (policy === "avow") {
-    const access = await getApplicationAccess(ctx.user);
-    if (!access.claimsDesk && !access.workspace) throw new TRPCError({ code: "FORBIDDEN", message: "AvowPrint access is required." });
+  if (/^(avowWorkspace|avowprint|avowprintSigning)\./.test(path) || path === "auth.me" || path === "auth.access") ctx.res.setHeader?.("Cache-Control", "private, no-store");
+  if (policy === "public") return next();
+  if (policy === "independent") {
+    const claims = ctx.userClaims ?? ctx.user ?? (ctx.resolveClaimsUser ? await ctx.resolveClaimsUser() : null);
+    return next({ ctx: { ...ctx, user: claims, userClaims: claims } });
   }
-  return next({ ctx: { ...ctx, user: ctx.user } });
+  if (policy === "identity") {
+    const identity = ctx.workspaceUser;
+    if (identity?.avowGoogleVerified !== true) throw new TRPCError({ code: "UNAUTHORIZED", message: UNAUTHED_ERR_MSG });
+    return next({ ctx: { ...ctx, user: identity } });
+  }
+  if (policy === "claims") {
+    const claims = ctx.userClaims ?? ctx.user ?? (ctx.resolveClaimsUser ? await ctx.resolveClaimsUser() : null);
+    if (!claims) throw new TRPCError({ code: "UNAUTHORIZED", message: UNAUTHED_ERR_MSG });
+    await assertClaimsAccess(claims);
+    return next({ ctx: { ...ctx, user: claims, userClaims: claims } });
+  }
+  if (policy === "workspace") {
+    const workspace = ctx.workspaceUser;
+    if (!workspace) throw new TRPCError({ code: "UNAUTHORIZED", message: UNAUTHED_ERR_MSG });
+    await assertWorkspaceAccess(workspace);
+    return next({ ctx: { ...ctx, user: workspace } });
+  }
+  if (policy === "avow") {
+    const documentId = await getAvowOperationDocumentId(path, await getRawInput());
+    const company = documentId !== null && await isCompanyDocument(documentId);
+    if (company) {
+      const google = ctx.workspaceUser;
+      if (google?.avowGoogleVerified !== true) throw new TRPCError({ code: "FORBIDDEN", message: "Google sign-in is required for company files." });
+      await assertWorkspaceAccess(google);
+      return next({ ctx: { ...ctx, user: google } });
+    }
+    if (path === "avowprintSigning.readiness" && ctx.workspaceUser?.avowGoogleVerified === true) {
+      const access = await getApplicationAccess(ctx.workspaceUser);
+      if (access.workspace) return next({ ctx: { ...ctx, user: ctx.workspaceUser } });
+    }
+    const claims = ctx.userClaims ?? ctx.user ?? (ctx.resolveClaimsUser ? await ctx.resolveClaimsUser() : null);
+    if (!claims && !ctx.workspaceUser) throw new TRPCError({ code: "UNAUTHORIZED", message: UNAUTHED_ERR_MSG });
+    if (claims && !('avowGoogleVerified' in claims && claims.avowGoogleVerified === true)) {
+      const access = await getApplicationAccess(claims);
+      if (access.claimsDesk) return next({ ctx: { ...ctx, user: claims, userClaims: claims } });
+    }
+    throw new TRPCError({ code: "FORBIDDEN", message: "AvowPrint access is required." });
+  }
+  return next({ ctx });
 });
 
 export const router = t.router;
