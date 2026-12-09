@@ -2021,3 +2021,44 @@ describe("sent-file status-first landing", () => {
     expect(mocks.deleteDraft).not.toHaveBeenCalled();
   });
 });
+
+describe.each(["total_loss", "standalone"] as const)("%s protected library-to-editor flow", kind => {
+  it.each([
+    ["awaiting signatures", "active", false],
+    ["completed", "completed", false],
+    ["older sent request and newer draft", "active", true],
+    ["older completed request and newer draft", "completed", true],
+  ] as const)("omits deletion for %s despite canDeleteDraft true", async (_label, status, newerDraft) => {
+    mocks.data = { ...sample(kind === "total_loss"), canDeleteDraft: true };
+    const sent = { ...request(), status, expiresAt: Date.now() + 600000 };
+    mocks.history = [sent];
+    if (newerDraft) mocks.data = { ...mocks.data, status: "draft", currentVersion: null };
+    const signing = {
+      awaitingSignatures: status === "active",
+      latestRequest: { id: sent.id, status, versionNumber: sent.versionNumber, createdAt: sent.createdAt, expiresAt: sent.expiresAt, isCurrentVersion: !newerDraft },
+      ...(status === "completed" ? { latestCompleted: { id: sent.id, versionNumber: sent.versionNumber, completedAt: 123456 } } : {}),
+    };
+    mocks.list = [{ ...mocks.data, signing } as AvowDocument];
+    const original = structuredClone(mocks.data);
+    await act(async () => root.render(<AvowWorkspace kind={kind} onOpen={mocks.open} onBack={() => {}} />));
+    expect(mocks.queries.list).toHaveBeenCalledWith({ kind, query: undefined, scope: "my_files" }, { retry: false });
+    expect(container.querySelectorAll(".avow-file-row")).toHaveLength(1);
+    expect(container.querySelector('[aria-label^="Delete draft:"]')).toBeNull();
+    expect(button("Delete draft")).toBeUndefined();
+    expect(container.textContent).toContain("Retained file: signing requests and sent-file history cannot be deleted.");
+    await click(container.querySelector<HTMLButtonElement>('[aria-label="Open file: Synthetic file"]')!);
+    expect(mocks.open).toHaveBeenCalledWith(ID);
+    await act(async () => root.render(<AvowWorkspace kind={kind} id={ID} onOpen={mocks.open} onBack={() => {}} />));
+    expect(container.querySelector('[aria-label="Sent file signing status"]')).not.toBeNull();
+    expect(button("Delete draft")).toBeUndefined();
+    await click(button("Prepare a new version"));
+    expect(button("Save file")).toBeDefined();
+    expect(button("Delete draft")).toBeUndefined();
+    await click(button("View signing status"));
+    expect(container.querySelector('[aria-label="Sent file signing status"]')).not.toBeNull();
+    expect(button("Delete draft")).toBeUndefined();
+    expect(mocks.data).toEqual(original);
+    for (const mutation of [mocks.deleteDraft, mocks.save, mocks.generate, mocks.send]) expect(mutation).not.toHaveBeenCalled();
+    expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+});

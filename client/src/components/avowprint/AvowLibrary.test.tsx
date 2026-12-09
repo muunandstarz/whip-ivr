@@ -75,6 +75,51 @@ async function click(text: string) {
 }
 const rows = () => Array.from(host.querySelectorAll(".avow-file-row"));
 
+describe.each(["total_loss", "standalone"] as const)("%s sent-file delete guard", kind => {
+  it.each<[string, Partial<AvowSummary>]>([
+    ["awaiting signatures", { status: "preview_ready", signing: { awaitingSignatures: true, latestRequest: latest } }],
+    ["completed current version", { status: "preview_ready", signing: { awaitingSignatures: false, latestRequest: { ...latest, status: "completed" }, latestCompleted: completion } }],
+    ["older active request and newer draft", { signing: { awaitingSignatures: true, latestRequest: { ...latest, isCurrentVersion: false } } }],
+    ["older completion and newer draft", { signing: { awaitingSignatures: false, latestRequest: { ...latest, status: "completed", isCurrentVersion: false }, latestCompleted: completion } }],
+    ["declined request and newer draft", { signing: { awaitingSignatures: false, latestRequest: { ...latest, status: "declined", isCurrentVersion: false } } }],
+    ["voided request and newer draft", { signing: { awaitingSignatures: false, latestRequest: { ...latest, status: "voided", isCurrentVersion: false } } }],
+    ["finalizing request", { status: "preview_ready", signing: { awaitingSignatures: false, latestRequest: { ...latest, status: "completing" } } }],
+    ["completion metadata alone", { signing: { awaitingSignatures: false, latestCompleted: completion } }],
+    ["awaiting-signatures flag alone", { signing: { awaitingSignatures: true } }],
+    ["completed document status alone", { status: "completed" }],
+  ])("omits Delete draft for %s even when canDeleteDraft is true", async (_label, overrides) => {
+    const onDeleteDraft = vi.fn();
+    await render({ kind, onDeleteDraft, files: [file("protected", { ...overrides, kind, canDeleteDraft: true })] });
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0].querySelector('[aria-label^="Delete draft:"]')).toBeNull();
+    expect(Array.from(rows()[0].querySelectorAll("button")).some(button => button.textContent === "Delete draft")).toBe(false);
+    expect(rows()[0].textContent).toContain("Retained file: signing requests and sent-file history cannot be deleted.");
+    await act(async () => rows()[0].querySelector<HTMLButtonElement>('[aria-label^="Open file:"]')!.click());
+    expect(defaults.onOpen).toHaveBeenCalledWith("protected");
+    expect(onDeleteDraft).not.toHaveBeenCalled();
+  });
+
+  it.each(["draft", "preview_ready"] as const)("preserves deletion for a genuinely never-sent %s", async status => {
+    const onDeleteDraft = vi.fn();
+    await render({ kind, onDeleteDraft, files: [file("never-sent", { kind, status, canDeleteDraft: true, signing: { awaitingSignatures: false } })] });
+    const trigger = rows()[0].querySelector<HTMLButtonElement>('[aria-label="Delete draft: Synthetic never-sent"]')!;
+    expect(trigger).not.toBeNull();
+    await act(async () => trigger.click());
+    expect(onDeleteDraft).toHaveBeenCalledWith({ id: "never-sent", title: "Synthetic never-sent", revision: 9 }, trigger);
+    expect(defaults.onOpen).not.toHaveBeenCalled();
+  });
+
+  it("removes a previously rendered draft button when sent metadata arrives with a stale true hint", async () => {
+    const onDeleteDraft = vi.fn();
+    const draft = file("updated", { kind, canDeleteDraft: true });
+    await render({ kind, onDeleteDraft, files: [draft] });
+    expect(rows()[0].querySelector('[aria-label^="Delete draft:"]')).not.toBeNull();
+    await render({ kind, onDeleteDraft, files: [{ ...draft, signing: { awaitingSignatures: true, latestRequest: latest } }] });
+    expect(rows()[0].querySelector('[aria-label^="Delete draft:"]')).toBeNull();
+    expect(onDeleteDraft).not.toHaveBeenCalled();
+  });
+});
+
 describe("Total Loss file library", () => {
   it("names the TL library and explains how to reopen signed settlements and releases", async () => {
     await render({ files: [] });
