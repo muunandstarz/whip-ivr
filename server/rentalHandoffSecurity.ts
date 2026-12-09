@@ -5,6 +5,7 @@ import { TRPCError } from "@trpc/server";
 import type { Request, Response } from "express";
 import type { RentalActor, RentalDraft } from "../shared/rentalHandoff";
 import type { RentalRepository } from "./rentalHandoffService";
+import { getApplicationAccess } from "./avowWorkspaceAccess";
 
 const scrypt = promisify(nodeScrypt);
 export const RENTAL_COOKIE = "rental_shop_session";
@@ -87,8 +88,12 @@ export function cookieToken(req: Request): string | null {
 export function publicActor(actor: RentalActor): RentalActor {
   return { key: actor.key, name: actor.name, role: actor.role, locationIds: [...actor.locationIds] };
 }
-export async function resolveRentalActor(ctx: { user: { id: number; name: string | null; role: string } | null; req: Request }, repo: RentalRepository, now = Date.now()): Promise<RentalActor | null> {
-  if (ctx.user) return { key: `native:${ctx.user.id}`, name: ctx.user.name || "Dashboard user", role: ctx.user.role === "admin" ? "admin" : "claims", locationIds: [] };
+export async function resolveRentalActor(ctx: { user: { id: number; openId?: string; name: string | null; role: string } | null; req: Request }, repo: RentalRepository, now = Date.now()): Promise<RentalActor | null> {
+  if (ctx.user) {
+    const access = await getApplicationAccess(ctx.user).catch(() => null);
+    if (access?.claimsDesk) return { key: `native:${ctx.user.id}`, name: ctx.user.name || "Dashboard user", role: ctx.user.role === "admin" ? "admin" : "claims", locationIds: [] };
+  }
+  // An unrelated native cookie must not suppress valid independent shop access.
   const token = cookieToken(ctx.req);
   if (!token) return null;
   const session = (await repo.find("sessions", { eq: { tokenHash: tokenHash(token) } }))[0];

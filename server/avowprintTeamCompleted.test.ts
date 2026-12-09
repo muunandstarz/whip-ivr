@@ -1,4 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+// Synthetic legacy entitlement: isolate old lifecycle/SQL contracts from live
+// application membership storage. Production authorization is never bypassed.
+vi.mock("./avowWorkspaceAccess", () => ({
+  getApplicationAccess: async () => ({ claimsDesk: true, workspace: false, workspaceAdmin: false, companyOwner: false }),
+  assertClaimsAccess: async () => undefined,
+  getWorkspaceDocumentScope: async () => false,
+  checkAvowResourceAccess: async () => undefined,
+}));
 import { MySqlDialect } from "drizzle-orm/mysql-core";
 import { avowSigningRequests } from "../drizzle/avowprintSigningSchema";
 import { createAvowPrintService, type AvowCompletedListRow, type AvowContext, type AvowRepository } from "./avowprintService";
@@ -104,6 +112,8 @@ describe("production team query projection (synthetic DB only)", () => {
     const dialect = new MySqlDialect();
     const where = dialect.sqlToQuery(calls[0].where);
     expect(where.sql).toContain("`avowprint_signing_requests`.`status` = ?");
+    expect(where.sql).toContain("not exists (select 1 from `avowprint_workspace_documents`");
+    expect(where.sql).toContain("`avowprint_workspace_documents`.`document_id` = `avowprint_signing_requests`.`document_id`");
     expect(where.params).toEqual(["completed", "total_loss", ...Array(4).fill("%literal\\%\\_name%")]);
     expect(where.sql).not.toContain("owner_user_id");
     expect(where.sql).not.toContain("current_version_id");

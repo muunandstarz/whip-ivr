@@ -7,6 +7,7 @@ import { SignJWT, jwtVerify } from "jose";
 import type { User } from "../../drizzle/schema";
 import * as db from "../db";
 import { ENV } from "./env";
+import { getApplicationAccess } from "../avowWorkspaceAccess";
 import type {
   ExchangeTokenRequest,
   ExchangeTokenResponse,
@@ -241,6 +242,7 @@ class SDKServer {
       if (
         !isNonEmptyString(openId) ||
         !isNonEmptyString(appId) ||
+        appId !== ENV.appId ||
         !isNonEmptyString(name)
       ) {
         console.warn("[Auth] Session payload missing required fields");
@@ -294,7 +296,7 @@ class SDKServer {
 
     if (session.openId.startsWith(CRON_OPEN_ID_PREFIX)) {
       const userInfo = await this.getUserInfoWithJwt(sessionCookie ?? "");
-      if (!userInfo.taskUid) {
+      if (!userInfo.taskUid || userInfo.openId !== session.openId) {
         throw ForbiddenError("Cron session missing task_uid");
       }
       return buildCronUser(userInfo);
@@ -308,6 +310,7 @@ class SDKServer {
     if (!user) {
       try {
         const userInfo = await this.getUserInfoWithJwt(sessionCookie ?? "");
+        if (userInfo.openId !== session.openId) throw ForbiddenError("Session identity mismatch");
         await db.upsertUser({
           openId: userInfo.openId,
           name: userInfo.name || null,
@@ -316,12 +319,6 @@ class SDKServer {
           lastSignedIn: signedInAt,
         });
         user = await db.getUserByOpenId(userInfo.openId);
-        // Apply pre-authorization (role set before first login) then auto-link handler profile
-        if (user) {
-          await db.applyPreAuthorization(user.id, user.email).catch(() => {});
-          await db.autoLinkHandlerProfile(user.id, user.email).catch(() => {});
-          user = await db.getUserByOpenId(userInfo.openId);
-        }
       } catch (error) {
         console.error("[Auth] Failed to sync user from OAuth:", error);
         throw ForbiddenError("Failed to sync user info");
@@ -334,8 +331,12 @@ class SDKServer {
 
     // Apply any pending pre-authorization on every login (in case email was pre-authed after first login)
     await db.applyPreAuthorization(user.id, user.email).catch(() => {});
-    // Also try auto-link on every login in case email was added later
-    if (!user.handlerProfileId) {
+    // Refresh after approved preauthorization changes role/handler/app admission.
+    user = await db.getUserByOpenId(user.openId) ?? user;
+    // Identity synchronization never grants Claims admission through email matching.
+    // An unavailable registry denies linking without breaking neutral SSO identity.
+    const access = await getApplicationAccess(user).catch(() => null);
+    if (access?.claimsDesk && !user.handlerProfileId) {
       await db.autoLinkHandlerProfile(user.id, user.email).catch(() => {});
       user = await db.getUserByOpenId(user.openId) ?? user;
     }
@@ -347,7 +348,7 @@ class SDKServer {
 
     // Active-handler deactivation check: if the user is linked to a handler profile
     // that has been deactivated, block access with a clear message.
-    if (user.handlerProfileId) {
+    if (access?.claimsDesk && user.handlerProfileId) {
       const handlerProfile = await db.getHandlerById(user.handlerProfileId).catch(() => undefined);
       if (handlerProfile && handlerProfile.active === false) {
         throw ForbiddenError("Your account has been deactivated. Contact your administrator.");

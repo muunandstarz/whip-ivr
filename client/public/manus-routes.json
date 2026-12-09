@@ -152,6 +152,18 @@
     },
     {
       "path": "/lou-calculator"
+    },
+    {
+      "path": "/avowprint/workspace",
+      "title": "AvowPrint company workspace"
+    },
+    {
+      "path": "/avowprint/workspace/:id",
+      "title": "AvowPrint company file"
+    },
+    {
+      "path": "/avowprint/join",
+      "title": "Join AvowPrint"
     }
   ]
 }

@@ -1,0 +1,501 @@
+// @vitest-environment happy-dom
+import React, { act, useEffect } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
+import type { AvowSummary } from "@shared/avowprint";
+
+// All identities and transport results here are synthetic in-memory fixtures.
+// No browser automation, backend, database, email, storage or network calls.
+const m = vi.hoisted(() => ({
+  path: "/avowprint/workspace",
+  search: "",
+  fileId: null as string | null,
+  user: { id: 7, role: "user", email: "member@example.test" } as {
+    id: number;
+    role: string;
+    email: string;
+  } | null,
+  access: {
+    authorized: true,
+    role: "member",
+    owner: false,
+    claimsAccess: false,
+    profile: {
+      userId: 7,
+      name: "Example member",
+      email: "member@example.test",
+      title: "Reviewer",
+    },
+    senderReady: true,
+  },
+  accessFetched: true,
+  files: [] as (AvowSummary & { ownerUserId: number })[],
+  requests: [] as any[],
+  members: [] as any[],
+  preview: {
+    subject: "Exact server subject",
+    html: "<html><body><h1>Exact branded backend email</h1><a href='https://example.test/inert'>Inert preview link</a></body></html>",
+    text: "Exact server text",
+    from: "sender@example.test",
+  },
+  navigate: vi.fn(),
+  refetch: vi.fn(),
+  invite: vi.fn(),
+  accept: vi.fn(),
+  create: vi.fn(),
+  profile: vi.fn(),
+  change: vi.fn(),
+  revoke: vi.fn(),
+  logout: vi.fn(),
+  invalidate: vi.fn(),
+  nativeEditor: vi.fn(),
+  readOnly: vi.fn(),
+  previewQuery: vi.fn(),
+  workspaceMeQuery: vi.fn(),
+}));
+vi.mock("wouter", () => ({
+  Link: ({ children, href, ...props }: any) => (
+    <a href={href} {...props}>
+      {children}
+    </a>
+  ),
+  useLocation: () => [m.path, m.navigate],
+  useRoute: () => [!!m.fileId, m.fileId ? { id: m.fileId } : null],
+  useSearch: () => m.search,
+}));
+vi.mock("@/pages/RentalHandoff", () => ({
+  default: () => <div>Isolated rental login form</div>,
+}));
+vi.mock("@/components/RentalHandoffPwa", () => ({
+  default: ({ children }: any) => <>{children}</>,
+}));
+vi.mock("@/const", () => ({
+  getLoginUrl: () => "https://provider.example.test/sign-in",
+}));
+vi.mock("./AvowPrint", () => ({
+  AvowEditor: (props: any) => {
+    m.nativeEditor(props);
+    return <div data-native-editor>Native sender editor</div>;
+  },
+}));
+vi.mock("@/components/avowprint/CompanyAvowReadOnly", () => ({
+  CompanyAvowReadOnly: (props: any) => {
+    m.readOnly(props);
+    return <div data-read-only>Native read-only file</div>;
+  },
+}));
+vi.mock("@/lib/trpc", () => {
+  const query = (data: () => any, fetched = () => true) => ({
+    useQuery: () => ({
+      data: data(),
+      isFetchedAfterMount: fetched(),
+      isLoading: false,
+      isFetching: false,
+      error: null,
+      refetch: m.refetch,
+    }),
+  });
+  const mutation = (fn: any) => ({
+    useMutation: () => ({ mutateAsync: fn, isPending: false, reset: vi.fn() }),
+  });
+  return {
+    trpc: {
+      auth: {
+        me: query(() => m.user),
+        access: query(() => ({ claimsDesk: m.access.claimsAccess, workspace: m.access.authorized, workspaceAdmin: m.access.role === "admin", companyOwner: m.access.owner }), () => m.accessFetched),
+        logout: mutation(m.logout),
+      },
+      rentalHandoff: { session: query(() => ({ actor: null })) },
+      avowprintSigning: { requests: query(() => m.requests) },
+      avowWorkspace: {
+        document: query(() => {
+          const file = m.files.find(file => file.id === m.fileId);
+          return (
+            file && {
+              ...file,
+              canWrite: file.ownerUserId === m.access.profile.userId,
+            }
+          );
+        }),
+        me: query(
+          () => { m.workspaceMeQuery(); return m.access; },
+          () => m.accessFetched
+        ),
+        files: query(() => m.files),
+        create: mutation(m.create),
+        profile: mutation(m.profile),
+        members: query(() => m.members),
+        invitations: query(() => []),
+        preview: {
+          useQuery: (input: any, options: any) => {
+            m.previewQuery(input, options);
+            return {
+              data: m.preview,
+              isFetching: false,
+              refetch: async () => ({ data: m.preview, error: null }),
+            };
+          },
+        },
+        invite: mutation(m.invite),
+        changeMember: mutation(m.change),
+        revokeInvitation: mutation(m.revoke),
+        accept: mutation(m.accept),
+      },
+      useUtils: () => ({
+        auth: { me: { setData: vi.fn() } },
+        avowWorkspace: { me: { invalidate: m.invalidate, setData: vi.fn() } },
+        invalidate: m.invalidate,
+      }),
+    },
+  };
+});
+
+import AvowCompanyWorkspace, { AvowWorkspaceJoin } from "./AvowWorkspace";
+import { CompanyAvowMembers } from "@/components/avowprint/CompanyAvowMembers";
+import { CompanyApplicationAccess } from "@/components/avowprint/CompanyApplicationAccess";
+import {
+  companyFileMatches,
+  companyFileStatus,
+  nativeCopyUrl,
+} from "@/components/avowprint/CompanyAvowLibrary";
+const ID = "10000000-0000-4000-8000-000000000001";
+const file = (
+  overrides: Partial<AvowSummary & { ownerUserId: number }> = {}
+): AvowSummary & { ownerUserId: number } => ({
+  id: ID,
+  title: "Synthetic company file",
+  avowId: "AVOW-TEST",
+  kind: "standalone",
+  claimNumber: null,
+  revision: 1,
+  createdAt: 1,
+  updatedAt: 1,
+  status: "draft",
+  ownerUserId: 7,
+  ...overrides,
+});
+let host: HTMLDivElement;
+let root: Root;
+beforeEach(() => {
+  vi.clearAllMocks();
+  (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+  m.path = "/avowprint/workspace";
+  m.fileId = null;
+  m.search = "";
+  m.user = { id: 7, role: "user", email: "member@example.test" };
+  m.access = {
+    authorized: true,
+    role: "member",
+    owner: false,
+    claimsAccess: false,
+    profile: {
+      userId: 7,
+      name: "Example member",
+      email: "member@example.test",
+      title: "Reviewer",
+    },
+    senderReady: true,
+  };
+  m.accessFetched = true;
+  m.files = [];
+  m.requests = [];
+  m.members = [];
+  m.accept.mockResolvedValue({ success: true });
+  m.refetch.mockResolvedValue({ data: m.access });
+  m.invite.mockResolvedValue({ id: ID, status: "pending" });
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  window.history.replaceState(null, "", "/avowprint/workspace");
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+});
+async function render(node: React.ReactNode) {
+  await act(async () => root.render(node));
+}
+async function click(text: string) {
+  const button = Array.from(host.querySelectorAll("button")).find(
+    button => button.textContent === text
+  );
+  expect(button).toBeDefined();
+  await act(async () => button!.click());
+}
+async function fill(input: HTMLInputElement, value: string) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value"
+    )!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
+
+describe("company workspace access and sender controls", () => {
+  it("offers the current provider login when logged out", async () => {
+    m.user = null;
+    await render(<AvowCompanyWorkspace />);
+    expect(
+      host.querySelector('a[href="https://provider.example.test/sign-in"]')
+    ).not.toBeNull();
+    expect(m.nativeEditor).not.toHaveBeenCalled();
+  });
+  it("denies access before mounting any file controls", async () => {
+    m.access.authorized = false;
+    m.fileId = ID;
+    await render(<AvowCompanyWorkspace />);
+    expect(host.textContent).toContain("Workspace access required");
+    expect(m.nativeEditor).not.toHaveBeenCalled();
+    expect(m.readOnly).not.toHaveBeenCalled();
+  });
+  it("waits for a fresh membership check instead of adopting cached authorization", async () => {
+    m.accessFetched = false;
+    m.fileId = ID;
+    m.files = [file()];
+    await render(<AvowCompanyWorkspace />);
+    expect(host.textContent).toContain("Checking workspace access");
+    expect(m.nativeEditor).not.toHaveBeenCalled();
+  });
+  it("opens the native editor only for the verified sender", async () => {
+    m.fileId = ID;
+    m.files = [file()];
+    await render(<AvowCompanyWorkspace />);
+    expect(m.nativeEditor).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: ID,
+        nativeAdmin: false,
+        claimsAccess: false,
+        companyWorkspace: true,
+      })
+    );
+    expect(m.readOnly).not.toHaveBeenCalled();
+  });
+  it("does not promote a workspace administrator to global native signing admin", async () => {
+    m.fileId = ID;
+    m.files = [file()];
+    m.access.role = "admin";
+    await render(<AvowCompanyWorkspace />);
+    expect(m.nativeEditor).toHaveBeenCalledWith(
+      expect.objectContaining({ nativeAdmin: false })
+    );
+  });
+  it("opens other senders' files read-only even for administrators", async () => {
+    m.fileId = ID;
+    m.files = [file({ ownerUserId: 99 })];
+    m.user!.role = "admin";
+    m.access.owner = true;
+    await render(<AvowCompanyWorkspace />);
+    expect(m.readOnly).toHaveBeenCalled();
+    expect(m.nativeEditor).not.toHaveBeenCalled();
+  });
+  it("keeps completed evidence in the sender native status/new-version flow", async () => {
+    m.fileId = ID;
+    m.files = [
+      file({
+        signing: {
+          awaitingSignatures: false,
+          latestRequest: {
+            id: "request",
+            status: "completed",
+            versionNumber: 1,
+            createdAt: 1,
+            expiresAt: 2,
+            isCurrentVersion: true,
+          },
+        },
+      }),
+    ];
+    m.requests = [{ id: "request", status: "completed" }];
+    await render(<AvowCompanyWorkspace />);
+    expect(m.nativeEditor).toHaveBeenCalled();
+    expect(m.readOnly).not.toHaveBeenCalled();
+  });
+  it("does not open a legacy direct-ID file absent from the company registry", async () => {
+    m.fileId = ID;
+    await render(<AvowCompanyWorkspace />);
+    expect(host.textContent).toContain("Company file unavailable");
+    expect(m.nativeEditor).not.toHaveBeenCalled();
+  });
+  it("never shows Claims/Total Loss/Gmail links in the company library", async () => {
+    await render(<AvowCompanyWorkspace />);
+    expect(host.textContent).toContain("Company files");
+    expect(host.textContent).toContain("My files");
+    expect(
+      host.querySelector('a[href="/doc-generator?tab=tl-settlement"]')
+    ).toBeNull();
+    expect(host.querySelector('a[href="/rental-handoff"]')).toBeNull();
+    expect(host.textContent).toContain(
+      "Existing Claims and Total Loss files are not included"
+    );
+  });
+});
+
+describe("neutral application admission", () => {
+  const mounted = vi.fn();
+  function ClaimsOnly() {
+    useEffect(() => {
+      mounted();
+    }, []);
+    return <div>Claims providers</div>;
+  }
+  beforeEach(() => mounted.mockClear());
+  it("never mounts Claims children for a workspace-only employee manually opening /", async () => {
+    m.path = "/";
+    await render(
+      <CompanyApplicationAccess>
+        <ClaimsOnly />
+      </CompanyApplicationAccess>
+    );
+    expect(mounted).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("Your AvowPrint workspace is ready");
+    await click("Open company workspace");
+    expect(m.navigate).toHaveBeenCalledWith("/avowprint/workspace");
+  });
+  it("never mounts Claims children while admission is unverified", async () => {
+    m.accessFetched = false;
+    await render(
+      <CompanyApplicationAccess>
+        <ClaimsOnly />
+      </CompanyApplicationAccess>
+    );
+    expect(mounted).not.toHaveBeenCalled();
+  });
+  it("preserves Claims children only with an independent Claims grant", async () => {
+    m.access.claimsAccess = true;
+    await render(
+      <CompanyApplicationAccess>
+        <ClaimsOnly />
+      </CompanyApplicationAccess>
+    );
+    expect(mounted).toHaveBeenCalledOnce();
+  });
+  it("preserves native Claims Handler View without requesting strict workspace profile access", async () => {
+    m.user!.role = "admin";
+    m.access.claimsAccess = true;
+    await render(<CompanyApplicationAccess><ClaimsOnly /></CompanyApplicationAccess>);
+    expect(mounted).toHaveBeenCalledOnce();
+    expect(m.workspaceMeQuery).not.toHaveBeenCalled();
+  });
+});
+
+describe("independent rental login access", () => {
+  it("lets logged-out shops reach their login form without mounting Claims children", async () => {
+    m.path = "/rental-handoff";
+    m.user = null;
+    const mounted = vi.fn();
+    function ClaimsOnly() {
+      useEffect(() => {
+        mounted();
+      }, []);
+      return <div>Claims providers</div>;
+    }
+    await render(
+      <CompanyApplicationAccess>
+        <ClaimsOnly />
+      </CompanyApplicationAccess>
+    );
+    expect(host.textContent).toContain("Isolated rental login form");
+    expect(mounted).not.toHaveBeenCalled();
+  });
+});
+
+describe("explicit employee invitation acceptance", () => {
+  it("never accepts on mount; only one explicit button click consumes the token", async () => {
+    const token = "a".repeat(43);
+    m.search = `token=${token}`;
+    window.history.replaceState(null, "", `/avowprint/join?token=${token}`);
+    const storage = vi.spyOn(Storage.prototype, "setItem");
+    await render(<AvowWorkspaceJoin />);
+    expect(m.accept).not.toHaveBeenCalled();
+    expect(host.textContent).not.toContain(token);
+    await click("Accept invitation");
+    expect(m.accept).toHaveBeenCalledOnce();
+    expect(m.accept).toHaveBeenCalledWith({ token });
+    expect(window.location.search).toBe("");
+    expect(host.textContent).toContain("Invitation accepted");
+    expect(storage).not.toHaveBeenCalled();
+    storage.mockRestore();
+  });
+  it("does not accept invalid or missing tokens", async () => {
+    m.search = "token=invalid";
+    await render(<AvowWorkspaceJoin />);
+    expect(host.textContent).toContain("missing or invalid");
+    expect(m.accept).not.toHaveBeenCalled();
+  });
+});
+
+describe("inert exact invitation previews", () => {
+  it("requires preview and explicit Send; never creates a fake identity or grants admin in the invite form", async () => {
+    await render(
+      <CompanyAvowMembers owner={false} currentUserId={7} senderReady />
+    );
+    expect(m.invite).not.toHaveBeenCalled();
+    expect(m.previewQuery).toHaveBeenCalledWith(expect.anything(), {
+      enabled: false,
+      retry: false,
+    });
+    const inputs = host.querySelectorAll("input");
+    await fill(inputs[0], "Example employee");
+    await fill(inputs[1], "employee@example.test");
+    await click("Preview invitation email");
+    const iframe = host.querySelector("iframe")!;
+    expect(iframe).not.toBeNull();
+    expect(iframe.getAttribute("sandbox")).toBe("");
+    expect(iframe.getAttribute("srcdoc")).toBe(m.preview.html);
+    expect(m.invite).not.toHaveBeenCalled();
+    await click("Send member invitation");
+    expect(m.invite).toHaveBeenCalledOnce();
+    expect(m.invite).toHaveBeenCalledWith({
+      name: "Example employee",
+      email: "employee@example.test",
+    });
+    expect(host.textContent).toContain("not confirmation of inbox delivery");
+    expect(host.querySelector("select")).toBeNull();
+  });
+  it("only the owner sees administrator appointment controls", async () => {
+    m.members = [
+      {
+        userId: 99,
+        name: "Example employee",
+        email: "employee@example.test",
+        role: "member",
+        active: true,
+        revision: 3,
+        lastSignedIn: null,
+      },
+    ];
+    await render(
+      <CompanyAvowMembers owner={false} currentUserId={7} senderReady />
+    );
+    expect(host.textContent).not.toContain("Make administrator");
+    await render(<CompanyAvowMembers owner currentUserId={7} senderReady />);
+    expect(host.textContent).toContain("Make administrator");
+  });
+});
+
+describe("native company filter semantics", () => {
+  it("retains drafts, pending and completed history without conflating earlier copies", () => {
+    const pending = file({ signing: { awaitingSignatures: true } });
+    const completed = file({
+      signing: {
+        awaitingSignatures: false,
+        latestCompleted: { id: "older", versionNumber: 1 },
+      },
+    });
+    expect(companyFileMatches(file(), "Drafts")).toBe(true);
+    expect(companyFileMatches(pending, "Pending")).toBe(true);
+    expect(companyFileMatches(completed, "Completed")).toBe(true);
+    expect(companyFileMatches(completed, "Drafts")).toBe(true);
+    expect(companyFileStatus(file())).toBe("Draft");
+  });
+  it("rejects invented or external completed download links", () => {
+    expect(
+      nativeCopyUrl("id", "https://example.test/fake", "completed")
+    ).toBeUndefined();
+    expect(
+      nativeCopyUrl("id", "/api/avowprint/requests/id/completed", "completed")
+    ).toBe("/api/avowprint/requests/id/completed");
+  });
+});

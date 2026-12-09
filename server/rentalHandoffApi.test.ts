@@ -5,6 +5,7 @@ import { Readable } from "node:stream";
 import { TRPCError } from "@trpc/server";
 const mocks = vi.hoisted(() => ({ authenticate: vi.fn(), signed: vi.fn() }));
 vi.mock("./_core/sdk", () => ({ sdk: { authenticateRequest: mocks.authenticate } }));
+vi.mock("./avowWorkspaceAccess", () => ({ getApplicationAccess: vi.fn(async (actor: any) => ({ claimsDesk: !!actor && [1, 2, 3].includes(actor.id), workspace: false, workspaceAdmin: false, companyOwner: false })) }));
 vi.mock("./storage", () => ({ storageGetSignedUrl: mocks.signed, storagePut: vi.fn() }));
 import { registerRentalHandoffApi } from "./rentalHandoffApi";
 const servers: Server[] = [];

@@ -52,6 +52,9 @@ import {
 import {
   assertAvowActor,
   assertDocumentAccess,
+  assertAvowApplicationAccess,
+  nativeAvowPermissionPolicy,
+  type AvowPermissionPolicy,
   assertCurrentVersion,
   hasValidTLFieldCheckpoint,
   encryptAvowBytes,
@@ -79,6 +82,7 @@ export interface AvowSigningRepository {
   document(id: string, lock?: boolean): Promise<AvowDocumentRow | undefined>;
   version(id: string, lock?: boolean): Promise<AvowVersionRow | undefined>;
   ownerEmail(id: number): Promise<string | null>;
+  ownerActor?(id: number): Promise<AvowActor | undefined>;
   request(id: string, lock?: boolean): Promise<RequestRow | undefined>;
   requests(documentId: string): Promise<RequestRow[]>;
   forVersion(
@@ -137,6 +141,10 @@ function mysqlSigningRepository(
     async ownerEmail(id) {
       const { users } = await import("../drizzle/schema");
       return (await one(users, eq(users.id, id)))?.email ?? null;
+    },
+    async ownerActor(id) {
+      const { users } = await import("../drizzle/schema");
+      return await one(users, eq(users.id, id));
     },
     request: (id, lock) => one(requests, eq(requests.id, id), lock),
     requests: id =>
@@ -246,6 +254,7 @@ export type AvowSealInput = {
 };
 export interface AvowSigningDependencies {
   repository(): Promise<AvowSigningRepository>;
+  permissions?: AvowPermissionPolicy;
   put(key: string, bytes: Buffer, mime: string): Promise<{ key: string }>;
   read(key: string, maximum: number): Promise<Buffer>;
   secret(): string;
@@ -508,7 +517,35 @@ export function createAvowPrintSigningService(
   overrides: Partial<AvowSigningDependencies> = {}
 ) {
   const deps: AvowSigningDependencies = { ...defaults, ...overrides };
+  const permissions = overrides.permissions ?? (overrides.repository ? undefined : nativeAvowPermissionPolicy);
   const rateLimit = createAvowPublicLimiter(deps.now);
+  async function documentAccess(actor: AvowActor, doc: AvowDocumentRow | undefined, mode: "read" | "write") {
+    if (!doc) return fail("NOT_FOUND", "AvowPrint document not found.");
+    await permissions?.resource(actor, doc.id, mode);
+    const company = !!permissions && await permissions.scope(doc.id);
+    if (company) {
+      if (mode === "write" && doc.ownerUserId !== actor.id) return fail("NOT_FOUND", "AvowPrint document not found.");
+    } else assertDocumentAccess(actor, doc);
+    if (doc.kind === "total_loss") await assertAvowApplicationAccess(permissions, actor, "claims");
+    return doc;
+  }
+  async function requestAccess(actor: AvowActor, row: RequestRow, mode: "read" | "write") {
+    await permissions?.resource(actor, row.documentId, mode);
+    const company = !!permissions && await permissions.scope(row.documentId);
+    if ((mode === "write" || !company) && row.ownerUserId !== actor.id && (company || actor.role !== "admin"))
+      return fail("NOT_FOUND", "AvowPrint signing request not found.");
+    if (row.snapshot.source.manifest.kind === "total_loss") await assertAvowApplicationAccess(permissions, actor, "claims");
+    return row;
+  }
+  async function authorizedReminderOwner(repo: AvowSigningRepository, row: RequestRow): Promise<boolean> {
+    if (!permissions) return true; // Explicit injected legacy memory adapters only.
+    try {
+      const actor = await repo.ownerActor?.(row.ownerUserId);
+      if (!actor || actor.id !== row.ownerUserId) return false;
+      await requestAccess(actor, row, "write");
+      return true;
+    } catch { return false; } // Revocation or unavailable policy cannot send.
+  }
   async function addEvent(
     repo: AvowSigningRepository,
     requestId: string,
@@ -534,9 +571,8 @@ export function createAvowPrintSigningService(
     lock = false
   ) {
     const row = await repo.request(id, lock);
-    if (!row || (row.ownerUserId !== actor.id && actor.role !== "admin"))
-      return fail("NOT_FOUND", "AvowPrint signing request not found.");
-    return row;
+    if (!row) return fail("NOT_FOUND", "AvowPrint signing request not found.");
+    return requestAccess(actor, row, "write");
   }
   function decryptSmall(
     encoded: string,
@@ -576,7 +612,8 @@ export function createAvowPrintSigningService(
     }
   }
   async function readiness(context: AvowContext): Promise<AvowNativeReadiness> {
-    assertNativeAvowActor(context);
+    const actor = assertNativeAvowActor(context);
+    await assertAvowApplicationAccess(permissions, actor);
     const reasons: string[] = [];
     let key: KeyRow | undefined;
     let sealReady = false;
@@ -662,8 +699,9 @@ export function createAvowPrintSigningService(
   }
   async function requestDto(
     repo: AvowSigningRepository,
-    row: RequestRow
-  ): Promise<AvowRequest> {
+    row: RequestRow,
+    actor?: AvowActor
+  ): Promise<AvowRequest & { ownerUserId: number; readOnly: boolean; canWrite: boolean }> {
     const [rr, ee, kk, dd, ss] = await Promise.all([
       repo.recipients(row.id),
       repo.events(row.id),
@@ -678,7 +716,11 @@ export function createAvowPrintSigningService(
       try { reminders = await repo.reminders(row.id); }
       catch (error) { if ((deps.reminders?.deployed ?? avowReminderDeploymentReady)()) throw error; }
     }
+    const company = !!permissions && await permissions.scope(row.documentId);
+    if (actor) await permissions?.resource(actor, row.documentId, "read");
+    const canWrite = !actor || row.ownerUserId === actor.id || (!company && actor.role === "admin");
     return {
+      ownerUserId: row.ownerUserId, readOnly: !canWrite, canWrite,
       id: row.id,
       documentId: row.documentId,
       avowId: row.snapshot.avowId,
@@ -692,8 +734,8 @@ export function createAvowPrintSigningService(
       recipients: row.snapshot.recipients.map(r => {
         const recipient = rr.find(s => s.recipientId === r.id)!;
         const delivery = dd.find(d => d.recipientId === r.id && d.kind === "invitation");
-        const reason = resendBlocked(row, recipient, delivery, rr, ss);
-        const correctionReason = correctionBlocked(row, recipient, delivery, rr, ss);
+        const reason = canWrite ? resendBlocked(row, recipient, delivery, rr, ss) : "Only the sender can manage this company file.";
+        const correctionReason = canWrite ? correctionBlocked(row, recipient, delivery, rr, ss) : "Only the sender can manage this company file.";
         const reminder = reminders.find(m => m.recipientId === r.id);
         return { ...clone(recipient.signer), ...(reminder ? { reminder: { id: reminder.id, status: reminder.status, repeatDays: reminder.repeatDays, ...(reminder.nextAt != null ? { nextAt: reminder.nextAt } : {}) } } : {}), resend: { allowed: !reason, invitationAttempts: delivery?.attempts ?? 0, ...(reason ? { reason } : {}) }, correction: { allowed: !correctionReason, invitationAttempts: delivery?.attempts ?? 0, ...(correctionReason ? { reason: correctionReason } : {}) } };
       }),
@@ -889,7 +931,7 @@ export function createAvowPrintSigningService(
       await queueDelivery(repo, row, id, "invitation");
     }
   }
-  async function flushDeliveries(requestId: string, onlyDeliveryId?: string, reminderClaim?: { taskUid: string; id: string; revision: number; attempts: number }) {
+  async function flushDeliveries(requestId: string, onlyDeliveryId?: string, reminderClaim?: { taskUid: string; id: string; revision: number; attempts: number }, nativeActor?: AvowActor) {
     const repo = await deps.repository();
     const candidates = (await repo.deliveries(requestId)).filter(
       d => (!onlyDeliveryId || d.id === onlyDeliveryId) && (!reminderClaim || d.attempts === reminderClaim.attempts) && (d.status === "pending" || d.status === "failed")
@@ -900,6 +942,8 @@ export function createAvowPrintSigningService(
       const job = await repo.transaction(async tx => {
         const row = await tx.request(requestId, true);
         if (!row || ["voided", "declined"].includes(row.status)) return null;
+        if (nativeActor) await requestAccess(nativeActor, row, "write");
+        if (reminderClaim && !await authorizedReminderOwner(tx, row)) return null;
         if (reminderClaim) {
           const reminder = await tx.reminderByTaskUid?.(reminderClaim.taskUid);
           if (!reminder || reminder.requestId !== requestId || reminder.id !== reminderClaim.id || reminder.revision !== reminderClaim.revision || reminder.status !== "paused") return null;
@@ -994,6 +1038,19 @@ export function createAvowPrintSigningService(
           preparationError = undefined;
         }
         const email = buildAvowprintEmail(job.emailInput);
+        if (reminderClaim || nativeActor) {
+          const authorized = await repo.transaction(async tx => {
+            const current = await tx.request(requestId, true);
+            if (!current) return false;
+            if (reminderClaim) {
+              const reminder = await tx.reminderByTaskUid?.(reminderClaim.taskUid);
+              if (!reminder || reminder.requestId !== requestId || reminder.id !== reminderClaim.id || reminder.revision !== reminderClaim.revision || reminder.status !== "paused" || !await authorizedReminderOwner(tx, current)) return false;
+            }
+            if (nativeActor) await requestAccess(nativeActor, current, "write");
+            return true;
+          });
+          if (!authorized) throw new Error("Current send authorization unavailable");
+        }
         const result = await deps.notify({
           to: job.to,
           subject: avowSigningEmailSubject(job.title),
@@ -1052,10 +1109,11 @@ export function createAvowPrintSigningService(
       });
     }
   }
-  async function finalize(requestId: string) {
+  async function finalize(requestId: string, nativeActor?: AvowActor) {
     const repo = await deps.repository();
     await repo.transaction(async tx => {
       const row = await tx.request(requestId, true);
+      if (row && nativeActor) await requestAccess(nativeActor, row, "write");
       if (!row || row.status !== "active" || row.expiresAt <= deps.now())
         return;
       const rr = await tx.recipients(row.id);
@@ -1313,6 +1371,8 @@ export function createAvowPrintSigningService(
     update: deps.reminders?.update ?? updateHeartbeatJob,
     remove: deps.reminders?.remove ?? deleteHeartbeatJob,
     blocked: resendBlocked, dto: requestDto, event: addEvent, flush: flushDeliveries,
+    authorize: (actor, row) => requestAccess(actor, row, "write").then(() => undefined),
+    authorizedOwner: authorizedReminderOwner,
   });
   return {
     readiness,
@@ -1321,6 +1381,7 @@ export function createAvowPrintSigningService(
     reminderHeartbeat: reminderService.sweep,
     async initializeSeal(context: AvowContext, input: { confirm: true }) {
       const actor = assertNativeAvowActor(context);
+      await assertAvowApplicationAccess(permissions, actor, "claims");
       if (actor.role !== "admin")
         return fail(
           "FORBIDDEN",
@@ -1381,16 +1442,17 @@ export function createAvowPrintSigningService(
     async requests(
       context: AvowContext,
       input: { documentId: string }
-    ): Promise<AvowRequest[]> {
+    ): Promise<(AvowRequest & { ownerUserId: number; readOnly: boolean; canWrite: boolean })[]> {
       const actor = assertNativeAvowActor(context);
       const repo = await deps.repository();
       const doc = await repo.document(input.documentId);
-      assertDocumentAccess(actor, doc);
-      return Promise.all(
-        (await repo.requests(input.documentId)).map(row =>
-          requestDto(repo, row)
-        )
-      );
+      await documentAccess(actor, doc, "read");
+      return Promise.all((await repo.requests(input.documentId)).map(async row => {
+        await requestAccess(actor, row, "read");
+        const dto = await requestDto(repo, row, actor);
+        await permissions?.resource(actor, row.documentId, "read");
+        return dto;
+      }));
     },
     async send(
       context: AvowContext,
@@ -1400,8 +1462,7 @@ export function createAvowPrintSigningService(
       const input = nativeSendSchema.parse(raw);
       const repo = await deps.repository();
       const id = await repo.transaction(async tx => {
-        const doc = await tx.document(input.id, true);
-        assertDocumentAccess(actor, doc);
+        const doc = await documentAccess(actor, await tx.document(input.id, true), "write");
         // Idempotent duplicate even after source draft changes: it returns the
         // original request only, never adopts newer configuration or dispatches.
         const prior = await tx.forVersion(doc.id, input.versionId);
@@ -1565,8 +1626,8 @@ export function createAvowPrintSigningService(
         await activateStage(tx, row);
         return row.id;
       });
-      await flushDeliveries(id);
-      return requestDto(repo, (await repo.request(id))!);
+      await flushDeliveries(id, undefined, undefined, actor);
+      return requestDto(repo, await owned(repo, id, actor), actor);
     },
     async open(
       context: AvowPublicContext,
@@ -1846,7 +1907,7 @@ export function createAvowPrintSigningService(
           `Native owner/admin voided this request: ${reason.replace(/[\r\n\x00-\x1f]/g, " ")}`
         );
       });
-      return requestDto(repo, (await repo.request(input.id))!);
+      return requestDto(repo, await owned(repo, input.id, actor), actor);
     },
     async correctRecipient(
       context: AvowContext,
@@ -1909,8 +1970,8 @@ export function createAvowPrintSigningService(
       });
       // A waiting future stage stays waiting. Never resend other signers or
       // completion copies as a side effect of correcting this one recipient.
-      if (deliveryId) await flushDeliveries(input.id, deliveryId);
-      return requestDto(repo, (await repo.request(input.id))!);
+      if (deliveryId) await flushDeliveries(input.id, deliveryId, undefined, actor);
+      return requestDto(repo, await owned(repo, input.id, actor), actor);
     },
     async resendSigner(
       context: AvowContext,
@@ -1936,8 +1997,8 @@ export function createAvowPrintSigningService(
         return delivery.id;
       });
       // Never flush other failed signers or completion emails as a side effect.
-      await flushDeliveries(input.id, deliveryId);
-      return requestDto(repo, (await repo.request(input.id))!);
+      await flushDeliveries(input.id, deliveryId, undefined, actor);
+      return requestDto(repo, await owned(repo, input.id, actor), actor);
     },
     async retryDelivery(
       context: AvowContext,
@@ -1945,12 +2006,12 @@ export function createAvowPrintSigningService(
     ): Promise<AvowRequest> {
       const actor = assertNativeAvowActor(context);
       const repo = await deps.repository();
-      const row = await owned(repo, input.id, actor);
+      const row = await repo.transaction(tx => owned(tx, input.id, actor, true));
       if (["voided", "declined"].includes(row.status))
         return fail("CONFLICT", "Revoked requests cannot be resent.");
-      await finalize(row.id);
-      await flushDeliveries(row.id);
-      return requestDto(repo, (await repo.request(row.id))!);
+      await finalize(row.id, actor);
+      await flushDeliveries(row.id, undefined, undefined, actor);
+      return requestDto(repo, await owned(repo, row.id, actor), actor);
     },
     async publicDocument(
       context: AvowPublicContext,
@@ -2002,6 +2063,12 @@ export function createAvowPrintSigningService(
       const row = await repo.request(input.id);
       if (!row || row.status !== "completed")
         return fail("NOT_FOUND", "Completed artifact is unavailable.");
+      // Legacy all-Claims completion sharing stays broader than editable detail.
+      // Company completion sharing requires current active workspace membership.
+      await permissions?.resource(actor, row.documentId, "read");
+      const company = !!permissions && await permissions.scope(row.documentId);
+      await assertAvowApplicationAccess(permissions, actor, company ? "workspace" : "claims");
+      if (row.snapshot.source.manifest.kind === "total_loss") await assertAvowApplicationAccess(permissions, actor, "claims");
       const artifact = input.kind === "completed" ? row.completed : row.audit;
       if (!artifact)
         return fail("NOT_FOUND", "Completed artifact is unavailable.");
@@ -2010,11 +2077,14 @@ export function createAvowPrintSigningService(
         row.id,
         actor.id === row.ownerUserId
           ? "completed_access"
-          : actor.role === "admin" ? "admin_completed_access" : "team_completed_access",
+          : company ? "workspace_completed_access" : actor.role === "admin" ? "admin_completed_access" : "team_completed_access",
         `Authorized native account ${actor.id} accessed retained ${input.kind} artifact (read only).`
       );
+      await permissions?.resource(actor, row.documentId, "read");
+      const bytes = await readArtifact(artifact);
+      await permissions?.resource(actor, row.documentId, "read");
       return {
-        bytes: await readArtifact(artifact),
+        bytes,
         filename: `${row.snapshot.avowId}-${input.kind}.${input.kind === "audit" ? "json" : "pdf"}`,
         mimeType:
           input.kind === "audit" ? "application/json" : "application/pdf",
@@ -2022,7 +2092,8 @@ export function createAvowPrintSigningService(
       };
     },
     async certificate(context: AvowContext) {
-      assertNativeAvowActor(context);
+      const actor = assertNativeAvowActor(context);
+      await assertAvowApplicationAccess(permissions, actor);
       const repo = await deps.repository();
       const key = await repo.key();
       if (!key)

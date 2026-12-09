@@ -113,13 +113,31 @@ export async function listAllUsers() {
 export async function updateUserRole(userId: number, role: "user" | "admin") {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
-  await db.update(users).set({ role }).where(eq(users.id, userId));
+  // This helper is reached only through the trusted Claims administrator API.
+  // An explicit Claims role grant also grants admission, never the inverse.
+  const { avowWorkspaceMembers } = await import("../drizzle/avowWorkspaceSchema");
+  const now = Date.now();
+  await db.transaction(async tx => {
+    await tx.update(users).set({ role }).where(eq(users.id, userId));
+    await tx.insert(avowWorkspaceMembers).values({ userId, claimsAccess: true, role: "none", active: true, createdAt: now, updatedAt: now })
+      .onDuplicateKeyUpdate({ set: { claimsAccess: true, updatedAt: now } });
+  });
 }
 
 export async function linkUserToHandler(userId: number, handlerProfileId: number | null) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
-  await db.update(users).set({ handlerProfileId }).where(eq(users.id, userId));
+  // Explicit linking is a trusted Claims management action. Automatic email
+  // linking is separate and can never bootstrap Claims admission.
+  const { avowWorkspaceMembers } = await import("../drizzle/avowWorkspaceSchema");
+  const now = Date.now();
+  await db.transaction(async tx => {
+    await tx.update(users).set({ handlerProfileId }).where(eq(users.id, userId));
+    if (handlerProfileId !== null) {
+      await tx.insert(avowWorkspaceMembers).values({ userId, claimsAccess: true, role: "none", active: true, createdAt: now, updatedAt: now })
+        .onDuplicateKeyUpdate({ set: { claimsAccess: true, updatedAt: now } });
+    }
+  });
 }
 
 export async function deleteUser(userId: number) {
@@ -187,6 +205,10 @@ export async function applyPreAuthorization(userId: number, email: string | null
   if (pa.name?.trim()) updates.name = pa.name.trim();
   if (pa.handlerProfileId) updates.handlerProfileId = pa.handlerProfileId;
   await db.update(users).set(updates).where(eq(users.id, userId));
+  // Only the existing Claims administrator's preauthorization grants Claims
+  // admission. AvowPrint invitations never create or consume these rows.
+  const { grantClaimsAccess } = await import("./avowWorkspaceAccess");
+  await grantClaimsAccess(userId);
   // Remove the pre-auth once applied so it doesn't re-apply on next login
   await db.delete(preAuthorizations).where(eq(preAuthorizations.id, pa.id));
 }

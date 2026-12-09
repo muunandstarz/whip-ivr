@@ -1,4 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+// Synthetic legacy entitlement: isolate old lifecycle/SQL contracts from live
+// application membership storage. Production authorization is never bypassed.
+vi.mock("./avowWorkspaceAccess", () => ({
+  getApplicationAccess: async () => ({ claimsDesk: true, workspace: false, workspaceAdmin: false, companyOwner: false }),
+  assertClaimsAccess: async () => undefined,
+  getWorkspaceDocumentScope: async () => false,
+  checkAvowResourceAccess: async () => undefined,
+}));
 import { randomUUID } from "node:crypto";
 import { MySqlDialect } from "drizzle-orm/mysql-core";
 import { emptyAttachments } from "../shared/avowprint";

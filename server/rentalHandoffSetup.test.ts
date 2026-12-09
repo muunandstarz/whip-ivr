@@ -1,9 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+// These known fixture identities have explicit Claims admission; no live DB.
+vi.mock("./avowWorkspaceAccess", () => ({ getApplicationAccess: vi.fn(async (actor: any) => ({ claimsDesk: !!actor && [1, 2, 3, 9].includes(actor.id), workspace: false, workspaceAdmin: false, companyOwner: false })) }));
 import { PDFDocument } from "pdf-lib";
 import { RentalHandoffService, RENTAL_SUPPORT_MAX_BYTES, type RentalRepository, type RentalTable, type RentalQuery, type RentalDependencies, type RentalPdfInput } from "./rentalHandoffService";
-import { createRentalHandoffRouter } from "./routers/rentalHandoff";
+import { createRentalHandoffRouter as createNativeRentalHandoffRouter } from "./routers/rentalHandoff";
+import { router as applicationRouter } from "./_core/trpc";
 import { decryptRental, encryptRental, tokenHash, RENTAL_COOKIE } from "./rentalHandoffSecurity";
 import { emptyRentalDraft, PICKUP_EVIDENCE_KINDS, RETURN_EVIDENCE_KINDS, DEFAULT_RENTAL_RATES, type RentalActor } from "../shared/rentalHandoff";
+
+function createRentalHandoffRouter(service: RentalHandoffService) {
+  const root = applicationRouter({ rentalHandoff: createNativeRentalHandoffRouter(service) });
+  return { createCaller: (context: any) => root.createCaller(context).rentalHandoff };
+}
 
 class MemoryRepo implements RentalRepository {
   rows: Record<RentalTable, any[]> = { locations: [], vehicles: [], records: [], assets: [], packets: [], audit: [], emails: [], settings: [], shopUsers: [], sessions: [] };

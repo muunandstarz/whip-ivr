@@ -13,6 +13,7 @@ import {
   type AvowDocumentRow, type AvowAssetRow, type AvowVersionRow, type AvowEventRow, type AvowManifest,
 } from "../drizzle/avowprintSchema";
 import { avowSigningRequests } from "../drizzle/avowprintSigningSchema";
+import { avowWorkspaceDocuments } from "../drizzle/avowWorkspaceSchema";
 import type { AvowRequestStatus } from "../shared/avowprintNative";
 
 export const AVOW_PRIVATE_PREFIX = "avowprint-private/";
@@ -20,8 +21,32 @@ export const MAX_FILE_BYTES = 50 * 1024 * 1024;
 export const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
 export const MAX_ARTIFACT_BYTES = 150 * 1024 * 1024;
 export const MAX_PAGES = 250;
-export type AvowActor = { id: number; name?: string | null; role?: string; handlerProfileId?: number | null; impersonating?: boolean; isImpersonating?: boolean; isCron?: boolean };
-export type AvowContext = { user: AvowActor | null; req?: { headers?: Record<string, unknown> } };
+export type AvowActor = { id: number; openId?: string; name?: string | null; role?: string; handlerProfileId?: number | null; impersonating?: boolean; isImpersonating?: boolean; isCron?: boolean };
+export type AvowContext = { user: AvowActor | null; req?: { headers?: Record<string, unknown> }; /** Trusted server create marker; never read from request input. */ workspace?: boolean };
+
+export type AvowApplicationAccess = { claimsDesk: boolean; workspace: boolean; workspaceAdmin: boolean; companyOwner: boolean };
+/** Injectable only at service construction, never from a native request. */
+export interface AvowPermissionPolicy {
+  applications(actor: AvowActor): Promise<AvowApplicationAccess>;
+  scope(documentId: string): Promise<boolean>;
+  resource(actor: AvowActor, documentId: string, mode: "read" | "write"): Promise<void>;
+}
+export const nativeAvowPermissionPolicy: AvowPermissionPolicy = {
+  async applications(actor) { const { getApplicationAccess } = await import("./avowWorkspaceAccess"); return getApplicationAccess(actor); },
+  async scope(id) { const { getWorkspaceDocumentScope } = await import("./avowWorkspaceAccess"); return getWorkspaceDocumentScope(id); },
+  async resource(actor, id, mode) { const { checkAvowResourceAccess } = await import("./avowWorkspaceAccess"); await checkAvowResourceAccess(actor, id, mode); },
+};
+export async function assertAvowApplicationAccess(policy: AvowPermissionPolicy | undefined, actor: AvowActor, required: "claims" | "workspace" | "either" = "either") {
+  // Existing injected legacy repositories need no live database. Production
+  // always installs the persisted policy; workspace creation never allows this.
+  if (!policy) {
+    if (required === "workspace") throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Workspace access policy is unavailable." });
+    return;
+  }
+  const access = await policy.applications(actor);
+  if (!(required === "claims" ? access.claimsDesk : required === "workspace" ? access.workspace : access.claimsDesk || access.workspace))
+    throw new TRPCError({ code: "FORBIDDEN", message: "Application access is unavailable for this native account." });
+}
 
 export function assertAvowActor(context: AvowContext): AvowActor {
   const user = context.user;
@@ -147,6 +172,10 @@ export type AvowCompletedListRow = Pick<AvowListSigningRow, "id" | "documentId" 
 };
 export interface AvowRepository {
   document(id: string, actor: AvowActor, lock?: boolean): Promise<AvowDocumentRow | undefined>;
+  /** Unrestricted lookup used ONLY after persisted resource read permission. */
+  documentForRead?(id: string, lock?: boolean): Promise<AvowDocumentRow | undefined>;
+  /** Bound to the caller's SQL transaction; no separate registry transaction. */
+  registerWorkspaceDocument?(documentId: string, ownerUserId: number): Promise<void>;
   documents(actor: AvowActor, filter: { kind?: "total_loss" | "standalone"; query?: string }): Promise<AvowDocumentRow[]>;
   // Optional for legacy adapters; absence leaves signing metadata unknown.
   listSigningRequests?(ids: string[], actor: AvowActor): Promise<AvowListSigningRow[]>;
@@ -173,9 +202,17 @@ function mysqlRepository(db: any, inTransaction = false): AvowRepository {
       const q = db.select().from(avowDocuments).where(where).limit(1);
       return (await (lock ? q.for("update") : q))[0];
     },
+    async documentForRead(id, lock) {
+      const q = db.select().from(avowDocuments).where(eq(avowDocuments.id, id)).limit(1);
+      return (await (lock ? q.for("update") : q))[0];
+    },
+    async registerWorkspaceDocument(id, ownerUserId) {
+      const { registerWorkspaceDocument } = await import("./avowWorkspaceAccess");
+      await registerWorkspaceDocument(db, id, ownerUserId);
+    },
     async documents(actor, filter) {
       // List remains personal even for admins; direct native-admin access is audited.
-      const conditions: (SQL | undefined)[] = [eq(avowDocuments.ownerUserId, actor.id), sql`not exists (select 1 from ${avowEvents} where ${avowEvents.documentId} = ${avowDocuments.id} and ${avowEvents.type} = 'draft_deleted')`];
+      const conditions: (SQL | undefined)[] = [eq(avowDocuments.ownerUserId, actor.id), sql`not exists (select 1 from ${avowWorkspaceDocuments} where ${avowWorkspaceDocuments.documentId} = ${avowDocuments.id})`, sql`not exists (select 1 from ${avowEvents} where ${avowEvents.documentId} = ${avowDocuments.id} and ${avowEvents.type} = 'draft_deleted')`];
       if (filter.kind) conditions.push(eq(avowDocuments.kind, filter.kind));
       if (filter.query) { const term = `%${filter.query.replace(/[\\%_]/g, "\\$&")}%`; conditions.push(or(like(avowDocuments.title, term), like(avowDocuments.claimNumber, term), like(avowDocuments.avowId, term))); }
       return db.select().from(avowDocuments).where(and(...conditions)).orderBy(desc(avowDocuments.updatedAt));
@@ -241,7 +278,7 @@ function mysqlRepository(db: any, inTransaction = false): AvowRepository {
       const avowId = sql<string>`json_unquote(json_extract(${avowSigningRequests.snapshot}, '$.avowId'))`;
       const title = sql<string>`json_unquote(json_extract(${avowSigningRequests.snapshot}, '$.title'))`;
       const claimNumber = sql<string | null>`nullif(json_unquote(json_extract(${avowSigningRequests.snapshot}, '$.claimNumber')), 'null')`;
-      const conditions: (SQL | undefined)[] = [eq(avowSigningRequests.status, "completed")];
+      const conditions: (SQL | undefined)[] = [eq(avowSigningRequests.status, "completed"), sql`not exists (select 1 from ${avowWorkspaceDocuments} where ${avowWorkspaceDocuments.documentId} = ${avowSigningRequests.documentId})`];
       if (filter.kind) conditions.push(eq(avowDocuments.kind, filter.kind));
       if (filter.query) {
         const term = `%${filter.query.replace(/[\\%_]/g, "\\$&")}%`;
@@ -282,6 +319,7 @@ export type RenderedPacket = { bytes: Uint8Array; pages: number; suggestedFields
 export type RenderAttachments = Partial<Record<AttachmentSlot, { filename: string; mimeType: string; bytes: Uint8Array }[]>>;
 export interface AvowDependencies {
   repository(): Promise<AvowRepository>;
+  permissions?: AvowPermissionPolicy;
   put(key: string, bytes: Buffer, mime: string): Promise<{ key: string }>;
   read(key: string, maximum: number): Promise<Buffer>;
   secret(): string;
@@ -342,20 +380,38 @@ export function validateSelection(doc: AvowDocumentRow, draft: AvowDraft, assets
 
 export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}) {
   const deps = { ...defaults, ...overrides };
+  const permissions = overrides.permissions ?? (overrides.repository ? undefined : nativeAvowPermissionPolicy);
   function event(doc: AvowDocumentRow, actor: AvowActor, type: string, description: string): AvowEventRow {
     return { id: deps.id(), documentId: doc.id, type, description, actorUserId: actor.id, actorName: actor.name?.slice(0, 256) ?? null, occurredAt: deps.now() };
   }
-  async function owned(repo: AvowRepository, id: string, actor: AvowActor, lock = false) { const doc = await repo.document(id, actor, lock); assertDocumentAccess(actor, doc); if ((await repo.events(id)).some(e => e.type === "draft_deleted")) missing(); return doc; }
+  async function owned(repo: AvowRepository, id: string, actor: AvowActor, lock = false, mode: "read" | "write" = "write") {
+    // A lock-stage call repeats current grant checks after slow upload/render work.
+    await permissions?.resource(actor, id, mode);
+    const company = !!permissions && await permissions.scope(id);
+    const doc = mode === "read" && permissions && repo.documentForRead
+      ? await repo.documentForRead(id, lock) : await repo.document(id, actor, lock);
+    await permissions?.resource(actor, id, mode);
+    if (company) {
+      if (!doc || (mode === "write" && doc.ownerUserId !== actor.id)) missing();
+    } else assertDocumentAccess(actor, doc);
+    if ((await repo.events(id)).some(e => e.type === "draft_deleted")) missing();
+    // TL is never a workspace-only product, including any malformed registry row.
+    if (doc!.kind === "total_loss") await assertAvowApplicationAccess(permissions, actor, "claims");
+    return doc!;
+  }
   async function deletable(repo: AvowRepository, doc: AvowDocumentRow, actor: AvowActor) {
     if (doc.ownerUserId !== actor.id || !repo.hasSigningRequests) return false;
     // Any native request protects the file, including failed or uncertain
     // invitation delivery. Preview generation alone never crosses that boundary.
     return !await repo.hasSigningRequests(doc.id) && !(await repo.events(doc.id)).some(e => e.type === "draft_deleted");
   }
-  async function detail(repo: AvowRepository, doc: AvowDocumentRow, actor?: AvowActor): Promise<AvowDocument> {
+  async function detail(repo: AvowRepository, doc: AvowDocumentRow, actor?: AvowActor): Promise<AvowDocument & { ownerUserId: number; readOnly: boolean; canWrite: boolean }> {
     const [assets, versions, events] = await Promise.all([repo.assets(doc.id), repo.versions(doc.id), repo.events(doc.id)]);
     const dtoVersions = versions.map(versionDto);
-    return { ...summary(doc), canDeleteDraft: !!actor && await deletable(repo, doc, actor), draft: clone(doc.draft), assets: assets.map(a => ({ id: a.id, slot: a.slot, filename: a.filename, mimeType: a.mimeType, size: a.size, pages: a.pages, sha256: a.sha256, url: artifactUrl(a.id), createdAt: a.createdAt })), versions: dtoVersions, currentVersion: dtoVersions.find(v => v.id === doc.currentVersionId) ?? null, events: events.map(e => ({ id: e.id, type: e.type, description: e.description, occurredAt: e.occurredAt, actorName: e.actorName })) };
+    const company = !!permissions && await permissions.scope(doc.id);
+    if (actor) await permissions?.resource(actor, doc.id, "read");
+    const canWrite = !!actor && (doc.ownerUserId === actor.id || (!company && actor.role === "admin"));
+    return { ...summary(doc), ownerUserId: doc.ownerUserId, readOnly: !canWrite, canWrite, canDeleteDraft: !!actor && await deletable(repo, doc, actor), draft: clone(doc.draft), assets: assets.map(a => ({ id: a.id, slot: a.slot, filename: a.filename, mimeType: a.mimeType, size: a.size, pages: a.pages, sha256: a.sha256, url: artifactUrl(a.id), createdAt: a.createdAt })), versions: dtoVersions, currentVersion: dtoVersions.find(v => v.id === doc.currentVersionId) ?? null, events: events.map(e => ({ id: e.id, type: e.type, description: e.description, occurredAt: e.occurredAt, actorName: e.actorName })) };
   }
   async function writeBytes(id: string, bytes: Buffer) {
     const container = encryptAvowBytes(bytes, id, deps.secret());
@@ -373,17 +429,19 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
     catch { throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Private artifact retrieval or integrity verification failed." }); }
   }
   return {
-    readiness(context: AvowContext) { assertAvowActor(context); return signingReadiness; },
+    readiness(context: AvowContext) { const actor = assertAvowActor(context); return permissions ? assertAvowApplicationAccess(permissions, actor).then(() => signingReadiness) : signingReadiness; },
     async authorize(context: AvowContext, id: string) { const actor = assertAvowActor(context); const repo = await deps.repository(); await owned(repo, id, actor); },
     async list(
       context: AvowContext,
       filter: { kind?: "total_loss" | "standalone"; query?: string; scope?: AvowLibraryScope } = {}
     ): Promise<AvowSummary[]> {
       const actor = assertAvowActor(context);
+      await assertAvowApplicationAccess(permissions, actor, "claims");
       const repo = await deps.repository();
       if (filter.scope === "team_completed") {
         if (!repo.listCompletedRequests) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Team completed files are unavailable. Retry when the library connection is ready." });
         const rows = await repo.listCompletedRequests({ kind: filter.kind, query: filter.query });
+        await assertAvowApplicationAccess(permissions, actor, "claims");
         // One read-only row per immutable completion, not just the most recent
         // request or current draft. Request IDs cannot open editable documents.
         return rows.map(row => ({
@@ -400,6 +458,7 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
         }));
       }
       const docs = await repo.documents(actor, filter);
+      await assertAvowApplicationAccess(permissions, actor, "claims");
       if (!docs.length) return [];
       const ids = docs.map(d => d.id);
       const [eligibility, rows] = await Promise.all([
@@ -479,20 +538,36 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
       });
     },
     async create(context: AvowContext, input: { kind: "total_loss" | "standalone"; title?: string; claimNumber?: string }) {
-      const actor = assertAvowActor(context); const repo = await deps.repository(); const id = deps.id(); const now = deps.now();
+      const actor = assertAvowActor(context);
+      if (context.workspace && input.kind !== "standalone") bad("Company workspace creation supports standalone documents only.");
+      await assertAvowApplicationAccess(permissions, actor, context.workspace ? "workspace" : "claims");
+      const repo = await deps.repository(); const id = deps.id(); const now = deps.now();
       const tl = input.kind === "total_loss" ? initialTLDraft() : null; if (tl) tl.claimNumber = input.claimNumber?.trim() ?? "";
       const doc: AvowDocumentRow = { id, avowId: `AVOW-${id.toUpperCase()}`, ownerUserId: actor.id, kind: input.kind, title: input.title?.trim() || (tl ? "Total Loss Settlement" : "Untitled document"), claimNumber: input.claimNumber?.trim() || null, revision: 1, draft: { tl, recipients: [], fields: [], routing: "sequential", attachments: emptyAttachments() }, currentVersionId: null, createdAt: now, updatedAt: now };
-      await repo.transaction(async tx => { await tx.insertDocument(doc); await tx.event(event(doc, actor, "created", "Local user-owned file created. Claim references are metadata only; no claim lookup or signing occurred.")); });
+      await repo.transaction(async tx => {
+        if (context.workspace && !tx.registerWorkspaceDocument) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Atomic company file registration is unavailable. No document was created." });
+        // Revalidate active creation grant under the native transaction.
+        await assertAvowApplicationAccess(permissions, actor, context.workspace ? "workspace" : "claims");
+        await tx.insertDocument(doc);
+        if (context.workspace) await tx.registerWorkspaceDocument!(doc.id, actor.id);
+        await tx.event(event(doc, actor, "created", context.workspace ? "Company-wide workspace file created. All active workspace members may read; only the sender may modify it." : "Local user-owned file created. Claim references are metadata only; no claim lookup or signing occurred."));
+      });
       return detail(repo, doc, actor);
     },
-    async get(context: AvowContext, input: { id: string }) { const actor = assertAvowActor(context); const repo = await deps.repository(); const doc = await owned(repo, input.id, actor); if (doc.ownerUserId !== actor.id) await repo.event(event(doc, actor, "admin_access", "Native administrator accessed another user's local document.")); return detail(repo, doc, actor); },
+    async get(context: AvowContext, input: { id: string }) { const actor = assertAvowActor(context); const repo = await deps.repository(); const doc = await owned(repo, input.id, actor, false, "read"); if (doc.ownerUserId !== actor.id) {
+        const company = !!permissions && await permissions.scope(doc.id);
+        await repo.event(event(doc, actor, company ? "workspace_access" : "admin_access", company ? "Active company workspace member accessed a shared document read only." : "Native administrator accessed another user's local document."));
+      } return detail(repo, doc, actor); },
     async deleteDraft(context: AvowContext, input: { id: string; revision: number }) {
       const actor = assertAvowActor(context); const repo = await deps.repository();
       return repo.transaction(async tx => {
         // Same document lock as save/upload/generate/native send. A deletion is a
         // retained audit tombstone, never a SQL DELETE or storage cleanup.
+        await permissions?.resource(actor, input.id, "write");
         const doc = await tx.document(input.id, actor, true);
+        await permissions?.resource(actor, input.id, "write");
         if (!doc || doc.ownerUserId !== actor.id) return missing();
+        if (doc.kind === "total_loss") await assertAvowApplicationAccess(permissions, actor, "claims");
         if ((await tx.events(doc.id)).some(e => e.type === "draft_deleted")) return { id: doc.id, deleted: true as const };
         assertRevision(doc, input.revision);
         if (!await deletable(tx, doc, actor)) throw new TRPCError({ code: "CONFLICT", message: "Only your never-sent draft can be deleted. Files with any signing request or attempted invitation delivery must be retained." });
@@ -591,9 +666,11 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
     },
     async artifact(context: AvowContext, input: { id: string }) {
       const actor = assertAvowActor(context); const repo = await deps.repository(); const artifact = await repo.artifact(input.id); if (!artifact) return missing();
-      const doc = await owned(repo, artifact.documentId, actor);
-      await repo.event(event(doc, actor, actor.id === doc.ownerUserId ? "artifact_access" : "admin_artifact_access", "Authorized native account accessed a private source or frozen PDF artifact."));
+      const doc = await owned(repo, artifact.documentId, actor, false, "read");
+      await repo.event(event(doc, actor, actor.id === doc.ownerUserId ? "artifact_access" : permissions && await permissions.scope(doc.id) ? "workspace_artifact_access" : "admin_artifact_access", "Authorized native account accessed a private source or frozen PDF artifact."));
+      await permissions?.resource(actor, doc.id, "read");
       const bytes = await readBytes(artifact);
+      await permissions?.resource(actor, doc.id, "read");
       return { bytes, filename: artifact.filename, mimeType: artifact.mimeType, sha256: artifact.sha256 };
     },
   };

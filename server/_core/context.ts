@@ -1,6 +1,7 @@
 import type { CreateExpressContextOptions } from "@trpc/server/adapters/express";
 import type { User } from "../../drizzle/schema";
 import { sdk } from "./sdk";
+import { getApplicationAccess } from "../avowWorkspaceAccess";
 
 export type TrpcContext = {
   req: CreateExpressContextOptions["req"];
@@ -24,9 +25,10 @@ export async function createContext(
   // handler-specific procedures (myMailroom, myPendingCount) to a specific handler.
   if (user && user.role === 'admin') {
     const impersonateId = opts.req.headers['x-impersonate-handler-id'];
-    if (impersonateId && typeof impersonateId === 'string') {
-      const parsed = parseInt(impersonateId, 10);
-      if (!isNaN(parsed)) {
+    if (typeof impersonateId === 'string' && /^[1-9]\d*$/.test(impersonateId)) {
+      const access = await getApplicationAccess(user).catch(() => null);
+      const parsed = Number(impersonateId);
+      if (access?.claimsDesk && Number.isSafeInteger(parsed)) {
         user = { ...user, handlerProfileId: parsed };
       }
     }

@@ -18,6 +18,8 @@ import { klutchPoliciesRouter } from "./routers/klutchPolicies";
 import { claimsDeskRouter } from "./routers/claimsDesk";
 import { avowprintRouter } from "./routers/avowprint";
 import { avowprintSigningRouter } from "./routers/avowprintSigning";
+import { avowWorkspaceRouter } from "./routers/avowWorkspace";
+import { getApplicationAccess } from "./avowWorkspaceAccess";
 import { trainingRouter } from "./routers/training";
 import { academyPresenterRouter } from "./academyPresenter";
 import { createClaimsDeskAskRouter } from "./routers/claimsDeskAsk";
@@ -140,6 +142,7 @@ export const appRouter = router({
   claimsQa: claimsQaRouter,
   avowprint: avowprintRouter,
   avowprintSigning: avowprintSigningRouter,
+  avowWorkspace: avowWorkspaceRouter,
   tickets: ticketsRouter,
   klutchPolicies: klutchPoliciesRouter,
   rentalHandoff: rentalHandoffRouter,
@@ -151,6 +154,9 @@ export const appRouter = router({
   academyPresenter: academyPresenterRouter,
   auth: router({
     me: publicProcedure.query((opts) => opts.ctx.user),
+    // Admission belongs to the native signed-in account, never its Handler View.
+    // Workspace me remains strict because it exposes profile/admin information.
+    access: publicProcedure.query(({ ctx }) => getApplicationAccess(ctx.user)),
     logout: publicProcedure.mutation(({ ctx }) => {
       const cookieOptions = getSessionCookieOptions(ctx.req);
       ctx.res.clearCookie(COOKIE_NAME, { ...cookieOptions, maxAge: -1 });

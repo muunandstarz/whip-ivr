@@ -13,6 +13,7 @@ import { useErrorReporter } from "./hooks/useErrorReporter";
 import MailFeaturePaused from "./components/MailFeaturePaused";
 import { trpc } from "@/lib/trpc";
 import RentalHandoffPwa from "./components/RentalHandoffPwa";
+import { CompanyApplicationAccess } from "./components/avowprint/CompanyApplicationAccess";
 
 // Stable module-scope components defer unvisited pages without resetting state.
 const IntakeDetail = lazy(() => import("./pages/IntakeDetail"));
@@ -59,6 +60,8 @@ const ResourceIndex = lazy(() => import("./pages/ReferenceHub"));
 const ClaimsDeskHome = lazy(() => import("./pages/ClaimsDeskHome"));
 const AvowPrint = lazy(() => import("./pages/AvowPrint"));
 const AvowSign = lazy(() => import("./pages/AvowSign"));
+const AvowCompanyWorkspace = lazy(() => import("./pages/AvowWorkspace"));
+const AvowWorkspaceJoin = lazy(() => import("./pages/AvowWorkspace").then(module => ({ default: module.AvowWorkspaceJoin })));
 
 // Keep these lazy components at module scope: loading another page must not
 // recreate route identities or reset the current document/softphone state.
@@ -152,6 +155,9 @@ function Router() {
       <Route path="/rental-handoff" component={RentalHandoffRoute} />
       <Route path="/doc-generator" component={DocumentGeneratorRoute} />
       <Route path="/avowprint/sign" component={AvowSign} />
+      <Route path="/avowprint/join" component={AvowWorkspaceJoin} />
+      <Route path="/avowprint/workspace/:id" component={AvowCompanyWorkspace} />
+      <Route path="/avowprint/workspace" component={AvowCompanyWorkspace} />
       <Route path="/avowprint/:id" component={AvowPrint} />
       <Route path="/avowprint" component={AvowPrint} />
       <Route path="/medical-bill-review" component={MedicalBillReviewRoute} />
@@ -206,18 +212,30 @@ function App() {
   if (location === "/avowprint/sign") return (
     <ErrorBoundary><ThemeProvider><TooltipProvider><Toaster /><Suspense fallback={<RouteLoading />}><AvowSign /></Suspense></TooltipProvider></ThemeProvider></ErrorBoundary>
   );
+  // Company employees retain their neutral SSO session, without mounting Claims
+  // handler, impersonation, softphone, callbacks or onboarding providers.
+  if (location === "/avowprint/join" || location === "/avowprint/workspace" || location.startsWith("/avowprint/workspace/")) return (
+    <ErrorBoundary><ThemeProvider><TooltipProvider><Toaster /><Suspense fallback={<RouteLoading />}><Switch>
+      <Route path="/avowprint/join" component={AvowWorkspaceJoin} />
+      <Route path="/avowprint/workspace/:id" component={AvowCompanyWorkspace} />
+      <Route path="/avowprint/workspace" component={AvowCompanyWorkspace} />
+      <Route component={NotFound} />
+    </Switch></Suspense></TooltipProvider></ThemeProvider></ErrorBoundary>
+  );
   return (
     <ErrorBoundary>
       <ThemeProvider>
-        <ImpersonationProvider>
-          <SoftphoneProvider>
-            <TooltipProvider>
-              <Toaster />
-              <AppInner />
-              <PolicyLookupTooltip />
-            </TooltipProvider>
-          </SoftphoneProvider>
-        </ImpersonationProvider>
+        <TooltipProvider>
+          <Toaster />
+          <CompanyApplicationAccess>
+            <ImpersonationProvider>
+              <SoftphoneProvider>
+                <AppInner />
+                <PolicyLookupTooltip />
+              </SoftphoneProvider>
+            </ImpersonationProvider>
+          </CompanyApplicationAccess>
+        </TooltipProvider>
       </ThemeProvider>
     </ErrorBoundary>
   );

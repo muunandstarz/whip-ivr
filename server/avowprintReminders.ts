@@ -40,6 +40,8 @@ export interface AvowReminderDependencies {
   remove: typeof deleteHeartbeatJob;
   blocked(row: RequestRow, recipient: RecipientRow, delivery: DeliveryRow | undefined, recipients: RecipientRow[], submissions: SubmissionRow[], at?: number): string | null;
   dto(repo: AvowSigningRepository, row: RequestRow): Promise<AvowRequest>;
+  authorize?(actor: AvowActor, row: RequestRow): Promise<void>;
+  authorizedOwner?(repo: AvowSigningRepository, row: RequestRow): Promise<boolean>;
   event(repo: AvowSigningRepository, requestId: string, type: string, description: string, recipientId?: string): Promise<void>;
   flush(requestId: string, deliveryId: string, claim?: { taskUid: string; id: string; revision: number; attempts: number }): Promise<void>;
 }
@@ -53,8 +55,12 @@ async function owned(repo: AvowSigningRepository, id: string, actor: AvowActor) 
   return row;
 }
 export function createAvowReminderService(deps: AvowReminderDependencies) {
-  async function result(repo: AvowSigningRepository, id: string) {
-    return repo.transaction(async tx => deps.dto(tx, (await tx.request(id, true))!));
+  async function result(repo: AvowSigningRepository, id: string, actor: AvowActor) {
+    return repo.transaction(async tx => {
+      const row = await owned(tx, id, actor);
+      await deps.authorize?.(actor, row);
+      return deps.dto(tx, row);
+    });
   }
   return {
     async set(context: AvowContext, raw: AvowSetReminderInput): Promise<AvowRequest> {
@@ -65,6 +71,7 @@ export function createAvowReminderService(deps: AvowReminderDependencies) {
       let created: { taskUid: string; session: string } | undefined;
       try { await repo.transaction(async tx => {
         const row = await owned(tx, input.id, actor);
+        await deps.authorize?.(actor, row);
         const rr = await tx.recipients(row.id), recipient = rr.find(r => r.recipientId === input.recipientId);
         if (!recipient) return fail("NOT_FOUND", "Signing recipient not found.");
         const delivery = (await tx.deliveries(row.id)).find(d => d.kind === "invitation" && d.recipientId === input.recipientId);
@@ -78,12 +85,14 @@ export function createAvowReminderService(deps: AvowReminderDependencies) {
         let taskUid = old?.status !== "cancelled" ? old?.scheduleCronTaskUid ?? null : null;
         // Ownership and the request lock precede all platform actions. A callback
         // racing creation is an orphan until persistence commits and cannot send.
+        await deps.authorize?.(actor, row);
         if (taskUid) await deps.update(taskUid, { enable: true, cron: AVOW_REMINDER_CRON, path: AVOW_REMINDER_PATH }, session);
         else {
           taskUid = (await deps.create({ name: `avow-sign-reminder-${id}`, cron: AVOW_REMINDER_CRON, path: AVOW_REMINDER_PATH, description: "Evaluate an unsigned AvowPrint signer reminder every five minutes." }, session)).taskUid;
           created = { taskUid, session };
         }
         if (!taskUid || taskUid.length > 65) return fail("PRECONDITION_FAILED", "Heartbeat did not return a valid durable task identifier.");
+        await deps.authorize?.(actor, row);
         await store.save({ id, requestId: row.id, recipientId: recipient.recipientId, scheduleCronTaskUid: taskUid, status: "scheduled", nextAt: input.firstAt, repeatDays: input.repeatDays, revision: (old?.revision ?? 0) + 1, updatedAt: deps.now() });
         await deps.event(tx, row.id, "reminder_set", `Native account ${actor.id} scheduled an unsigned signer reminder for ${new Date(input.firstAt).toISOString()}, repeating every ${input.repeatDays} days (0 means one time). Frozen signing evidence is unchanged.`, recipient.recipientId);
       }); } catch (error) {
@@ -104,18 +113,20 @@ export function createAvowReminderService(deps: AvowReminderDependencies) {
         }
         throw error;
       }
-      return result(repo, input.id);
+      return result(repo, input.id, actor);
     },
     async cancel(context: AvowContext, raw: AvowCancelReminderInput): Promise<AvowRequest> {
       deps.origin(context);
       const actor = deps.actor(context), input = nativeCancelReminderSchema.parse(raw), repo = await deps.repository();
       const cancellation = await repo.transaction(async tx => {
         const row = await owned(tx, input.id, actor);
+        await deps.authorize?.(actor, row);
         if (!(await tx.recipients(row.id)).some(r => r.recipientId === input.recipientId)) return fail("NOT_FOUND", "Signing recipient not found.");
         const store = reminderStore(tx), old = (await store.rows(row.id)).find(r => r.recipientId === input.recipientId);
         if (!old) return null;
         if (old.id !== input.reminderId) return fail("CONFLICT", "The reminder changed. Refresh signing history before stopping it.");
         const session = await deps.session(context, actor);
+        await deps.authorize?.(actor, row);
         const updated = { ...old, status: "cancelled" as const, nextAt: null, revision: old.revision + 1, updatedAt: deps.now() };
         // Persist the stop BEFORE remote deletion. Failed deletion remains safely
         // cancelled and retains taskUid so an explicit cancellation can retry.
@@ -142,7 +153,7 @@ export function createAvowReminderService(deps: AvowReminderDependencies) {
           if (current?.revision === cancellation.row.revision) await store.save({ ...current, scheduleCronTaskUid: null });
         });
       }
-      return result(repo, input.id);
+      return result(repo, input.id, actor);
     },
     async sweep(taskUid: string) {
       if (!deps.deployed()) return { skipped: "deployment-disabled" };
@@ -154,6 +165,11 @@ export function createAvowReminderService(deps: AvowReminderDependencies) {
         const row = await tx.request(found.requestId, true);
         const store = reminderStore(tx), reminder = await store.byTask(taskUid);
         if (!reminder || reminder.id !== found.id || reminder.status !== "scheduled") return null;
+        if (row && deps.authorizedOwner && !await deps.authorizedOwner(tx, row)) {
+          await store.save({ ...reminder, status: "cancelled", nextAt: null, revision: reminder.revision + 1, updatedAt: deps.now() });
+          await deps.event(tx, row.id, "reminder_access_revoked", "Automatic reminder stopped because the sender no longer has current application or file-write access. Frozen signing evidence and recipient links are unchanged.", reminder.recipientId);
+          return null;
+        }
         const rr = row ? await tx.recipients(row.id) : [], recipient = rr.find(r => r.recipientId === reminder.recipientId);
         const delivery = row ? (await tx.deliveries(row.id)).find(d => d.kind === "invitation" && d.recipientId === reminder.recipientId) : undefined;
         const ss = row ? await tx.submissions(row.id) : [];
@@ -187,6 +203,10 @@ export function createAvowReminderService(deps: AvowReminderDependencies) {
       await repo.transaction(async tx => {
         const row = await tx.request(job.reminder.requestId, true), store = reminderStore(tx), current = await store.byTask(taskUid);
         if (!current || current.revision !== job.reminder.revision || current.status !== "paused") return;
+        if (row && deps.authorizedOwner && !await deps.authorizedOwner(tx, row)) {
+          await store.save({ ...current, status: "cancelled", nextAt: null, revision: current.revision + 1, updatedAt: deps.now() });
+          return;
+        }
         const rr = row ? await tx.recipients(row.id) : [], recipient = rr.find(r => r.recipientId === current.recipientId);
         const delivery = (await tx.deliveries(current.requestId)).find(d => d.id === job.deliveryId);
         const reason = row && recipient ? deps.blocked(row, recipient, delivery, rr, await tx.submissions(row.id), deps.now() + 60_000) : "Unavailable";

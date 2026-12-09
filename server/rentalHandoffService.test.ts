@@ -1,12 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+// Explicitly admitted fixture identities only; production registry is tested separately.
+vi.mock("./avowWorkspaceAccess", () => ({ getApplicationAccess: vi.fn(async (actor: any) => ({ claimsDesk: !!actor && [1, 2, 3, 9].includes(actor.id), workspace: false, workspaceAdmin: false, companyOwner: false })) }));
 import { RentalHandoffService, type RentalRepository, type RentalTable, type RentalQuery, type RentalDependencies } from "./rentalHandoffService";
 import { encryptRental, decryptRental, tokenHash, resolveRentalActor, hashPassword, verifyPassword, decodeRentalImage, requireSameOrigin, RENTAL_COOKIE } from "./rentalHandoffSecurity";
-import { createRentalHandoffRouter } from "./routers/rentalHandoff";
+import { createRentalHandoffRouter as createNativeRentalHandoffRouter } from "./routers/rentalHandoff";
+import { router as applicationRouter } from "./_core/trpc";
 import { emptyRentalDraft, PICKUP_EVIDENCE_KINDS, RETURN_EVIDENCE_KINDS, DEFAULT_RENTAL_RATES, CONDITION_AREAS, type RentalActor, type RentalDraft, type RentalReturn, type LaunchSettings } from "../shared/rentalHandoff";
+
+function createRentalHandoffRouter(service: RentalHandoffService) {
+  const root = applicationRouter({ rentalHandoff: createNativeRentalHandoffRouter(service) });
+  return { createCaller: (context: any) => root.createCaller(context).rentalHandoff };
+}
 
 class FakeRepo implements RentalRepository {
   rows: Record<RentalTable, any[]> = { locations: [], vehicles: [], records: [], assets: [], packets: [], audit: [], emails: [], settings: [], shopUsers: [], sessions: [] };
   calls: Array<{ table: RentalTable; query: RentalQuery }> = [];
+  retireReminderConsent?: RentalRepository["retireReminderConsent"];
   private tail: Promise<unknown> = Promise.resolve();
   async find(table: RentalTable, query: RentalQuery = {}): Promise<any[]> {
     this.calls.push({ table, query });
@@ -237,7 +246,7 @@ describe("rental service security and lifecycle", () => {
   it("reserves one pending POST despite concurrent actors and different request IDs", async () => {
     const created = await createReady(); const issued = await service.complete(shop, { ...created, requestId: "concurrent-email-initial" });
     let release!: (value: { providerId: string }) => void;
-    deps.sendEmail = vi.fn(() => new Promise(resolve => { release = resolve; }));
+    deps.sendEmail = vi.fn(() => new Promise<{ providerId: string }>(resolve => { release = resolve; }));
     const first = service.resend(shop, { packetId: issued.packetId, requestId: "concurrent-email-A" });
     await vi.waitFor(() => expect(deps.sendEmail).toHaveBeenCalledTimes(1));
     expect(await service.resend(admin, { packetId: issued.packetId, requestId: "concurrent-email-B" })).toEqual({ status: "pending" });

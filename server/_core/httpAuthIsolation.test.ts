@@ -1,0 +1,119 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+// Import must never initialize the server; vitest sets NODE_ENV=test.
+import { classifyHttpApplicationAccess, createHttpApplicationGate, fetchAircallRecording, isAllowedAircallRecordingUrl } from "./index";
+const noAccess = { claimsDesk: false, workspace: false, workspaceAdmin: false, companyOwner: false };
+const user = { id: 7, openId: "workspace-only", role: "admin" } as any;
+const authenticate = vi.fn(), claims = vi.fn(), access = vi.fn();
+const gate = createHttpApplicationGate({ authenticate, claims, access });
+async function request(path: string, method = "GET") {
+  const req = { path, method, headers: {}, user: { role: "admin" } } as any;
+  const res = { setHeader: vi.fn(), status: vi.fn(), json: vi.fn() } as any;
+  res.status.mockReturnValue(res); const next = vi.fn();
+  await gate(req, res, next); return { req, res, next };
+}
+beforeEach(() => { vi.clearAllMocks(); authenticate.mockResolvedValue(user); claims.mockRejectedValue(new Error("No Claims admission")); access.mockResolvedValue({ ...noAccess, workspace: true }); });
+
+describe("HTTP authorization precedes parsing and business handlers", () => {
+  it.each([
+    ["POST", "/api/upload/document"], ["GET", "/api/mail/file-proxy"], ["GET", "/api/aircall-recording"],
+    ["POST", "/api/aircall/process-voicemail"], ["POST", "/api/aircall/webhook/extra"], ["GET", "/manus-storage/claims.pdf"],
+    ["GET", "/api/mail/gmail-oauth-start"], ["GET", "/api/mail/gmail-oauth-callback"], ["GET", "/api/mail/gmail-status"],
+    ["POST", "/api/insurance-direct/dv-report/analyze"], ["GET", "/api/training-academy/modules/1"],
+    ["GET", "/api/academy-tools/1/video"], ["POST", "/api/scheduled/newBusinessTask"],
+    ["POST", "/api/rental-handoff/unknown"], ["GET", "/api/academy-presenter/unknown"],
+  ])("gates Claims path %s %s for anonymous and workspace-only users", async (method, path) => {
+    expect(classifyHttpApplicationAccess(method, path)).toBe("claims");
+    const member = await request(path, method); expect(member.res.status).toHaveBeenCalledWith(403); expect(member.next).not.toHaveBeenCalled();
+    authenticate.mockRejectedValueOnce(new Error("anonymous"));
+    const anonymous = await request(path, method); expect(anonymous.res.status).toHaveBeenCalledWith(401); expect(anonymous.next).not.toHaveBeenCalled();
+  });
+  it("uses async Claims admission and never trusts an administrator role", async () => {
+    claims.mockResolvedValueOnce(undefined);
+    const allowed = await request("/api/upload/document", "POST"); expect(allowed.next).toHaveBeenCalledOnce();
+    const denied = await request("/api/upload/document", "POST"); expect(denied.next).not.toHaveBeenCalled();
+    expect(claims).toHaveBeenCalledTimes(2);
+  });
+  it("passes exact external signer download with no native login but not adjacent paths", async () => {
+    const signer = await request("/api/avowprint/sign/document", "POST"); expect(signer.next).toHaveBeenCalledOnce(); expect(authenticate).not.toHaveBeenCalled();
+    expect(classifyHttpApplicationAccess("GET", "/api/avowprint/sign/document")).toBe("claims");
+    expect(classifyHttpApplicationAccess("POST", "/api/avowprint/sign/document/private")).toBe("claims");
+    expect(classifyHttpApplicationAccess("POST", "/api/avowprint/sign/document%2fprivate")).toBe("claims");
+  });
+  it("passes raw tRPC only to its per-operation gate and keeps SPA shell public", () => {
+    expect(classifyHttpApplicationAccess("POST", "/api/trpc/qa.scores,avowprint.list")).toBe("procedure");
+    expect(classifyHttpApplicationAccess("GET", "/avowprint/workspace")).toBe("static");
+  });
+  it("admits exact native Avow artifacts through either app and denies no-access actors", async () => {
+    const id = "12345678-1234-1234-1234-123456789012";
+    const path = `/api/avowprint/requests/${id}/completed`;
+    const member = await request(path); expect(member.next).toHaveBeenCalledOnce();
+    access.mockResolvedValueOnce({ ...noAccess, claimsDesk: true }); const legacy = await request(path); expect(legacy.next).toHaveBeenCalledOnce();
+    access.mockResolvedValueOnce(noAccess); const denied = await request(path); expect(denied.res.status).toHaveBeenCalledWith(403);
+    expect(classifyHttpApplicationAccess("GET", `/api/avowprint/walkthroughs/intro/video`)).toBe("avow");
+    expect(classifyHttpApplicationAccess("GET", "/api/avowprint/futurePrivateRead")).toBe("claims");
+  });
+  it("requires verified cron identity for exact callbacks, including the formerly anonymous digest", async () => {
+    const path = "/api/scheduled/dailyDigest";
+    const member = await request(path, "POST"); expect(member.res.status).toHaveBeenCalledWith(403);
+    authenticate.mockRejectedValueOnce(new Error("anonymous")); const anonymous = await request(path, "POST"); expect(anonymous.res.status).toHaveBeenCalledWith(401);
+    authenticate.mockResolvedValueOnce({ id: -1, isCron: true, taskUid: "provider-verified-task" });
+    const cron = await request(path, "POST"); expect(cron.next).toHaveBeenCalledOnce();
+    authenticate.mockResolvedValueOnce({ id: -1, isCron: true }); const missing = await request(path, "POST"); expect(missing.res.status).toHaveBeenCalledWith(403);
+    expect(classifyHttpApplicationAccess("POST", "/api/scheduled/dailyDigest/extra")).toBe("claims");
+    expect(classifyHttpApplicationAccess("GET", path)).toBe("claims");
+  });
+  it("preserves only exact rental and presenter independently authenticated routes", () => {
+    expect(classifyHttpApplicationAccess("GET", "/api/rental-handoff/files/packet/1")).toBe("independent");
+    expect(classifyHttpApplicationAccess("GET", "/api/rental-handoff/gmail/callback")).toBe("independent");
+    expect(classifyHttpApplicationAccess("POST", "/api/rental-handoff/sms/textline/webhook/secret")).toBe("independent");
+    expect(classifyHttpApplicationAccess("GET", `/api/academy-presenter/${"A".repeat(43)}/index.html`)).toBe("independent");
+    expect(classifyHttpApplicationAccess("GET", "/api/rental-handoff/files/secret/1")).toBe("claims");
+    expect(classifyHttpApplicationAccess("GET", `/api/academy-presenter/${"A".repeat(43)}/private`)).toBe("claims");
+  });
+  it("matches Express case and trailing-slash behavior without broad exclusions", () => {
+    expect(classifyHttpApplicationAccess("POST", "/API/AVOWPRINT/SIGN/DOCUMENT/")).toBe("public");
+    expect(classifyHttpApplicationAccess("GET", "/API/MAIL/FILE-PROXY/")).toBe("claims");
+  });
+  it.each(["/manus-storage/public/whip-official-email_e2c32253.png", "/manus-storage/public/avowprint/logo.png", "/manus-storage/whip_logo_5e114d45.webp"])("permits intended public branding %s without a cookie", async path => {
+    expect(classifyHttpApplicationAccess("GET", path)).toBe("public");
+    expect(classifyHttpApplicationAccess("HEAD", path)).toBe("public");
+    const result = await request(path);
+    expect(result.next).toHaveBeenCalledOnce(); expect(authenticate).not.toHaveBeenCalled();
+    expect(classifyHttpApplicationAccess("POST", path)).toBe("claims");
+  });
+  it.each([
+    "/manus-storage/public/../claims.pdf", "/manus-storage/public/%2e%2e/claims.pdf",
+    "/manus-storage/public/%252e%252e%252fclaims.pdf", "/manus-storage/public/logo%2fclaims.pdf",
+    "/manus-storage/public\\..\\claims.pdf", "/manus-storage/public/./claims.pdf",
+    "/manus-storage/avowprint-private/doc.pdf", "/manus-storage/docgen-uploads/claim.pdf",
+    "/manus-storage/mail/claim.pdf", "/manus-storage/publicity/claim.pdf",
+  ])("does not exempt private or ambiguous storage path %s", path => {
+    expect(classifyHttpApplicationAccess("GET", path)).toBe("claims");
+  });
+  it.each([
+    "avowprintSigningReminder", "rentalAppointmentReminders", "dailyDigest", "dailyAnnouncements", "ticketDigest",
+    "mailIngestGmail", "mailIngestSlack", "mailReminders", "mailProcess", "mailQaWeekly",
+  ])("preserves exact existing %s callback behind cron verification", task => {
+    expect(classifyHttpApplicationAccess("POST", `/api/scheduled/${task}`)).toBe("scheduled");
+    expect(classifyHttpApplicationAccess("POST", `/api/scheduled/${task}/future`)).toBe("claims");
+  });
+  it("keeps verified provider raw handlers before the gate and all general parsers/registrations after it", () => {
+    const source = readFileSync(new URL("./index.ts", import.meta.url), "utf8");
+    const pos = source.indexOf("app.use(createHttpApplicationGate())");
+    expect(pos).toBeGreaterThan(source.indexOf("mailSlackEventsHandler,\n  );"));
+    expect(pos).toBeLessThan(source.indexOf('app.use(express.json({ limit: "50mb" }))'));
+    expect(pos).toBeLessThan(source.indexOf("registerStorageProxy(app)"));
+    expect(pos).toBeLessThan(source.indexOf('app.post("/api/upload/document"'));
+  });
+});
+
+describe("recording proxy upstream allowlist", () => {
+  it.each(["https://assets.aircall.io/calls/1/recording", "https://bucket.s3.amazonaws.com/file", "https://bucket.s3.eu-west-1.amazonaws.com/file"])("allows %s", url => expect(isAllowedAircallRecordingUrl(url)).toBe(true));
+  it.each(["http://assets.aircall.io/calls/1/recording", "https://assets.aircall.io.evil.test/file", "https://user:pass@assets.aircall.io/file", "https://127.0.0.1/file", "http://169.254.169.254/latest/meta-data", "https://evil.test/file", "https://assets.aircall.io:8443/file"])("denies %s", url => expect(isAllowedAircallRecordingUrl(url)).toBe(false));
+  it("does not follow an allowed host's redirect to an unapproved destination", async () => {
+    const fetcher = vi.fn(async () => new Response(null, { status: 302, headers: { location: "http://169.254.169.254/latest/meta-data" } }));
+    await expect(fetchAircallRecording("https://bucket.s3.amazonaws.com/file", {}, fetcher as any)).rejects.toThrow("Unapproved");
+    expect(fetcher).toHaveBeenCalledOnce(); expect(fetcher.mock.calls[0]).toEqual(["https://bucket.s3.amazonaws.com/file", expect.objectContaining({ redirect: "manual" })]);
+  });
+});

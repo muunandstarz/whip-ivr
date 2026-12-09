@@ -3,6 +3,13 @@ import type { Express, Request, Response } from "express";
 import * as db from "../db";
 import { getSessionCookieOptions } from "./cookies";
 import { sdk } from "./sdk";
+import { getApplicationAccess, type AppAccess } from "../avowWorkspaceAccess";
+
+const WORKSPACE_PATH = "/avowprint/workspace";
+export function oauthLandingPath(access: Pick<AppAccess, "claimsDesk"> | null, returnTo?: string): string {
+  // Only these two fixed destinations exist. Query input is not a redirect URL.
+  return !access?.claimsDesk || returnTo === WORKSPACE_PATH ? WORKSPACE_PATH : "/";
+}
 
 function getQueryParam(req: Request, key: string): string | undefined {
   const value = req.query[key];
@@ -37,10 +44,14 @@ export function registerOAuthRoutes(app: Express) {
       });
 
       // Apply pre-authorization (role + handler link) if one exists for this email.
-      // Also auto-link to handler profile by email match if not already linked.
-      const freshUser = await db.getUserByOpenId(userInfo.openId);
+      // The database grants Claims access only from an approved pending authorization.
+      let freshUser = await db.getUserByOpenId(userInfo.openId);
       if (freshUser) {
         await db.applyPreAuthorization(freshUser.id, userInfo.email ?? null);
+        freshUser = await db.getUserByOpenId(userInfo.openId) ?? freshUser;
+      }
+      const access = await getApplicationAccess(freshUser).catch(() => null);
+      if (freshUser && access?.claimsDesk && !freshUser.handlerProfileId) {
         await db.autoLinkHandlerProfile(freshUser.id, userInfo.email ?? null);
       }
 
@@ -52,7 +63,7 @@ export function registerOAuthRoutes(app: Express) {
       const cookieOptions = getSessionCookieOptions(req);
       res.cookie(COOKIE_NAME, sessionToken, { ...cookieOptions, maxAge: ONE_YEAR_MS });
 
-      res.redirect(302, "/");
+      res.redirect(302, oauthLandingPath(access, getQueryParam(req, "returnTo")));
     } catch (error) {
       console.error("[OAuth] Callback failed", error);
       res.status(500).json({ error: "OAuth callback failed" });

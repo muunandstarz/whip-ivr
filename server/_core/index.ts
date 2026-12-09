@@ -1,7 +1,8 @@
 import "dotenv/config";
-import express from "express";
+import express, { type RequestHandler } from "express";
 import { createServer } from "http";
 import net from "net";
+import { createHash, timingSafeEqual } from "node:crypto";
 import multer from "multer";
 import { createExpressMiddleware } from "@trpc/server/adapters/express";
 import { registerOAuthRoutes } from "./oauth";
@@ -61,6 +62,183 @@ import {
   exchangeClaimsTrackerCode,
 } from "../claimsTrackerCorroboration";
 import mysql from "mysql2/promise";
+import { assertClaimsAccess, getApplicationAccess } from "../avowWorkspaceAccess";
+
+export type HttpApplicationPolicy = "public" | "procedure" | "avow" | "claims" | "scheduled" | "aircallProvider" | "independent" | "static";
+const SCHEDULED_CALLBACKS = new Set([
+  "/api/scheduled/avowprintsigningreminder", "/api/scheduled/rentalappointmentreminders",
+  "/api/scheduled/dailydigest", "/api/scheduled/dailyannouncements", "/api/scheduled/ticketdigest",
+  "/api/scheduled/mailingestgmail", "/api/scheduled/mailingestslack", "/api/scheduled/mailreminders",
+  "/api/scheduled/mailprocess", "/api/scheduled/mailqaweekly",
+]);
+const AVOW_HTTP_PATTERNS = [
+  /^\/api\/avowprint\/documents\/[a-f0-9-]{36}\/assets$/,
+  /^\/api\/avowprint\/artifacts\/[a-f0-9-]{36}$/,
+  /^\/api\/avowprint\/requests\/[a-f0-9-]{36}\/(completed|audit)$/,
+  /^\/api\/avowprint\/seal\/certificate$/,
+  /^\/api\/avowprint\/walkthroughs\/[^/]+\/[^/]+$/,
+];
+
+export function isPublicStorageAssetPath(rawPath: string): boolean {
+  const path = rawPath.split("?")[0];
+  // Never decode an asset exception: encoded separators/dot components or
+  // backslashes must go through the Claims gate, not escape the public namespace.
+  if (path.includes("%") || path.includes("\\") || path.split("/").some(part => part === "." || part === "..")) return false;
+  const normalized = path.toLowerCase();
+  if (normalized === "/manus-storage/whip_logo_5e114d45.webp") return true;
+  return /^\/manus-storage\/public\/[a-z0-9_.-]+(?:\/[a-z0-9_.-]+)*$/.test(normalized);
+}
+
+export function classifyHttpApplicationAccess(method: string, rawPath: string): HttpApplicationPolicy {
+  // Express routing is case-insensitive and accepts a trailing slash. Encoded
+  // separators or dot components never broaden an exception.
+  const path = rawPath.split("?")[0].toLowerCase().replace(/\/$/, "");
+  const verb = method.toUpperCase();
+  const read = verb === "GET" || verb === "HEAD";
+  if (path === "/api/trpc" || path.startsWith("/api/trpc/")) return "procedure";
+  if (read && path === "/api/oauth/callback") return "public";
+  if (read && isPublicStorageAssetPath(rawPath)) return "public";
+  if (verb === "POST" && path === "/api/avowprint/sign/document") return "public";
+  if (verb === "POST" && path === "/api/aircall/webhook") return "aircallProvider";
+  // These handlers are deliberately inert; no data/provider work is performed.
+  if (verb === "POST" && ["/api/scheduled/mailwarmup", "/api/scheduled/weeklyqapost", "/api/scheduled/loss-intake-sync", "/api/scheduled/loss-intake-dispatch"].includes(path)) return "public";
+  if (verb === "POST" && SCHEDULED_CALLBACKS.has(path)) return "scheduled";
+  if (read && /^\/api\/rental-handoff\/files\/(asset|packet)\/[1-9]\d*$/.test(path)) return "independent";
+  if (read && path === "/api/rental-handoff/gmail/callback") return "independent";
+  if (verb === "POST" && /^\/api\/rental-handoff\/sms\/textline\/webhook\/[a-z0-9_-]+$/.test(path)) return "independent";
+  if (read && /^\/api\/academy-presenter\/[a-z0-9_-]{43}\/(index\.html|img\/[^/]+)$/.test(path)) return "independent";
+  if ((read || verb === "POST") && AVOW_HTTP_PATTERNS.some(pattern => pattern.test(path))) return "avow";
+  // Every current or future raw API/storage route is Claims-only by default.
+  // In particular: upload, Mailroom proxies/OAuth, Aircall, and unknown callbacks.
+  if (/^\/api(?:\/|$)/.test(path) || /^\/manus-storage(?:\/|$)/.test(path)) return "claims";
+  return "static"; // Public SPA shell/assets contain no server-side private reads.
+}
+
+export function verifyAircallWebhookToken(value: unknown, expected: string | undefined): boolean {
+  if (!expected || typeof value !== "string" || !value || value.length > 4096) return false;
+  return timingSafeEqual(createHash("sha256").update(value).digest(), createHash("sha256").update(expected).digest());
+}
+
+export function createAircallWebhookTokenResolver(overrides: Partial<{
+  fetcher: typeof fetch;
+  credentials: () => { id?: string; token?: string };
+  now: () => number;
+}> = {}) {
+  const deps = { fetcher: fetch, credentials: () => ({ id: process.env.AIRCALL_API_ID, token: process.env.AIRCALL_API_TOKEN }), now: Date.now, ...overrides };
+  const origins = new Set(["https://whipivr-tyswfku7.manus.space", "https://whipclaimsdesk.manus.space", "https://whipclaimsivr.com", "https://www.whipclaimsivr.com"]);
+  let cached: { token: string; until: number } | undefined;
+  let pending: Promise<string | undefined> | undefined;
+  return async (): Promise<string | undefined> => {
+    if (cached && cached.until > deps.now()) return cached.token;
+    if (pending) return pending;
+    pending = (async () => {
+      const credentials = deps.credentials();
+      if (!credentials.id || !credentials.token) return undefined;
+      const authorization = `Basic ${Buffer.from(`${credentials.id}:${credentials.token}`).toString("base64")}`;
+      const tokens = new Set<string>();
+      // Never follow provider-supplied pagination URLs or redirects. All requests
+      // stay at the fixed Aircall API origin, with a bounded page count and timeout.
+      // One shared deadline keeps the entire lookup below Aircall's 5-second wait.
+      const signal = AbortSignal.timeout(2_500);
+      for (let page = 1; page <= 4; page++) {
+        const response = await deps.fetcher(`https://api.aircall.io/v1/webhooks?per_page=50&page=${page}`, { headers: { Authorization: authorization }, redirect: "error", signal });
+        if (!response.ok) return undefined;
+        const body = await response.json() as { webhooks?: { url?: unknown; token?: unknown }[]; meta?: { next_page_link?: unknown } };
+        if (!Array.isArray(body.webhooks)) return undefined;
+        for (const hook of body.webhooks) {
+          if (typeof hook.url !== "string" || typeof hook.token !== "string" || !hook.token || hook.token.length > 4096) continue;
+          try {
+            const url = new URL(hook.url);
+            if (origins.has(url.origin) && !url.username && !url.password && !url.search && !url.hash && url.pathname.replace(/\/$/, "").toLowerCase() === "/api/aircall/webhook") tokens.add(hook.token);
+          } catch { /* Malformed or foreign webhook registrations confer no access. */ }
+        }
+        if (!body.meta?.next_page_link) break;
+        if (page === 4) return undefined;
+      }
+      if (tokens.size !== 1) return undefined;
+      const token = Array.from(tokens)[0];
+      cached = { token, until: deps.now() + 60_000 };
+      return token;
+    })().catch(() => undefined);
+    try { return await pending; } finally { pending = undefined; }
+  };
+}
+const resolveAircallWebhookToken = createAircallWebhookTokenResolver();
+
+export function createHttpApplicationGate(overrides: Partial<{
+  authenticate: typeof sdk.authenticateRequest;
+  claims: typeof assertClaimsAccess;
+  access: typeof getApplicationAccess;
+  aircallWebhookToken: () => Promise<string | undefined>;
+}> = {}): RequestHandler {
+  const deps = { authenticate: sdk.authenticateRequest.bind(sdk), claims: assertClaimsAccess, access: getApplicationAccess, aircallWebhookToken: resolveAircallWebhookToken, ...overrides };
+  const providerJson = express.json({ limit: "1mb" });
+  return async (req, res, next) => {
+    const policy = classifyHttpApplicationAccess(req.method, req.path);
+    if (["public", "procedure", "independent", "static"].includes(policy)) { next(); return; }
+    res.setHeader("Cache-Control", "private, no-store");
+    if (policy === "aircallProvider") {
+      // Aircall includes its webhook-specific token in the JSON event envelope.
+      // Only this exact route gets a small parser before provider authentication;
+      // no database, event processing, uploads, or application handlers run first.
+      providerJson(req, res, async error => {
+        if (error) { res.status(400).json({ error: "Invalid Aircall event." }); return; }
+        const token = req.body?.token;
+        if (typeof token !== "string" || !token || token.length > 4096) { res.status(401).json({ error: "Invalid Aircall webhook credential." }); return; }
+        const expected = await deps.aircallWebhookToken().catch(() => undefined);
+        if (!expected) { res.status(503).json({ error: "Aircall webhook verification is unavailable." }); return; }
+        if (!verifyAircallWebhookToken(token, expected)) { res.status(401).json({ error: "Invalid Aircall webhook credential." }); return; }
+        next();
+      });
+      return;
+    }
+    const user = await deps.authenticate(req).catch(() => null);
+    if (!user) { res.status(401).json({ error: "Sign in required." }); return; }
+    try {
+      if (policy === "scheduled") {
+        // sdk authenticates provider-issued cron identity and taskUid. Downstream
+        // callbacks retain their existing task/resource binding and disabled checks.
+        if (!user.isCron || !user.taskUid) { res.status(403).json({ error: "Verified scheduled callback required." }); return; }
+      } else if (policy === "avow") {
+        const access = await deps.access(user);
+        if (!access.claimsDesk && !access.workspace) { res.status(403).json({ error: "AvowPrint access required." }); return; }
+      } else {
+        await deps.claims(user);
+      }
+      next();
+    } catch {
+      // Storage failures and absent/revoked admission fail closed before parsing,
+      // storage/DB reads, uploads, provider calls, or business handlers.
+      res.status(403).json({ error: "Application access required." });
+    }
+  };
+}
+
+export function isAllowedAircallRecordingUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" || url.username || url.password || (url.port && url.port !== "443")) return false;
+    const host = url.hostname.toLowerCase();
+    // Aircall asset pages and AWS S3 audio endpoints only; never arbitrary URLs,
+    // internal hosts, deceptive suffixes, metadata endpoints, or open redirects.
+    return host === "assets.aircall.io" ||
+      /^(?:[a-z0-9][a-z0-9.-]*\.)?s3(?:[.-][a-z0-9-]+)?\.amazonaws\.com$/.test(host);
+  } catch { return false; }
+}
+
+export async function fetchAircallRecording(value: string, headers: Record<string, string>, fetcher: typeof fetch = fetch): Promise<Response> {
+  let url = value;
+  for (let hop = 0; hop < 5; hop++) {
+    if (!isAllowedAircallRecordingUrl(url)) throw new Error("Unapproved recording host");
+    const response = await fetcher(url, { headers, redirect: "manual", signal: AbortSignal.timeout(30_000) });
+    if (![301, 302, 303, 307, 308].includes(response.status)) return response;
+    const location = response.headers.get("location");
+    await response.body?.cancel();
+    if (!location) throw new Error("Invalid recording redirect");
+    url = new URL(location, url).toString();
+  }
+  throw new Error("Too many recording redirects");
+}
 
 function isPortAvailable(port: number): Promise<boolean> {
   return new Promise(resolve => {
@@ -103,6 +281,10 @@ async function startServer() {
     express.raw({ type: "application/json", limit: "1mb" }),
     mailSlackEventsHandler,
   );
+
+  // Verified raw-byte Slack handlers above are the only pre-gate business routes.
+  // This gate must precede every general parser, upload, and registered API.
+  app.use(createHttpApplicationGate());
 
   // Configure body parser with larger size limit for file uploads
   app.use(express.json({ limit: "50mb" }));
@@ -587,7 +769,7 @@ async function startServer() {
         const callData = (await apiRes.json()) as { call?: { voicemail?: string; recording?: string } };
         const resolved = callData?.call?.voicemail ?? callData?.call?.recording ?? null;
         // Only return if it's a real S3 URL (not another assets.aircall.io page)
-        if (resolved && !resolved.includes("assets.aircall.io")) return resolved;
+        if (resolved && isAllowedAircallRecordingUrl(resolved) && new URL(resolved).hostname !== "assets.aircall.io") return resolved;
         return null;
       } catch (err) {
         console.warn("[recording-proxy] Aircall API lookup failed:", err);
@@ -600,13 +782,14 @@ async function startServer() {
     if (rawUrl) {
       try {
         audioUrl = decodeURIComponent(rawUrl);
-        new URL(audioUrl);
+        if (!isAllowedAircallRecordingUrl(audioUrl)) throw new Error("Unapproved host");
       } catch {
         res.status(400).json({ error: "Invalid url parameter" });
         return;
       }
       // If it's an Aircall asset page URL, resolve to a fresh S3 URL
-      const assetMatch = audioUrl.match(/assets\.aircall\.io\/calls\/(\d+)\/(voicemail|recording)/);
+      const assetMatch = new URL(audioUrl).hostname === "assets.aircall.io"
+        ? new URL(audioUrl).pathname.match(/^\/calls\/(\d+)\/(voicemail|recording)\/?$/) : null;
       if (assetMatch) {
         audioUrl = await resolveCallIdToAudioUrl(assetMatch[1]);
       }
@@ -633,7 +816,7 @@ async function startServer() {
       const fetchHeaders: Record<string, string> = {};
       if (req.headers.range) fetchHeaders["Range"] = req.headers.range;
 
-      const upstream = await fetch(audioUrl, { headers: fetchHeaders });
+      const upstream = await fetchAircallRecording(audioUrl, fetchHeaders);
       const ct = upstream.headers.get("content-type") || "audio/mpeg";
 
       if (ct.includes("text/html") || ct.includes("application/xml")) {
@@ -710,4 +893,5 @@ async function startServer() {
   });
 }
 
-startServer().catch(console.error);
+// Importing classifiers in isolated tests must never open a listener or start jobs.
+if (process.env.NODE_ENV !== "test") startServer().catch(console.error);
