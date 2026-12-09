@@ -7,6 +7,14 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { AvowBrand } from "@/components/avowprint/AvowBrand";
+import {
+  AvowDrawnSignaturePreview,
+  AvowSignatureInput,
+} from "@/components/avowprint/AvowSignatureInput";
+import {
+  isAvowDrawnSignature,
+  parseAvowDrawnSignature,
+} from "@shared/avowprintSignature";
 import DocgenPdfPreview from "@/components/DocgenPdfPreview";
 import { trpc } from "@/lib/trpc";
 import type { AvowField } from "@shared/avowprint";
@@ -80,7 +88,19 @@ export function validateSigningEntries(
         field.type === "checkbox"
           ? "This required box must be checked."
           : "Complete this required field.";
-    else if (field.type === "signature" && filled && !adopted[field.id])
+    else if (isAvowDrawnSignature(value)) {
+      try {
+        if (field.type !== "signature")
+          throw new Error("Signature field required");
+        parseAvowDrawnSignature(value);
+        if (!adopted[field.id])
+          errors[field.id] =
+            "Confirm that you adopt this drawing as your signature.";
+      } catch {
+        errors[field.id] =
+          "Clear and redraw a complete signature, or choose Type signature.";
+      }
+    } else if (field.type === "signature" && filled && !adopted[field.id])
       errors[field.id] =
         "Confirm that you adopt this typed name as your signature.";
   }
@@ -873,6 +893,16 @@ function SignerSession({
                               Check to confirm this field
                             </span>
                           </div>
+                        ) : field.type === "signature" ? (
+                          <AvowSignatureInput
+                            id={`avow-field-${index}`}
+                            value={String(values[field.id] ?? "")}
+                            onChange={value => update(field.id, value)}
+                            required={field.required}
+                            invalid={!!errors[field.id]}
+                            describedBy={`avow-hint-${index}${errors[field.id] ? ` avow-error-${index}` : ""}`}
+                            disabled={!!busy}
+                          />
                         ) : (
                           <input
                             id={`avow-field-${index}`}
@@ -896,7 +926,7 @@ function SignerSession({
                             onChange={event =>
                               update(field.id, event.target.value)
                             }
-                            className={`${input} ${field.type === "signature" ? "font-serif text-xl italic" : ""} ${field.type === "date" || field.type === "name" ? "bg-slate-50 text-slate-500" : ""}`}
+                            className={`${input} ${field.type === "date" || field.type === "name" ? "bg-slate-50 text-slate-500" : ""}`}
                           />
                         )}
                         <p
@@ -904,7 +934,7 @@ function SignerSession({
                           className="mt-2 text-xs leading-relaxed text-slate-500"
                         >
                           {field.type === "signature"
-                            ? "Type the name you intend to use as your electronic signature."
+                            ? "Type your name or draw the signature you intend to adopt. Your invitation identity is retained in either case."
                             : field.type === "date"
                               ? "The authoritative signing date is assigned by the server in UTC, not your device clock."
                               : field.type === "name"
@@ -931,8 +961,11 @@ function SignerSession({
                               }}
                               className="mt-0.5 h-4 w-4 shrink-0 accent-[#2457eb] focus-visible:ring-2 focus-visible:ring-[#2457eb] focus-visible:ring-offset-2"
                             />
-                            I adopt this typed name as my electronic signature
-                            for this field.
+                            I adopt this{" "}
+                            {isAvowDrawnSignature(values[field.id])
+                              ? "drawing"
+                              : "typed name"}{" "}
+                            as my electronic signature for this field.
                           </label>
                         )}
                         {errors[field.id] && (
@@ -978,7 +1011,14 @@ function SignerSession({
                         <dd
                           className={`mt-1.5 break-words text-sm text-slate-900 ${field.type === "signature" ? "font-serif text-lg italic" : ""}`}
                         >
-                          {displayedValue(field)}
+                          {field.type === "signature" &&
+                          isAvowDrawnSignature(values[field.id]) ? (
+                            <AvowDrawnSignaturePreview
+                              value={String(values[field.id])}
+                            />
+                          ) : (
+                            displayedValue(field)
+                          )}
                         </dd>
                       </div>
                     ))}

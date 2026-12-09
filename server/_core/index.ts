@@ -36,6 +36,7 @@ import { registerKlutchPolicyApi } from "../klutchPolicyApi";
 import { registerRentalRemindersApi } from "../rentalRemindersApi";
 import { registerAvowPrintApi } from "../avowprintApi";
 import { registerAvowPrintSigningApi } from "../avowprintSigningApi";
+import { avowprintSigningReminderHandler } from "../avowprintRemindersApi";
 import { registerRentalHandoffApi } from "../rentalHandoffApi";
 import { registerTrainingAcademyApi } from "../trainingAcademyApi";
 import { registerAcademyPresenterApi } from "../academyPresenterApi";
@@ -112,6 +113,7 @@ async function startServer() {
   registerKlutchPolicyApi(app);
   registerAvowPrintApi(app);
   registerAvowPrintSigningApi(app);
+  app.post("/api/scheduled/avowprintSigningReminder", avowprintSigningReminderHandler);
   registerInsuranceDirectDvApi(app);
   registerRentalHandoffApi(app);
   registerRentalRemindersApi(app);

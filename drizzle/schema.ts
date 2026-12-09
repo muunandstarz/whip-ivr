@@ -18,6 +18,7 @@ export * from "./rentalReminderSchema";
 export * from "./rentalSenderSchema";
 export * from "./avowprintSchema";
 export * from "./avowprintSigningSchema";
+export * from "./avowprintReminderSchema";
 export * from "./klutchSignoffSchema";
 
 export const users = mysqlTable("users", {

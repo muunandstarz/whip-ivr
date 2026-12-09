@@ -36,6 +36,12 @@ import { pdflibAddPlaceholder } from "@signpdf/placeholder-pdf-lib";
 import { P12Signer } from "@signpdf/signer-p12";
 import { SignPdf } from "@signpdf/signpdf";
 import { fieldSchema, type AvowField } from "../shared/avowprint";
+import {
+  AVOW_DRAWN_ASPECT,
+  isAvowDrawnSignature,
+  parseAvowDrawnSignature,
+  type AvowDrawnSignature,
+} from "../shared/avowprintSignature";
 
 export const AVOW_SEAL_MAX_BYTES = 150 * 1024 * 1024;
 export const AVOW_SEAL_MAX_PAGES = 250;
@@ -953,6 +959,42 @@ function renderLines(
     })
   );
 }
+/** Coordinates only: no SVG parser, URL fetch, upload or caller-supplied PDF
+ * operators. The padded ink box keeps even edge strokes inside frozen bounds. */
+function renderDrawnSignature(
+  page: PDFPage,
+  drawing: AvowDrawnSignature,
+  box: Bounds
+) {
+  const thickness = Math.min(0.8, Math.max(0.35, box.height / 18));
+  const inset = thickness / 2 + 0.25;
+  const width = box.width - 2 * inset,
+    height = box.height - 2 * inset;
+  if (width <= 0 || height <= 0)
+    fail("Drawn signature has no usable ink area.");
+  const { minX, minY, maxX, maxY } = drawing.bounds;
+  const inkWidth = (maxX - minX) * AVOW_DRAWN_ASPECT,
+    inkHeight = maxY - minY;
+  const scale = Math.min(
+    inkWidth ? width / inkWidth : Infinity,
+    inkHeight ? height / inkHeight : Infinity
+  );
+  const x = box.x + inset + (width - inkWidth * scale) / 2;
+  const y = box.y + inset + (height - inkHeight * scale) / 2;
+  const transform = ([px, py]: [number, number]) => ({
+    x: x + (px - minX) * AVOW_DRAWN_ASPECT * scale,
+    y: y + (maxY - py) * scale,
+  });
+  for (const path of drawing.paths)
+    for (let index = 1; index < path.length; index++) {
+      page.drawLine({
+        start: transform(path[index - 1]),
+        end: transform(path[index]),
+        thickness,
+        color: rgb(0, 0, 0),
+      });
+    }
+}
 async function renderFields(
   doc: PDFDocument,
   font: PDFFont,
@@ -1002,6 +1044,11 @@ async function renderFields(
           `Signature ${field.id} needs at least 150 × 15.5 pt, and more space for long names/IDs or drawings.`
         );
       const string = value as string;
+      const drawing = isAvowDrawnSignature(string)
+        ? parseAvowDrawnSignature(string)
+        : undefined;
+      // Retained legacy PNG evidence remains renderable; public submissions only
+      // accept typed names or the bounded vector format, never image uploads.
       const image = string.startsWith("data:")
         ? await doc.embedPng(signaturePng(string))
         : undefined;
@@ -1038,7 +1085,7 @@ async function renderFields(
         })
       );
       const names =
-        image || string === signer.name
+        image || drawing || string === signer.name
           ? signer.name
           : `${string}\n${signer.name}`;
       let size = 10,
@@ -1060,7 +1107,15 @@ async function renderFields(
         fail(
           `Signature ${field.id} signer name does not fit at 8 pt. Enlarge the field width/height; the signer name is never clipped.`
         );
-      const nameTop = box.y + availableHeight + inset;
+      const drawingHeight = drawing
+        ? Math.min(24, availableHeight - nameHeight - 1)
+        : 0;
+      if (drawing && drawingHeight < 4)
+        fail(
+          `Signature ${field.id} drawing and actor name do not fit. Use a typed signature or request a corrected field layout.`
+        );
+      const nameTop =
+        box.y + availableHeight + inset - (drawing ? drawingHeight + 1 : 0);
       nameLines.forEach((line, index) =>
         page.drawText(line, {
           x: box.x + inset,
@@ -1072,6 +1127,13 @@ async function renderFields(
           size,
         })
       );
+      if (drawing)
+        renderDrawnSignature(page, drawing, {
+          x: box.x + inset,
+          y: box.y + box.height - inset - drawingHeight,
+          width: leftWidth - inset,
+          height: drawingHeight,
+        });
       if (image) {
         const scale = Math.min(leftWidth / image.width, 14 / image.height);
         page.drawImage(image, {
@@ -1331,7 +1393,8 @@ function validateRecords(input: AvowCompletionInput, doc: PDFDocument) {
           !field.required
         );
         if (field.type === "signature" && string) {
-          if (string.startsWith("data:")) signaturePng(string);
+          if (isAvowDrawnSignature(string)) parseAvowDrawnSignature(string);
+          else if (string.startsWith("data:")) signaturePng(string);
           else if (
             /^(?:https?:|\/\/|<svg|<img|file:|blob:)/i.test(string.trim())
           )
@@ -1344,6 +1407,8 @@ function validateRecords(input: AvowCompletionInput, doc: PDFDocument) {
             );
         } else if (string.startsWith("data:"))
           fail("Images are only allowed in signature fields.");
+        else if (isAvowDrawnSignature(string))
+          fail("Drawn signatures are only allowed in signature fields.");
         if (
           field.type === "date" &&
           string &&

@@ -18,6 +18,11 @@ import {
   degrees,
 } from "pdf-lib";
 import { SignPdf } from "@signpdf/signpdf";
+import sharp from "sharp";
+import {
+  encodeAvowDrawnSignature,
+  AVOW_DRAWN_SIGNATURE_PREFIX,
+} from "../shared/avowprintSignature";
 import {
   assembleAvowCompletion,
   makeSelfIssuedAvowCertificate,
@@ -270,6 +275,203 @@ function png(
 }
 
 describe("AvowPrint organizational final seal", () => {
+  it("seals real handwritten vector ink once, preserves earlier typed appearance and verifies whole artifact integrity", async () => {
+    const input = await fixture();
+    input.recipients.push({
+      ...input.recipients[0],
+      id: "drawn-signer",
+      name: "Grace Hopper",
+      email: "grace@example.test",
+    });
+    input.fields.push(
+      field({ id: "drawn", recipientId: "drawn-signer", y: 40 })
+    );
+    input.submissions.push({
+      recipientId: "drawn-signer",
+      values: { drawn: "Grace Hopper" },
+      signedAt: NOW - 1000,
+      receiptSha256: sha("synthetic drawn receipt"),
+    });
+    const typed = await assembleAvowCompletion(input);
+    const drawing = encodeAvowDrawnSignature([
+      [
+        [0.06, 0.7],
+        [0.12, 0.1],
+        [0.23, 0.8],
+        [0.31, 0.25],
+        [0.39, 0.67],
+        [0.52, 0.33],
+        [0.64, 0.6],
+        [0.83, 0.35],
+      ],
+      [
+        [0.16, 0.87],
+        [0.4, 0.84],
+        [0.65, 0.83],
+        [0.9, 0.78],
+      ],
+    ]);
+    input.submissions[1].values.drawn = drawing;
+    const savedSource = Buffer.from(input.original),
+      savedEntries = JSON.stringify(input.submissions);
+    const lines = vi.spyOn(
+      (await import("pdf-lib")).PDFPage.prototype,
+      "drawLine"
+    );
+    const save = vi.spyOn(PDFDocument.prototype, "save"),
+      sign = vi.spyOn(SignPdf.prototype, "sign");
+    let result: Awaited<ReturnType<typeof assembleAvowCompletion>>;
+    try {
+      result = await assembleAvowCompletion(input);
+      expect(lines).toHaveBeenCalledTimes(10);
+      expect(lines.mock.invocationCallOrder.at(-1)).toBeLessThan(
+        save.mock.invocationCallOrder[0]
+      );
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(sign).toHaveBeenCalledTimes(1);
+      expect(save.mock.invocationCallOrder[0]).toBeLessThan(
+        sign.mock.invocationCallOrder[0]
+      );
+      expect(result.bytes).toBe(await sign.mock.results[0].value);
+      for (const [line] of lines.mock.calls)
+        for (const point of [line.start, line.end]) {
+          expect(point!.x).toBeGreaterThan(61.2);
+          expect(point!.x).toBeLessThan(61.2 + 250);
+          expect(point!.y).toBeGreaterThan(792 * 0.6 - 25);
+          expect(point!.y).toBeLessThan(792 * 0.6);
+        }
+    } finally {
+      lines.mockRestore();
+      save.mockRestore();
+      sign.mockRestore();
+    }
+    expect(Buffer.from(input.original).equals(savedSource)).toBe(true);
+    expect(JSON.stringify(input.submissions)).toBe(savedEntries);
+    expect(input.sourceSha256).toBe(sha(savedSource));
+    expect(externalVerify(result!.bytes)).toBe(true);
+    expect(result!.sha256).toBe(sha(result!.bytes));
+    const content = extract(result!.bytes);
+    expect(content).toContain("Ada Lovelace");
+    expect(content).toContain("Grace Hopper");
+    expect(content.match(/Electronically signed via AvowPrint/g)).toHaveLength(
+      2
+    );
+    expect(content).toContain(input.sourceSha256);
+    expect(content).toContain("AvowPrint Certificate of Completion");
+    expect(content).not.toContain("avow-draw:");
+    expect(content).not.toContain(drawing.slice(13));
+    const loaded = await PDFDocument.load(result!.bytes, {
+      updateMetadata: false,
+    });
+    const certification = loaded.catalog
+      .lookup(PDFName.of("Perms"), PDFDict)
+      .lookup(PDFName.of("DocMDP"), PDFDict);
+    expect(
+      certification
+        .lookup(PDFName.of("Reference"), PDFArray)
+        .lookup(0, PDFDict)
+        .lookup(PDFName.of("TransformParams"), PDFDict)
+        .lookup(PDFName.of("P"), PDFNumber)
+        .asNumber()
+    ).toBe(1);
+    expect(loaded.getForm().getFields()).toHaveLength(1);
+    const raster = async (bytes: Buffer, label: string) => {
+      const path = join(temporary, label);
+      writeFileSync(`${path}.pdf`, bytes);
+      execFileSync(
+        "pdftoppm",
+        [
+          "-r",
+          "72",
+          "-f",
+          "1",
+          "-l",
+          "1",
+          "-singlefile",
+          "-png",
+          `${path}.pdf`,
+          path,
+        ],
+        { stdio: "pipe" }
+      );
+      return readFileSync(`${path}.png`);
+    };
+    const typedPng = await raster(typed.bytes, "typed-before-drawn"),
+      drawnPng = await raster(result!.bytes, "actual-vector-ink");
+    // Earlier recipient's visible signature region is pixel-identical.
+    const earlier = { left: 61, top: 158, width: 399, height: 96 };
+    expect(
+      (await sharp(typedPng).extract(earlier).raw().toBuffer()).equals(
+        await sharp(drawnPng).extract(earlier).raw().toBuffer()
+      )
+    ).toBe(true);
+    const ink = await sharp(drawnPng)
+      .extract({ left: 62, top: 318, width: 200, height: 22 })
+      .removeAlpha()
+      .raw()
+      .toBuffer();
+    expect(Array.from(ink).filter(value => value < 100).length).toBeGreaterThan(
+      100
+    );
+    const changed = Buffer.from(result!.bytes);
+    const marker = changed.indexOf(
+      "Organizational seal of completed AvowPrint records"
+    );
+    expect(marker).toBeGreaterThan(0);
+    changed[marker] ^= 1;
+    expect(externalVerify(changed)).toBe(false);
+    expect(
+      externalVerify(
+        Buffer.concat([result!.bytes, Buffer.from("\n% appended edit")])
+      )
+    ).toBe(false);
+  });
+
+  it("preflights valid drawn strokes and rejects invalid encodings or encodings in non-signature fields", async () => {
+    const input = await fixture();
+    const preflight = () =>
+      validateAvowFieldValues({
+        original: input.original,
+        avowId: input.avowId,
+        recipient: input.recipients[0],
+        fields: input.fields,
+        values: input.submissions[0].values,
+        signedAt: input.submissions[0].signedAt,
+      });
+    input.submissions[0].values.signature = encodeAvowDrawnSignature([
+      [
+        [0.1, 0.6],
+        [0.2, 0.2],
+        [0.3, 0.7],
+        [0.4, 0.3],
+        [0.7, 0.5],
+      ],
+    ]);
+    await expect(preflight()).resolves.toBeUndefined();
+    for (const invalid of [
+      "avow-draw:v2:[]",
+      AVOW_DRAWN_SIGNATURE_PREFIX + "[]",
+      AVOW_DRAWN_SIGNATURE_PREFIX +
+        '[[[0,0],[1,1],[0,1],[1,0]],{"svg":"<svg/>"}]',
+    ]) {
+      input.submissions[0].values.signature = invalid;
+      await expect(preflight()).rejects.toThrow(/drawn signature/i);
+    }
+    input.submissions[0].values.signature = "Ada Lovelace";
+    input.fields.push(field({ id: "text", type: "text", y: 60 }));
+    input.submissions[0].values.text = encodeAvowDrawnSignature([
+      [
+        [0.1, 0.6],
+        [0.2, 0.2],
+        [0.3, 0.7],
+        [0.4, 0.3],
+      ],
+    ]);
+    await expect(preflight()).rejects.toThrow(
+      /only allowed in signature fields/
+    );
+  });
+
   it("creates only explicit ephemeral RSA2048 key material with SHA256 certificate fingerprint", () => {
     expect(key.p12.length).toBeGreaterThan(1000);
     expect(key.passphrase.length).toBeGreaterThan(32);

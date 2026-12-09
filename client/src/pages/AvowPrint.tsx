@@ -94,6 +94,9 @@ function AvowEditor({ id, onBack, nativeAdmin }: { id: string; onBack: () => voi
   const readiness = trpc.avowprintSigning.readiness.useQuery(undefined, { retry: false });
   const setup = trpc.avowprintSigning.initializeSeal.useMutation();
   const send = trpc.avowprintSigning.send.useMutation();
+  const signing = trpc.avowprintSigning.requests.useQuery({ documentId: id }, { retry: false, refetchInterval: 30000, refetchOnWindowFocus: true });
+  const [editingNewVersion, setEditingNewVersion] = useState(false);
+  const retainedRequestSeen = useRef(false);
   const deleteDraft = trpc.avowprint.deleteDraft.useMutation();
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -111,7 +114,10 @@ function AvowEditor({ id, onBack, nativeAdmin }: { id: string; onBack: () => voi
     if (source && !source.disabled) { source.focus(); source.scrollIntoView?.({ block: "center", behavior: "instant" }); }
     setSourceFocus(0);
   }, [sourceFocus, tab]);
-  const canDeleteDraft = file?.canDeleteDraft === true && !sentRequestCreated;
+  const signingReady = signing.isFetchedAfterMount && !signing.error;
+  if (sentRequestCreated || (signingReady && signing.data?.some(request => request.documentId === id))) retainedRequestSeen.current = true;
+  const hasSentRequests = retainedRequestSeen.current;
+  const canDeleteDraft = file?.canDeleteDraft === true && signingReady && !signing.isFetching && !hasSentRequests;
   const preview = file?.currentVersion ?? file?.versions[0] ?? null;
   sendSnapshot.current = { versionId: file?.currentVersion?.id, sha256: file?.currentVersion?.sha256, revision: file?.revision };
   const generationInputs = JSON.stringify([draft, state.title, state.claimNumber]);
@@ -200,15 +206,32 @@ function AvowEditor({ id, onBack, nativeAdmin }: { id: string; onBack: () => voi
     if (!sendGate.current?.() || !file?.currentVersion || sendSnapshot.current.versionId !== file.currentVersion.id || sendSnapshot.current.sha256 !== file.currentVersion.sha256 || sendSnapshot.current.revision !== file.revision) return;
     const v = file.currentVersion;
     const result = await state.run(() => send.mutateAsync({ id: file.id, revision: file.revision, versionId: v.id, sha256: v.sha256 }));
-    if (result && live.current) { setSentRequestCreated(true); setSendOpen(false); setHistoryOpen(true); setNotice(`Signing request ${result.avowId} saved. Check recipient status and completed copies in the signing history.`); try { await utils.avowprintSigning.requests.invalidate({ documentId: id }); } catch { if (live.current) setNotice(`Signing request ${result.avowId} saved. Refresh signing history to update recipient status and completed copies.`); } }
+    if (result && live.current) { setSentRequestCreated(true); setEditingNewVersion(false); setDeleteOpen(false); setSendOpen(false); setHistoryOpen(true); setNotice(`Signing request ${result.avowId} saved. Check recipient status and completed copies in the signing history.`); try { await Promise.all([utils.avowprintSigning.requests.invalidate({ documentId: id }), utils.avowprint.list.invalidate()]); } catch { if (live.current) setNotice(`Signing request ${result.avowId} saved. Refresh signing history to update recipient status and completed copies.`); } }
+    else if (live.current) {
+      // A network failure is not proof that the request was never saved. Fetch
+      // its history before offering draft deletion or another send attempt.
+      setSendOpen(false);
+      await Promise.allSettled([signing.refetch(), utils.avowprint.list.invalidate()]);
+    }
   }
   async function initialize() {
     if (!window.confirm("Create a dedicated Whip self-issued digital-seal key? It will be encrypted at rest. This enables integrity verification, but is not an Adobe-trusted or independently identity-verified certificate. No email will be sent by this setup action.")) return;
     await state.run(async () => { await setup.mutateAsync({ confirm: true }); if (live.current) await readiness.refetch(); });
   }
   const operationError = state.error || checkpointError;
+  if ((hasSentRequests && !editingNewVersion) || !signingReady) {
+    sendGate.current = null;
+    return <div className="avow-editor space-y-5" aria-label="Sent file signing status">
+    <header className="avow-editor__toolbar flex flex-wrap items-start justify-between gap-3"><div><Button variant="ghost" size="sm" className="-ml-3 mb-1 gap-1" onClick={back}><ArrowLeft className="h-4 w-4" />{isTL ? "Total Loss file library" : "Saved files"}</Button><h1 className="text-xl font-semibold tracking-tight">Signing status &amp; completed copies</h1><p className="mt-2 break-words text-sm font-medium">{file.title}</p><p className="mt-1 break-all text-xs text-muted-foreground">{file.avowId}{file.claimNumber ? ` · ${file.claimNumber}` : ""}</p></div>{hasSentRequests && signingReady && <Button variant="outline" disabled={busy} onClick={() => { setEditingNewVersion(true); setTab("prepare"); }}>Prepare a new version</Button>}</header>
+    <p className="rounded-xl border border-teal-200 bg-teal-50/40 p-4 text-sm text-foreground dark:border-teal-800 dark:bg-teal-950/20">Sent packets stay frozen and cannot be deleted as drafts. Review each signer’s progress, resend their signing link or set a reminder below. Changes to the packet require a new version and fresh signatures.</p>
+    {notice && <p role="status" className="text-sm">{notice}</p>}
+    {!signingReady && !signing.error && <p role="status" className="text-sm text-muted-foreground">Checking signing requests before opening this file…</p>}
+    <AvowRequestHistory documentId={id} enabled expectedSent={hasSentRequests} />
+    <VersionHistory versions={file.versions} />
+  </div>;
+  }
   return <div ref={editorRef} className="avow-editor space-y-5">
-    <div className="avow-editor__toolbar flex flex-wrap items-start justify-between gap-3"><div><Button variant="ghost" size="sm" className="-ml-3 mb-1 gap-1" disabled={busy} onClick={back}><ArrowLeft className="h-4 w-4" />{isTL ? "Total Loss file library" : "Saved files"}</Button><h1 className="text-xl font-semibold tracking-tight">{isTL ? "Total Loss Settlement Packet" : "AvowPrint by Whip"}</h1><p className="mt-1 text-xs text-muted-foreground break-all">{file.avowId} · Revision {file.revision} · {dirty ? "Unsaved changes" : "Saved"}</p></div><div className="flex flex-wrap gap-2"><Button ref={deleteTrigger} variant="outline" disabled={busy || !canDeleteDraft} onClick={() => { setDeleteError(null); setDeleteOpen(true); }}>Delete draft</Button><Button variant="outline" className="gap-2" disabled={busy || !dirty} onClick={() => void state.save()}><Save className="h-4 w-4" />{busy ? "Working…" : "Save file"}</Button><Button variant="outline" className="gap-2" disabled={isTL && tab === "fields" ? !canFinalizeFields : !canGenerate} onClick={() => void generate(isTL && tab === "fields")}><Eye className="h-4 w-4" />Generate & preview</Button><Button className="avow-primary gap-2" disabled={!canSend} onClick={() => { if (sendGate.current?.()) setSendOpen(true); }}><Send className="h-4 w-4" />Send with AvowPrint</Button></div></div>
+    <div className="avow-editor__toolbar flex flex-wrap items-start justify-between gap-3"><div><Button variant="ghost" size="sm" className="-ml-3 mb-1 gap-1" disabled={busy} onClick={back}><ArrowLeft className="h-4 w-4" />{isTL ? "Total Loss file library" : "Saved files"}</Button><h1 className="text-xl font-semibold tracking-tight">{isTL ? "Total Loss Settlement Packet" : "AvowPrint by Whip"}</h1><p className="mt-1 text-xs text-muted-foreground break-all">{file.avowId} · Revision {file.revision} · {dirty ? "Unsaved changes" : "Saved"}</p></div><div className="flex flex-wrap gap-2">{hasSentRequests && <Button variant="outline" disabled={busy} onClick={() => setEditingNewVersion(false)}>View signing status</Button>}{canDeleteDraft && <Button ref={deleteTrigger} variant="outline" disabled={busy} onClick={() => { setDeleteError(null); setDeleteOpen(true); }}>Delete draft</Button>}<Button variant="outline" className="gap-2" disabled={busy || !dirty} onClick={() => void state.save()}><Save className="h-4 w-4" />{busy ? "Working…" : "Save file"}</Button><Button variant="outline" className="gap-2" disabled={isTL && tab === "fields" ? !canFinalizeFields : !canGenerate} onClick={() => void generate(isTL && tab === "fields")}><Eye className="h-4 w-4" />Generate &amp; preview</Button><Button className="avow-primary gap-2" disabled={!canSend} onClick={() => { if (sendGate.current?.()) setSendOpen(true); }}><Send className="h-4 w-4" />Send with AvowPrint</Button></div></div>
     {!canDeleteDraft && <p className="text-xs leading-5 text-muted-foreground">Delete draft is available for your never-sent files, including generated previews. Files with signing requests stay protected, even if a later draft is unsent.</p>}
     {(operationError || notice) && <div className={`rounded-lg border p-3 text-sm ${operationError ? "border-red-200 bg-red-50 text-red-900 dark:bg-red-950/30 dark:text-red-200" : "border-teal-200 bg-teal-50 text-teal-900 dark:bg-teal-950/30 dark:text-teal-200"}`} role={operationError ? "alert" : "status"}>{operationError || notice}{isTL && state.error && /Attachment .+\.pdf|total-loss packet could not be rendered|unsupported.*PDF/i.test(state.error) && <button type="button" className="ml-3 underline" disabled={busy} onClick={() => { setTab("prepare"); setSourceFocus(previous => previous + 1); }}>Review packet sources</button>}{state.error && <button className="ml-3 underline" onClick={() => { if (!dirty || window.confirm("Reload the saved file and discard these unsaved changes?")) { invalidateFieldReview(); void state.reload(); } }}>Reload saved file</button>}</div>}
     <details open={historyOpen} onToggle={event => setHistoryOpen(event.currentTarget.open)} className="rounded-xl border border-teal-200 bg-teal-50/40 p-4 text-foreground dark:border-teal-800 dark:bg-teal-950/20">

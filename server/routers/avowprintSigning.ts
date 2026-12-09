@@ -2,6 +2,8 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import {
   nativeCorrectRecipientSchema,
+  nativeCancelReminderSchema,
+  nativeSetReminderSchema,
   nativeSendSchema,
   nativeSubmitSchema,
   nativeTokenSchema,
@@ -62,6 +64,12 @@ export const avowprintSigningRouter = router({
   correctRecipient: native
     .input(nativeCorrectRecipientSchema)
     .mutation(({ ctx, input }) => avowPrintSigningService.correctRecipient(ctx, input)),
+  setReminder: native
+    .input(nativeSetReminderSchema)
+    .mutation(({ ctx, input }) => avowPrintSigningService.setReminder(ctx, input)),
+  cancelReminder: native
+    .input(nativeCancelReminderSchema)
+    .mutation(({ ctx, input }) => avowPrintSigningService.cancelReminder(ctx, input)),
   retryDelivery: native
     .input(z.object({ id }).strict())
     .mutation(({ ctx, input }) =>

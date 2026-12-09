@@ -61,6 +61,10 @@ import {
   type AvowActor,
   type AvowContext,
 } from "./avowprintService";
+import { avowSigningReminders, type AvowSigningReminderRow } from "../drizzle/avowprintReminderSchema";
+import { avowReminderDeploymentReady, avowReminderSession, createAvowReminderService, type AvowReminderDependencies } from "./avowprintReminders";
+import { createHeartbeatJob, updateHeartbeatJob, deleteHeartbeatJob } from "./_core/heartbeat";
+import { isAvowDrawnSignature, parseAvowDrawnSignature } from "../shared/avowprintSignature";
 
 type LifecyclePatch = Partial<
   Pick<
@@ -85,6 +89,9 @@ export interface AvowSigningRepository {
   events(requestId: string): Promise<EventRow[]>;
   deliveries(requestId: string): Promise<DeliveryRow[]>;
   key(id?: string, lock?: boolean): Promise<KeyRow | undefined>;
+  reminders?(requestId: string): Promise<AvowSigningReminderRow[]>;
+  reminderByTaskUid?(taskUid: string): Promise<AvowSigningReminderRow | undefined>;
+  saveReminder?(row: AvowSigningReminderRow): Promise<void>;
   insertRequest(row: RequestRow): Promise<void>;
   insertRecipient(row: RecipientRow): Promise<void>;
   insertSubmission(row: SubmissionRow): Promise<void>;
@@ -163,6 +170,11 @@ function mysqlSigningRepository(
     deliveries: id =>
       fresh(db.select().from(deliveries).where(eq(deliveries.requestId, id))),
     key: (id = SEAL_KEY_ID, lock) => one(keys, eq(keys.id, id), lock),
+    reminders: id => fresh(db.select().from(avowSigningReminders).where(eq(avowSigningReminders.requestId, id))),
+    reminderByTaskUid: uid => one(avowSigningReminders, eq(avowSigningReminders.scheduleCronTaskUid, uid), inTransaction),
+    async saveReminder(row) {
+      await db.insert(avowSigningReminders).values(row).onDuplicateKeyUpdate({ set: row });
+    },
     async insertRequest(row) {
       await db.insert(requests).values(row);
     },
@@ -239,6 +251,7 @@ export interface AvowSigningDependencies {
   id(): string;
   token(): string;
   origin(): string;
+  reminders?: Partial<Pick<AvowReminderDependencies, "deployed" | "session" | "create" | "update" | "remove">>;
   notificationReadiness(): Promise<{
     ready: boolean;
     email: string | null;
@@ -621,15 +634,15 @@ export function createAvowPrintSigningService(
       ...(key ? { certificateUrl: "/api/avowprint/seal/certificate" } : {}),
     };
   }
-  function resendBlocked(row: RequestRow, recipient: RecipientRow, delivery: DeliveryRow | undefined, rr: RecipientRow[], ss: SubmissionRow[]) {
-    if (row.status !== "active" || row.expiresAt <= deps.now()) return "Only an active, unexpired signing request can be resent.";
+  function resendBlocked(row: RequestRow, recipient: RecipientRow, delivery: DeliveryRow | undefined, rr: RecipientRow[], ss: SubmissionRow[], at = deps.now()) {
+    if (row.status !== "active" || row.expiresAt <= at) return "Only an active, unexpired signing request can be resent.";
     if (recipient.signer.role !== "signer") return "Copy recipients are not signers.";
     if (recipient.signer.status === "signed" || ss.some(s => s.recipientId === recipient.recipientId)) return "Already signed. Corrections require a new version and fresh signatures.";
     if (recipient.revokedAt || recipient.signer.declinedAt) return "This signer link was revoked or declined.";
     if (!eligible(row, rr).includes(recipient.recipientId) || !["invited", "viewed"].includes(recipient.signer.status)) return "This signer is waiting for an earlier signer or stage.";
     if (!delivery || delivery.status === "pending") return "Invitation delivery is pending. Refresh before resending.";
     if (delivery.status === "uncertain") return "Email acceptance is uncertain. Resend is blocked; review sender mail history before taking further action.";
-    if (delivery.status === "accepted" && delivery.lastAttemptAt != null && deps.now() - delivery.lastAttemptAt < 60_000) return "Wait one minute after the last accepted invitation, then refresh before resending.";
+    if (delivery.status === "accepted" && delivery.lastAttemptAt != null && at - delivery.lastAttemptAt < 60_000) return "Wait one minute after the last accepted invitation, then refresh before resending.";
     return null;
   }
   function correctionBlocked(row: RequestRow, recipient: RecipientRow, delivery: DeliveryRow | undefined, rr: RecipientRow[], ss: SubmissionRow[]) {
@@ -656,6 +669,13 @@ export function createAvowPrintSigningService(
       repo.deliveries(row.id),
       repo.submissions(row.id),
     ]);
+    // Before the additive migration/launch, original signing reads stay usable.
+    // Once enabled, database failures must surface rather than hide schedules.
+    let reminders: AvowSigningReminderRow[] = [];
+    if (repo.reminders) {
+      try { reminders = await repo.reminders(row.id); }
+      catch (error) { if ((deps.reminders?.deployed ?? avowReminderDeploymentReady)()) throw error; }
+    }
     return {
       id: row.id,
       documentId: row.documentId,
@@ -672,7 +692,8 @@ export function createAvowPrintSigningService(
         const delivery = dd.find(d => d.recipientId === r.id && d.kind === "invitation");
         const reason = resendBlocked(row, recipient, delivery, rr, ss);
         const correctionReason = correctionBlocked(row, recipient, delivery, rr, ss);
-        return { ...clone(recipient.signer), resend: { allowed: !reason, invitationAttempts: delivery?.attempts ?? 0, ...(reason ? { reason } : {}) }, correction: { allowed: !correctionReason, invitationAttempts: delivery?.attempts ?? 0, ...(correctionReason ? { reason: correctionReason } : {}) } };
+        const reminder = reminders.find(m => m.recipientId === r.id);
+        return { ...clone(recipient.signer), ...(reminder ? { reminder: { id: reminder.id, status: reminder.status, repeatDays: reminder.repeatDays, ...(reminder.nextAt != null ? { nextAt: reminder.nextAt } : {}) } } : {}), resend: { allowed: !reason, invitationAttempts: delivery?.attempts ?? 0, ...(reason ? { reason } : {}) }, correction: { allowed: !correctionReason, invitationAttempts: delivery?.attempts ?? 0, ...(correctionReason ? { reason: correctionReason } : {}) } };
       }),
       fields: clone(row.snapshot.fields),
       events: ee.map(publicAvowEvent),
@@ -866,10 +887,10 @@ export function createAvowPrintSigningService(
       await queueDelivery(repo, row, id, "invitation");
     }
   }
-  async function flushDeliveries(requestId: string, onlyDeliveryId?: string) {
+  async function flushDeliveries(requestId: string, onlyDeliveryId?: string, reminderClaim?: { taskUid: string; id: string; revision: number; attempts: number }) {
     const repo = await deps.repository();
     const candidates = (await repo.deliveries(requestId)).filter(
-      d => (!onlyDeliveryId || d.id === onlyDeliveryId) && (d.status === "pending" || d.status === "failed")
+      d => (!onlyDeliveryId || d.id === onlyDeliveryId) && (!reminderClaim || d.attempts === reminderClaim.attempts) && (d.status === "pending" || d.status === "failed")
     );
     for (const candidate of candidates) {
       // Commit a conservative uncertain marker BEFORE network. A worker crash or
@@ -877,6 +898,10 @@ export function createAvowPrintSigningService(
       const job = await repo.transaction(async tx => {
         const row = await tx.request(requestId, true);
         if (!row || ["voided", "declined"].includes(row.status)) return null;
+        if (reminderClaim) {
+          const reminder = await tx.reminderByTaskUid?.(reminderClaim.taskUid);
+          if (!reminder || reminder.requestId !== requestId || reminder.id !== reminderClaim.id || reminder.revision !== reminderClaim.revision || reminder.status !== "paused") return null;
+        }
         const delivery = (await tx.deliveries(requestId)).find(
           d => d.id === candidate.id
         );
@@ -885,6 +910,7 @@ export function createAvowPrintSigningService(
         const recipient = (await tx.recipients(requestId)).find(
           r => r.recipientId === delivery.recipientId
         );
+        if (reminderClaim && (!recipient || recipient.signer.role !== "signer" || !["invited", "viewed"].includes(recipient.signer.status) || recipient.signer.declinedAt != null || (await tx.submissions(requestId)).some(s => s.recipientId === delivery.recipientId))) return null;
         if (
           delivery.kind === "invitation" &&
           (!recipient ||
@@ -1233,8 +1259,16 @@ export function createAvowPrintSigningService(
       const string = typeof value === "string" ? value.trim() : "";
       if (field.required && !string)
         fail("BAD_REQUEST", "Complete every required assigned field.");
-      // Native UI uses typed signatures. Drawn-only signatures are intentionally
-      // unsupported at this input boundary: never accept an unchecked PNG/URL.
+      // Reserved vector encodings are accepted only for signature fields, with
+      // strict bounded parsing BEFORE consent/submission/evidence writes. Parse
+      // the original untrimmed value; malformed versions never become typed text.
+      if (isAvowDrawnSignature(value)) {
+        if (field.type !== "signature") fail("BAD_REQUEST", "Drawn signatures are only accepted in assigned signature fields.");
+        try { parseAvowDrawnSignature(value); }
+        catch { return fail("BAD_REQUEST", "Draw a valid bounded signature in the signing pad."); }
+        values[field.id] = value as string;
+        continue;
+      }
       if (
         string &&
         (string.startsWith("data:") ||
@@ -1253,8 +1287,22 @@ export function createAvowPrintSigningService(
     }
     return values;
   }
+  const reminderService = createAvowReminderService({
+    repository: deps.repository, now: deps.now, id: deps.id,
+    actor: assertNativeAvowActor,
+    origin: context => assertAvowNativeOrigin(context.req?.headers ?? {}, deps.origin()),
+    deployed: deps.reminders?.deployed ?? avowReminderDeploymentReady,
+    session: deps.reminders?.session ?? avowReminderSession,
+    create: deps.reminders?.create ?? createHeartbeatJob,
+    update: deps.reminders?.update ?? updateHeartbeatJob,
+    remove: deps.reminders?.remove ?? deleteHeartbeatJob,
+    blocked: resendBlocked, dto: requestDto, event: addEvent, flush: flushDeliveries,
+  });
   return {
     readiness,
+    setReminder: reminderService.set,
+    cancelReminder: reminderService.cancel,
+    reminderHeartbeat: reminderService.sweep,
     async initializeSeal(context: AvowContext, input: { confirm: true }) {
       const actor = assertNativeAvowActor(context);
       if (actor.role !== "admin")

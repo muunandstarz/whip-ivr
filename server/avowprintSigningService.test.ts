@@ -1973,3 +1973,60 @@ describe("same-person unsigned recipient correction", () => {
     expect(audit.events.some((e: { type: string }) => e.type === "recipient_corrected")).toBe(true);
   }, 30000);
 });
+
+describe("native drawn and typed signature submissions", () => {
+  const drawing = "avow-draw:v1:[[[0.1,0.6],[0.2,0.2],[0.3,0.7],[0.4,0.3],[0.7,0.5]]]";
+  it.each([
+    "avow-draw:v2:[]", "AVOW-DRAW:v1:[]", "avow-draw:v1:[]",
+    "avow-draw:v1:[[[0,0],[0,0],[0,0],[0,0]]]",
+    "avow-draw:v1:[[[0,0],[1.001,1],[0,1],[1,0]]]",
+    "avow-draw:v1:[[[0,0],[0.1234,1],[0,1],[1,0]]]",
+    "avow-draw:v1:{\"paths\":[],\"url\":\"https://example.invalid\"}",
+    ` ${drawing} `,
+  ])("rejects malformed drawing before consent, submission or delivery writes: %s", async value => {
+    const f = await fixture(); await f.service.send(owner, f.sendInput);
+    const before = copy(f.state()); f.notify.mockClear();
+    await expect(f.service.submit(access, f.submit("r0", { signature0: value }))).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(f.state()).toEqual(before); expect(f.state().submissions).toHaveLength(0);
+    expect(f.notify).not.toHaveBeenCalled(); expect(f.assemble).not.toHaveBeenCalled();
+  });
+  it("rejects vector encodings in ordinary assigned text fields before any evidence writes", async () => {
+    const f = await fixture(); const draft = f.state().versions[0].manifest.draft;
+    draft.fields.push({ ...draft.fields[0], id: "ordinaryText", type: "text", y: 40 }); f.state().documents[0].draft = copy(draft);
+    await f.service.send(owner, f.sendInput); const before = copy(f.state());
+    await expect(f.service.submit(access, f.submit("r0", { signature0: "Signer 0", ordinaryText: drawing }))).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(f.state()).toEqual(before); expect(f.assemble).not.toHaveBeenCalled();
+  });
+  it("retains a first drawn submission exactly when the next signer types and prevents replacement", async () => {
+    const f = await fixture({ orders: [1, 2] }); await f.service.send(owner, f.sendInput);
+    const first = await f.service.submit(access, f.submit("r0", { signature0: drawing })); expect(first.completed).toBe(false);
+    const retained = copy(f.state().submissions[0]); expect(retained.evidence.values.signature0).toBe(drawing);
+    await expect(f.service.submit(access, f.submit("r0", { signature0: "Different appearance" }))).rejects.toMatchObject({ code: "CONFLICT" });
+    expect((await f.service.submit(access, f.submit("r1"))).completed).toBe(true);
+    expect(f.state().submissions[0]).toEqual(retained);
+    expect(f.assemble.mock.calls[0][0].submissions[0].values.signature0).toBe(drawing);
+    expect(f.assemble.mock.calls[0][0].submissions[1].values.signature1).toBe("Signer 1");
+  });
+  it("completes a drawn narrow POA-size field with one real no-change seal and identical emailed attachments", async () => {
+    const crypto = await import("./avowprintSeal");
+    const f = await fixture({ noKey: true, orders: [1, 2], dependencies: { makeCertificate: crypto.makeSelfIssuedAvowCertificate, validatePdf: crypto.validateAvowSignablePdf, assemble: crypto.assembleAvowCompletion } });
+    const draft = f.state().versions[0].manifest.draft;
+    draft.fields[0].width = 160.6 / 612 * 100; draft.fields[0].height = 15.84 / 792 * 100;
+    f.state().documents[0].draft = copy(draft);
+    await f.service.initializeSeal(admin, { confirm: true }); const sent = await f.service.send(owner, f.sendInput);
+    await f.service.submit(access, f.submit("r0", { signature0: drawing })); const prior = copy(f.state().submissions[0]);
+    expect((await f.service.submit(access, f.submit("r1"))).completed).toBe(true); expect(f.state().submissions[0]).toEqual(prior);
+    const artifact = await f.service.ownerArtifact(owner, { id: sent.id, kind: "completed" });
+    expect(artifact.sha256).toBe(sha256(artifact.bytes));
+    expect(artifact.bytes.toString("latin1").match(/\/ByteRange\b/g)).toHaveLength(1);
+    const pdf = await PDFDocument.load(artifact.bytes);
+    const seal = pdf.catalog.lookup(PDFName.of("Perms"), PDFDict).lookup(PDFName.of("DocMDP"), PDFDict);
+    const reference = seal.lookup(PDFName.of("Reference"), PDFArray).lookup(0, PDFDict);
+    expect(reference.lookup(PDFName.of("TransformParams"), PDFDict).lookup(PDFName.of("P"), PDFNumber).asNumber()).toBe(1);
+    const copies = f.notify.mock.calls.filter(([message]) => message.pdfAttachment);
+    expect(copies.map(([message]) => message.to).sort()).toEqual(["owner@example.test", "signer0@example.test", "signer1@example.test"]);
+    expect(copies.every(([message]) => message.pdfAttachment!.bytes.equals(artifact.bytes))).toBe(true);
+    const audit = JSON.parse((await f.service.ownerArtifact(owner, { id: sent.id, kind: "audit" })).bytes.toString());
+    expect(audit.submissions[0].receiptSha256).toBe(prior.receiptSha256);
+  }, 30000);
+});

@@ -4,7 +4,8 @@ import type { AvowField, AvowRecipient } from "./avowprint";
 export type AvowRequestStatus = "active" | "completing" | "completed" | "declined" | "voided";
 export type AvowSignerStatus = "waiting" | "invited" | "viewed" | "signed" | "cc";
 export type AvowNativeEvent = { id: string; type: string; occurredAt: number; description: string; recipientId?: string; ip?: string | null };
-export type AvowSigner = AvowRecipient & { status: AvowSignerStatus; invitedAt?: number; viewedAt?: number; authenticatedAt?: number; consentedAt?: number; signedAt?: number; declinedAt?: number; authenticationResult?: string; delivery?: "pending" | "accepted" | "failed"; deliveryError?: string; resend?: { allowed: boolean; invitationAttempts: number; reason?: string }; correction?: { allowed: boolean; invitationAttempts: number; reason?: string } };
+export type AvowReminder = { id: string; status: "scheduled" | "paused" | "completed" | "cancelled"; nextAt?: number; repeatDays: number };
+export type AvowSigner = AvowRecipient & { status: AvowSignerStatus; invitedAt?: number; viewedAt?: number; authenticatedAt?: number; consentedAt?: number; signedAt?: number; declinedAt?: number; authenticationResult?: string; delivery?: "pending" | "accepted" | "failed"; deliveryError?: string; resend?: { allowed: boolean; invitationAttempts: number; reason?: string }; correction?: { allowed: boolean; invitationAttempts: number; reason?: string }; reminder?: AvowReminder };
 export type AvowRequest = { id: string; documentId: string; avowId: string; title: string; claimNumber: string | null; versionId: string; versionNumber: number; sourceSha256: string; status: AvowRequestStatus; routing: "sequential" | "parallel" | "mixed"; recipients: AvowSigner[]; fields: AvowField[]; events: AvowNativeEvent[]; createdAt: number; expiresAt: number; completedAt?: number; completedUrl?: string; auditUrl?: string; completedSha256?: string; certificateFingerprint?: string; trust: "self-issued" | "organization-configured"; nextRecipientIds: string[] };
 export type AvowNativeReadiness = { enabled: boolean; sealReady: boolean; senderReady: boolean; reasons: string[]; trust: "self-issued" | "organization-configured" | null; certificateFingerprint: string | null; certificateUrl?: string; senderEmail?: string | null };
 export type AvowPublicRequest = { id: string; avowId: string; title: string; sourceSha256: string; status: AvowRequestStatus; recipient: Pick<AvowSigner, "id" | "name" | "email" | "status" | "signedAt">; fields: AvowField[]; canSign: boolean; waitingFor: string[]; expiresAt: number; completed: boolean; consentText: string; trust: "self-issued" | "organization-configured" };
@@ -23,3 +24,14 @@ export const nativeCorrectRecipientSchema = z.object({
   name: correctionName, email: correctionEmail, confirmSamePerson: z.literal(true),
 }).strict();
 export type AvowNativeRecipientCorrection = z.infer<typeof nativeCorrectRecipientSchema>;
+
+export const nativeCancelReminderSchema = z.object({
+  id: z.string().uuid(), recipientId: z.string().min(1).max(80), reminderId: z.string().uuid(),
+}).strict();
+export const nativeSetReminderSchema = nativeCancelReminderSchema.omit({ reminderId: true }).extend({
+  invitationAttempts: z.number().int().min(0).max(2_147_483_646),
+  firstAt: z.number().int().positive().max(8_640_000_000_000_000),
+  repeatDays: z.union([z.literal(0), z.literal(1), z.literal(3), z.literal(7)]),
+}).strict();
+export type AvowSetReminderInput = z.infer<typeof nativeSetReminderSchema>;
+export type AvowCancelReminderInput = z.infer<typeof nativeCancelReminderSchema>;

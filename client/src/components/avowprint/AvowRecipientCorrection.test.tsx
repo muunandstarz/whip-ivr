@@ -13,6 +13,8 @@ vi.mock("@/lib/trpc", () => ({ trpc: { avowprintSigning: {
   void: { useMutation: () => ({ mutateAsync: mocks.void, isPending: false }) },
   retryDelivery: { useMutation: () => ({ mutateAsync: mocks.retry, isPending: false }) },
   resendSigner: { useMutation: () => ({ mutateAsync: mocks.resend, isPending: false }) },
+  setReminder: { useMutation: () => ({ mutateAsync: vi.fn(), isPending: false }) },
+  cancelReminder: { useMutation: () => ({ mutateAsync: vi.fn(), isPending: false }) },
 } } }));
 import AvowRecipientCorrection, { restoreAvowHistoryFocus } from "./AvowRecipientCorrection";
 import { AvowRequestHistory } from "./AvowSigningPanel";

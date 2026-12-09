@@ -7,6 +7,18 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-avowprint-sent-status-20261208', publishedAt: Date.parse('2026-12-09T00:35:00Z'), source: 'release',
+    title: 'Sent Total Loss files open signing status',
+    message: 'Sent files open signer progress and completed copies, with resend and per-signer reminder controls; Delete draft is hidden. Document views and signatures show recorded times; email opens are not tracked.',
+    actionLabel: 'Open Total Loss file library', actionHref: '/doc-generator?tab=tl-settlement',
+  },
+  {
+    id: 'release-avowprint-drawn-signatures-20261208', publishedAt: Date.parse('2026-12-09T00:34:59Z'), source: 'release',
+    title: 'Draw or type your AvowPrint signature',
+    message: 'Signers can draw with a finger, pen or mouse, or choose Type instead. The completed PDF includes the actual drawing with the existing signature certification and digital seal.',
+    actionLabel: 'Open AvowPrint', actionHref: '/avowprint',
+  },
+  {
     id: 'release-klutch-multi-vehicle-model-20261208', publishedAt: Date.parse('2026-12-08T23:24:00Z'), source: 'release',
     title: 'One Klutch declaration for multiple vehicles',
     message: 'New declarations use the rebuilt two-page layout, shared member details and expandable vehicle cards. Choose MCL or Sunbeam from the lessor dropdown; optional MSRP calculates premiums without printing personal-use or stated-value fields, and saved issued terms retain their original facts.',

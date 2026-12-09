@@ -3,6 +3,7 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AvowField } from "@shared/avowprint";
+import { parseAvowDrawnSignature } from "@shared/avowprintSignature";
 import {
   AVOW_CONSENT,
   nativeSubmitSchema,
@@ -186,6 +187,7 @@ async function enter(
   });
 }
 async function reviewSignature() {
+  await click(button("Type signature"));
   await enter(
     host.querySelector<HTMLInputElement>("#avow-field-0")!,
     "Synthetic Typed Signature"
@@ -229,6 +231,17 @@ beforeEach(() => {
   mocks.previewError = undefined;
   vi.stubGlobal("fetch", mocks.fetch);
   let url = 0;
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+    clearRect() {},
+    beginPath() {},
+    moveTo() {},
+    lineTo() {},
+    stroke() {},
+  } as unknown as CanvasRenderingContext2D);
+  vi.spyOn(
+    HTMLCanvasElement.prototype,
+    "getBoundingClientRect"
+  ).mockReturnValue({ left: 0, top: 0, width: 600, height: 180 } as DOMRect);
   vi.spyOn(URL, "createObjectURL").mockImplementation(
     () => `blob:synthetic-${++url}`
   );
@@ -444,6 +457,48 @@ describe("assigned fields and intentional native signing", () => {
     expect(host.textContent).toContain("AVOW-SYNTHETIC-1");
     expect(host.textContent).toContain("completed PDF is not yet available");
   });
+  it("defaults to Draw and reviews handwritten strokes before explicit adoption and exact consent submission", async () => {
+    await mount();
+    expect(host.querySelector("#avow-field-0")?.tagName).toBe("CANVAS");
+    const pad = host.querySelector<HTMLCanvasElement>("#avow-field-0")!;
+    for (const [type, x, y] of [
+      ["pointerdown", 30, 100],
+      ["pointermove", 100, 30],
+      ["pointermove", 200, 120],
+      ["pointermove", 300, 40],
+      ["pointerup", 500, 110],
+    ] as const) {
+      await act(async () =>
+        pad.dispatchEvent(
+          new PointerEvent(type, {
+            bubbles: true,
+            pointerId: 1,
+            pointerType: "pen",
+            clientX: x,
+            clientY: y,
+            button: 0,
+          })
+        )
+      );
+    }
+    await click(button("Review your entries"));
+    expect(host.textContent).toContain("Confirm that you adopt this drawing");
+    await click(
+      host.querySelector<HTMLInputElement>('input[type="checkbox"]')!
+    );
+    await click(button("Review your entries"));
+    expect(
+      host.querySelector('canvas[aria-label="Your drawn signature"]')
+    ).not.toBeNull();
+    expect(host.textContent).not.toContain("avow-draw:");
+    await confirmConsent();
+    await click(button("Sign document"));
+    const payload = mocks.submit.mock.calls[0][0];
+    expect(nativeSubmitSchema.parse(payload)).toEqual(payload);
+    expect(parseAvowDrawnSignature(payload.values.signature).points).toBe(5);
+    expect(payload.sourceSha256).toBe(SHA);
+    expect(mocks.submit).toHaveBeenCalledOnce();
+  });
   it("locks rapid double clicks, retains values on errors, and never surfaces raw mutation errors", async () => {
     const pending = deferred<AvowPublicRequest>();
     mocks.submit.mockReturnValue(pending.promise);
@@ -470,6 +525,7 @@ describe("assigned fields and intentional native signing", () => {
   });
   it("resets field-specific signature adoption when the typed signature changes", async () => {
     await mount();
+    await click(button("Type signature"));
     await enter(
       host.querySelector<HTMLInputElement>("#avow-field-0")!,
       "First Name"

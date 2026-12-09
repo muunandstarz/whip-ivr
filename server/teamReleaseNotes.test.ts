@@ -470,3 +470,30 @@ describe('December 8 unsent drafts and compact callback updates', () => {
     expect(buildTeamUpdates([note], [], new Date(cutoff + 1)).latest).toBeNull();
   });
 });
+
+describe('sent-file progress and drawn-signature release notes', () => {
+  it('links Total Loss status and describes email opens honestly', () => {
+    const note = TEAM_RELEASE_NOTES.find(item => item.id === 'release-avowprint-sent-status-20261208')!;
+    expect(note).toMatchObject({ source: 'release', publishedAt: Date.parse('2026-12-09T00:35:00Z'), actionHref: '/doc-generator?tab=tl-settlement' });
+    for (const phrase of ['signer progress', 'completed copies', 'per-signer reminder controls', 'Delete draft is hidden', 'recorded times', 'email opens are not tracked']) expect(note.message).toContain(phrase);
+    expect(note.message.length).toBeLessThanOrEqual(240);
+    expect(note.message.split(/[.!?]+/).filter(s => s.trim())).toHaveLength(2);
+    expect(note.message).not.toMatch(/published|deployed|email read|inbox delivered/i);
+  });
+  it('links Draw and Type to the native signing workspace', () => {
+    const note = TEAM_RELEASE_NOTES.find(item => item.id === 'release-avowprint-drawn-signatures-20261208')!;
+    expect(note).toMatchObject({ source: 'release', publishedAt: Date.parse('2026-12-09T00:34:59Z'), actionHref: '/avowprint' });
+    for (const phrase of ['finger, pen or mouse', 'Type instead', 'actual drawing', 'digital seal']) expect(note.message).toContain(phrase);
+    expect(note.message.length).toBeLessThanOrEqual(240);
+    expect(note.message.split(/[.!?]+/).filter(s => s.trim())).toHaveLength(2);
+    expect(note.message).not.toMatch(/published|deployed|uploaded image/i);
+  });
+  it.each(['release-avowprint-sent-status-20261208', 'release-avowprint-drawn-signatures-20261208'])('retains %s through the exact two-business-day window', id => {
+    const note = TEAM_RELEASE_NOTES.find(item => item.id === id)!;
+    expect(buildTeamUpdates([note], [], new Date(note.publishedAt - 1)).latest).toBeNull();
+    expect(buildTeamUpdates([note], [], new Date(note.publishedAt)).latest).toEqual(note);
+    const cutoff = companyBusinessDaysAfter(new Date(note.publishedAt), 2).getTime();
+    expect(buildTeamUpdates([note], [], new Date(cutoff)).latest).toEqual(note);
+    expect(buildTeamUpdates([note], [], new Date(cutoff + 1)).latest).toBeNull();
+  });
+});

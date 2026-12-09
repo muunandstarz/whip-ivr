@@ -166,6 +166,8 @@ vi.mock("@/lib/trpc", () => {
         void: mutation(mocks.void),
         retryDelivery: mutation(mocks.retry),
         resendSigner: mutation(mocks.resend),
+        setReminder: mutation(vi.fn()),
+        cancelReminder: mutation(vi.fn()),
         correctRecipient: mutation(mocks.correctRecipient),
       },
     },
@@ -1351,6 +1353,9 @@ describe("Total Loss source-first and saved-copy navigation", () => {
     signed.auditUrl = `/api/avowprint/requests/${OTHER}/audit`;
     mocks.history = [signed];
     await render();
+    expect(container.querySelector('[aria-label="Sent file signing status"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="tl-form"]')).toBeNull();
+    await click(button("Prepare a new version"));
     const title = labelInput("File title");
     await change(title, "Keep this unsaved Total Loss file");
     const summary = Array.from(container.querySelectorAll("summary")).find(node => node.textContent === "Signing status & completed copies")!;
@@ -1399,8 +1404,8 @@ describe("AvowPrint library scope query wiring", () => {
 });
 
 describe("draft deletion and selected-signer resend", () => {
-  it("keeps Delete draft visible but disabled without capability, requires confirmation, and supports safe retry", async () => {
-    await render(); expect(button("Delete draft").disabled).toBe(true);
+  it("hides Delete draft without capability, requires confirmation when allowed, and supports safe retry", async () => {
+    await render(); expect(button("Delete draft")).toBeUndefined();
     expect(container.textContent).toContain("for your never-sent files, including generated previews");
     mocks.data = { ...sample(), canDeleteDraft: true, currentVersion: null, versions: [], status: "draft" };
     await render(OTHER);
@@ -1511,10 +1516,10 @@ describe("delete drafts directly from the saved-file library", () => {
     expect(document.activeElement).toBe(trigger);
     expect(mocks.deleteDraft).not.toHaveBeenCalled();
   });
-  it("keeps sent-history and unknown capability actions disabled with a visible reason", async () => {
+  it("removes sent-history and unknown capability actions with a visible reason", async () => {
     for (const capability of [false, undefined]) {
       mocks.list = [{ ...sample(true), canDeleteDraft: capability }]; await library();
-      expect(rowDelete().disabled).toBe(true); await click(rowDelete());
+      expect(rowDelete()).toBeNull();
       expect(document.querySelector('[role="dialog"]')).toBeNull();
       expect(container.textContent).toContain(capability === false ? "Retained file" : "Deletion eligibility unavailable");
     }
@@ -1880,12 +1885,13 @@ describe("never-sent generated drafts and packet-source recovery", () => {
     mocks.invalidate.mockRejectedValueOnce(new Error("Synthetic history refresh unavailable"));
     await click(button("Send with AvowPrint"));
     await click(button("Send signing request"));
-    expect(button("Delete draft").disabled).toBe(true);
-    await click(button("Delete draft"));
+    expect(button("Delete draft")).toBeUndefined();
+    expect(container.querySelector('[aria-label="Sent file signing status"]')).not.toBeNull();
     expect(mocks.deleteDraft).not.toHaveBeenCalled();
+    await click(button("Prepare a new version"));
     await click(button("1 · Prepare"));
     await change(labelInput("File title"), "Later unsent edits");
-    expect(button("Delete draft").disabled).toBe(true);
+    expect(button("Delete draft")).toBeUndefined();
     expect(labelInput("File title").value).toBe("Later unsent edits");
   });
 
@@ -1895,9 +1901,26 @@ describe("never-sent generated drafts and packet-source recovery", () => {
     mocks.send.mockRejectedValueOnce(new Error("Required recipient details are missing. No request was created."));
     await click(button("Send with AvowPrint")); await click(button("Send signing request"));
     expect(document.body.textContent).toContain("No request was created");
-    await click(button("Cancel"));
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(mocks.refetch).toHaveBeenCalled();
     expect(button("Delete draft").disabled).toBe(false);
     expect(mocks.deleteDraft).not.toHaveBeenCalled();
+  });
+
+  it("discovers a retained request after an ambiguous send failure before offering draft deletion", async () => {
+    mocks.data = { ...sample(), canDeleteDraft: true };
+    await render(); await readyToSend();
+    mocks.send.mockRejectedValueOnce(new Error("Synthetic response connection interrupted"));
+    mocks.refetch.mockImplementationOnce(async () => { mocks.history = [request()]; return { data: mocks.history }; });
+    await click(button("Send with AvowPrint")); await click(button("Send signing request"));
+    await render();
+    expect(mocks.refetch).toHaveBeenCalled();
+    expect(container.querySelector('[aria-label="Sent file signing status"]')).not.toBeNull();
+    expect(button("Delete draft")).toBeUndefined();
+    expect(button("Send with AvowPrint")).toBeUndefined();
+    expect(button("Prepare a new version")).toBeDefined();
+    expect(mocks.deleteDraft).not.toHaveBeenCalled();
+    expect(mocks.send).toHaveBeenCalledOnce();
   });
 
   it("reviews packet sources after a render failure without reloading, saving, or losing later edits", async () => {
@@ -1930,5 +1953,71 @@ describe("never-sent generated drafts and packet-source recovery", () => {
     expect(mocks.generate).toHaveBeenCalledOnce();
     expect(mocks.send).not.toHaveBeenCalled();
     expect(button("Send with AvowPrint").disabled).toBe(true);
+  });
+});
+
+
+describe("sent-file status-first landing", () => {
+  it.each(["active", "completing", "completed", "declined", "voided"] as const)("opens %s sent history instead of setup despite a stale deletion hint", async status => {
+    mocks.data = { ...sample(true), canDeleteDraft: true };
+    const r = request(); r.status = status; r.expiresAt = Date.now() + 600000;
+    r.recipients[0] = { ...r.recipients[0], viewedAt: 123456, signedAt: status === "completed" ? 234567 : undefined, status: status === "completed" ? "signed" : "viewed" };
+    mocks.history = [r];
+    const before = structuredClone(mocks.data);
+    await render();
+    expect(container.querySelector('[aria-label="Sent file signing status"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="tl-form"]')).toBeNull();
+    for (const label of ["Delete draft", "Save file", "Generate & preview", "Send with AvowPrint", "1 · Prepare"]) expect(button(label)).toBeUndefined();
+    expect(container.textContent).toContain("Signing document opened");
+    expect(container.textContent).toContain("Email opened");
+    expect(container.textContent).toContain("Not tracked. Opening the signing link is recorded separately.");
+    expect(mocks.data).toEqual(before);
+    for (const mutation of [mocks.save, mocks.generate, mocks.send, mocks.deleteDraft, mocks.resend, mocks.retry]) expect(mutation).not.toHaveBeenCalled();
+  });
+
+  it.each(["total_loss", "standalone"] as const)("keeps a newer unsent %s draft status-first and undeletable", async kind => {
+    mocks.data = sample(kind === "total_loss");
+    mocks.history = [request()];
+    mocks.data = { ...mocks.data, canDeleteDraft: false, currentVersion: null, status: "draft" };
+    await render();
+    expect(button("Prepare a new version")).toBeDefined();
+    expect(button("Delete draft")).toBeUndefined();
+    await click(button("Prepare a new version"));
+    await change(labelInput("File title"), "Preserved later unsent draft");
+    const title = labelInput("File title");
+    await click(button("View signing status"));
+    expect(container.querySelector('[aria-label="Sent file signing status"]')).not.toBeNull();
+    expect(button("Delete draft")).toBeUndefined();
+    await click(button("Prepare a new version"));
+    expect(labelInput("File title").value).toBe("Preserved later unsent draft");
+    expect(button("Send with AvowPrint").disabled).toBe(true);
+    expect(title.isConnected).toBe(false);
+    for (const mutation of [mocks.save, mocks.generate, mocks.send, mocks.deleteDraft]) expect(mutation).not.toHaveBeenCalled();
+  });
+
+  it("does not expose setup or deletion while only cached request history is available", async () => {
+    mocks.data = { ...sample(true), canDeleteDraft: true };
+    mocks.historyFetched = false;
+    await render();
+    expect(container.textContent).toContain("Checking signing requests");
+    expect(button("Delete draft")).toBeUndefined();
+    expect(button("Generate & preview")).toBeUndefined();
+    mocks.history = [request()]; mocks.historyFetched = true; await render();
+    expect(container.querySelector('[data-testid="tl-form"]')).toBeNull();
+    expect(button("Prepare a new version")).toBeDefined();
+    expect(mocks.deleteDraft).not.toHaveBeenCalled();
+  });
+
+  it("hides a sent-library delete action even when its summary capability is stale", async () => {
+    mocks.data = sample(true);
+    mocks.list = [{ ...mocks.data, canDeleteDraft: true, signing: { awaitingSignatures: true, latestRequest: { id: OTHER, status: "active", versionNumber: 1, createdAt: 1, expiresAt: Date.now() + 600000, isCurrentVersion: true } } } as AvowDocument];
+    await render(null);
+    expect(container.querySelector('[aria-label="Delete draft: Synthetic file"]')).toBeNull();
+    await click(container.querySelector<HTMLButtonElement>('[aria-label="Open file: Synthetic file"]')!);
+    expect(mocks.open).toHaveBeenCalledWith(ID);
+    mocks.history = [request()]; await render(ID);
+    expect(container.querySelector('[aria-label="Sent file signing status"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="tl-form"]')).toBeNull();
+    expect(mocks.deleteDraft).not.toHaveBeenCalled();
   });
 });
