@@ -7,6 +7,12 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-klutch-operator-layout-20261209', publishedAt: Date.parse('2026-12-09T17:52:00Z'), source: 'release',
+    title: 'A readable listed-operator section',
+    message: 'The Klutch listed-operator section now uses the full form width on desktop, tablet and phone. Adding operators and confirming the policy records work as before.',
+    actionLabel: 'Open Klutch policy documents', actionHref: '/kb/klutch-policy-documents',
+  },
+  {
     id: 'release-avowprint-response-recovery-20261209', publishedAt: Date.parse('2026-12-09T16:02:00Z'), source: 'release',
     title: 'Clear signing confirmations and branded certificates',
     message: 'Signing checks recorded status after a delayed response instead of spinning indefinitely. New completion certificates carry the official AvowPrint logo; Total Loss and standalone share these improvements.',

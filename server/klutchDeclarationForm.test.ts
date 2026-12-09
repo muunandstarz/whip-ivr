@@ -58,6 +58,15 @@ function modelVehicle(id: string, msrp: number, basis: "acv" | "stated" = "acv")
 }
 
 describe("Klutch declaration form contract (isolated, synthetic data only)", () => {
+  it("spans the listed-operator details across the form grid outside the phone-only breakpoint", () => {
+    expect(htmlSource).toContain('<details class="s6 mv-card"');
+    const modelStyle = htmlSource.split('<style id="klutch-model-form-style">')[1].split('</style>')[0];
+    expect(modelStyle).toMatch(/@media screen\s*\{\s*\.f\s*>\s*details\.mv-card\s*\{\s*grid-column:\s*1\s*\/\s*-1\s*;?\s*\}\s*\}/);
+    expect(helperSource).toContain('data-model-action="named-operator"');
+    expect(helperSource).toContain('data-model-action="add-operator"');
+    expect(helperSource).toContain('chk("operatorsConfirmed"');
+  });
+
   it("uses deterministic stable IDs, keeps model fields bounded, and never adds personal-use or stated-value inputs", () => {
     const { api, context } = helperVm({ vehicle: "Primary", vin: validVin(1), st: "FL" });
     const state: any = context.F;
