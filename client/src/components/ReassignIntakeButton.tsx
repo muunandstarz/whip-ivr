@@ -22,18 +22,21 @@ type Props = {
 export default function ReassignIntakeButton(props: Props) {
   const { user } = useAuth();
   const { isImpersonating, impersonating } = useImpersonation();
-  if (!user || isImpersonating !== Boolean(impersonating) || !Number.isSafeInteger(props.intakeId) || props.intakeId <= 0) return null;
-  const nativeAdmin = user.role === "admin" && !isImpersonating;
-  const viewerId = isImpersonating ? impersonating?.id : user.handlerProfileId;
-  const viewerKey = `${user.id}:${user.role}:${isImpersonating ? "preview" : "native"}:${viewerId ?? "unlinked"}:${props.intakeId}`;
+  // View-as is inspection only. Never turn an admin preview into a live actor.
+  if (!user || isImpersonating || impersonating || !Number.isSafeInteger(props.intakeId) || props.intakeId <= 0) return null;
+  const nativeAdmin = user.role === "admin";
+  const viewerId = user.handlerProfileId;
+  const viewerKey = `${user.id}:${user.role}:native:${viewerId ?? "unlinked"}:${props.intakeId}`;
   return nativeAdmin ? <ScopedReassignButton key={viewerKey} {...props} />
     : viewerId ? <OwnedReassignButton key={viewerKey} {...props} viewerId={viewerId} /> : null;
 }
 
 function OwnedReassignButton({ viewerId, ...props }: Props & { viewerId: number }) {
   const roster = trpc.handlers.list.useQuery(undefined, { staleTime: 0 });
+  if (roster.error) return <span role="alert" className="text-sm text-destructive">Assignment access could not load. <button type="button" className="underline underline-offset-2" disabled={roster.isFetching} onClick={() => void roster.refetch()}>Try again</button></span>;
+  if (roster.isLoading) return <Button type="button" variant="outline" size="sm" disabled aria-label="Loading assignment access"><Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" aria-hidden="true" />Loading assignment access…</Button>;
   const viewer = roster.data?.find(handler => handler.id === viewerId && handler.active !== false);
-  if (roster.error || !viewer || !intakeRecordIsOwn(props, viewerId, viewer.name, false, roster.data)) return null;
+  if (!viewer || !intakeRecordIsOwn(props, viewerId, viewer.name, false, roster.data)) return null;
   return <ScopedReassignButton {...props} />;
 }
 
@@ -60,6 +63,9 @@ function AssignmentDialog({ intakeId, handlerId, handlerName, voicemail, disable
   // The endpoint already returns only active profiles. Filter defensively too;
   // never derive assignment identity from metrics, names typed by a user, or Aircall IDs.
   const handlers = (roster.data ?? []).filter(handler => handler.active !== false);
+  // Role is free-text contact metadata (e.g. PD/Appraisal), not assignment
+  // eligibility. Keep the familiar processor group without dropping other roles.
+  const isProcessor = (role: string | null) => /^(?:claim\s+)?processor$/i.test(role?.trim() ?? "");
   const selected = handlers.find(handler => String(handler.id) === selectedId);
   const sameOwner = !!selected && (handlerName?.trim()
     ? canonicalClaimsDeskName(selected.name).toLowerCase() === canonicalClaimsDeskName(handlerName).toLowerCase()
@@ -75,11 +81,13 @@ function AssignmentDialog({ intakeId, handlerId, handlerName, voicemail, disable
       }
       const refreshed = await Promise.allSettled([
         utils.intake.list.invalidate(),
+        utils.intake.cohortCounts.invalidate(),
         utils.intake.get.invalidate({ id: intakeId }),
         utils.callbacks.all.invalidate(),
         utils.callbacks.history.invalidate({ intakeId }),
         utils.claimsDesk.focus.invalidate(),
         utils.claimsDesk.snapshot.invalidate(),
+        utils.claimsDesk.intakeToReturnCount.invalidate(),
       ]);
       if (!active.current) return;
       submitting.current = false;
@@ -115,8 +123,8 @@ function AssignmentDialog({ intakeId, handlerId, handlerName, voicemail, disable
         <div className="space-y-2">
           <label htmlFor={selectId} className="block text-sm font-medium">New handler</label>
           <select id={selectId} value={selectedId} onChange={event => { setSelectedId(event.target.value); setError(null); }} disabled={pending || unavailable || !handlers.length} className="min-h-11 w-full min-w-0 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <option value="">{unavailable ? "Loading active handlers…" : "Select a handler…"}</option>
-            {(["handler", "processor"] as const).map(role => <optgroup key={role} label={role === "handler" ? "Handlers" : "Processors"}>{handlers.filter(handler => handler.role === role).map(handler => <option key={handler.id} value={handler.id}>{handler.name}</option>)}</optgroup>)}
+            <option value="">{roster.error ? "Active handlers unavailable" : unavailable ? "Loading active handlers…" : "Select a handler…"}</option>
+            {([false, true] as const).map(processor => <optgroup key={String(processor)} label={processor ? "Processors" : "Handlers"}>{handlers.filter(handler => isProcessor(handler.role) === processor).map(handler => <option key={handler.id} value={handler.id}>{handler.name}</option>)}</optgroup>)}
           </select>
           {roster.error ? <p role="alert" className="text-sm text-destructive">Active handlers could not load. <button type="button" className="underline underline-offset-2" onClick={() => void roster.refetch()}>Try again</button></p>
             : !unavailable && !handlers.length ? <p role="status" className="text-sm text-muted-foreground">No active handlers are available.</p>

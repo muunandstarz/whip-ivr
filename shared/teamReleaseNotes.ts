@@ -7,6 +7,18 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-intake-speed-transfer-20261209', publishedAt: Date.parse('2026-12-09T19:57:00Z'), source: 'release',
+    title: 'Lighter page loads and the full intake transfer roster',
+    message: 'Claims Desk now downloads pages as you open them and uses smaller Intake count requests. Transfers show every active handler, including custom roles, while keeping record history and callback deadlines.',
+    actionLabel: 'Open Intake Records', actionHref: '/intake',
+  },
+  {
+    id: 'release-klutch-other-tnc-20261209', publishedAt: Date.parse('2026-12-09T19:57:00Z'), source: 'release',
+    title: 'Name another TNC in Klutch denials',
+    message: 'The TNC selector now offers Uber, Lyft and Other. Select Other and enter the applicable platform name; it saves with your draft and appears in the denial preview and printout.',
+    actionLabel: 'Open Klutch policy documents', actionHref: '/kb/klutch-policy-documents',
+  },
+  {
     id: 'release-klutch-operator-layout-20261209', publishedAt: Date.parse('2026-12-09T17:52:00Z'), source: 'release',
     title: 'A readable listed-operator section',
     message: 'The Klutch listed-operator section now uses the full form width on desktop, tablet and phone. Adding operators and confirming the policy records work as before.',

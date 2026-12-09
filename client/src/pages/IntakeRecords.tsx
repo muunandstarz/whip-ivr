@@ -241,12 +241,8 @@ function IntakeRecordView({
     },
     { enabled: active && scopeReady && !exact, retry: false }
   );
-  const recentQuery = trpc.intake.list.useQuery(
-    { ...personal, status: "open", age: "recent", limit: 1, offset: 0 },
-    { enabled: active && scopeReady, retry: false, refetchInterval: 60_000 }
-  );
-  const olderQuery = trpc.intake.list.useQuery(
-    { ...personal, age: "older", limit: 1, offset: 0 },
+  const countsQuery = trpc.intake.cohortCounts.useQuery(
+    personal,
     { enabled: active && scopeReady, retry: false, refetchInterval: 60_000 }
   );
   const focusQuery = trpc.claimsDesk.focus.useQuery(
@@ -376,7 +372,7 @@ function IntakeRecordView({
     {
       key: "recent" as const,
       count:
-        scopeReady && !recentQuery.error ? recentQuery.data?.total : undefined,
+        scopeReady && !countsQuery.error ? countsQuery.data?.recent : undefined,
       label: "Open · last 30 days",
       note: "Your current working queue",
       tone: "",
@@ -384,7 +380,7 @@ function IntakeRecordView({
     {
       key: "older" as const,
       count:
-        scopeReady && !olderQuery.error ? olderQuery.data?.total : undefined,
+        scopeReady && !countsQuery.error ? countsQuery.data?.older : undefined,
       label: "Older history",
       note: "All statuses · retained, not deleted",
       tone: "",

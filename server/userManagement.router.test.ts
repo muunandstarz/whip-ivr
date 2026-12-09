@@ -93,4 +93,21 @@ describe("appRouter user-management and extension smoke", () => {
     expect((await appRouter.createCaller(context({ role: "user", handlerProfileId: 1 })).handlers.list()).map(row => row.extension))
       .toEqual(["043", "309", "048", null]);
   });
+  it.each([1, 2, 3])("returns the entire active transfer directory, not just self, to ordinary linked handler %s", async handlerProfileId => {
+    const directory = [
+      { id: 1, name: "Synthetic Existing Handler", role: "handler", active: true },
+      { id: 2, name: "Synthetic New PD Handler", role: "PD/Appraisal", active: true },
+      { id: 3, name: "Synthetic New Injury Handler", role: "Injury (PIP, UMBI, BI)", active: true },
+      { id: 4, name: "Synthetic Processor", role: "Claim Processor", active: true },
+      { id: 5, name: "Synthetic Unspecified Role", role: null, active: true },
+    ];
+    h.getHandlers.mockResolvedValue(directory);
+    const result = await appRouter.createCaller(context({ role: "user", handlerProfileId, name: "Unrelated Login Display Name" })).handlers.list();
+    expect(result.map(({ id, name, role, active }) => ({ id, name, role, active }))).toEqual(directory);
+    expect(h.getHandlers).toHaveBeenCalledWith();
+  });
+  it("requires authentication before reading the transfer directory", async () => {
+    await expect(appRouter.createCaller(context(null)).handlers.list()).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+    expect(h.getHandlers).not.toHaveBeenCalled();
+  });
 });

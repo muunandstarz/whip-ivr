@@ -3,6 +3,7 @@ import { protectedProcedure, router } from "../_core/trpc";
 import {
   getClaimsDeskCallbackQueue,
   getClaimsDeskFocus,
+  getClaimsDeskIntakeToReturnCount,
   getClaimsDeskSnapshot,
 } from "../claimsDeskMetrics";
 
@@ -109,6 +110,15 @@ export const claimsDeskFocusInputSchema = z
   .default({});
 
 export const claimsDeskRouter = router({
+  intakeToReturnCount: protectedProcedure
+    .input(z.object({ handlerId: z.number().int().positive().safe().optional() }).strict())
+    .query(({ input, ctx }) =>
+      getClaimsDeskIntakeToReturnCount(
+        input,
+        ctx.user,
+        ctx.req.headers["x-impersonate-handler-id"]
+      )
+    ),
   callbackQueue: protectedProcedure
     .input(claimsDeskFocusInputSchema)
     .query(({ input, ctx }) =>

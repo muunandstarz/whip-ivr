@@ -352,8 +352,10 @@ function IntakeDetailContent({
   const utils = trpc.useUtils();
   const invalidateWorkspace = () => {
     void utils.intake.list.invalidate();
+    void utils.intake.cohortCounts.invalidate();
     void utils.claimsDesk.focus.invalidate();
     void utils.claimsDesk.snapshot.invalidate();
+    void utils.claimsDesk.intakeToReturnCount.invalidate();
     void utils.callbacks.all.invalidate();
   };
   const logCallbackMutation = trpc.callbacks.log.useMutation({

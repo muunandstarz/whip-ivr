@@ -11,6 +11,7 @@ const m = vi.hoisted(() => ({
   },
   preview: null as { id: number; name: string } | null,
   list: vi.fn(),
+  counts: vi.fn(),
   get: vi.fn(),
   all: vi.fn(),
   snapshot: vi.fn(),
@@ -63,6 +64,7 @@ vi.mock("@/lib/trpc", () => ({
     },
     intake: {
       list: { useQuery: m.list },
+      cohortCounts: { useQuery: m.counts },
       get: { useQuery: m.get },
       update: { useMutation: m.updateHook },
     },
@@ -77,11 +79,12 @@ vi.mock("@/lib/trpc", () => ({
       focus: { useQuery: m.focus },
     },
     useUtils: () => ({
-      intake: { list: { invalidate: m.invalidate } },
+      intake: { list: { invalidate: m.invalidate }, cohortCounts: { invalidate: m.invalidate } },
       callbacks: { all: { invalidate: m.invalidate } },
       claimsDesk: {
         focus: { invalidate: m.invalidate },
         snapshot: { invalidate: m.invalidate },
+        intakeToReturnCount: { invalidate: m.invalidate },
       },
     }),
   },
@@ -193,6 +196,11 @@ beforeEach(() => {
     error: m.error,
     refetch: m.refetch,
   }));
+  m.counts.mockImplementation(() => ({
+    data: { recent: 3, older: 8 },
+    error: m.error,
+    isLoading: false,
+  }));
   m.get.mockImplementation(() => ({
     data: m.detail,
     isLoading: false,
@@ -271,6 +279,24 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 describe("consolidated intake workspace", () => {
+  it("loads cards with one narrow aggregate instead of two normalized limit-one lists", async () => {
+    personal();
+    await mount();
+    expect(m.list.mock.calls.every(([input]) => input.limit === 20)).toBe(true);
+    expect(m.counts).toHaveBeenLastCalledWith(
+      { handlerId: 10, handlerName: "Morgan Handler" },
+      { enabled: true, retry: false, refetchInterval: 60_000 }
+    );
+    const card = (label: string) => Array.from(container.querySelectorAll(".intake-priority")).find(node => node.querySelector("span")?.textContent === label)!;
+    expect(card("Open · last 30 days").querySelector("strong")?.textContent).toBe("3");
+    expect(card("Older history").querySelector("strong")?.textContent).toBe("8");
+    m.error = new Error("Synthetic count failure");
+    await mount();
+    for (const label of ["Open · last 30 days", "Older history"]) {
+      expect(card(label).textContent).toContain("Count unavailable");
+      expect(card(label).querySelector("strong")?.textContent).toBe("—");
+    }
+  });
   it("defaults to a real scannable open recent table, no duplicate workspace, and never writes on load", async () => {
     await mount();
     expect(input()).toMatchObject({ status: "open", age: "recent", limit: 20 });

@@ -1,9 +1,8 @@
 import { trpc } from "@/lib/trpc";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { httpBatchLink } from "@trpc/client";
+import { createClaimsDeskLinks } from "@/lib/claimsDeskTransport";
 import { useMemo } from "react";
 import { createRoot } from "react-dom/client";
-import superjson from "superjson";
 import App from "./App";
 import "./index.css";
 
@@ -28,30 +27,7 @@ function TrpcProvider({ children }: { children: React.ReactNode }) {
   const trpcClient = useMemo(
     () =>
       trpc.createClient({
-        links: [
-          httpBatchLink({
-            url: "/api/trpc",
-            transformer: superjson,
-            fetch(input, init) {
-              if (window.location.pathname === "/avowprint/sign") return globalThis.fetch(input, {
-                ...(init ?? {}), credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer",
-              });
-              // Read only the current in-memory preview. A persisted browser key
-              // could outlive the visible "Admin View" selection after reload and
-              // accidentally scope calls to the wrong handler.
-              const impersonateId = (window as typeof window & { __whipActiveImpersonation?: string }).__whipActiveImpersonation;
-              const headers: Record<string, string> = {};
-              if (impersonateId) {
-                headers["x-impersonate-handler-id"] = impersonateId;
-              }
-              return globalThis.fetch(input, {
-                ...(init ?? {}),
-                credentials: "include",
-                headers: { ...(init?.headers as Record<string, string> ?? {}), ...headers },
-              });
-            },
-          }),
-        ],
+        links: createClaimsDeskLinks(),
       }),
     []
   );

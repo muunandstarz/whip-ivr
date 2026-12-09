@@ -109,11 +109,11 @@ async function execute(key: MutationKey | undefined) {
     await mutation.execute(undefined);
   });
 }
-const invalidationTargets = ["callbackQueue", "focus", "snapshot"].map(
+const invalidationTargets = ["callbackQueue", "focus", "snapshot", "intakeToReturnCount"].map(
   name => ({
     queryKey: [["claimsDesk", name]],
   })
-);
+).concat([{ queryKey: [["intake", "cohortCounts"]] }]);
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -160,12 +160,12 @@ afterEach(async () => {
 });
 
 describe("useCallbackPriority shared mutation invalidation", () => {
-  it.each(["callbacks.log", "intake.reassign", "intake.update"])(
+  it.each(["callbacks.log", "intake.reassign", "intake.update", "intake.create", "handlerActions.calledBack"])(
     "invalidates each feed once for successful %s with two consumers",
     async path => {
       const subscribe = vi.spyOn(client.getMutationCache(), "subscribe");
       const invalidate = vi.spyOn(client, "invalidateQueries");
-      for (const name of ["callbackQueue", "focus", "snapshot", "other"]) {
+      for (const name of ["callbackQueue", "focus", "snapshot", "intakeToReturnCount", "other"]) {
         client.setQueryData(
           [
             ["claimsDesk", name],
@@ -174,6 +174,8 @@ describe("useCallbackPriority shared mutation invalidation", () => {
           { synthetic: true }
         );
       }
+      for (const input of [{}, { handlerId: 11 }, { handlerId: 22 }])
+        client.setQueryData([["intake", "cohortCounts"], { input, type: "query" }], { recent: 3, older: 8 });
       await render(["home", "navigation"]);
       expect(subscribe).toHaveBeenCalledTimes(1);
       expect(invalidate).not.toHaveBeenCalled();
@@ -183,7 +185,7 @@ describe("useCallbackPriority shared mutation invalidation", () => {
       expect(invalidate.mock.calls).toEqual(
         invalidationTargets.map(target => [target])
       );
-      for (const name of ["callbackQueue", "focus", "snapshot"]) {
+      for (const name of ["callbackQueue", "focus", "snapshot", "intakeToReturnCount"]) {
         expect(
           client.getQueryState([
             ["claimsDesk", name],
@@ -191,6 +193,8 @@ describe("useCallbackPriority shared mutation invalidation", () => {
           ])?.isInvalidated
         ).toBe(true);
       }
+      for (const input of [{}, { handlerId: 11 }, { handlerId: 22 }])
+        expect(client.getQueryState([["intake", "cohortCounts"], { input, type: "query" }])?.isInvalidated).toBe(true);
       expect(
         client.getQueryState([
           ["claimsDesk", "other"],
@@ -202,7 +206,7 @@ describe("useCallbackPriority shared mutation invalidation", () => {
 
   it.each([
     { label: "unrelated callback read", key: [["callbacks", "list"]] },
-    { label: "unrelated intake write", key: [["intake", "create"]] },
+    { label: "unrelated settings write", key: [["settings", "update"]] },
     {
       label: "longer path sharing a prefix",
       key: [["callbacks", "log", "other"]],
@@ -247,7 +251,7 @@ describe("useCallbackPriority shared mutation invalidation", () => {
     expect(invalidate).not.toHaveBeenCalled();
   });
 
-  it.each(["callbacks.log", "intake.reassign", "intake.update"])(
+  it.each(["callbacks.log", "intake.reassign", "intake.update", "intake.create", "handlerActions.calledBack"])(
     "ignores failed %s mutations",
     async path => {
       const invalidate = vi.spyOn(client, "invalidateQueries");
@@ -286,7 +290,7 @@ describe("useCallbackPriority shared mutation invalidation", () => {
     await render(["home"]);
     expect(unsubscribes[0]).not.toHaveBeenCalled();
     await execute([["callbacks", "log"]]);
-    expect(invalidate).toHaveBeenCalledTimes(3);
+    expect(invalidate).toHaveBeenCalledTimes(5);
     await render([]);
     expect(unsubscribes[0]).toHaveBeenCalledTimes(1);
     invalidate.mockClear();

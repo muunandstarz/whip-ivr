@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/NotFound";
@@ -8,54 +9,62 @@ import { ImpersonationProvider } from "./contexts/ImpersonationContext";
 import { SoftphoneProvider } from "./contexts/SoftphoneContext";
 import FloatingSoftphone from "./components/FloatingSoftphone";
 import { PolicyLookupTooltip } from "./components/PolicyLookupTooltip";
-import Dashboard from "./pages/Dashboard";
-import IntakeRecords from "./pages/IntakeRecords";
-import IntakeDetail from "./pages/IntakeDetail";
-import Analytics from "./pages/Analytics";
-import NewIntake from "./pages/NewIntake";
-import IVRSetup from "./pages/IVRSetup";
-import HandlerQueue from "./pages/HandlerQueue";
-import CallTracking from "./pages/CallTracking";
-import WeeklyQA from "./pages/WeeklyQA";
-import HandlerProfile from "./pages/HandlerProfile";
-import Softphone from "./pages/Softphone";
-import HandlerDashboard from "./pages/HandlerDashboard";
-import UserManagement from "./pages/UserManagement";
-import Settings from "./pages/Settings";
-import CallbackLog from "./pages/CallbackLog";
-import Reports from "./pages/Reports";
-import LossIntake from "./pages/LossIntake";
-import DocGenerator from "./pages/DocGenerator";
-import MailBot from "./pages/MailBot";
-import Mailroom from "./pages/Mailroom";
-import MyMailroom from "./pages/MyMailroom";
-import MailroomItem from "./pages/MailroomItem";
-import ProRataCalc from "./pages/ProRataCalc";
-import LiabilityGuide from "./pages/kb/LiabilityGuide";
-import DeniedClaimEscalation from "./pages/kb/DeniedClaimEscalation";
-import MarketsAndPolicy from "./pages/kb/MarketsAndPolicy";
-import ReferenceHub from "./pages/kb/ReferenceHub";
-import Glossary from "./pages/kb/Glossary";
-import ResourcesLinks from "./pages/kb/ResourcesLinks";
-import VehicleAnatomy from "./pages/kb/VehicleAnatomy";
-import KlutchPolicyDocuments from "./pages/kb/KlutchPolicyDocuments";
-import AcordCOI from "./pages/kb/AcordCOI";
-import MetroCarsCOI from "./pages/kb/MetroCarsCOI";
-import LegacyMetroCarsCOI from "./pages/kb/LegacyMetroCarsCOI";
-import ClaimsWorkspace from "./pages/ClaimsWorkspace";
-import Tickets from "./pages/Tickets";
 import { useErrorReporter } from "./hooks/useErrorReporter";
 import MailFeaturePaused from "./components/MailFeaturePaused";
 import { trpc } from "@/lib/trpc";
-import RentalHandoff from "./pages/RentalHandoff";
 import RentalHandoffPwa from "./components/RentalHandoffPwa";
-import IntakeWorkspace, { HandlerQueueWorkspaceRoute, CallbackHistoryWorkspaceRoute } from "./pages/IntakeWorkspace";
-import Training from "./pages/Training";
-import TrainingPresenter from "./pages/TrainingPresenter";
-import ResourceIndex from "./pages/ReferenceHub";
-import ClaimsDeskHome from "./pages/ClaimsDeskHome";
-import AvowPrint from "./pages/AvowPrint";
-import AvowSign from "./pages/AvowSign";
+
+// Stable module-scope components defer unvisited pages without resetting state.
+const IntakeDetail = lazy(() => import("./pages/IntakeDetail"));
+const Analytics = lazy(() => import("./pages/Analytics"));
+const NewIntake = lazy(() => import("./pages/NewIntake"));
+const IVRSetup = lazy(() => import("./pages/IVRSetup"));
+
+const CallTracking = lazy(() => import("./pages/CallTracking"));
+const WeeklyQA = lazy(() => import("./pages/WeeklyQA"));
+const HandlerProfile = lazy(() => import("./pages/HandlerProfile"));
+const Softphone = lazy(() => import("./pages/Softphone"));
+
+const UserManagement = lazy(() => import("./pages/UserManagement"));
+const Settings = lazy(() => import("./pages/Settings"));
+
+const Reports = lazy(() => import("./pages/Reports"));
+const LossIntake = lazy(() => import("./pages/LossIntake"));
+const DocGenerator = lazy(() => import("./pages/DocGenerator"));
+const MailBot = lazy(() => import("./pages/MailBot"));
+const Mailroom = lazy(() => import("./pages/Mailroom"));
+const MyMailroom = lazy(() => import("./pages/MyMailroom"));
+const MailroomItem = lazy(() => import("./pages/MailroomItem"));
+const ProRataCalc = lazy(() => import("./pages/ProRataCalc"));
+const LiabilityGuide = lazy(() => import("./pages/kb/LiabilityGuide"));
+const DeniedClaimEscalation = lazy(() => import("./pages/kb/DeniedClaimEscalation"));
+const MarketsAndPolicy = lazy(() => import("./pages/kb/MarketsAndPolicy"));
+const ReferenceHub = lazy(() => import("./pages/kb/ReferenceHub"));
+const Glossary = lazy(() => import("./pages/kb/Glossary"));
+const ResourcesLinks = lazy(() => import("./pages/kb/ResourcesLinks"));
+const VehicleAnatomy = lazy(() => import("./pages/kb/VehicleAnatomy"));
+const KlutchPolicyDocuments = lazy(() => import("./pages/kb/KlutchPolicyDocuments"));
+const AcordCOI = lazy(() => import("./pages/kb/AcordCOI"));
+const MetroCarsCOI = lazy(() => import("./pages/kb/MetroCarsCOI"));
+const LegacyMetroCarsCOI = lazy(() => import("./pages/kb/LegacyMetroCarsCOI"));
+const ClaimsWorkspace = lazy(() => import("./pages/ClaimsWorkspace"));
+const Tickets = lazy(() => import("./pages/Tickets"));
+const RentalHandoff = lazy(() => import("./pages/RentalHandoff"));
+const IntakeWorkspace = lazy(() => import("./pages/IntakeWorkspace"));
+const HandlerQueueWorkspaceRoute = lazy(() => import("./pages/IntakeWorkspace").then(module => ({ default: module.HandlerQueueWorkspaceRoute })));
+const CallbackHistoryWorkspaceRoute = lazy(() => import("./pages/IntakeWorkspace").then(module => ({ default: module.CallbackHistoryWorkspaceRoute })));
+const Training = lazy(() => import("./pages/Training"));
+const TrainingPresenter = lazy(() => import("./pages/TrainingPresenter"));
+const ResourceIndex = lazy(() => import("./pages/ReferenceHub"));
+const ClaimsDeskHome = lazy(() => import("./pages/ClaimsDeskHome"));
+const AvowPrint = lazy(() => import("./pages/AvowPrint"));
+const AvowSign = lazy(() => import("./pages/AvowSign"));
+
+// Keep these lazy components at module scope: loading another page must not
+// recreate route identities or reset the current document/softphone state.
+function RouteLoading() {
+  return <main role="status" aria-live="polite" aria-label="Opening page" className="min-h-[40vh] flex items-center justify-center bg-background text-muted-foreground p-8">Opening page…</main>;
+}
 
 function MailFeatureGate({
   feature,
@@ -179,7 +188,7 @@ function AppInner() {
   const publicSigning = location === "/avowprint/sign";
   return (
     <>
-      <Router />
+      <Suspense fallback={<RouteLoading />}><Router /></Suspense>
       {/* Persistent floating softphone — lives outside the router so it
           survives all page navigations. The Aircall SDK iframe is mounted
           once here and never destroyed. */}
@@ -195,7 +204,7 @@ function App() {
   // External recipients must not initialize the Aircall SDK, microphone,
   // internal directory, or handler-preview providers.
   if (location === "/avowprint/sign") return (
-    <ErrorBoundary><ThemeProvider><TooltipProvider><Toaster /><AvowSign /></TooltipProvider></ThemeProvider></ErrorBoundary>
+    <ErrorBoundary><ThemeProvider><TooltipProvider><Toaster /><Suspense fallback={<RouteLoading />}><AvowSign /></Suspense></TooltipProvider></ThemeProvider></ErrorBoundary>
   );
   return (
     <ErrorBoundary>

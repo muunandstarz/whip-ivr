@@ -129,6 +129,26 @@ async function ownedRecord(
 }
 
 export const intakeRouter = router({
+  cohortCounts: protectedProcedure
+    .input(z.object(filters).strict())
+    .query(async ({ ctx, input }) => {
+      const access = await loadIntakeAccess(ctx, input);
+      const now = new Date();
+      // Card cohorts deliberately ignore table search/status filters. Reuse the
+      // exact ownership and age predicates from list, without loading any rows
+      // or callback/SLA evidence merely to report totals.
+      const [counts] = await access.db
+        .select({
+          recent: sql<number>`COALESCE(SUM(CASE WHEN ${and(eq(intakeRecords.status, "open"), intakeAgeWhere("recent", now))} THEN 1 ELSE 0 END), 0)`,
+          older: sql<number>`COALESCE(SUM(CASE WHEN ${intakeAgeWhere("older", now)} THEN 1 ELSE 0 END), 0)`,
+        })
+        .from(intakeRecords)
+        .where(access.where);
+      return {
+        recent: Number(counts?.recent ?? 0),
+        older: Number(counts?.older ?? 0),
+      };
+    }),
   list: protectedProcedure
     .input(intakeListInput)
     .query(async ({ ctx, input }) => {
@@ -215,7 +235,13 @@ export const intakeRouter = router({
   reassign: protectedProcedure
     .input(z.object({ id, handlerId: id, handlerName: z.string().trim().min(1).max(128) }).strict())
     .mutation(async ({ ctx, input }) => {
+      // Intake handoffs are live writes, never an action on behalf of a view-as
+      // identity. Reject previews before loading any record or directory data.
+      if (validateIntakeContext(ctx).header !== undefined)
+        throw new TRPCError({ code: "FORBIDDEN", message: "Handler preview is read-only. Exit view-as to reassign records." });
       const access = await loadIntakeAccess(ctx);
+      if (!access.nativeAdmin && !access.roster.some(handler => handler.id === ctx.user.handlerProfileId && handler.active === true))
+        throw new TRPCError({ code: "FORBIDDEN", message: "A current active linked handler profile is required" });
       return access.db.transaction(async tx => {
         const record = await ownedRecord(tx, access, input.id, true);
         const owner = currentIntakeOwner(record, access.roster);

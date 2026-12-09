@@ -95,6 +95,6 @@ describe("Klutch packet selection and output",()=>{
   expect(html).toContain('Klutch Risk Retention Group’s denial letter to the claimant / named insured');
   expect(html).toContain('reviewed TNC activity and exclusion applicability');
   expect(html).toContain('${P("Dear "+esc(nm)+":")}');expect(html).toContain('${hand()}${G}${L("cc:  Metrocars Leasing Corp")}');
-  expect(html).toContain('if(["dol","tnc","period","pn","member","vin","st"].includes(k)){F.tncEvidenceConfirmed=false');
+  expect(html).toContain('if(["dol","tnc","tncOther","period","pn","member","vin","st"].includes(k)){F.tncEvidenceConfirmed=false');
  });
 });

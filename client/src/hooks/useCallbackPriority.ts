@@ -13,10 +13,12 @@ function watchCallbackMutations(client: QueryClient) {
       if (event.type !== 'updated' || event.action.type !== 'success') return;
       const key = event.mutation.options.mutationKey;
       const path = Array.isArray(key?.[0]) ? key[0].join('.') : '';
-      if (!['callbacks.log', 'intake.reassign', 'intake.update'].includes(path)) return;
+      if (!['callbacks.log', 'intake.reassign', 'intake.update', 'intake.create', 'handlerActions.calledBack'].includes(path)) return;
       void client.invalidateQueries({ queryKey: [['claimsDesk', 'callbackQueue']] });
       void client.invalidateQueries({ queryKey: [['claimsDesk', 'focus']] });
       void client.invalidateQueries({ queryKey: [['claimsDesk', 'snapshot']] });
+      void client.invalidateQueries({ queryKey: [['claimsDesk', 'intakeToReturnCount']] });
+      void client.invalidateQueries({ queryKey: [['intake', 'cohortCounts']] });
     }) };
     listeners.set(client, listener);
   }

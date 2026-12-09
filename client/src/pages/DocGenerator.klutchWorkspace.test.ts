@@ -22,7 +22,7 @@ describe("Klutch policy documents source integration", () => {
     expect(docGenerator).toContain("LEGACY_KLUTCH_TAB_IDS");
     expect(docGenerator).toContain('return "klutch-policy-documents"');
 
-    expect(app).toContain('import KlutchPolicyDocuments from "./pages/kb/KlutchPolicyDocuments"');
+    expect(app).toContain('const KlutchPolicyDocuments = lazy(() => import("./pages/kb/KlutchPolicyDocuments"));');
     expect(app).toContain('<Route path="/kb/klutch-policy-documents" component={KlutchPolicyDocuments} />');
     expect(app).toContain('<Route path="/reference-hub" component={ResourceIndex} />');
     expect(hub).toContain('referenceResources({');

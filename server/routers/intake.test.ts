@@ -419,14 +419,71 @@ describe("Intake canonical private access", () => {
 
 describe("assignment-only owned intake handoff", () => {
   const target = { id: 102, handlerId: 1, handlerName: "Jayla Bernard" };
-  it.each(["handler", "selected handler view"])("allows %s to reassign its canonical own record without changing callback or SLA fields", async mode => {
+  it("allows an actual linked handler to reassign its canonical own record without changing callback or SLA fields", async () => {
     const mock = fakeDb();
-    const ctx = mode === "handler" ? context() : context("admin", { "x-impersonate-handler-id": "2" });
-    const result = await intakeRouter.createCaller(ctx).reassign(target);
+    const result = await intakeRouter.createCaller(context()).reassign(target);
     expect(result).toEqual({ success: true, intakeId: 102, handlerId: 1, handlerName: "Jayla Bernard", remainsInScope: false });
     expect(mock.updates).toEqual([{ table: intakeRecords, data: { handlerId: 1, handlerName: "Jayla Bernard" } }]);
     expect(mock.inserts).toEqual([]);
     expect(own).toMatchObject({ handlerId: 1, handlerName: "MJ Badua", status: "open", callbackAt: null, rawTranscript: "SYNTHETIC preserved", notes: "SYNTHETIC notes" });
+  });
+  it("locks the source row before its assignment-only write and retains the common ownership predicate", async () => {
+    const mock = fakeDb();
+    const events: string[] = [];
+    const originalSelect = mock.db.select.bind(mock.db);
+    const originalUpdate = mock.db.update.bind(mock.db);
+    mock.db.select = (...args: any[]) => {
+      const selection = originalSelect(...args);
+      const originalFrom = selection.from.bind(selection);
+      selection.from = (table: unknown) => {
+        const query = originalFrom(table);
+        const originalFor = query.for.bind(query);
+        query.for = (mode: string) => {
+          if (table === intakeRecords) events.push(`source-lock:${mode}`);
+          return originalFor(mode);
+        };
+        return query;
+      };
+      return selection;
+    };
+    mock.db.update = (table: unknown) => {
+      events.push("assignment-write");
+      return originalUpdate(table);
+    };
+    await intakeRouter.createCaller(context()).reassign(target);
+    expect(events).toEqual(["source-lock:update", "assignment-write"]);
+    const sourceRead = mock.conditions.find(condition => condition.table === intakeRecords)!;
+    expect(mock.conditions.at(-1)).toEqual(sourceRead);
+    expect(sourceRead.sql).toContain("handlerName");
+    expect(sourceRead.params).toContain(102);
+  });
+  it("rejects even a valid admin handler preview before reading records or the roster", async () => {
+    await expect(intakeRouter.createCaller(context("admin", { "x-impersonate-handler-id": "2" })).reassign(target))
+      .rejects.toMatchObject({ code: "FORBIDDEN", message: expect.stringContaining("read-only") });
+    expect(mocks.db).not.toHaveBeenCalled();
+  });
+  it.each(["PD/Appraisal", "Injury (PIP, UMBI, BI)", "Claim Handler", "Claim Processor", "", null])("allows an active newly linked profile with role %j to hand off its own record to any active target", async role => {
+    const newHandler = { id: 6, name: "Synthetic Newly Provisioned Handler", aircallUserId: 6, active: true, role };
+    const newTarget = { id: 7, name: "Synthetic Newly Provisioned Target", aircallUserId: 7, active: true, role: "Other Claims Role" };
+    const record = { ...own, handlerId: newHandler.id, handlerName: newHandler.name, callbackAt: new Date("2026-12-02T14:00:00Z") };
+    const before = { ...record };
+    const mock = fakeDb({ roster: [...roster, newHandler, newTarget], record });
+    const result = await intakeRouter.createCaller(context("user", {}, newHandler.id)).reassign({ id: 102, handlerId: newTarget.id, handlerName: newTarget.name });
+    expect(result).toMatchObject({ handlerId: newTarget.id, handlerName: newTarget.name, remainsInScope: false });
+    expect(mock.updates).toEqual([{ table: intakeRecords, data: { handlerId: newTarget.id, handlerName: newTarget.name } }]);
+    expect(mock.inserts).toEqual([]);
+    expect(record).toEqual(before);
+  });
+  it.each(["open", "closed", "escalated"] as const)("preserves existing %s status and all captured source history during an authorized handoff", async status => {
+    const record = { ...own, status, callbackAt: new Date("2026-12-02T14:00:00Z") };
+    const before = { ...record };
+    const mock = fakeDb({ record });
+    await intakeRouter.createCaller(context()).reassign(target);
+    expect(mock.updates).toEqual([{ table: intakeRecords, data: { handlerId: 1, handlerName: "Jayla Bernard" } }]);
+    expect(mock.inserts).toEqual([]);
+    expect(record).toEqual(before);
+    expect(mock.conditions.at(-1)?.params).toContain(102);
+    expect(mock.conditions.at(-1)?.sql).toContain("handlerName");
   });
   it("keeps native-admin cross-queue reassignment and returns canonical owner fields", async () => {
     const mock = fakeDb();
@@ -466,6 +523,12 @@ describe("assignment-only owned intake handoff", () => {
     const mock = fakeDb({ roster: roster.map(h => ({ ...h, active: h.id !== 1 })) });
     await expect(intakeRouter.createCaller(context("admin")).reassign(target)).rejects.toMatchObject({ code: "BAD_REQUEST" });
     expect(mock.updates).toEqual([]);
+  });
+  it("rejects a retired actual handler even when a retained active alias shares its canonical scope", async () => {
+    const mock = fakeDb({ roster: roster.map(handler => ({ ...handler, active: handler.id !== 3 })) });
+    await expect(intakeRouter.createCaller(context("user", {}, 3)).reassign(target)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(mock.updates).toEqual([]);
+    expect(mock.inserts).toEqual([]);
   });
   it("rejects overposted status, callback and content fields before source access", async () => {
     await expect(intakeRouter.createCaller(context()).reassign({ ...target, status: "closed", callbackAt: new Date(), notes: "must not write" } as any)).rejects.toMatchObject({ code: "BAD_REQUEST" });

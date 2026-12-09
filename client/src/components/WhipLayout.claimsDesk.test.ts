@@ -61,7 +61,7 @@ vi.mock("@/lib/trpc", () => ({
       list: { useQuery: () => ({ data: fixture.handlers, isSuccess: true }) },
     },
     claimsDesk: {
-      snapshot: {
+      intakeToReturnCount: {
         useQuery: (input: unknown, options: unknown) => {
           fixture.countQuery(input, options);
           return {

@@ -1000,6 +1000,24 @@ export function deriveClaimsDeskFocus(
     outsideHoursWindowHours: 24,
   };
 }
+/** Same all-history backlog as snapshot.intakeToReturn, not focus_callbacks.
+ * Manual/non-callback intakes still belong here. Normalize retained evidence,
+ * but do not construct charts, comparisons, tables, or performance reports. */
+export function deriveClaimsDeskIntakeToReturnCount(
+  evidence: ClaimsDeskEvidence,
+  now: Date,
+  scope: ClaimsDeskScope
+) {
+  if (!Number.isFinite(now.getTime())) throw new RangeError("Invalid intake count clock");
+  const { records } = normalizeClaimsDeskEvidence(evidence, now);
+  const intakeToReturn = records.filter(r =>
+    r.receivedAt <= now &&
+    claimsDeskSelectionMatches(r, "intake_to_return", now) &&
+    scopeMatches(r, "intake_to_return", scope)
+  ).length;
+  return { now, scope, intakeToReturn };
+}
+
 function compareCallbackQueueRecords(
   a: NormalizedRecord,
   b: NormalizedRecord,
@@ -1712,6 +1730,32 @@ export async function getClaimsDeskCallbackQueue(
   const scope = resolveClaimsDeskScope(user, previewHeader, undefined, roster);
   const evidence = await collectClaimsDeskEvidence(scope);
   return deriveClaimsDeskCallbackQueue(evidence, now, scope);
+}
+
+export async function getClaimsDeskIntakeToReturnCount(
+  input: { handlerId?: number },
+  user: { role: string; handlerProfileId?: number | null },
+  previewHeader?: unknown,
+  now = new Date()
+) {
+  validateClaimsDeskFocusPreview(user, previewHeader);
+  const db = await getDb();
+  if (!db)
+    throw new TRPCError({
+      code: "INTERNAL_SERVER_ERROR",
+      message: "Claims Desk data is unavailable",
+    });
+  const roster = await db
+    .select({
+      id: handlers.id,
+      name: handlers.name,
+      aircallUserId: handlers.aircallUserId,
+      active: handlers.active,
+    })
+    .from(handlers);
+  const scope = resolveClaimsDeskScope(user, previewHeader, input.handlerId, roster);
+  const evidence = await collectClaimsDeskEvidence(scope);
+  return deriveClaimsDeskIntakeToReturnCount(evidence, now, scope);
 }
 
 export async function getClaimsDeskSnapshot(

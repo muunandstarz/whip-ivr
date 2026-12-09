@@ -91,7 +91,7 @@ export default function WhipLayout({
     data: intakeData,
     isLoading: countLoading,
     isError: countError,
-  } = trpc.claimsDesk.snapshot.useQuery(countInput, {
+  } = trpc.claimsDesk.intakeToReturnCount.useQuery(countInput, {
     enabled: countScopeReady && intakeToReturn === undefined,
     staleTime: 30_000,
     refetchInterval: 60_000,

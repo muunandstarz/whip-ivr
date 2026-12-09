@@ -806,6 +806,7 @@ const normalizePoiLessor=value=>value==="sunbeam"?"sunbeam":"metrocars";
 function load(){try{F=JSON.parse(localStorage.getItem("klutch_form_v3"))}catch(e){}try{K=JSON.parse(localStorage.getItem("klutch_nums_v3"))}catch(e){}
  const freshModelForm=!F||!Object.keys(F).length;F=F||{};if(F.sourceMode==="existing"||F.sourceMode==="poi")reusePoiFacts(F);
  F=Object.assign({set:"liab",ptype:"n",sourceMode:"new",sel:"dec",st:"MD",stateConfirmed:false,confirmedState:"",term:"6",pip:"w",um:"a",lease:"a",guideFocus:"opening",date:today(),tnc:"Uber",period:"2",eff:today()},F);
+ if(F.tnc&&!["Uber","Lyft","Other"].includes(F.tnc)){F.tncOther=String(F.tnc).trim();F.tnc="Other"}
  if(freshModelForm&&typeof enableModelDeclaration==="function")enableModelDeclaration(F);
  F.poiLessor=normalizePoiLessor(F.poiLessor);
  if(F.stateConfirmed!==true||F.confirmedState!==F.st){F.stateConfirmed=false;F.confirmedState=""}
@@ -842,7 +843,7 @@ function wireDopSignaturePad(){
 const sec=t=>`<div class="s6"><div class="sec" style="margin:12px 0 0">${t}</div></div>`;
 const seg=(k,opts,dis,variant="")=>`<div class="seg ${variant}">${opts.map(([v,l])=>`<button type="button" data-seg="${k}" data-v="${v}" class="${F[k]===v?"on":""}" ${dis&&dis.includes(v)?"disabled":""}>${l}</button>`).join("")}</div>`;
 function carrierGuideData(s=F){
- const value=(key,fallback)=>String(s[key]??fallback), handler=String(s.guideHandlerName||s.hn||"[Name]"), adjuster=String(s.guideAdjuster||s.attn||"[Adjuster]"), carrier=String(s.guideCarrier||s.carrier||"[Carrier]"), claim=String(s.guideCarrierClaim||s.cclm||"[Number]"), loss=s.guideDol?ld(s.guideDol):(s.dol?ld(s.dol):"[Date]"), driver=String(s.guideDriver||s.member||"[Driver Name]"), tnc=String(s.guideTnc||s.tnc||"[TNC]");
+ const value=(key,fallback)=>String(s[key]??fallback), handler=String(s.guideHandlerName||s.hn||"[Name]"), adjuster=String(s.guideAdjuster||s.attn||"[Adjuster]"), carrier=String(s.guideCarrier||s.carrier||"[Carrier]"), claim=String(s.guideCarrierClaim||s.cclm||"[Number]"), loss=s.guideDol?ld(s.guideDol):(s.dol?ld(s.dol):"[Date]"), driver=String(s.guideDriver||s.member||"[Driver Name]"), tnc=String(s.guideTnc||applicableTncName(s)||"[TNC]");
  const objection=(id,title,response,instructions)=>({id,title,response:value(`guide${id}`,response),instructions});
  return {handler,adjuster,carrier,claim,loss,driver,tnc,
   opening:value("guideOpening",`Hi, this is ${handler} with Whip Claims Management, calling on behalf of Metrocars Leasing Corp. regarding your claim number ${claim}, date of loss ${loss}.\n\nMetrocars is the owner of the vehicle your insured driver was operating. I’m calling to confirm how you’ll be handling the physical damage to that vehicle.`),
@@ -1011,7 +1012,8 @@ function buildForm(){
  if(d==="den"||d==="car"){
   h+=sec("Claim");
   h+=`<div class="s6"><label>Snapsheet claim number</label><div class="pb"><input data-k="snap" value="${esc(F.snap||"")}"><button class="b ghost" data-act="genclm">Get Klutch no.</button></div></div>`;
-  h+=fld("kc","Klutch claim number",3)+fld("dol","Date of loss",3,{t:"date"})+fld("tnc","TNC",3,{sel:[["Uber","Uber"],["Lyft","Lyft"]]})+fld("period","TNC period",3,{sel:[["1","1 – Waiting for a ride request"],["2","2 – Traveling to pick up a passenger"],["3","3 – Transporting a passenger"],["0","0 – Personal use (no denial)"]]});
+  h+=fld("kc","Klutch claim number",3)+fld("dol","Date of loss",3,{t:"date"})+`<div class="s3"><label for="tnc-platform">TNC</label><select id="tnc-platform" data-k="tnc">${["Uber","Lyft","Other"].map(name=>`<option value="${name}" ${F.tnc===name?"selected":""}>${name}</option>`).join("")}</select></div>`+fld("period","TNC period",3,{sel:[["1","1 – Waiting for a ride request"],["2","2 – Traveling to pick up a passenger"],["3","3 – Transporting a passenger"],["0","0 – Personal use (no denial)"]]});
+  if(F.tnc==="Other")h+=`<div class="s6"><label for="tnc-other">Applicable TNC name</label><input id="tnc-other" data-k="tncOther" value="${esc(F.tncOther||"")}" required aria-required="true" aria-invalid="${!applicableTncName(F)}" aria-describedby="tnc-other-help"><div id="tnc-other-help" class="note">Enter the applicable platform name from the reviewed activity records. Required before previewing or printing this letter.</div></div>`;
   if(d==="den")h+=fld("filed","Date claim filed",3,{t:"date"})+fld("dden","Letter date (next business day, editable)",3,{t:"date"})+`<div class="s6">${chk("tncEvidenceConfirmed","I reviewed the TNC activity records for this loss and confirmed that the cited KIC-END-002 exclusion applies.")}</div>`;
   else h+=fld("date","Letter date",6,{t:"date"});
   if(d==="car"&&F.sourceMode!=="existing")h+=`<div class="s6">${chk("tncEvidenceConfirmed","I reviewed the TNC activity records and the existing coverage denial for this loss, and confirmed that the cited KIC-END-002 exclusion applies.")}</div>`;
@@ -1067,7 +1069,7 @@ function ctx(){
  const dd=derive(F);if(dd&&F.sourceMode!=="existing"&&(F.sourceMode!=="poi"||!F.exp))F.exp=addMonths(F.eff,+F.term);
  const d2=derive(F);
  const pol={number:F.pn||"",member:F.member||"",address:F.address||"",city:[F.city,F.cst?", "+String(F.cst).toUpperCase():"",F.zip?" "+F.zip:""].join("").replace(/^, /,""),vehicle:F.vehicle||"",vin:F.vin||"",terms:[{eff:F.eff,exp:F.exp,cov:d2?d2.cov:{}}]};
- const claim=(F.kc&&F.dol&&F.tnc&&F.period!=null&&F.period!=="")?{kc:F.kc,dol:F.dol,tnc:F.tnc,period:+F.period}:null;
+ const claim=(F.kc&&F.dol&&applicableTncName(F)&&F.period!=null&&F.period!=="")?{kc:F.kc,dol:F.dol,tnc:applicableTncName(F),period:+F.period}:null;
  return{pol,claim}}
   function result(d){const{pol,claim}=ctx();if(F.sourceMode==="existing"){if(d==="car")return buildExistingPoiCorrespondence(pol,F);if(isPrintablePdf(d))return {html:"",miss:["Use original issued source documents; existing POI mode cannot create replacement policy documents."]}}const output=buildDoc(d,pol,claim,Object.assign({},F));if(d==="dec"&&F.sourceMode==="poi"){
     if(!validMdDate(F.eff)||!validMdDate(F.exp)||F.eff>=F.exp)output.miss.push("valid effective and expiration dates");
@@ -1160,6 +1162,7 @@ function preview(){
 function fit(){const pv=$("#pv");if(!pv)return;const k=Math.min(1,(pv.clientWidth-36)/816);document.querySelectorAll("#pv .sheet").forEach(sh=>{sh.style.transform=k<1?`scale(${k})`:"";sh.style.marginBottom=k<1?`${(1056*k-1056)+18}px`:"18px"})}
 window.addEventListener("resize",fit);
 const FOOT=`<div class="foot">Klutch Risk Retention Group  |  424 Church Street, Suite 800, Nashville, Tennessee 37219</div>`;
+function applicableTncName(s){return String((s.tnc==="Other"?s.tncOther:s.tnc)||"").trim()}
 const L=(t)=>`<div class="ln">${t}</div>`,P=t=>`<p>${t}</p>`,G=`<div class="gap"></div>`;
 /* Measure the same unscaled Letter frame used for preview/PDF. Never shrink type to fit. */
 function paginateLetter(html){
@@ -1213,6 +1216,7 @@ function buildDoc(d,pol,claim,s){
  const REQ={pip_history:["pn","member","mno","vehicle","vin"],dec:["pn","member","mno","address","city","cst","zip","vehicle","vin"],den:["pn","member","mno","address","city","cst","zip","vehicle","vin"],can:["pn","member","mno","address","city","cst","zip","vehicle","vin"],car:["pn","member","mno","vehicle","vin"],end:["pn"],dop:[]};
  const miss0=(REQ[d]||[]).filter(k=>!String(s[k]||"").trim()).map(k=>LBL[k]);
  const miss=[...miss0];
+ if((d==="den"||d==="car")&&s.tnc==="Other"&&!applicableTncName(s))return {html:"",miss:[...miss,"applicable TNC name for Other"]};
  if((d==="dec"||d==="pip_history")&&s.st==="MD"&&!s.issuedTermRendering)miss.push(...mdPipErrors(s));
  const T=pol.terms[0];if(d==="dec"&&!T.eff)miss.push("effective date");
  const nm=pol.member,allCancellationVehicles=d==="can"&&typeof isModelDeclaration==="function"&&isModelDeclaration(s)&&s.vehicles.length>1,veh=allCancellationVehicles?s.vehicles.map(v=>v.vehicle+" ("+v.vin+")").join("; "):pol.vehicle+" ("+pol.vin+")";
@@ -1312,8 +1316,8 @@ function buildDoc(d,pol,claim,s){
  const mem=L(esc(nm))+L(esc(pol.address))+L(esc(pol.city))+G;
  if(d==="den"){
   if(!s.dol)miss.push("date of loss");if(!s.tnc)miss.push("TNC platform");if(!["1","2","3"].includes(String(s.period)))miss.push("applicable reviewed TNC period (1, 2 or 3)");if(!s.tncEvidenceConfirmed)miss.push("reviewed TNC activity and exclusion applicability");
-  const denialClaim=claim||{kc:s.kc||"[Klutch claim number]",dol:s.dol||"",tnc:s.tnc||"Uber",period:+s.period||1};
-  const tnc=esc(denialClaim.tnc),activity=PERIODS[denialClaim.period]||"using the platform";
+  const denialClaim=claim||{kc:s.kc||"[Klutch claim number]",dol:s.dol||"",tnc:applicableTncName(s)||"Uber",period:+s.period||1};
+  const tnc=esc(s.tnc==="Other"?applicableTncName(s):denialClaim.tnc),activity=PERIODS[denialClaim.period]||"using the platform";
   const html=sheet(`<div class="ltr klutch-denial">${top}${mem}${L("RE:  Coverage Determination – Denial of Claim")}${L("Policy Number:  "+pol.number)}${L("Claim Number:  "+denialClaim.kc)}${L("Date of Loss:  "+ld(denialClaim.dol))}${L("Vehicle:  "+esc(veh))}${G}
    ${P("Dear "+esc(nm)+":")}
    ${P("We have completed our review of this claim. Based on the circumstances of the loss and the applicable policy exclusion, Klutch Risk Retention Group denies liability and physical damage coverage for this loss.")}
@@ -1328,7 +1332,7 @@ function buildDoc(d,pol,claim,s){
  }
  if(d==="car"){
   if(!s.dol)miss.push("date of loss");if(!s.tnc)miss.push("TNC platform");if(!["1","2","3"].includes(String(s.period)))miss.push("applicable reviewed TNC period (1, 2 or 3)");if(!s.tncEvidenceConfirmed)miss.push("reviewed TNC activity, exclusion applicability and existing denial");
-  const carrierClaim=claim||{kc:s.kc||"[Klutch claim number]",dol:s.dol||"",tnc:s.tnc||"Uber",period:+s.period||1};
+  const carrierClaim={...(claim||{kc:s.kc||"[Klutch claim number]",dol:s.dol||"",tnc:applicableTncName(s)||"Uber",period:+s.period||1}),...(s.tnc==="Other"?{tnc:applicableTncName(s)}:{})};
   const need=[["carrier","carrier name"],["attn","adjuster name and title"],["caddr","carrier address"],["ccity","carrier city, state ZIP"],["cclm","carrier claim number"],["cdt","date of carrier letter"],["rec","supporting records"]];
   need.forEach(([k,l])=>{if(!s[k])miss.push(l)});
   const nmShort=esc(s.attn||"").split(",")[0];
@@ -1408,7 +1412,9 @@ function inputMdPip(e){if(e.target.dataset.pipIndex===undefined)return false;con
 document.addEventListener("input",e=>{if(typeof inputModelField==="function"&&inputModelField(e))return;if(e.target.dataset.signoffField){if(klutchSignoffAccess.canEdit&&klutchSignoffAccess.ready){klutchSignoffEdit=klutchSignoffEdit||{...klutchSignoffAccess.signoff};klutchSignoffEdit[e.target.dataset.signoffField]=e.target.value}return}if(["hn","ht"].includes(e.target.dataset.k)){applyKlutchHandlerDefaults(F);e.target.value=F[e.target.dataset.k];return}if(inputMdPip(e))return;if(e.target.id==="rsq"){F.rq=e.target.value;rsearch();return}if(e.target.id==="regq"){$("#regb").innerHTML=(regTab==="p"?regHtml:logHtml)(e.target.value);return}const k=e.target.dataset.k;if(!k)return;F[k]=e.target.type==="checkbox"?e.target.checked:(k==="cst"?e.target.value.toUpperCase().slice(0,2):(k==="vin"?e.target.value.toUpperCase():e.target.value));
  if(["mdPipInitial","mdPipInitialDetails","mdPipRentalStart","eff","lease","cdate","st","member","mno","vin"].includes(k)){for(const c of F.mdPipChanges||[])c.confirmed=false;document.querySelectorAll('[data-pip-key="confirmed"]').forEach(box=>box.checked=false)}
  if(["pn","member","mno","vin","st","eff","exp","pip","um","compD","collD"].includes(k))F.poiCoverageReviewed=false;
- if(["dol","tnc","period","pn","member","vin","st"].includes(k)){F.tncEvidenceConfirmed=false;const reviewed=document.querySelector('[data-k="tncEvidenceConfirmed"]');if(reviewed)reviewed.checked=false}
+ if(["dol","tnc","tncOther","period","pn","member","vin","st"].includes(k)){F.tncEvidenceConfirmed=false;const reviewed=document.querySelector('[data-k="tncEvidenceConfirmed"]');if(reviewed)reviewed.checked=false}
+ if(k==="tnc"){save();buildForm();preview();document.getElementById("tnc-platform")?.focus({preventScroll:true});return}
+ if(k==="tncOther")e.target.setAttribute("aria-invalid",String(!applicableTncName(F)));
  if(typeof isModelDeclaration==="function"&&isModelDeclaration(F)){
   if(["vin","vehicle"].includes(k)){const v=F.vehicles[0];if(v)v[k]=F[k]}
   if(k==="member"||k==="mno")invalidateModelReview(true);
@@ -1433,6 +1439,7 @@ document.addEventListener("change",e=>{
   if(F.st!==priorState){F.mdPipSame="";F.mdPipChanges=[];F.mdPipInitial="";F.mdPipInitialDetails="";F.mdPipRentalStart="";F.stateConfirmed=false;F.confirmedState="";if(/^DRAFT-KIC-[A-Z]{2}-\d{6}$/.test(F.pn||"")){F.pn="";say("Garaging state changed. The unissued draft policy number was cleared.")}}
   const R=RULES[F.st];if(!R.pip)F.pip="w";else if(!R.pip.waive)F.pip="a";if(!R.umReject)F.um="a";buildForm()
  }
+ if(k==="tnc"||k==="tncOther"){F.tncEvidenceConfirmed=false;const reviewed=document.querySelector('[data-k="tncEvidenceConfirmed"]');if(reviewed)reviewed.checked=false;if(k==="tnc"){buildForm();document.getElementById("tnc-platform")?.focus({preventScroll:true})}else e.target.setAttribute("aria-invalid",String(!applicableTncName(F)))}
  save();preview()});
 buildForm();
 function go(h){const form=h==="#coverage";document.body.classList.toggle("home",!form);try{if(location.hash!==h)history.replaceState(null,"",h)}catch(e){}
@@ -1523,7 +1530,7 @@ go(location.hash==="#coverage"?"#coverage":"#home");
   const snapshot = () => {
     const { dopSignerContact: _legacyDopSignerContact, ...documentState } = F;
     return {
-      ...JSON.parse(JSON.stringify(documentState)), dateOfLoss: F.dol || "", tncName: F.tnc || "", tncPeriod: F.period || "", supportingRecords: F.rec || "TNC trip and activity records reviewed",
+      ...JSON.parse(JSON.stringify(documentState)), dateOfLoss: F.dol || "", tncName: applicableTncName(F), tncPeriod: F.period || "", supportingRecords: F.rec || "TNC trip and activity records reviewed",
       carrierName: F.carrier || "", carrierAddress: [F.caddr, F.ccity].filter(Boolean).join(", "), adjusterName: F.attn || "", carrierClaimNumber: F.cclm || "",
       dateOfCarrierLetter: F.cdt || "",
     };
@@ -1778,6 +1785,7 @@ go(location.hash==="#coverage"?"#coverage":"#home");
       if(!all&&!isPrintablePdf(F.sel))throw new Error(F.sel==="carrier_guide"?"This is an on-screen communication guide. Use Copy guide; it is not a printable PDF.":"This is an email template. Use Copy Email; it is not a printable PDF.");
       const candidates=packetDocumentIds(all);
       if(!candidates.length)throw new Error("Select at least one printable PDF document. Email templates and communication scripts are not included in print packets.");
+      if(candidates.some(id=>id==="den"||id==="car")&&F.sourceMode!=="existing"&&F.tnc==="Other"&&!applicableTncName(F))throw new Error("Enter the applicable TNC name for Other before previewing or printing this letter.");
       if(!isStateConfirmed())throw new Error("Confirm the garaging state before creating or printing a policy document.");
       klutchPrintBusy=true;preview();await refreshApprovedSignoff();applyKlutchHandlerDefaults(F);if(F.sourceMode==="poi"&&F.poiExistingKlutch){await outputExistingKlutchDeclaration(all);return}if(F.sourceMode==="existing"){await printExistingPoi(all);return}let rs=preview();
       const dv=dupVin(),vk=(F.vin||"").trim().toUpperCase();if(dv&&dv.pn!==F.pn&&F.ack!==vk)throw new Error("Resolve the existing policy on this vehicle before preparing another policy packet.");

@@ -1,6 +1,6 @@
 import express, { type Express } from "express";
 import fs from "fs";
-import { type Server } from "http";
+import { type Server, type ServerResponse } from "http";
 import { nanoid } from "nanoid";
 import path from "path";
 import { createServer as createViteServer } from "vite";
@@ -47,6 +47,16 @@ export async function setupVite(app: Express, server: Server) {
   });
 }
 
+export function setStaticAssetCacheHeaders(res: Pick<ServerResponse, "setHeader">, distPath: string, filePath: string) {
+  // Only fingerprinted build assets are immutable. HTML must always revalidate.
+  const relative = path.relative(distPath, filePath).split(path.sep).join("/");
+  if (/^assets\/.+-[A-Za-z0-9_-]{8,}\.(?:js|mjs|css|woff2?)$/.test(relative)) {
+    res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+  } else if (filePath.endsWith(".html")) {
+    res.setHeader("Cache-Control", "no-cache");
+  }
+}
+
 export function serveStatic(app: Express) {
   const distPath =
     process.env.NODE_ENV === "development"
@@ -58,10 +68,15 @@ export function serveStatic(app: Express) {
     );
   }
 
-  app.use(express.static(distPath));
+  app.use(express.static(distPath, {
+    setHeaders(res, filePath) {
+      setStaticAssetCacheHeaders(res, distPath, filePath);
+    },
+  }));
 
   // fall through to index.html if the file doesn't exist
   app.use("*", (_req, res) => {
+    res.setHeader("Cache-Control", "no-cache");
     res.sendFile(path.resolve(distPath, "index.html"));
   });
 }

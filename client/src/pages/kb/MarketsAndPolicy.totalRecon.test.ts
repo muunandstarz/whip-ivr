@@ -11,7 +11,7 @@ const navSource = readFileSync(resolve(root, "client/src/components/WhipLayout.t
 describe("Total Recon repair workspace", () => {
   it("retains the direct Total Recon route, discovers it in Reference Hub only, and keeps it out of the sidebar", () => {
     expect(appSource).toContain('<Route path="/kb/total-recon" component={MarketsAndPolicy} />');
-    expect(appSource).toContain('import MarketsAndPolicy from "./pages/kb/MarketsAndPolicy"');
+    expect(appSource).toContain('const MarketsAndPolicy = lazy(() => import("./pages/kb/MarketsAndPolicy"));');
     for (const [admin, isImpersonating] of [[true, false], [true, true], [false, false]]) {
       const sidebar = claimsDeskGroups(admin, isImpersonating).flatMap(group => group.items).map(item => item.href);
       const resources = referenceResources({ authenticated: true, admin, isImpersonating }).map(item => item.href);
