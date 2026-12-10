@@ -15,6 +15,8 @@ import {
 import { avowSigningRequests } from "../drizzle/avowprintSigningSchema";
 import { avowWorkspaceDocuments } from "../drizzle/avowWorkspaceSchema";
 import type { AvowRequestStatus } from "../shared/avowprintNative";
+import { validateWorkflowAttachments } from "../shared/avowWorkspaceWorkflows";
+import { assembleWorkspacePacket } from "./avowWorkspacePacket";
 
 export const AVOW_PRIVATE_PREFIX = "avowprint-private/";
 export const MAX_FILE_BYTES = 50 * 1024 * 1024;
@@ -366,12 +368,16 @@ function summary(d: AvowDocumentRow): AvowSummary & { status: AvowDocument["stat
 export function validateSelection(doc: AvowDocumentRow, draft: AvowDraft, assets: AvowAssetRow[]): AvowAssetRow[] {
   if ((doc.kind === "total_loss") !== (draft.tl !== null)) bad("Total-loss files require a TL draft; standalone documents must not contain one.");
   if (Buffer.byteLength(JSON.stringify(draft)) > 2 * 1024 * 1024) bad("Draft exceeds the 2 MB metadata limit.");
-  if (draft.composition && (doc.kind !== "standalone" || draft.attachments.document.length)) bad("Choose written document text or an uploaded PDF, not both. Total Loss uses its existing packet forms.");
+  if ((draft.composition || draft.workflow) && doc.kind !== "standalone") bad("Written covers and company workflows are available for standalone documents only. Total Loss uses its existing packet forms.");
   const selected: AvowAssetRow[] = []; const seen = new Set<string>();
   for (const [slot, ids] of Object.entries(draft.attachments)) {
     if (ids.length && ((doc.kind === "standalone" && slot !== "document") || (doc.kind === "total_loss" && slot === "document"))) bad("Attachment slot is not available for this document kind.");
     for (const id of ids) { const asset = assets.find(a => a.id === id && a.documentId === doc.id && a.slot === slot); if (!asset || seen.has(id)) bad("Every selected attachment must belong to this document and slot, without duplicates."); seen.add(id); selected.push(asset!); }
     if (draft.tl && ["ccc", "license", "registration", "title"].includes(slot) && ids.length && draft.tl.unavailable[slot as keyof typeof draft.tl.unavailable].trim()) bad("A slot cannot have both selected files and an unavailable note.");
+  }
+  if (draft.workflow) {
+    const structural = validateWorkflowAttachments({ ...draft.workflow, steps: draft.workflow.steps.map(step => ({ ...step, required: false })) }, draft.attachments.document);
+    if (structural.length) bad(structural.join(" "));
   }
   const recipientIds = new Set(draft.recipients.map(r => r.id));
   if (recipientIds.size !== draft.recipients.length || new Set(draft.fields.map(f => f.id)).size !== draft.fields.length) bad("Recipient and field IDs must be unique.");
@@ -538,14 +544,14 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
         };
       });
     },
-    async create(context: AvowContext, input: { kind: "total_loss" | "standalone"; title?: string; claimNumber?: string; composition?: AvowDraft["composition"] }) {
+    async create(context: AvowContext, input: { kind: "total_loss" | "standalone"; title?: string; claimNumber?: string; composition?: AvowDraft["composition"]; workflow?: AvowDraft["workflow"]; recipients?: AvowDraft["recipients"]; routing?: AvowDraft["routing"] }) {
       const actor = assertAvowActor(context);
       if (context.workspace && input.kind !== "standalone") bad("Company workspace creation supports standalone documents only.");
-      if (input.composition && input.kind !== "standalone") bad("Written document text is available for standalone files only.");
+      if ((input.composition || input.workflow) && input.kind !== "standalone") bad("Written document text and company workflows are available for standalone files only.");
       await assertAvowApplicationAccess(permissions, actor, context.workspace ? "workspace" : "claims");
       const repo = await deps.repository(); const id = deps.id(); const now = deps.now();
       const tl = input.kind === "total_loss" ? initialTLDraft() : null; if (tl) tl.claimNumber = input.claimNumber?.trim() ?? "";
-      const initialDraft = workspaceDraftSchema.parse({ tl, recipients: [], fields: [], routing: "sequential", attachments: emptyAttachments(), ...(input.composition ? { composition: input.composition } : {}) });
+      const initialDraft = workspaceDraftSchema.parse({ tl, recipients: input.recipients ?? [], fields: [], routing: input.routing ?? "sequential", attachments: emptyAttachments(), ...(input.composition ? { composition: input.composition } : {}), ...(input.workflow ? { workflow: input.workflow } : {}) });
       const doc: AvowDocumentRow = { id, avowId: `AVOW-${id.toUpperCase()}`, ownerUserId: actor.id, kind: input.kind, title: input.title?.trim() || (tl ? "Total Loss Settlement" : "Untitled document"), claimNumber: input.claimNumber?.trim() || null, revision: 1, draft: initialDraft, currentVersionId: null, createdAt: now, updatedAt: now };
       await repo.transaction(async tx => {
         if (context.workspace && !tx.registerWorkspaceDocument) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Atomic company file registration is unavailable. No document was created." });
@@ -594,12 +600,15 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
         await tx.event(event(current, actor, "draft_saved", "Draft and signing configuration saved; previous frozen PDF is no longer current.")); return { ...current, ...patch } as AvowDocumentRow;
       }); return detail(repo, doc, actor);
     },
-    async upload(context: AvowContext, input: { id: string; revision: number; slot: AttachmentSlot; files: { filename: string; bytes: Buffer }[] }) {
+    async upload(context: AvowContext, input: { id: string; revision: number; slot: AttachmentSlot; files: { filename: string; bytes: Buffer }[]; append?: boolean }) {
       const actor = assertAvowActor(context); const repo = await deps.repository(); const originalDoc = await owned(repo, input.id, actor); assertRevision(originalDoc, input.revision);
       if (!input.files.length || input.files.length > 20 || input.files.reduce((n, f) => n + f.bytes.length, 0) > MAX_UPLOAD_BYTES) bad("Upload 1–20 files, no more than 100 MB combined.");
-      if ((input.slot === "poa" || input.slot === "document") && input.files.length !== 1) bad("This slot accepts exactly one PDF.");
+      if (input.append !== undefined && typeof input.append !== "boolean") bad("Choose whether to append document sources using true or false.");
+      if (input.append !== undefined && input.slot !== "document") bad("Appending is available for document sources only.");
+      if (input.slot === "poa" && input.files.length !== 1) bad("This slot accepts exactly one PDF.");
       if ((originalDoc.kind === "standalone" && input.slot !== "document") || (originalDoc.kind === "total_loss" && input.slot === "document")) bad("Attachment slot is not available for this document kind.");
-      if (originalDoc.draft.composition) bad("Switch this draft to Upload PDF and save the file before uploading. The written source is still saved.");
+      const selectedCount = input.append === true ? originalDoc.draft.attachments.document.length : 0;
+      if (input.slot === "document" && selectedCount + input.files.length > 20) bad("A signing document can contain at most 20 selected PDFs. Remove a source before adding more.");
       // Validate the entire request before storing anything; retained originals are
       // normalized only for rendering so source provenance is preserved.
       const inspected = await Promise.all(input.files.map(async f => ({ file: f, info: await inspectUpload(f.bytes, input.slot) })));
@@ -607,11 +616,14 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
       for (const { file, info } of inspected) { const id = deps.id(); rows.push({ id, documentId: originalDoc.id, slot: input.slot, filename: safeFilename(file.filename), ...info, size: file.bytes.length, sha256: sha256(file.bytes), storageKey: await writeBytes(id, file.bytes), createdByUserId: actor.id, createdAt: deps.now() }); }
       const doc = await repo.transaction(async tx => {
         const current = await owned(tx, input.id, actor, true); assertRevision(current, input.revision);
-        const draft = clone(current.draft); draft.attachments[input.slot] = rows.map(a => a.id);
+        const draft = clone(current.draft);
+        draft.attachments[input.slot] = [...(input.append === true ? draft.attachments.document : []), ...rows.map(a => a.id)];
+        if (draft.attachments[input.slot].length > 20) bad("A document can contain at most 20 selected PDFs.");
+        if (input.slot === "document" && draft.workflow) for (const step of draft.workflow.steps) step.assetIds = step.assetIds.filter(id => draft.attachments.document.includes(id));
         if (draft.tl && ["ccc", "license", "registration", "title"].includes(input.slot)) draft.tl.unavailable[input.slot as keyof typeof draft.tl.unavailable] = "";
         const patch: DocumentPatch = { draft, currentVersionId: null, revision: current.revision + 1, updatedAt: deps.now() };
         if (!await tx.cas(current.id, input.revision, patch)) conflict(); await tx.insertAssets(rows);
-        await tx.event(event(current, actor, "assets_uploaded", `${rows.length} original file(s) retained in ${input.slot}; only that slot's selection replaced. No signing occurred.`)); return { ...current, ...patch } as AvowDocumentRow;
+        await tx.event(event(current, actor, "assets_uploaded", `${rows.length} original file(s) retained in ${input.slot}; only that slot's selection ${input.append === true ? "appended" : "replaced"}. No signing occurred.`)); return { ...current, ...patch } as AvowDocumentRow;
       }); return detail(repo, doc, actor);
     },
     async generate(context: AvowContext, input: { id: string; revision: number; finalizeFields?: boolean }) {
@@ -622,18 +634,24 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
       const draft = parsed.data; const selected = validateSelection(source, draft, await repo.assets(source.id));
       let rendered: RenderedPacket;
       if (source.kind === "standalone") {
+        const missing = validateWorkflowAttachments(draft.workflow, draft.attachments.document);
+        if (missing.length) bad(`${missing.join(" ")} Complete the workflow attachment steps before generating; no frozen version was replaced.`);
+        let cover: RenderedPacket | undefined;
         if (draft.composition) {
           const { renderWorkspaceComposition } = await import("./avowWorkspaceComposition");
-          try { rendered = await renderWorkspaceComposition(source.title, draft.composition); }
+          try { cover = await renderWorkspaceComposition(source.title, draft.composition); }
           catch (error) {
             if (error instanceof TRPCError) throw error;
             const detail = error instanceof Error && /character|text|blank|exceeds|too large|unsupported|cannot fit/i.test(error.message) && !/https?:\/\//i.test(error.message) ? `${error.message.slice(0, 500)} ` : "";
             return bad(`${detail}The written document could not be rendered. Review its text; no frozen version was replaced.`);
           }
-        } else {
-          const asset = selected.find(a => a.slot === "document"); if (!asset || selected.length !== 1 || asset.mimeType !== "application/pdf") return bad("Write a document from scratch or upload one standalone PDF before freezing.");
-          rendered = { bytes: await readBytes(asset), pages: asset.pages, suggestedFields: [] };
         }
+        const parts = [];
+        for (const asset of selected) {
+          if (asset.slot !== "document" || asset.mimeType !== "application/pdf") bad("Document sources must be PDF files belonging to this document.");
+          parts.push({ filename: asset.filename, bytes: await readBytes(asset), pages: asset.pages });
+        }
+        rendered = await assembleWorkspacePacket(parts, cover);
       } else {
         const errors = validateTLDraft(draft.tl!); if (errors.length) bad(errors.join(" "));
         for (const slot of ["ccc", "license", "registration", "title"] as const) if (!draft.attachments[slot].length && !draft.tl!.unavailable[slot].trim()) bad(`Upload ${slot} files or enter a reviewed unavailable note.`);

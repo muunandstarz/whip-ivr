@@ -496,3 +496,20 @@ describe("total-loss money review freshness", () => {
     expect(mocks.fetch).not.toHaveBeenCalled();
   });
 });
+
+
+describe("explicit document append transport", () => {
+  it.each([true, false, undefined])("sends append only when explicitly supplied: %s", async append => {
+    await render();
+    const current = sample();
+    mocks.fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ ...current, revision: 5 }) });
+    const files = [new File(["one"], "one.pdf", { type: "application/pdf" }), new File(["two"], "two.pdf", { type: "application/pdf" })];
+    await act(async () => { await state.upload("document", files, append === undefined ? undefined : { append }); });
+    const options = mocks.fetch.mock.calls[0][1];
+    expect(options.credentials).toBe("same-origin");
+    expect(options.body.get("revision")).toBe("4");
+    expect(options.body.get("append")).toBe(append === undefined ? null : String(append));
+    expect(options.body.getAll("files").map((file: File) => file.name)).toEqual(["one.pdf", "two.pdf"]);
+    expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.generate).not.toHaveBeenCalled();
+  });
+});

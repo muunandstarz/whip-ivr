@@ -8,12 +8,12 @@ import { registerWalkthroughApi } from "./avowprintWalkthroughApi";
 import { resolveAvowPrincipal, resolveAvowPrincipalForResource } from "./avowPrincipal";
 
 const idSchema = z.string().uuid();
-const multipartSchema = z.object({ slot: z.enum(attachmentSlots), revision: z.string().regex(/^[1-9]\d*$/).transform(Number).refine(n => Number.isSafeInteger(n) && n <= 2_147_483_646) }).strict();
+const multipartSchema = z.object({ slot: z.enum(attachmentSlots), revision: z.string().regex(/^[1-9]\d*$/).transform(Number).refine(n => Number.isSafeInteger(n) && n <= 2_147_483_646), append: z.enum(["true", "false"]).transform(value => value === "true").optional() }).strict().refine(input => input.append === undefined || input.slot === "document", "Appending is available for document sources only.");
 const statuses: Record<string, number> = { UNAUTHORIZED: 401, FORBIDDEN: 403, NOT_FOUND: 404, CONFLICT: 409, BAD_REQUEST: 400, PRECONDITION_FAILED: 412 };
 function apiError(res: Response, error: unknown) {
   if (error instanceof TRPCError) { res.status(statuses[error.code] ?? 500).json({ error: error.code, message: error.message }); return; }
-  if (error instanceof multer.MulterError) { res.status(error.code === "LIMIT_FILE_SIZE" ? 413 : 400).json({ error: "UPLOAD_LIMIT", message: "Upload accepts at most 20 files, 50 MB per file and 100 MB combined, with only slot and revision fields." }); return; }
-  if (error instanceof z.ZodError) { res.status(400).json({ error: "BAD_REQUEST", message: "Invalid document ID, slot or revision. Only files, slot and revision are accepted." }); return; }
+  if (error instanceof multer.MulterError) { res.status(error.code === "LIMIT_FILE_SIZE" ? 413 : 400).json({ error: "UPLOAD_LIMIT", message: "Upload accepts at most 20 files, 50 MB per file and 100 MB combined, with slot, revision and an optional document-only append field." }); return; }
+  if (error instanceof z.ZodError) { res.status(400).json({ error: "BAD_REQUEST", message: "Invalid document ID, slot, revision or append option. Only files, slot, revision and one optional document-only append=true/false field are accepted." }); return; }
   // Never reflect storage URLs, object keys, parser internals or key material.
   res.status(500).json({ error: "INTERNAL_SERVER_ERROR", message: "AvowPrint could not complete this request. No signing or sending occurred." });
 }
@@ -91,7 +91,7 @@ export function registerAvowPrintApi(app: Express, overrides: Partial<AvowApiDep
     async authenticate(req) { const { sdk } = await import("./_core/sdk"); return sdk.authenticateRequest(req).catch(() => null); },
     service: avowPrintService, ...overrides,
   };
-  const upload = multer({ storage: boundedMemoryStorage(), limits: { fileSize: MAX_FILE_BYTES, files: 20, fields: 2, fieldSize: 256, fieldNameSize: 32, parts: 22 } }).array("files", 20);
+  const upload = multer({ storage: boundedMemoryStorage(), limits: { fileSize: MAX_FILE_BYTES, files: 20, fields: 3, fieldSize: 256, fieldNameSize: 32, parts: 23 } }).array("files", 20);
   async function context(req: Request, documentId?: string): Promise<AvowContext> {
     // Reject preview headers even before authentication performs its own user lookup.
     if (Object.keys(req.headers).some(k => k.toLowerCase() === "x-impersonate-handler-id")) throw new TRPCError({ code: "FORBIDDEN", message: "Exit Handler View before using AvowPrint." });

@@ -1607,6 +1607,18 @@ export function createAvowPrintSigningService(
         // invitations rather than collecting signatures that cannot be rendered.
         const { PDFDocument } = await import("pdf-lib");
         const pdf = await PDFDocument.load(original, { updateMetadata: false });
+        // A completion certificate is mandatory. Do not collect signatures on a
+        // new source that leaves insufficient room for its continuation pages.
+        const { AVOW_SEAL_MAX_PAGES, reserveAvowCompletionPages } = await import("./avowprintSeal");
+        if (pdf.getPageCount() >= AVOW_SEAL_MAX_PAGES)
+          fail("BAD_REQUEST", "The 250-page completion limit includes the Certificate of Completion. Shorten this source, generate and review a new version before sending. No invitations were sent.");
+        if (pdf.getPageCount() > 100) {
+          let reserved: number;
+          try { reserved = await reserveAvowCompletionPages({ avowId: compactAvowId, title: source.manifest.title, recipients: draft.recipients, fields: draft.fields }); }
+          catch { return fail("BAD_REQUEST", "The required completion certificate could not fit or render for this source. Shorten the document, review recipient details and generate a new version. No invitations were sent."); }
+          if (pdf.getPageCount() + reserved > AVOW_SEAL_MAX_PAGES)
+            fail("BAD_REQUEST", `This source needs room for ${reserved} completion certificate pages within the 250-page final limit. Shorten the source, generate and review a new version. No invitations were sent.`);
+        }
         for (const f of draft.fields) {
           const page = pdf.getPage(f.page - 1).getCropBox();
           if (

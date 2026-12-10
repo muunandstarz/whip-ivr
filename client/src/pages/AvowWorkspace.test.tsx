@@ -110,6 +110,9 @@ vi.mock("@/components/avowprint/CompanyAvowTemplates", () => ({
     return <section aria-label="Shared company templates"><button onClick={() => props.onOpen("10000000-0000-4000-8000-000000000001")}>Open copied template document</button></section>;
   },
 }));
+vi.mock("@/components/avowprint/CompanyAvowWorkflows", () => ({
+  CompanyAvowWorkflows: (props: { onOpen: (id: string) => void }) => <section aria-label="Company document workflows"><button onClick={() => props.onOpen("10000000-0000-4000-8000-000000000002")}>Open workflow document</button></section>,
+}));
 vi.mock("@/lib/trpc", () => {
   const query = (data: () => any, fetched = () => true) => ({
     useQuery: () => ({
@@ -1064,5 +1067,17 @@ it("offers shared Templates to an ordinary company user and opens the copied doc
   expect(m.templates).toHaveBeenCalled(); expect(m.nativeEditor).not.toHaveBeenCalled();
   await click("Open copied template document");
   expect(m.navigate).toHaveBeenLastCalledWith(`/avowprint/workspace/${ID}`);
+  expect(m.create).not.toHaveBeenCalled(); expect(m.invite).not.toHaveBeenCalled();
+});
+
+it("opens the company workflow builder without Claims/Total Loss navigation and opens its independent draft", async () => {
+  await render(<AvowCompanyWorkspace />);
+  const workflows = Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find(node => node.textContent === "Workflows")!;
+  await act(async () => workflows.click());
+  expect(host.querySelector('[aria-label="Company document workflows"]')).not.toBeNull();
+  expect(host.textContent).not.toContain("Total Loss Settlement");
+  const open = Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find(node => node.textContent === "Open workflow document")!;
+  await act(async () => open.click());
+  expect(m.navigate).toHaveBeenCalledWith("/avowprint/workspace/10000000-0000-4000-8000-000000000002");
   expect(m.create).not.toHaveBeenCalled(); expect(m.invite).not.toHaveBeenCalled();
 });

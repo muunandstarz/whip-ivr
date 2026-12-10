@@ -161,6 +161,7 @@ function memoryRepository(initial: State) {
 async function fixture(
   options: {
     routing?: AvowDraft["routing"];
+    pages?: number;
     orders?: number[];
     cc?: boolean;
     noKey?: boolean;
@@ -169,7 +170,7 @@ async function fixture(
 ) {
   let now = Date.UTC(2026, 11, 8, 1);
   const pdf = await PDFDocument.create();
-  pdf.addPage([612, 792]);
+  for (let index = 0; index < (options.pages ?? 1); index++) pdf.addPage([612, 792]);
   const original = Buffer.from(await pdf.save());
   const rr: AvowRecipient[] = (options.orders ?? [1]).map((order, i) => ({
     id: `r${i}`,
@@ -243,7 +244,7 @@ async function fixture(
     filename: "frozen.pdf",
     mimeType: "application/pdf",
     size: original.length,
-    pages: 1,
+    pages: options.pages ?? 1,
     sha256: sha256(original),
     storageKey: sourceKey,
     manifest,
@@ -2346,4 +2347,23 @@ describe("real narrow Total Loss fields with ordinary-length signer names", () =
       }
     } finally { rmSync(temp, { recursive: true, force: true }); }
   }, 30000);
+});
+
+
+describe("new request completion certificate capacity", () => {
+  it.each([250, 249])("rejects a %s-page frozen source before retaining requests, tokens, deliveries or signatures", async pages => {
+    const f = await fixture({ pages }); const before = copy(f.state());
+    await expect(f.service.send(owner, f.sendInput)).rejects.toMatchObject({ code: "BAD_REQUEST", message: expect.stringContaining("No invitations were sent") });
+    expect(f.state()).toEqual(before); expect(f.notify).not.toHaveBeenCalled(); expect(f.assemble).not.toHaveBeenCalled();
+  });
+  it("reserves multiple certificate continuation pages for a near-limit multi-signer source", async () => {
+    const f = await fixture({ pages: 245, orders: [1, 2, 3], cc: true }); const before = copy(f.state());
+    await expect(f.service.send(owner, f.sendInput)).rejects.toMatchObject({ code: "BAD_REQUEST", message: expect.stringContaining("completion certificate pages") });
+    expect(f.state()).toEqual(before); expect(f.notify).not.toHaveBeenCalled(); expect(f.assemble).not.toHaveBeenCalled();
+  });
+  it("allows a large source with sufficient reserved certificate space without rewriting frozen bytes", async () => {
+    const f = await fixture({ pages: 210 }); const before = copy(f.state().versions);
+    await expect(f.service.send(owner, f.sendInput)).resolves.toMatchObject({ status: "active" });
+    expect(f.state().versions).toEqual(before); expect(f.state().submissions).toEqual([]); expect(f.notify).toHaveBeenCalledOnce();
+  });
 });

@@ -2078,11 +2078,11 @@ describe("native scratch composition integration", () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
     await render(); await click(button("Write from scratch"));
     expect(button("Generate & preview").disabled).toBe(true);
-    expect(container.querySelector('input[type="file"]')).toBeNull();
+    expect(container.querySelector('input[type="file"]')).toBeTruthy();
     const body = "First paragraph.\n\n  Second paragraph with exact spaces.  ";
     await write(body); expect(button("Generate & preview").disabled).toBe(false);
     await click(button("Generate & preview"));
-    expect(mocks.save.mock.calls[0][0].draft).toMatchObject({ composition: { body }, attachments: { document: [] }, recipients: original.draft.recipients, fields: original.draft.fields });
+    expect(mocks.save.mock.calls[0][0].draft).toMatchObject({ composition: { body }, attachments: { document: original.draft.attachments.document }, recipients: original.draft.recipients, fields: original.draft.fields });
     expect(mocks.data!.draft.composition?.body).toBe(body);
     expect(mocks.data!.versions).toContainEqual(original.currentVersion);
     expect(mocks.data!.assets).toEqual(original.assets);
@@ -2094,25 +2094,26 @@ describe("native scratch composition integration", () => {
     await click(button("3 · Review PDF")); expect(review().checked).toBe(false); expect(review().disabled).toBe(true);
     expect(mocks.send).not.toHaveBeenCalled(); expect(mocks.fetch).not.toHaveBeenCalled();
   });
-  it("requires explicit approval before replacing an uploaded source and leaves cancellation untouched", async () => {
+  it("adds a written cover without replacing uploaded sources or requesting replacement approval", async () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const original = structuredClone(mocks.data!);
     await render(); await click(button("Write from scratch"));
-    expect(container.querySelector('textarea[name="compositionBody"]')).toBeNull();
-    expect(container.querySelector('input[type="file"]')).toBeTruthy();
-    expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.generate).not.toHaveBeenCalled();
-    confirm.mockReturnValue(true); await click(button("Write from scratch"));
     expect(container.querySelector('textarea[name="compositionBody"]')).toBeTruthy();
+    expect(container.querySelector('input[type="file"]')).toBeTruthy();
+    expect(confirm).not.toHaveBeenCalled();
+    expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.generate).not.toHaveBeenCalled();
     expect(mocks.data!.draft.composition).toBeUndefined();
+    expect(mocks.data!.draft.attachments.document).toEqual(original.draft.attachments.document);
     expect(button("Save file").disabled).toBe(false);
   });
-  it("removes composition only after confirmed Upload PDF selection and preserves native history", async () => {
+  it("removes composition only after confirmed Remove written cover selection and preserves native history", async () => {
     mocks.data!.draft.composition = { body: "Independent template wording." };
     mocks.data!.draft.attachments.document = [];
     const original = structuredClone(mocks.data!);
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
-    await render(); await click(button("Upload PDF"));
+    await render(); await click(button("Remove written cover"));
     expect(container.querySelector<HTMLTextAreaElement>('textarea[name="compositionBody"]')!.value).toBe(original.draft.composition!.body);
-    confirm.mockReturnValue(true); await click(button("Upload PDF"));
+    confirm.mockReturnValue(true); await click(button("Remove written cover"));
     expect(container.querySelector('textarea[name="compositionBody"]')).toBeNull();
     expect(button("Generate & preview").disabled).toBe(true); await click(button("Save file"));
     const saved = mocks.save.mock.calls[0][0].draft;
@@ -2120,5 +2121,65 @@ describe("native scratch composition integration", () => {
     expect(saved.recipients).toEqual(original.draft.recipients); expect(saved.fields).toEqual(original.draft.fields);
     expect(mocks.data!.versions).toEqual(original.versions); expect(mocks.data!.assets).toEqual(original.assets);
     expect(mocks.generate).not.toHaveBeenCalled(); expect(mocks.send).not.toHaveBeenCalled();
+  });
+});
+
+
+describe("native ordered sources and workflow generation readiness", () => {
+  const workflow = () => ({ id: "10000000-0000-4000-8000-000000000001", revision: 1, name: "Agreement workflow", steps: [{ id: "agreement", label: "Agreement", required: true, assetIds: [] as string[] }] });
+  it("blocks generation for a missing required step, then uses the assigned selected source", async () => {
+    mocks.data!.draft.workflow = workflow();
+    await render();
+    expect(button("Generate & preview").disabled).toBe(true);
+    expect(container.textContent).toContain("Agreement: Add at least one attachment");
+    const assignment = container.querySelector<HTMLSelectElement>('[aria-label="PDF packet sources"] select')!;
+    await change(assignment, "agreement");
+    expect(button("Generate & preview").disabled).toBe(false);
+    expect(button("Send with AvowPrint").disabled).toBe(true);
+    await click(button("Generate & preview"));
+    expect(mocks.save.mock.calls[0][0].draft.workflow.steps[0].assetIds).toEqual(["original"]);
+    expect(mocks.generate).toHaveBeenCalledOnce();
+    expect(review().disabled).toBe(true);
+    await act(async () => mocks.pdf!.onFirstPageRendered()); await click(review());
+    expect(button("Send with AvowPrint").disabled).toBe(false);
+  });
+  it("invalidates review on reordered source PDFs without changing an earlier version", async () => {
+    const other = { ...mocks.data!.assets[0], id: "second", filename: "second.pdf" };
+    mocks.data!.assets.push(other); mocks.data!.draft.attachments.document.push(other.id);
+    const original = structuredClone(mocks.data!);
+    await render(); await readyToSend();
+    await click(button("1 · Prepare"));
+    await click(container.querySelector<HTMLButtonElement>('[aria-label="Move second.pdf up"]')!);
+    expect(button("Send with AvowPrint").disabled).toBe(true);
+    await click(button("Save file"));
+    expect(mocks.save.mock.calls[0][0].draft.attachments.document).toEqual(["second", "original"]);
+    expect(mocks.data!.versions).toEqual(original.versions);
+    await click(button("3 · Review PDF"));
+    expect(review().checked).toBe(false); expect(review().disabled).toBe(true);
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+  it("uploads multiple PDFs through explicit append transport and keeps the written cover and original source", async () => {
+    mocks.data!.draft.composition = { body: "Written cover stays first." };
+    const original = structuredClone(mocks.data!);
+    const additions = ["two", "three"].map(id => ({ ...original.assets[0], id, filename: `${id}.pdf` }));
+    const uploaded = { ...original, revision: 5, currentVersion: null, status: "draft", assets: [...original.assets, ...additions], draft: { ...original.draft, attachments: { ...original.draft.attachments, document: ["original", "two", "three"] } } };
+    mocks.fetch.mockResolvedValueOnce({ ok: true, json: async () => uploaded });
+    await render();
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    expect(input.multiple).toBe(true);
+    const files = [new File(["two"], "two.pdf", { type: "application/pdf" }), new File(["three"], "three.pdf", { type: "application/pdf" })];
+    await act(async () => { Object.defineProperty(input, "files", { configurable: true, value: files }); input.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(mocks.fetch).toHaveBeenCalledOnce();
+    const options = mocks.fetch.mock.calls[0][1];
+    expect(options.credentials).toBe("same-origin"); expect(options.body.get("append")).toBe("true");
+    expect(options.body.get("revision")).toBe("4"); expect(options.body.getAll("files").map((file: File) => file.name)).toEqual(["two.pdf", "three.pdf"]);
+    expect(mocks.data!.draft.composition).toEqual(original.draft.composition);
+    expect(mocks.data!.draft.attachments.document).toEqual(["original"]); // query fixture is not mutated by the hook
+    const rows = Array.from(container.querySelectorAll('[aria-label="Packet order"] ol > li'));
+    expect(rows).toHaveLength(3);
+    expect(rows.map(row => row.querySelector("p")!.textContent)).toEqual([`1. ${original.assets[0].filename}`, "2. two.pdf", "3. three.pdf"]);
+    expect(Array.from(container.querySelectorAll("textarea")).map(textarea => textarea.value)).toContain("Written cover stays first.");
+    expect(mocks.data!.versions).toEqual(original.versions); expect(button("Send with AvowPrint").disabled).toBe(true);
+    expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.generate).not.toHaveBeenCalled(); expect(mocks.send).not.toHaveBeenCalled();
   });
 });

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { compositionSchema } from "./avowWorkspaceTemplates";
+import { workflowSnapshotSchema } from "./avowWorkspaceWorkflows";
 
 export const AVOWPRINT_BUILD = "2026-12-08-settlement-signing-fixes-v3";
 export const AVOWPRINT_PRODUCTION_ENABLED = false;
@@ -68,10 +69,10 @@ export const recipientDraftSchema = recipientSchema.extend({ name: recipientText
 export type AvowRecipientDraft = z.infer<typeof recipientDraftSchema>;
 export const fieldSchema = z.object({ id: z.string().min(1).max(80), recipientId: z.string().min(1).max(80), type: z.enum(["signature", "initials", "name", "date", "text", "checkbox"]), page: z.number().int().min(1).max(250), x: z.number().min(0).max(100), y: z.number().min(0).max(100), width: z.number().min(1).max(100), height: z.number().min(1).max(100), required: z.boolean(), label: z.string().max(256) }).strict().refine(f => f.x + f.width <= 100.001 && f.y + f.height <= 100.001, "Field must fit on its page");
 export type AvowField = z.infer<typeof fieldSchema>;
-export const attachmentSelectionSchema = z.object({ ccc: z.array(z.string()).max(20), license: z.array(z.string()).max(20), registration: z.array(z.string()).max(20), title: z.array(z.string()).max(20), poa: z.array(z.string()).max(1), document: z.array(z.string()).max(1) }).strict();
+export const attachmentSelectionSchema = z.object({ ccc: z.array(z.string()).max(20), license: z.array(z.string()).max(20), registration: z.array(z.string()).max(20), title: z.array(z.string()).max(20), poa: z.array(z.string()).max(1), document: z.array(z.string()).max(20) }).strict();
 export type AttachmentSelection = z.infer<typeof attachmentSelectionSchema>;
 export const emptyAttachments = (): AttachmentSelection => ({ ccc: [], license: [], registration: [], title: [], poa: [], document: [] });
-export const workspaceDraftSchema = z.object({ tl: tlDraftSchema.nullable(), recipients: z.array(recipientDraftSchema).max(30), fields: z.array(fieldSchema).max(200), routing: z.enum(["sequential", "parallel", "mixed"]), attachments: attachmentSelectionSchema, composition: compositionSchema.optional() }).strict();
+export const workspaceDraftSchema = z.object({ tl: tlDraftSchema.nullable(), recipients: z.array(recipientDraftSchema).max(30), fields: z.array(fieldSchema).max(200), routing: z.enum(["sequential", "parallel", "mixed"]), attachments: attachmentSelectionSchema, composition: compositionSchema.optional(), workflow: workflowSnapshotSchema.optional() }).strict();
 export type AvowDraft = z.infer<typeof workspaceDraftSchema>;
 export function avowDraftValidationMessage(error: z.ZodError): string {
   return Array.from(new Set(error.issues.map(issue => {

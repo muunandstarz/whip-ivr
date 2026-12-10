@@ -1373,6 +1373,29 @@ async function addCertificate(
   return certificatePages[0];
 }
 
+/** Read-only layout reservation before NEW near-limit signing requests. Uses the
+ * exact native certificate renderer, but never renders signatures, seals, stores
+ * evidence or modifies a frozen PDF. Reserve a conservative routine event budget
+ * and one extra continuation page; repeated later administrative history remains
+ * subject to the existing final 250-page limit. */
+export async function reserveAvowCompletionPages(input: Pick<AvowCompletionInput, "avowId" | "title" | "recipients" | "fields">): Promise<number> {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica), bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const at = Date.UTC(2026, 0, 1);
+  const recipients = input.recipients.map(recipient => ({ ...recipient, authenticatedAt: at, consentedAt: at, signedAt: at, ip: "W".repeat(80), timeZone: "W".repeat(80) }));
+  const preview: AvowCompletionInput = {
+    original: new Uint8Array(), avowId: input.avowId, title: input.title,
+    sourceSha256: "f".repeat(64), completedAt: at, recipients,
+    fields: input.fields.map(field => ({ ...field })),
+    submissions: recipients.filter(recipient => recipient.role === "signer").map(recipient => ({ recipientId: recipient.id, values: {}, signedAt: at, receiptSha256: "f".repeat(64) })),
+    // Bounded layout budget only, not actual audit events or signing records.
+    events: recipients.flatMap(() => Array.from({ length: 12 }, () => ({ type: "recipient_signing_event", occurredAt: at, description: "W".repeat(400) }))),
+    p12: new Uint8Array(), passphrase: "", certificatePem: "", trust: "self-issued",
+  };
+  await addCertificate(doc, font, bold, preview, "f".repeat(64));
+  return doc.getPageCount() + 1;
+}
+
 function validateRecords(input: AvowCompletionInput, doc: PDFDocument) {
   text(input.avowId, "AvowPrint ID", 128);
   text(input.title, "Title", 1000);

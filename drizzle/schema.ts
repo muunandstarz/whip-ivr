@@ -1524,3 +1524,4 @@ export const totalReconPaymentReceipts = mysqlTable('total_recon_payment_receipt
 }, t => ({ claimCreated: index('total_recon_receipts_claim_created_idx').on(t.claimNumber, t.createdAt) }));
 
 export { avowWorkspaceTemplates } from "./avowWorkspaceTemplateSchema";
+export { avowWorkspaceWorkflows } from "./avowWorkspaceWorkflowSchema";

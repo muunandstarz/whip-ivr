@@ -63,13 +63,14 @@ export function useAvowDocument(id: string) {
   }
   function changeTitle(next: string) { if (lock.current) return; setTitle(next); state.current.title = next; setReviewedId(null); }
   function changeClaim(next: string) { if (lock.current) return; setClaimNumber(next); state.current.claimNumber = next; setReviewedId(null); }
-  async function upload(slot: AttachmentSlot, files: File[], options?: { throwOnError?: boolean }) {
+  async function upload(slot: AttachmentSlot, files: File[], options?: { throwOnError?: boolean; append?: boolean }) {
     let failure: unknown;
     await run(async () => {
       try {
         const saved = await persist();
         if (!live.current) return;
         const body = new FormData(); body.set("slot", slot); body.set("revision", String(saved.revision)); files.forEach(file => body.append("files", file));
+        if (options?.append !== undefined && slot === "document") body.set("append", String(options.append));
         const response = await fetch(`/api/avowprint/documents/${encodeURIComponent(id)}/assets`, { method: "POST", credentials: "same-origin", body });
         const value = await response.json();
         if (!response.ok) throw new Error(value.message || "Upload failed. Your original files are retained.");

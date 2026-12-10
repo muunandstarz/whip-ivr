@@ -18,4 +18,10 @@ describe("company Google release note", () => {
     expect(notes[0].publishedAt).toBe(Date.parse("2026-12-10T03:26:57Z"));
     for (const phrase of ["drivewhip.com", "drivewhip.page", "without an invitation", "from scratch", "templates", "folders", "completed PDFs stay locked"]) expect(notes[0].message).toContain(phrase);
   });
+  it("announces reusable company workflows and a single reviewed document with locked completed copies", () => {
+    const notes = TEAM_RELEASE_NOTES.filter(note => note.id === "release-avowprint-workflows-20261209");
+    expect(notes).toHaveLength(1); expect(notes[0].actionHref).toBe("/avowprint/workspace");
+    expect(notes[0].publishedAt).toBe(Date.parse("2026-12-10T04:12:00Z"));
+    for (const phrase of ["reusable document workflows", "attachment requirements", "signer roles", "optional written cover", "multiple PDFs", "one reviewed signing document", "completed copies locked", "Total Loss stays in Claims Desk"]) expect(notes[0].message).toContain(phrase);
+  });
 });

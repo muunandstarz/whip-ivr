@@ -103,15 +103,20 @@ describe("AvowPrint optimistic lifecycle and immutable PDF identity", () => {
     expect(next.currentVersion!.number).toBe(2); expect(next.currentVersion!.sha256).not.toBe(frozen.currentVersion!.sha256);
     expect((await b.service.artifact(user(), { id: frozen.currentVersion!.id })).bytes).toEqual(bytes);
   });
-  it("rejects mixing written and uploaded sources or inserting composition into Total Loss before metadata or storage writes", async () => {
-    const b = await standalone(); const before = copy(b.state);
-    await expect(b.service.save(user(), { id: b.doc.id, revision: b.doc.revision, draft: { ...b.doc.draft, composition: { body: "Must not mix with the PDF." } } })).rejects.toMatchObject({ code: "BAD_REQUEST" });
-    expect(b.state).toEqual(before);
+  it("combines written and uploaded sources while rejecting composition in Total Loss before writes", async () => {
+    const b = await standalone();
+    const saved = await b.service.save(user(), { id: b.doc.id, revision: b.doc.revision, draft: { ...b.doc.draft, composition: { body: "A written cover before the retained PDF." } } });
+    expect(saved.draft.attachments.document).toEqual(b.doc.draft.attachments.document);
+    const frozen = await b.service.generate(user(), { id: saved.id, revision: saved.revision });
+    expect(frozen.currentVersion!.pages).toBe(2);
+    expect((await b.service.artifact(user(), { id: b.doc.assets[0].id })).bytes).toEqual(b.bytes);
+    const before = copy(b.state);
     await expect(b.service.create(user(), { kind: "total_loss", composition: { body: "Wrong kind." } })).rejects.toMatchObject({ code: "BAD_REQUEST" });
     expect(b.state).toEqual(before);
-    const written = await b.service.create(user(), { kind: "standalone", composition: { body: "Keep written text." } }); b.put.mockClear();
-    await expect(b.service.upload(user(), { id: written.id, revision: written.revision, slot: "document", files: [{ filename: "source.pdf", bytes: b.bytes }] })).rejects.toMatchObject({ code: "BAD_REQUEST" });
-    expect(b.put).not.toHaveBeenCalled();
+    const written = await b.service.create(user(), { kind: "standalone", composition: { body: "Keep written text." } });
+    const uploaded = await b.service.upload(user(), { id: written.id, revision: written.revision, slot: "document", append: true, files: [{ filename: "source.pdf", bytes: b.bytes }] });
+    expect(uploaded.draft.composition).toEqual(written.draft.composition);
+    expect(uploaded.draft.attachments.document).toHaveLength(1);
   });
   it.each([{ name: "", email: "" }, { name: "  Synthetic partial  ", email: "synthetic@" }])("saves/reloads/freezes unfinished recipient rows unchanged: %j", async contact => {
     const b = await standalone();
@@ -453,5 +458,82 @@ describe("server-generated TL Place fields finalization", () => {
       await caller.generate({ ...input, finalizeFields: false }); expect(generated.mock.calls.at(-1)![1]).toEqual({ ...input, finalizeFields: false });
       await caller.generate({ ...input, finalizeFields: true }); expect(generated.mock.calls.at(-1)![1]).toEqual({ ...input, finalizeFields: true });
     } finally { generated.mockRestore(); }
+  });
+});
+
+
+describe("native workflows and ordered document sources", () => {
+  const workflow = () => ({ id: "10000000-0000-4000-8000-000000000001", revision: 2, name: "Company agreement", steps: [{ id: "agreement", label: "Agreement", required: true, assetIds: [] as string[] }, { id: "support", label: "Supporting material", required: false, assetIds: [] as string[] }] });
+  async function sizedPdf(width: number, pages = 1) { const doc = await PDFDocument.create(); for (let i = 0; i < pages; i++) doc.addPage([width + i, 400]); return Buffer.from(await doc.save()); }
+  it("appends multiple PDFs, freezes every page in selected order and retains prior exact versions", async () => {
+    const b = await standalone();
+    const first = await b.service.generate(user(), { id: b.doc.id, revision: b.doc.revision });
+    const history = copy(b.state.versions[0]);
+    const next = await b.service.upload(user(), { id: first.id, revision: first.revision, slot: "document", append: true, files: [{ filename: "second.pdf", bytes: await sizedPdf(333, 2) }, { filename: "third.pdf", bytes: await sizedPdf(444) }] });
+    expect(next.draft.attachments.document).toHaveLength(3); expect(next.currentVersion).toBeNull();
+    const ids = next.draft.attachments.document;
+    const ordered = await b.service.save(user(), { id: next.id, revision: next.revision, draft: { ...next.draft, attachments: { ...next.draft.attachments, document: [ids[2], ids[0], ids[1]] } } });
+    const frozen = await b.service.generate(user(), { id: ordered.id, revision: ordered.revision });
+    const bytes = (await b.service.artifact(user(), { id: frozen.currentVersion!.id })).bytes;
+    const pdf = await PDFDocument.load(bytes);
+    expect(pdf.getPages().map(page => page.getWidth())).toEqual([444, 300, 333, 334]);
+    expect(frozen.currentVersion!.pages).toBe(4);
+    expect(b.state.versions[1].manifest.attachments.map(asset => asset.id)).toEqual([ids[2], ids[0], ids[1]]);
+    expect(b.state.versions[0]).toEqual(history);
+    expect((await b.service.artifact(user(), { id: first.currentVersion!.id })).bytes).toEqual(b.bytes);
+    expect(b.render).not.toHaveBeenCalled();
+    const replaced = await b.service.upload(user(), { id: frozen.id, revision: frozen.revision, slot: "document", files: [{ filename: "replacement.pdf", bytes: b.bytes }] });
+    expect(replaced.draft.attachments.document).toHaveLength(1); expect(replaced.assets).toHaveLength(4);
+    expect(b.state.versions[0]).toEqual(history);
+  });
+  it("keeps missing required workflow attachments as savable drafts but blocks generation before artifact writes", async () => {
+    const b = await standalone(); const snapshot = workflow();
+    const saved = await b.service.save(user(), { id: b.doc.id, revision: b.doc.revision, draft: { ...b.doc.draft, workflow: snapshot } });
+    expect(saved.draft.workflow).toEqual(snapshot); const before = copy(b.state); b.put.mockClear();
+    await expect(b.service.generate(user(), { id: saved.id, revision: saved.revision })).rejects.toThrow("Agreement: Add at least one attachment");
+    expect(b.put).not.toHaveBeenCalled(); expect(b.state).toEqual(before);
+    snapshot.steps[0].assetIds = [...saved.draft.attachments.document];
+    const assigned = await b.service.save(user(), { id: saved.id, revision: saved.revision, draft: { ...saved.draft, workflow: snapshot } });
+    const frozen = await b.service.generate(user(), { id: assigned.id, revision: assigned.revision });
+    expect(frozen.currentVersion!.sha256).toBe(sha256(b.bytes)); expect(b.state.versions[0].manifest.draft.workflow).toEqual(snapshot);
+    const history = copy(b.state.versions[0]);
+    const changed = await b.service.save(user(), { id: frozen.id, revision: frozen.revision, draft: { ...frozen.draft, workflow: { ...snapshot, name: "Changed snapshot" } } });
+    expect(changed.currentVersion).toBeNull(); expect(b.state.versions[0]).toEqual(history);
+  });
+  it.each(["foreign", "duplicate-step", "duplicate-within-step"])("rejects %s assignments on save without changing stored history", async kind => {
+    const b = await standalone(); const snapshot = workflow(); const selected = b.doc.draft.attachments.document[0];
+    snapshot.steps[0].assetIds = [kind === "foreign" ? "unselected-original" : selected];
+    if (kind === "duplicate-step") snapshot.steps[1].assetIds = [selected];
+    if (kind === "duplicate-within-step") snapshot.steps[0].assetIds.push(selected);
+    const before = copy(b.state);
+    await expect(b.service.save(user(), { id: b.doc.id, revision: b.doc.revision, draft: { ...b.doc.draft, workflow: snapshot } })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(b.state).toEqual(before);
+  });
+  it("caps append selections before encrypted writes and keeps replacement behavior when append is absent", async () => {
+    const b = await standalone();
+    const next = await b.service.upload(user(), { id: b.doc.id, revision: b.doc.revision, slot: "document", append: true, files: Array.from({ length: 19 }, (_, i) => ({ filename: `${i}.pdf`, bytes: b.bytes })) });
+    expect(next.draft.attachments.document).toHaveLength(20); const before = copy(b.state); b.put.mockClear();
+    await expect(b.service.upload(user(), { id: next.id, revision: next.revision, slot: "document", append: true, files: [{ filename: "overflow.pdf", bytes: b.bytes }] })).rejects.toThrow("20 selected PDFs");
+    expect(b.put).not.toHaveBeenCalled(); expect(b.state).toEqual(before);
+    const replaced = await b.service.upload(user(), { id: next.id, revision: next.revision, slot: "document", files: [{ filename: "replacement.pdf", bytes: b.bytes }] });
+    expect(replaced.draft.attachments.document).toHaveLength(1); expect(replaced.assets).toHaveLength(21);
+  });
+  it("preserves selected workflow assignments on append and clears only deselected assignments on replacement", async () => {
+    const b = await standalone(); const snapshot = workflow(); snapshot.steps[0].assetIds = b.doc.draft.attachments.document;
+    const saved = await b.service.save(user(), { id: b.doc.id, revision: b.doc.revision, draft: { ...b.doc.draft, workflow: snapshot } });
+    const next = await b.service.upload(user(), { id: saved.id, revision: saved.revision, slot: "document", append: true, files: [{ filename: "second.pdf", bytes: b.bytes }] });
+    expect(next.draft.workflow).toEqual(snapshot);
+    const replacement = await b.service.upload(user(), { id: next.id, revision: next.revision, slot: "document", files: [{ filename: "third.pdf", bytes: b.bytes }] });
+    expect(replacement.draft.workflow!.steps[0].assetIds).toEqual([]);
+    expect(replacement.draft.workflow!.steps[0].required).toBe(true);
+  });
+  it("copies trusted blank recipients/routing/workflow into an independent native draft and refuses Total Loss workflow metadata", async () => {
+    const b = mockBackend(); const snapshot = workflow(); const recipients = [{ id: "customer", name: "", email: "", role: "signer" as const, order: 1, authentication: "email" as const }];
+    const doc = await b.service.create(user(), { kind: "standalone", title: "Copied workflow", workflow: snapshot, recipients, routing: "parallel" });
+    expect(doc.draft).toMatchObject({ workflow: snapshot, recipients, routing: "parallel" });
+    snapshot.name = "Later recipe edit"; expect(doc.draft.workflow!.name).toBe("Company agreement");
+    expect(doc.versions).toEqual([]); expect(doc.assets).toEqual([]); const before = copy(b.state);
+    await expect(b.service.create(user(), { kind: "total_loss", workflow: workflow() })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(b.state).toEqual(before);
   });
 });

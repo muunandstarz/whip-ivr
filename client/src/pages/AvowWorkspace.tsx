@@ -15,6 +15,7 @@ import {
 import { CompanyAvowReadOnly } from "@/components/avowprint/CompanyAvowReadOnly";
 import { CompanyAvowMembers } from "@/components/avowprint/CompanyAvowMembers";
 import { CompanyAvowTemplates } from "@/components/avowprint/CompanyAvowTemplates";
+import { CompanyAvowWorkflows } from "@/components/avowprint/CompanyAvowWorkflows";
 import type { WorkspaceFolder } from "@shared/avowWorkspaceFolders";
 import type { CompanyFolderView } from "@/components/avowprint/CompanyAvowFolders";
 import { AvowEditor } from "./AvowPrint";
@@ -612,7 +613,7 @@ export default function AvowCompanyWorkspace() {
   });
   const logout = trpc.avowWorkspace.logout.useMutation();
   const utils = trpc.useUtils();
-  const [area, setArea] = useState<"files" | "templates" | "profile" | "members">("files");
+  const [area, setArea] = useState<"files" | "templates" | "workflows" | "profile" | "members">("files");
   const [logoutError, setLogoutError] = useState<string | null>(null);
   const senderReadiness = trpc.avowWorkspace.senderReadiness.useQuery(
     undefined,
@@ -737,6 +738,7 @@ export default function AvowCompanyWorkspace() {
               <FileSignature className="h-4 w-4" />
               Files
             </Button>
+            <Button variant={area === "workflows" && !params?.id ? "secondary" : "ghost"} size="sm" onClick={() => openArea("workflows")}>Workflows</Button>
             <Button variant={area === "templates" && !params?.id ? "secondary" : "ghost"} size="sm" onClick={() => openArea("templates")}>Templates</Button>
             <Button
               variant={
@@ -789,6 +791,8 @@ export default function AvowCompanyWorkspace() {
             nativeAdmin={access.nativeAdmin}
             claimsAccess={access.claimsAccess}
           />
+        ) : area === "workflows" ? (
+          <CompanyAvowWorkflows onOpen={id => navigate(`${ROOT}/${id}`)} />
         ) : area === "templates" ? (
           <CompanyAvowTemplates onOpen={id => navigate(`${ROOT}/${id}`)} />
         ) : area === "profile" ? (

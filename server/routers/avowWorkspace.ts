@@ -6,6 +6,8 @@ import { clearAvowGoogleSessionCookie } from "../avowGoogleAuth";
 import { avowWorkspaceFolderService } from "../avowWorkspaceFolders";
 import { folderCreateInput, folderRenameInput, folderRemoveInput, folderMoveInput } from "../../shared/avowWorkspaceFolders";
 import { avowWorkspaceTemplateService } from "../avowWorkspaceTemplates";
+import { avowWorkspaceWorkflowService } from "../avowWorkspaceWorkflows";
+import { workflowCreateInput, workflowUpdateInput, workflowRemoveInput, workflowUseInput } from "../../shared/avowWorkspaceWorkflows";
 import { compositionSchema, templateCreateInput, templateUpdateInput, templateRemoveInput, templateUseInput } from "../../shared/avowWorkspaceTemplates";
 import { workspaceInviteInput, workspaceMemberInput, workspaceProfileInput, workspaceTokenInput } from "../../shared/avowWorkspace";
 const mutation = publicProcedure.use(({ ctx, next }) => { assertAvowSameOrigin(ctx.req); return next(); });
@@ -26,6 +28,14 @@ export const avowWorkspaceRouter = router({
   removeTemplate: mutation.input(templateRemoveInput).mutation(({ ctx, input }) => avowWorkspaceTemplateService.remove(ctx, input)),
   useTemplate: mutation.input(templateUseInput).mutation(async ({ ctx, input }) => {
     const source = await avowWorkspaceTemplateService.getForUse(ctx, { id: input.id, revision: input.revision });
+    return avowWorkspaceService.create(ctx, { ...source, folderId: input.folderId });
+  }),
+  workflows: publicProcedure.query(({ ctx }) => avowWorkspaceWorkflowService.list(ctx)),
+  createWorkflow: mutation.input(workflowCreateInput).mutation(({ ctx, input }) => avowWorkspaceWorkflowService.create(ctx, input)),
+  updateWorkflow: mutation.input(workflowUpdateInput).mutation(({ ctx, input }) => avowWorkspaceWorkflowService.update(ctx, input)),
+  removeWorkflow: mutation.input(workflowRemoveInput).mutation(({ ctx, input }) => avowWorkspaceWorkflowService.remove(ctx, input)),
+  useWorkflow: mutation.input(workflowUseInput).mutation(async ({ ctx, input }) => {
+    const source = await avowWorkspaceWorkflowService.getForUse(ctx, { id: input.id, revision: input.revision });
     return avowWorkspaceService.create(ctx, { ...source, folderId: input.folderId });
   }),
   document: publicProcedure.input(id).query(({ ctx, input }) => avowWorkspaceService.document(ctx, input)),

@@ -6,7 +6,7 @@ import { avowDocuments, avowEvents } from "../drizzle/avowprintSchema";
 import { avowSigningRequests } from "../drizzle/avowprintSigningSchema";
 import { avowWorkspaceDocuments, avowWorkspaceEvents, avowWorkspaceInvitations, avowWorkspaceMembers } from "../drizzle/avowWorkspaceSchema";
 import { avowWorkspaceFolders, avowWorkspaceFileFolders } from "../drizzle/avowWorkspaceFolderSchema";
-import type { AvowSummary } from "../shared/avowprint";
+import type { AvowDraft, AvowSummary } from "../shared/avowprint";
 import { assertAvowActor, avowPrintService, type AvowContext } from "./avowprintService";
 import { assertWorkspaceAccess, resolveApplicationAccess, resolveEffectiveApplicationAccess, workspaceDb, getWorkspaceDocumentScope, type AppAccess, type AccessActor } from "./avowWorkspaceAccess";
 import { ENV } from "./_core/env";
@@ -174,9 +174,9 @@ export function createAvowWorkspaceService(overrides: Partial<{
       if (!await getWorkspaceDocumentScope(input.id)) error("NOT_FOUND", "Company workspace file not found.");
       return avowPrintService.get(context, input);
     },
-    async create(context: AvowContext, input: { title?: string; folderId?: string; composition?: { body: string } }) {
+    async create(context: AvowContext, input: { title?: string; folderId?: string; composition?: { body: string }; workflow?: AvowDraft["workflow"]; recipients?: AvowDraft["recipients"]; routing?: AvowDraft["routing"] }) {
       const actor = assertAvowActor(context); await assertWorkspaceAccess(actor);
-      return avowPrintService.create({ ...context, workspace: true, workspaceFolderId: input.folderId }, { kind: "standalone", title: input.title, ...(input.composition ? { composition: input.composition } : {}) });
+      return avowPrintService.create({ ...context, workspace: true, workspaceFolderId: input.folderId }, { kind: "standalone", title: input.title, ...(input.composition ? { composition: input.composition } : {}), ...(input.workflow ? { workflow: input.workflow, recipients: input.recipients, routing: input.routing } : {}) });
     },
     async files(context: AvowContext, input: { query?: string; mine?: boolean; folderId?: string | null }): Promise<(AvowSummary & { ownerUserId: number; folderId: string | null; folderName: string | null })[]> {
       const actor = assertAvowActor(context); await assertWorkspaceAccess(actor); const db = await deps.database();

@@ -7,6 +7,12 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-avowprint-workflows-20261209', publishedAt: Date.parse('2026-12-10T04:12:00Z'), source: 'release',
+    title: 'Build reusable workflows and combine signing attachments',
+    message: 'Company AvowPrint now lets you build reusable document workflows with attachment requirements and signer roles. Add an optional written cover, arrange multiple PDFs into one reviewed signing document and keep completed copies locked; Total Loss stays in Claims Desk.',
+    actionLabel: 'Open company AvowPrint', actionHref: '/avowprint/workspace',
+  },
+  {
     id: 'release-avowprint-open-folders-20261209', publishedAt: Date.parse('2026-12-10T03:26:57Z'), source: 'release',
     title: 'Create documents, templates and folders in company AvowPrint',
     message: 'Everyone with a verified drivewhip.com or drivewhip.page Google account can enter without an invitation, write documents from scratch and use shared templates or folders. Company files stay visible to everyone; senders control their own documents, and completed PDFs stay locked.',
