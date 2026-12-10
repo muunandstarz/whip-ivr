@@ -4,6 +4,7 @@ import superjson from "superjson";
 import type { TrpcContext } from "./context";
 import { assertClaimsAccess, assertWorkspaceAccess, getApplicationAccess } from "../avowWorkspaceAccess";
 import { getAvowOperationDocumentId, isCompanyDocument } from "../avowPrincipal";
+import { isCompanyAvowWebRequest } from "./avowCompanyWeb";
 
 const t = initTRPC.context<TrpcContext>().create({ transformer: superjson });
 
@@ -41,6 +42,11 @@ export function classifyProcedureApplicationAccess(path: string): ProcedureAppli
 
 const applicationGate = t.middleware(async ({ ctx, path, next, getRawInput }) => {
   const policy = classifyProcedureApplicationAccess(path);
+  const companyHost = isCompanyAvowWebRequest(ctx.req);
+  if (companyHost && !/^(avowWorkspace|avowprint|avowprintSigning)\./.test(path) &&
+      !["auth.me", "auth.access", "auth.logout", "system.health", "errors.report"].includes(path)) {
+    throw new TRPCError({ code: "NOT_FOUND", message: "Not available on this workspace." });
+  }
   if (/^(avowWorkspace|avowprint|avowprintSigning)\./.test(path) || path === "auth.me" || path === "auth.access") ctx.res.setHeader?.("Cache-Control", "private, no-store");
   if (policy === "public") return next();
   if (policy === "independent") {
@@ -76,6 +82,11 @@ const applicationGate = t.middleware(async ({ ctx, path, next, getRawInput }) =>
     if (path === "avowprintSigning.readiness" && ctx.workspaceUser?.avowGoogleVerified === true) {
       const access = await getApplicationAccess(ctx.workspaceUser);
       if (access.workspace) return next({ ctx: { ...ctx, user: ctx.workspaceUser } });
+    }
+    // Only non-resource native setup retains independently verified native-admin
+    // privileges. Legacy document/list/create operations never fall back here.
+    if (companyHost && !["avowprintSigning.readiness", "avowprintSigning.initializeSeal"].includes(path)) {
+      throw new TRPCError({ code: "NOT_FOUND", message: "Not available on this workspace." });
     }
     const claims = ctx.userClaims ?? ctx.user ?? (ctx.resolveClaimsUser ? await ctx.resolveClaimsUser() : null);
     if (!claims && !ctx.workspaceUser) throw new TRPCError({ code: "UNAUTHORIZED", message: UNAUTHED_ERR_MSG });

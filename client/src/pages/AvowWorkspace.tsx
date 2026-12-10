@@ -619,8 +619,7 @@ function CompanyFile({
         <h1 className="text-xl font-semibold">Company file unavailable</h1>
         <p className="text-sm text-muted-foreground">
           This file is not in the company workspace, or you no longer have
-          access. Legacy Claims and Total Loss files stay in their existing
-          workspace.
+          access.
         </p>
         <Button variant="outline" onClick={back}>
           Back to company files
@@ -700,8 +699,7 @@ export function AvowWorkspaceJoin() {
           Company AvowPrint invitation
         </h1>
         <p className="mt-3 text-sm leading-6 text-muted-foreground">
-          This optional invitation records your acceptance only;
-          company sign-in does not grant Claims access.
+          This optional invitation records your acceptance only.
         </p>
         <Button
           className="mt-4"

@@ -6,6 +6,7 @@ import { z } from "zod";
 import type { AvowNotificationInput } from "./avowprintNotifications";
 import { RENTAL_GMAIL_MAX_PDF_BYTES } from "./rentalHandoffGmail";
 import { buildAvowprintEmail } from "./avowprintEmailTemplate";
+import { AVOW_WORKSPACE_ORIGIN } from "./avowWorkspaceEmail";
 import { avowSigningEmailSubject } from "../shared/avowprintFileTitle";
 import {
   avowDraftValidationMessage,
@@ -996,11 +997,15 @@ export function createAvowPrintSigningService(
           return null;
         if (delivery.kind !== "invitation" && row.status !== "completed")
           return null;
+        // Only the persisted document registry selects company email links.
+        // Request hosts and principals never choose a document's application.
+        const company = !!permissions && await permissions.scope(row.documentId);
+        const origin = company ? AVOW_WORKSPACE_ORIGIN : deps.origin();
         let to: string;
         let actionUrl: string;
         if (delivery.kind === "sender_completion") {
           to = row.snapshot.senderEmail;
-          actionUrl = `${deps.origin()}/avowprint/${encodeURIComponent(row.documentId)}`;
+          actionUrl = `${origin}/avowprint/${company ? "workspace/" : ""}${encodeURIComponent(row.documentId)}`;
         } else {
           if (!recipient || recipient.revokedAt) return null;
           const token = decryptSmall(
@@ -1010,7 +1015,7 @@ export function createAvowPrintSigningService(
             43
           ).toString();
           to = recipient.signer.email;
-          actionUrl = `${deps.origin()}/avowprint/sign#token=${token}`;
+          actionUrl = `${origin}/avowprint/sign#token=${token}`;
         }
         await tx.patchDelivery(delivery.id, {
           status: "uncertain",

@@ -65,6 +65,7 @@ import {
 import mysql from "mysql2/promise";
 import { assertClaimsAccess, getApplicationAccess } from "../avowWorkspaceAccess";
 import { begin as beginAvowGoogle, finish as finishAvowGoogle, beginCompany as beginAvowCompanyGoogle, finishCompany as finishAvowCompanyGoogle, isAvowGoogleState } from "../avowGoogleAuth";
+import { createCompanyAvowApiGate } from "./avowCompanyWeb";
 
 export type HttpApplicationPolicy = "public" | "procedure" | "avow" | "claims" | "scheduled" | "aircallProvider" | "independent" | "static";
 const SCHEDULED_CALLBACKS = new Set([
@@ -278,6 +279,7 @@ async function findAvailablePort(startPort: number = 3000): Promise<number> {
 async function startServer() {
   const app = express();
   const server = createServer(app);
+  app.use(createCompanyAvowApiGate());
 
   // Slack signs the exact raw bytes, so this endpoint must precede express.json().
   // Remote Ops @claims-intake event handler — must precede express.json()

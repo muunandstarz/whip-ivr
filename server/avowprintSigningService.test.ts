@@ -2289,6 +2289,113 @@ describe("branded native AvowPrint notification dispatch", () => {
   });
 });
 
+describe("persisted document scope native email links (synthetic only)", () => {
+  const companyOrigin = "https://avowprint.drivewhip.com";
+  async function scopedFixture(company: boolean, origin = "https://legacy-email.example.test") {
+    const scopes = new Set<string>();
+    const permissions = {
+      scope: vi.fn(async (id: string) => scopes.has(id)),
+      applications: vi.fn(async () => ({ claimsDesk: true, workspace: true, workspaceAdmin: false, companyOwner: false })),
+      resource: vi.fn(async () => {}),
+    };
+    const f = await fixture({ orders: [1, 2], cc: true, dependencies: { permissions, origin: () => origin } });
+    if (company) scopes.add(f.doc.id);
+    const context = {
+      ...owner,
+      user: { ...owner.user, ...(company ? { avowGoogleVerified: true as const } : {}) },
+      workspace: !company,
+      workspaceUser: { id: 91, avowGoogleVerified: true as const },
+      req: { headers: { host: company ? "whipclaimsivr.com" : "avowprint.drivewhip.com", "x-forwarded-host": "untrusted.example.test" } },
+    };
+    return { ...f, permissions, scopes, context, origin };
+  }
+
+  it.each([true, false])("routes company=%s request, stage, resend and completion emails by document scope only", async company => {
+    const f = await scopedFixture(company), origin = company ? companyOrigin : f.origin;
+    const row = await f.service.send(f.context, f.sendInput);
+    const frozen = copy(f.state().requests[0].snapshot), versions = copy(f.state().versions);
+    const privateTokens = f.state().recipients.map(({ id, tokenHash, tokenEncrypted }) => ({ id, tokenHash, tokenEncrypted }));
+    const assertLink = (message: Parameters<AvowSigningDependencies["notify"]>[0], url: string) => {
+      expect(message.text).toContain(url);
+      expect(message.html).toContain(`href="${url}"`);
+      if (company) {
+        expect(message.text).not.toContain(f.origin); expect(message.html).not.toContain("whipclaimsivr.com");
+        const images = [...message.html!.matchAll(/<img\b[^>]*\bsrc="([^"]*)"/g)].map(match => new URL(match[1]).origin);
+        expect(images).toEqual([companyOrigin, companyOrigin, companyOrigin]);
+      }
+      else expect(message.text).not.toContain(`${companyOrigin}/avowprint/`);
+    };
+    assertLink(f.notify.mock.calls[0][0], `${origin}/avowprint/sign#token=${f.token("r0")}`);
+    expect(f.notify.mock.calls[0][0].pdfAttachment).toBeUndefined();
+    await f.service.submit(access, f.submit("r0"));
+    const signed = copy(f.state().submissions[0]);
+    assertLink(f.notify.mock.calls[1][0], `${origin}/avowprint/sign#token=${f.token("r1")}`);
+    f.clock(f.now() + 60_001);
+    await f.service.resendSigner(f.context, { id: row.id, recipientId: "r1", invitationAttempts: 1 });
+    assertLink(f.notify.mock.calls[2][0], `${origin}/avowprint/sign#token=${f.token("r1")}`);
+    expect(f.state().submissions[0]).toEqual(signed);
+    // Previously issued capabilities remain valid on both existing signer routes.
+    for (const host of ["whipclaimsivr.com", "avowprint.drivewhip.com"])
+      expect((await f.service.open({ req: { headers: { host } } }, { token: f.token("r1") })).canSign).toBe(true);
+    await f.service.submit(access, f.submit("r1"));
+    const completedMessages = f.notify.mock.calls.filter(([message]) => message.pdfAttachment).map(([message]) => message);
+    expect(completedMessages).toHaveLength(4);
+    for (const message of completedMessages) {
+      const recipient = f.state().recipients.find(r => r.signer.email === message.to);
+      assertLink(message, recipient ? `${origin}/avowprint/sign#token=${f.token(recipient.recipientId)}` : `${origin}/avowprint/${company ? "workspace/" : ""}${f.doc.id}`);
+      expect(message.pdfAttachment!.bytes).toEqual(f.sealed);
+    }
+    const retained = copy(f.state().requests[0]), evidence = copy(f.state().submissions);
+    const storedBytes = [...f.storage].map(([key, bytes]) => [key, Buffer.from(bytes)]);
+    // A known failed completion retry changes email delivery, not signed artifacts.
+    const delivery = f.state().deliveries.find(d => d.kind === "sender_completion")!;
+    delivery.status = "failed";
+    await f.service.retryDelivery(f.context, { id: row.id });
+    assertLink(f.notify.mock.lastCall![0], `${origin}/avowprint/${company ? "workspace/" : ""}${f.doc.id}`);
+    expect(f.notify.mock.lastCall![0].pdfAttachment!.bytes).toEqual(f.sealed);
+    expect(f.state().requests[0]).toEqual(retained);
+    expect(f.state().requests[0].snapshot).toEqual(frozen);
+    expect(f.state().submissions).toEqual(evidence); expect(f.state().submissions[0]).toEqual(signed);
+    expect(f.state().versions).toEqual(versions);
+    expect([...f.storage].map(([key, bytes]) => [key, Buffer.from(bytes)])).toEqual(storedBytes);
+    expect(f.state().recipients.map(({ id, tokenHash, tokenEncrypted }) => ({ id, tokenHash, tokenEncrypted }))).toEqual(privateTokens);
+    expect(f.permissions.scope).toHaveBeenCalledWith(f.doc.id);
+  });
+
+  it.each(["https://legacy-override.example.test", "https://whipclaimsivr.com"])("keeps already-issued legacy TL email links at %s", async origin => {
+    const f = await scopedFixture(false, origin);
+    const row = await f.service.send(f.context, f.sendInput);
+    // Model an existing issued TL request without generating a new TL source.
+    f.state().requests[0].snapshot.source.manifest.kind = "total_loss";
+    const frozen = copy(f.state().requests[0].snapshot), token = f.token("r0");
+    f.clock(f.now() + 60_001);
+    await f.service.resendSigner(f.context, { id: row.id, recipientId: "r0", invitationAttempts: 1 });
+    const message = f.notify.mock.lastCall![0];
+    expect(message.text).toContain(`${origin}/avowprint/sign#token=${token}`);
+    expect(message.html).toContain(`href="${origin}/avowprint/sign#token=${token}"`);
+    expect(message.html).toContain("Total Loss settlement packet");
+    expect(message.text).not.toContain(`${companyOrigin}/avowprint/`);
+    expect(f.state().requests[0].snapshot).toEqual(frozen); expect(f.token("r0")).toBe(token);
+    await f.service.submit(access, f.submit("r0"));
+    const signed = copy(f.state().submissions[0]);
+    await f.service.submit(access, f.submit("r1"));
+    const completions = f.notify.mock.calls.filter(([mail]) => mail.pdfAttachment).map(([mail]) => mail);
+    expect(completions).toHaveLength(4);
+    expect(completions.find(mail => mail.to === "owner@example.test")!.text).toContain(`${origin}/avowprint/${f.doc.id}`);
+    for (const mail of completions) { expect(mail.text).not.toContain(`${companyOrigin}/avowprint/`); expect(mail.text).not.toContain("/avowprint/workspace/"); expect(mail.pdfAttachment!.bytes).toEqual(f.sealed); }
+    expect(f.state().requests[0].snapshot).toEqual(frozen); expect(f.state().submissions[0]).toEqual(signed);
+  });
+
+  it("does not fall back to host or principal when persisted scope is unavailable", async () => {
+    const f = await scopedFixture(true);
+    const row = await f.service.send(f.context, f.sendInput), before = copy(f.state());
+    f.permissions.scope.mockRejectedValue(new Error("synthetic scope unavailable"));
+    f.clock(f.now() + 60_001);
+    await expect(f.service.resendSigner(f.context, { id: row.id, recipientId: "r0", invitationAttempts: 1 })).rejects.toThrow("synthetic scope unavailable");
+    expect(f.notify).toHaveBeenCalledTimes(1); expect(f.state()).toEqual(before);
+  });
+});
+
 describe("real narrow Total Loss fields with ordinary-length signer names", () => {
   it.each(["draw", "type-identical", "type-short"] as const)("accepts %s through real preflight and one final seal without changing the frozen version", async method => {
     const { execFileSync } = await import("node:child_process");

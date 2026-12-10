@@ -156,3 +156,47 @@ describe("each native operation chooses its own persisted scope", () => {
     expect(ctx.resolveClaimsUser).not.toHaveBeenCalled(); expect(h.database).not.toHaveBeenCalled();
   });
 });
+
+describe("company hostname rejects unrelated procedure surfaces", () => {
+  const business = vi.fn((id: number | undefined) => id);
+  const fixture = router({
+    avowWorkspace: router({ files: publicProcedure.query(({ ctx }) => ctx.user?.id) }),
+    avowprint: router({ get: publicProcedure.query(({ ctx }) => ctx.user?.id), list: publicProcedure.query(({ ctx }) => business(ctx.user?.id)) }),
+    avowprintSigning: router({ readiness: publicProcedure.query(({ ctx }) => ctx.user?.id) }),
+    qa: router({ scores: publicProcedure.query(({ ctx }) => business(ctx.user?.id)) }),
+    rentalHandoff: router({ session: publicProcedure.query(({ ctx }) => business(ctx.user?.id)) }),
+    academyPresenter: router({ access: publicProcedure.query(({ ctx }) => business(ctx.user?.id)) }),
+  });
+  function companyContext() {
+    const ctx = nativeContext({ ...google, id: 2, openId: "company-member" }, owner);
+    ctx.req.headers = { host: "internal:3000", "x-forwarded-host": "avowprint.drivewhip.com" };
+    return ctx;
+  }
+  it("rejects Claims, rental and presenter before resolving Claims identity or running business work", async () => {
+    const ctx = companyContext(); const caller = fixture.createCaller(ctx);
+    for (const call of [() => caller.qa.scores(), () => caller.rentalHandoff.session(), () => caller.academyPresenter.access()]) {
+      await expect(call()).rejects.toMatchObject({ code: "NOT_FOUND" });
+    }
+    expect(ctx.resolveClaimsUser).not.toHaveBeenCalled(); expect(business).not.toHaveBeenCalled(); expect(h.database).not.toHaveBeenCalled();
+  });
+  it("rejects legacy documents and non-resource legacy listing even for a separately admitted native owner", async () => {
+    const ctx = companyContext(); const caller = fixture.createCaller(ctx); h.operation.mockResolvedValue("legacy-document");
+    await expect(caller.avowprint.get()).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(caller.avowprint.list()).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(ctx.resolveClaimsUser).not.toHaveBeenCalled(); expect(business).not.toHaveBeenCalled();
+  });
+  it("allows valid company operations in the same context while rejecting unrelated operations independently", async () => {
+    const ctx = companyContext(); const caller = fixture.createCaller(ctx); h.operation.mockResolvedValue("company-document");
+    const results = await Promise.allSettled([caller.avowWorkspace.files(), caller.qa.scores(), caller.avowprint.get(), caller.rentalHandoff.session()]);
+    expect(results[0]).toEqual({ status: "fulfilled", value: 2 });
+    expect(results[1]).toMatchObject({ status: "rejected", reason: { code: "NOT_FOUND" } });
+    expect(results[2]).toEqual({ status: "fulfilled", value: 2 });
+    expect(results[3]).toMatchObject({ status: "rejected", reason: { code: "NOT_FOUND" } });
+    expect(ctx.user).toBeNull(); expect(ctx.userClaims).toBeNull(); expect(ctx.resolveClaimsUser).not.toHaveBeenCalled();
+  });
+  it("retains authenticated company signing readiness without Claims identity fallback", async () => {
+    const ctx = companyContext(); h.operation.mockResolvedValue(null);
+    await expect(fixture.createCaller(ctx).avowprintSigning.readiness()).resolves.toBe(2);
+    expect(ctx.resolveClaimsUser).not.toHaveBeenCalled();
+  });
+});

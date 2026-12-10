@@ -1,10 +1,12 @@
+import { isAvowPrintCompanyHost } from "./avowCompanyHost";
+
 const COMPANY_GOOGLE_START = "https://whipclaimsivr.com/api/avowprint/google/start";
 
-/** Google uses the already-registered canonical callback, so its browser cookie
- * must also be initiated on this origin. Never modify the Claims login helper. */
-export function getCompanyGoogleLoginUrl(joinToken?: string): string {
-  if (!joinToken || !/^[A-Za-z0-9_-]{43}$/.test(joinToken)) return COMPANY_GOOGLE_START;
-  return `${COMPANY_GOOGLE_START}?joinToken=${encodeURIComponent(joinToken)}`;
+/** Company-host sign-in uses its dedicated client and fixed callback. */
+export function getCompanyGoogleLoginUrl(joinToken?: string, hostname?: string): string {
+  const start = isAvowPrintCompanyHost(hostname) ? "/api/avowprint/google/company-start" : COMPANY_GOOGLE_START;
+  if (!joinToken || !/^[A-Za-z0-9_-]{43}$/.test(joinToken)) return start;
+  return `${start}?joinToken=${encodeURIComponent(joinToken)}`;
 }
 
 export function companyGoogleError(search: string): string | null {

@@ -2198,6 +2198,15 @@ describe("native ordered sources and workflow generation readiness", () => {
 
 
 describe("company-only native Drive integration", () => {
+  it("keeps independently admitted native admins on company-only sender guidance", async () => {
+    mocks.readiness = { ...mocks.readiness!, senderReady: false, sealReady: false };
+    await act(async () => root.render(<AvowEditor id={ID} onBack={() => {}} nativeAdmin claimsAccess companyWorkspace />));
+    expect(container.querySelector('a[href="/rental-handoff"]')).toBeNull();
+    expect(container.textContent).not.toContain("Manage the shared Gmail sender");
+    expect(container.textContent).toContain("Ask the company owner to connect the shared email sender.");
+    expect(button("Set up native seal")).toBeTruthy();
+    expect(mocks.setup).not.toHaveBeenCalled(); expect(mocks.send).not.toHaveBeenCalled();
+  });
   async function companyEditor() {
     await act(async () => root.render(<AvowEditor id={ID} onBack={() => {}} nativeAdmin={false} claimsAccess={false} companyWorkspace />));
   }

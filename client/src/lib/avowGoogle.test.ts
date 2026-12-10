@@ -15,6 +15,18 @@ describe("company Google authentication URLs", () => {
     );
   });
 
+  it("keeps company invitations on the dedicated local Google start with a validated token", () => {
+    const token = "a-b_" + "c".repeat(39);
+    expect(getCompanyGoogleLoginUrl(token, "avowprint.drivewhip.com")).toBe(`/api/avowprint/google/company-start?joinToken=${token}`);
+    for (const invalid of [undefined, "x".repeat(42), "https://evil.test/?x=1"]) {
+      expect(getCompanyGoogleLoginUrl(invalid, "avowprint.drivewhip.com")).toBe("/api/avowprint/google/company-start");
+    }
+  });
+
+  it.each(["whipclaimsivr.com", "www.whipclaimsivr.com", "preview.manus.computer", "avowprint.drivewhip.com.evil.test"])("preserves canonical legacy entry on %s", hostname => {
+    expect(getCompanyGoogleLoginUrl(undefined, hostname)).toBe("https://whipclaimsivr.com/api/avowprint/google/start");
+  });
+
   it("maps only known errors and never reflects raw query text", () => {
     expect(companyGoogleError("?googleError=denied")).toContain("cancelled");
     expect(companyGoogleError("?googleError=link_required")).toContain("existing AvowPrint account");

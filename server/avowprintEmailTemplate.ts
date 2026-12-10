@@ -33,6 +33,16 @@ export const WHIP_EMAIL_LOGO_URL =
 export const AVOWPRINT_EMAIL_HERO_URL =
   "https://whipclaimsivr.com/manus-storage/public/email-document-pen-320_f6534914.png";
 
+// Company images are source-owned destinations, never an input-derived origin.
+// The legacy asset constants above remain unchanged for historical mail.
+export const AVOWPRINT_COMPANY_EMAIL_ORIGIN = "https://avowprint.drivewhip.com";
+export const AVOWPRINT_COMPANY_EMAIL_WORDMARK_URL =
+  `${AVOWPRINT_COMPANY_EMAIL_ORIGIN}/manus-storage/public/avowprint-official-wordmark_49d55a0f.png`;
+export const WHIP_COMPANY_EMAIL_LOGO_URL =
+  `${AVOWPRINT_COMPANY_EMAIL_ORIGIN}/manus-storage/public/whip-official-email_e2c32253.png`;
+export const AVOWPRINT_COMPANY_EMAIL_HERO_URL =
+  `${AVOWPRINT_COMPANY_EMAIL_ORIGIN}/manus-storage/public/email-document-pen-320_f6534914.png`;
+
 const TIME_ZONE = "America/New_York";
 // Positive epoch milliseconds through the final millisecond of ISO year 9999.
 // Liveness and the signing service's allowed link lifetime belong to the caller.
@@ -199,6 +209,10 @@ export function buildAvowprintEmail(input: AvowprintEmailInput): {
   // Required internal request metadata stays validated, but is not displayed in email.
   requiredText(input.avowId, "AvowPrint reference", 256);
   const actionUrl = validatedActionUrl(input.actionUrl);
+  const company = new URL(actionUrl).origin === AVOWPRINT_COMPANY_EMAIL_ORIGIN;
+  const wordmarkUrl = company ? AVOWPRINT_COMPANY_EMAIL_WORDMARK_URL : AVOWPRINT_EMAIL_WORDMARK_URL;
+  const logoUrl = company ? WHIP_COMPANY_EMAIL_LOGO_URL : WHIP_EMAIL_LOGO_URL;
+  const heroUrl = company ? AVOWPRINT_COMPANY_EMAIL_HERO_URL : AVOWPRINT_EMAIL_HERO_URL;
   const recipientName = optionalText(input.recipientName, 256);
   const claimNumber = optionalText(input.claimNumber, 256);
   const handlerName = optionalText(input.handlerName, 256);
@@ -303,8 +317,8 @@ export function buildAvowprintEmail(input: AvowprintEmailInput): {
         <tr><td class="body-pad" style="padding:26px 32px 24px;">
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;">
             <tr>
-              <td width="45%" align="left" valign="middle"><img class="brand-logo" src="${WHIP_EMAIL_LOGO_URL}" width="118" alt="Whip" style="display:block;width:118px;max-width:100%;height:auto;border:0;color:#0f172a;font-size:22px;font-weight:bold;"></td>
-              <td width="55%" align="right" valign="middle"><img class="brand-wordmark" src="${AVOWPRINT_EMAIL_WORDMARK_URL}" width="170" alt="AvowPrint" style="display:block;width:170px;max-width:100%;height:auto;border:0;color:#0f172a;font-size:22px;font-weight:bold;"><p style="margin:5px 0 0;font-size:12px;line-height:18px;letter-spacing:0.5px;color:#64748b;">by Whip</p></td>
+              <td width="45%" align="left" valign="middle"><img class="brand-logo" src="${logoUrl}" width="118" alt="Whip" style="display:block;width:118px;max-width:100%;height:auto;border:0;color:#0f172a;font-size:22px;font-weight:bold;"></td>
+              <td width="55%" align="right" valign="middle"><img class="brand-wordmark" src="${wordmarkUrl}" width="170" alt="AvowPrint" style="display:block;width:170px;max-width:100%;height:auto;border:0;color:#0f172a;font-size:22px;font-weight:bold;"><p style="margin:5px 0 0;font-size:12px;line-height:18px;letter-spacing:0.5px;color:#64748b;">by Whip</p></td>
             </tr>
           </table>
         </td></tr>
@@ -312,7 +326,7 @@ export function buildAvowprintEmail(input: AvowprintEmailInput): {
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;">
             <tr>
               <td valign="middle" style="padding-right:12px;"><p style="margin:0 0 10px;font-size:11px;font-weight:bold;line-height:18px;letter-spacing:1px;color:#526a85;">${e(status)}</p><h1 class="hero-title" style="margin:0;font-size:29px;line-height:36px;font-weight:bold;color:#142d4e;">${e(heading)}</h1></td>
-              <td width="108" valign="middle" align="right"><img class="hero-art" src="${AVOWPRINT_EMAIL_HERO_URL}" width="108" alt="" role="presentation" style="display:block;width:108px;max-width:100%;height:auto;border:0;"></td>
+              <td width="108" valign="middle" align="right"><img class="hero-art" src="${heroUrl}" width="108" alt="" role="presentation" style="display:block;width:108px;max-width:100%;height:auto;border:0;"></td>
             </tr>
           </table>
         </td></tr>

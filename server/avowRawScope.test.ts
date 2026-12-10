@@ -105,3 +105,25 @@ describe("raw signing scope selection", () => {
     expect(mocks.db).not.toHaveBeenCalled(); expect(mocks.google).not.toHaveBeenCalled(); expect(f.authenticate).not.toHaveBeenCalled();
   });
 });
+
+describe("company hostname raw resource restrictions", () => {
+  const headers = { "x-forwarded-host": "avowprint.drivewhip.com" };
+  it("denies legacy artifact access without invoking Claims authentication or storage handlers", async () => {
+    database({ avowprint_assets: [{ documentId: docId }] }); const f = await app();
+    const res = await fetch(`${f.base}/api/avowprint/artifacts/${artifactId}`, { headers });
+    expect(res.status).toBe(401); expect(f.authenticate).not.toHaveBeenCalled(); expect(f.service.artifact).not.toHaveBeenCalled();
+  });
+  it("denies missing or legacy signing request downloads before Claims authentication", async () => {
+    for (const rows of [{}, { avowprint_signing_requests: [{ documentId: docId }] }] as Record<string, unknown[]>[]) {
+      database(rows); const f = await app(true);
+      const res = await fetch(`${f.base}/api/avowprint/requests/${requestId}/audit`, { headers });
+      expect(res.status).toBe(401); expect(f.authenticate).not.toHaveBeenCalled(); expect(f.service.ownerArtifact).not.toHaveBeenCalled();
+    }
+  });
+  it("retains company artifact access under the verified Google principal", async () => {
+    database({ avowprint_assets: [{ documentId: docId }], avowprint_workspace_documents: [{ documentId: docId }] }); const f = await app();
+    const res = await fetch(`${f.base}/api/avowprint/artifacts/${artifactId}`, { headers });
+    expect(res.status).toBe(200); expect(f.service.artifact).toHaveBeenCalledWith(expect.objectContaining({ user: google, workspaceUser: google }), { id: artifactId });
+    expect(f.authenticate).not.toHaveBeenCalled();
+  });
+});

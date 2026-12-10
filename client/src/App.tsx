@@ -210,7 +210,6 @@ function AppInner() {
 function App() {
   const [location] = useLocation();
   const companyHost = isAvowPrintCompanyHost();
-  const companyRoot = companyHost && location === "/";
   useEffect(() => {
     if (!companyHost) return;
     const previousTitle = document.title;
@@ -218,12 +217,12 @@ function App() {
     return () => { document.title = previousTitle; };
   }, [companyHost]);
   useEffect(() => {
-    if (companyRoot || location === "/avowprint/sign" || location === "/avowprint/join" || location === "/avowprint/workspace" || location.startsWith("/avowprint/workspace/")) return;
+    if (companyHost || location === "/avowprint/sign" || location === "/avowprint/join" || location === "/avowprint/workspace" || location.startsWith("/avowprint/workspace/")) return;
     // Download only this route's code while fresh auth/admission checks run.
     // Do not mount the route or prefetch any application data before admission.
     // A failed speculative download is handled by the normal lazy boundary.
     void preloadClaimsDeskRoute(location)?.catch(() => {});
-  }, [companyRoot, location]);
+  }, [companyHost, location]);
   // External recipients must not initialize the Aircall SDK, microphone,
   // internal directory, or handler-preview providers.
   if (location === "/avowprint/sign") return (
@@ -231,7 +230,7 @@ function App() {
   );
   // Company employees retain their neutral SSO session, without mounting Claims
   // handler, impersonation, softphone, callbacks or onboarding providers.
-  if (location === "/avowprint/join" || location === "/avowprint/workspace" || location.startsWith("/avowprint/workspace/") || companyRoot) return (
+  if (companyHost || location === "/avowprint/join" || location === "/avowprint/workspace" || location.startsWith("/avowprint/workspace/")) return (
     <ErrorBoundary><ThemeProvider><TooltipProvider><Toaster /><Suspense fallback={<RouteLoading />}><Switch>
       <Route path="/" component={AvowCompanyWorkspace} />
       <Route path="/avowprint/join" component={AvowWorkspaceJoin} />

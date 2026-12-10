@@ -1,10 +1,11 @@
-import express, { type Express } from "express";
+import express, { type Express, type Request } from "express";
 import fs from "fs";
 import { type Server, type ServerResponse } from "http";
 import { nanoid } from "nanoid";
 import path from "path";
 import { createServer as createViteServer } from "vite";
 import viteConfig from "../../vite.config";
+import { createCompanyAvowWebMiddleware, isCompanyAvowWebRequest } from "./avowCompanyWeb";
 
 export async function setupVite(app: Express, server: Server) {
   const serverOptions = {
@@ -20,25 +21,20 @@ export async function setupVite(app: Express, server: Server) {
     appType: "custom",
   });
 
+  async function renderPage(req: Request) {
+    const clientTemplate = path.resolve(import.meta.dirname, "../..", "client", "index.html");
+    // Reload the template so development always reflects saved source changes.
+    let template = await fs.promises.readFile(clientTemplate, "utf-8");
+    template = template.replace(`src="/src/main.tsx"`, `src="/src/main.tsx?v=${nanoid()}"`);
+    return vite.transformIndexHtml(req.originalUrl, template);
+  }
+
+  app.use(createCompanyAvowWebMiddleware(renderPage));
   app.use(vite.middlewares);
   app.use("*", async (req, res, next) => {
-    const url = req.originalUrl;
-
+    if (isCompanyAvowWebRequest(req)) { res.status(404).type("text").send("Not found."); return; }
     try {
-      const clientTemplate = path.resolve(
-        import.meta.dirname,
-        "../..",
-        "client",
-        "index.html"
-      );
-
-      // always reload the index.html file from disk incase it changes
-      let template = await fs.promises.readFile(clientTemplate, "utf-8");
-      template = template.replace(
-        `src="/src/main.tsx"`,
-        `src="/src/main.tsx?v=${nanoid()}"`
-      );
-      const page = await vite.transformIndexHtml(url, template);
+      const page = await renderPage(req);
       res.status(200).set({ "Content-Type": "text/html" }).end(page);
     } catch (e) {
       vite.ssrFixStacktrace(e as Error);
@@ -63,19 +59,20 @@ export function serveStatic(app: Express) {
       ? path.resolve(import.meta.dirname, "../..", "dist", "public")
       : path.resolve(import.meta.dirname, "public");
   if (!fs.existsSync(distPath)) {
-    console.error(
-      `Could not find the build directory: ${distPath}, make sure to build the client first`
-    );
+    console.error(`Could not find the build directory: ${distPath}, make sure to build the client first`);
   }
 
+  // Intercept company HTML before static index serving or the Claims SPA fallback.
+  app.use(createCompanyAvowWebMiddleware(() => fs.promises.readFile(path.resolve(distPath, "index.html"), "utf-8")));
   app.use(express.static(distPath, {
     setHeaders(res, filePath) {
       setStaticAssetCacheHeaders(res, distPath, filePath);
     },
   }));
 
-  // fall through to index.html if the file doesn't exist
-  app.use("*", (_req, res) => {
+  // Preserve the existing Claims-domain fallback and cache policy.
+  app.use("*", (req, res) => {
+    if (isCompanyAvowWebRequest(req)) { res.status(404).type("text").send("Not found."); return; }
     res.setHeader("Cache-Control", "no-cache");
     res.sendFile(path.resolve(distPath, "index.html"));
   });

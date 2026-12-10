@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import {
   AVOWPRINT_EMAIL_HERO_URL,
@@ -698,5 +699,65 @@ describe("fixed public PNG assets and email-safe fallback layout", () => {
     expect(message.text).not.toContain(avowId);
     expect(visible(message.html)).not.toContain(avowId);
     expect(hrefs(message.html)).toContain(input().actionUrl);
+  });
+});
+
+describe("company email image isolation and legacy byte preservation", () => {
+  const companyOrigin = "https://avowprint.drivewhip.com";
+  const legacyAssets = [WHIP_EMAIL_LOGO_URL, AVOWPRINT_EMAIL_WORDMARK_URL, AVOWPRINT_EMAIL_HERO_URL];
+  const companyAssets = legacyAssets.map(url => url.replace("https://whipclaimsivr.com", companyOrigin));
+
+  it.each([
+    ["invitation", "tl_packet", "687bcc91e06c76ae6ce610b9a67cd2fa181d42bd26cbfacbc4f82517c86eb13d"],
+    ["invitation", "standalone", "543126948fc36083baff217f23471212b2cd878669d73b58f02f5a25734065ef"],
+    ["completion", "tl_packet", "0b7f314cee484b1f409561349c55128a263074a938890793252d6140e92d8e4d"],
+    ["completion", "standalone", "7549f89ade27e56fd545dc0fb373bc8bb022a1d10e255ba9ec5da164fcc5689f"],
+    ["sender_completion", "tl_packet", "215f27ecf2acacf70266020fbc45cfbfb2c3f0000c039f3c8d05ff34b84b884c"],
+    ["sender_completion", "standalone", "27b572f0f7e728411ce0ed33f52f07951da4b106910050fe5b9b8293b4e7388c"],
+  ] as const)("preserves exact captured legacy %s %s email bytes", (kind, documentKind, expected) => {
+    const message = buildAvowprintEmail(input({ kind, documentKind }));
+    expect(createHash("sha256").update(JSON.stringify(message)).digest("hex")).toBe(expected);
+    expect(imageSources(message.html)).toEqual(legacyAssets);
+  });
+
+  it.each(["invitation", "completion", "sender_completion"] as const)("uses only fixed company images for %s without changing message facts", kind => {
+    const path = kind === "sender_completion" ? "/avowprint/workspace/synthetic-id" : "/avowprint/sign#token=synthetic-token";
+    const actionUrl = `${companyOrigin}${path}`;
+    const data = Object.freeze(input({ kind, documentKind: "standalone", actionUrl, claimNumber: undefined }));
+    const message = buildAvowprintEmail(data);
+    const legacyActionUrl = `https://example.test${path}`;
+    const legacy = buildAvowprintEmail({ ...data, actionUrl: legacyActionUrl });
+    expect(imageSources(message.html)).toEqual(companyAssets);
+    expect(message.html).not.toContain("whipclaimsivr.com");
+    expect(hrefs(message.html).filter(url => url.startsWith("https:"))).toEqual([actionUrl, actionUrl]);
+    expect(message.text.replaceAll(actionUrl, legacyActionUrl)).toBe(legacy.text);
+    let normalized = message.html.replaceAll(actionUrl, legacyActionUrl);
+    for (let index = 0; index < companyAssets.length; index++) normalized = normalized.replaceAll(companyAssets[index], legacyAssets[index]);
+    expect(normalized).toBe(legacy.html);
+    expect(buildAvowprintEmail(data)).toEqual(message);
+    expect(network).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "https://whipclaimsivr.com/avowprint/sign#token=synthetic-token",
+    "https://authorized-origin.example.test/avowprint/sign#token=synthetic-token",
+    "https://avowprint.drivewhip.com.attacker.invalid/avowprint/sign#token=synthetic-token",
+    "https://www.avowprint.drivewhip.com/avowprint/sign#token=synthetic-token",
+    "https://avowprint.drivewhip.com:8443/avowprint/sign#token=synthetic-token",
+    "https://avowprint.drivewhip.com./avowprint/sign#token=synthetic-token",
+    "https://avowprint.drivewhip.page/avowprint/sign#token=synthetic-token",
+    "https://attacker.invalid/?origin=https://avowprint.drivewhip.com",
+    "https://attacker.invalid/#https://avowprint.drivewhip.com/avowprint/sign",
+  ])("never takes image origins from noncompany action %s or user overrides", actionUrl => {
+    const message = buildAvowprintEmail(input({ actionUrl, imageUrl: "https://attacker.invalid/image.png", logoUrl: companyAssets[0], origin: companyOrigin } as any));
+    expect(imageSources(message.html)).toEqual(legacyAssets);
+    expect(hrefs(message.html)).toContain(actionUrl);
+  });
+
+  it.each([
+    "https://user@avowprint.drivewhip.com/avowprint/sign#token=synthetic-token",
+    "https://avowprint.drivewhip.com@attacker.invalid/avowprint/sign#token=synthetic-token",
+  ])("validates the complete action before selecting company images for %s", actionUrl => {
+    expect(() => buildAvowprintEmail(input({ actionUrl }))).toThrow(/absolute HTTPS action URL/);
   });
 });

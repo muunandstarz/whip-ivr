@@ -67,13 +67,23 @@ describe("invitation email", () => {
   it("uses the real logos and discloses company-wide file visibility", () => {
     const mail = renderWorkspaceInvitation(input);
     expect(mail.html).toContain("avowprint-official-wordmark_49d55a0f.png"); expect(mail.html).toContain("whip-official-email_e2c32253.png");
-    expect(mail.html).toContain("Every authorized member can view all workspace files"); expect(mail.html).toContain("does not grant Claims Desk access");
+    expect(mail.html).toContain("Every authorized member can view all workspace files"); expect(mail.html).toContain("records acceptance only");
+    expect(mail.html).toContain("The sender controls editing and sending."); expect(mail.text).toContain("The sender controls editing and sending.");
+    expect(mail.html).toContain("Keep your personal invitation link private."); expect(mail.text).toContain("records your response only");
+    expect(mail.html).not.toMatch(/Claims|whipclaimsivr\.com/); expect(mail.text).not.toMatch(/Claims|whipclaimsivr\.com/);
+    expect(mail.html).toContain('src="https://avowprint.drivewhip.com/manus-storage/public/avowprint-official-wordmark_49d55a0f.png"');
+    expect(mail.html).toContain('src="https://avowprint.drivewhip.com/manus-storage/public/whip-official-email_e2c32253.png"');
     expect(mail.html).not.toContain("<script>"); expect(mail.html).toContain("&lt;script&gt;");
     expect(mail.text).toContain("Eastern time"); expect(mail.subject).toBe("You're invited to AvowPrint by Whip");
+    expect(mail.text).toContain("December 16, 2026 at 4:00 PM Eastern time"); expect(mail.text).toContain(`Sign in using ${input.email}`);
+    expect(mail.html).toContain("drivewhip.com and drivewhip.page Google accounts can enter automatically without an invitation");
   });
   it("keeps the private URL behind a labeled action and makes preview inert", () => {
-    const mail = renderWorkspaceInvitation(input); expect(mail.html).toContain(`href="https://whipclaimsivr.com/avowprint/join?token=${input.token}"`); expect(mail.html).toContain(">Join AvowPrint</a>");
+    const mail = renderWorkspaceInvitation(input); expect(mail.html).toContain(`href="https://avowprint.drivewhip.com/avowprint/join?token=${input.token}"`); expect(mail.html).toContain(">Join AvowPrint</a>");
+    expect(mail.text).toContain(`Join AvowPrint: https://avowprint.drivewhip.com/avowprint/join?token=${input.token}`);
     expect(mail.text.split(input.token)).toHaveLength(2);
     const preview = renderWorkspaceInvitation({ ...input, preview: true }); expect(preview.html).toContain('href="#invitation-preview"'); expect(preview.html).not.toContain(input.token);
+    expect(preview.text).toContain("Join AvowPrint: #invitation-preview"); expect(preview.text).not.toContain(input.token);
+    expect(preview.html).not.toContain("https://avowprint.drivewhip.com/avowprint/join");
   });
 });

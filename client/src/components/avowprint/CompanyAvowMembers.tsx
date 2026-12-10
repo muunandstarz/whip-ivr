@@ -203,8 +203,7 @@ export function CompanyAvowMembers({
             Team settings
           </h1>
           <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-            Only the company owner can change administrator roles. Team roles
-            do not restrict company sign-in or grant Claims access.
+            Only the company owner can change administrator roles.
           </p>
         </div>
         <Button
@@ -494,8 +493,7 @@ export function CompanyAvowMembers({
               {selected?.role === "admin"
                 ? `administrator role ${selected.active ? "enabled" : "disabled"}`
                 : "company member"}
-              . Verified company Google sign-in remains open. Their Claims role
-              is unchanged.
+              . Verified company Google sign-in remains open.
             </DialogDescription>
           </DialogHeader>
           {dialogError && (

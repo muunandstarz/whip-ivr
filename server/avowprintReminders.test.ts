@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { TRPCError } from "@trpc/server";
 import { nativeCancelReminderSchema, nativeSetReminderSchema, type AvowRequest } from "../shared/avowprintNative";
 import type { AvowSigningReminderRow } from "../drizzle/avowprintReminderSchema";
-import type { AvowSigningRepository } from "./avowprintSigningService";
+import type { AvowSigningDependencies, AvowSigningRepository } from "./avowprintSigningService";
 import { assertNativeAvowActor, assertAvowNativeOrigin, createAvowPrintSigningService } from "./avowprintSigningService";
 import { AVOW_REMINDER_CRON, AVOW_REMINDER_PATH, avowReminderDeploymentReady, avowReminderSession, createAvowReminderService, createAvowReminderHandler, type AvowReminderDependencies } from "./avowprintReminders";
 import { AVOW_CONSENT } from "../shared/avowprintNative";
@@ -58,7 +58,7 @@ function fixture(company = false) {
     patchDelivery: async (deliveryId, patch) => { Object.assign(state.deliveries.find(d => d.id === deliveryId)!, copy(patch)); },
     patchRecipient: async (recipientId, patch) => { Object.assign(state.recipients.find(r => r.id === recipientId)!, copy(patch)); },
   } as AvowSigningRepository;
-  const create = vi.fn(async () => ({ taskUid: `task-${randomUUID()}` })), update = vi.fn(async () => ({})), remove = vi.fn(async () => {}), session = vi.fn(async () => "end+user"), deployed = vi.fn(() => true), notify = vi.fn(async () => ({ messageId: "reminder-accepted" }));
+  const create = vi.fn(async () => ({ taskUid: `task-${randomUUID()}` })), update = vi.fn(async () => ({})), remove = vi.fn(async () => {}), session = vi.fn(async () => "end+user"), deployed = vi.fn(() => true), notify = vi.fn(async (_input: Parameters<AvowSigningDependencies["notify"]>[0]) => ({ messageId: "reminder-accepted" }));
   const dependencies = { repository: async () => repo, ...(company ? { permissions } : {}), secret: () => secret, now: () => now, id: randomUUID, origin: () => "https://app.example.test", notify, reminders: { create, update, remove, session, deployed } };
   const native = createAvowPrintSigningService(dependencies);
   const input = { id, recipientId: "signer", invitationAttempts: 1, firstAt: now + 300_000, repeatDays: 1 as 0 | 1 | 3 | 7 };
@@ -266,6 +266,36 @@ describe("persisted Google owner proof is internal to scheduled company reminder
     vi.mocked(sdk.authenticateRequest).mockResolvedValue({ id: 7 } as any);
     await service.setReminder(googleOwner, f.input);
     expect(f.create).toHaveBeenCalledWith(expect.anything(), "end+user"); expect(f.lookup).not.toHaveBeenCalled();
+  });
+});
+
+describe("persisted scope reminder email links (synthetic only)", () => {
+  it.each([true, false])("uses persisted company=%s scope without changing the issued invitation or signing evidence", async company => {
+    const f = fixture(company);
+    const native = createAvowPrintSigningService({ ...f.dependencies, permissions: f.permissions });
+    const context = {
+      ...(company ? googleOwner : owner),
+      workspaceUser: { id: 91, avowGoogleVerified: true as const },
+      req: { headers: { ...owner.req.headers, host: company ? "whipclaimsivr.com" : "avowprint.drivewhip.com", "x-forwarded-host": "untrusted.example.test" } },
+    };
+    const before = copy(f.state());
+    await native.setReminder(context, f.input); f.due();
+    await native.reminderHeartbeat(f.task());
+    expect(f.notify).toHaveBeenCalledTimes(1);
+    const message = f.notify.mock.calls[0][0];
+    const origin = company ? "https://avowprint.drivewhip.com" : "https://app.example.test";
+    const url = `${origin}/avowprint/sign#token=${f.token}`;
+    expect(message.text).toContain(url); expect(message.html).toContain(`href="${url}"`);
+    expect(message.text).not.toContain(company ? "https://app.example.test/avowprint/" : "https://avowprint.drivewhip.com/avowprint/");
+    expect(f.permissions.scope).toHaveBeenCalledWith(f.state().request.documentId);
+    expect(f.state().request).toEqual(before.request);
+    expect(f.state().submissions).toEqual(before.submissions);
+    expect(f.state().recipients[0].tokenHash).toBe(before.recipients[0].tokenHash);
+    expect(f.state().recipients[0].tokenEncrypted).toBe(before.recipients[0].tokenEncrypted);
+    expect(f.state().recipients[0].revokedAt).toBe(before.recipients[0].revokedAt);
+    expect(f.state().deliveries[0].attempts).toBe(2);
+    if (company) expect(message.html).not.toContain("whipclaimsivr.com");
+    if (!company) expect(f.lookup).not.toHaveBeenCalled();
   });
 });
 

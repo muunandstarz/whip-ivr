@@ -195,9 +195,11 @@ describe("hostname-aware company entry provider isolation", () => {
     expectNoClaimsProviders();
   });
 
-  it("does not turn other branded paths into the new company root", async () => {
-    await render("avowprint.drivewhip.com", "/not-a-workspace");
+  it.each(["/not-a-workspace", "/claims-workspace", "/intake", "/ivr-setup", "/doc-generator", "/training", "/settings", "/avowprint", "/avowprint/legacy-file"])("does not mount Claims routes on the company hostname at %s", async path => {
+    await render("avowprint.drivewhip.com", path);
     expect(host.querySelector("[data-not-found]")).not.toBeNull();
     expect(host.querySelector("[data-workspace]")).toBeNull();
+    expect(document.title).toBe("AvowPrint by Whip");
+    expectNoClaimsProviders();
   });
 });
