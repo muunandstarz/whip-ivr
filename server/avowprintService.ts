@@ -408,6 +408,21 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
     if (doc!.kind === "total_loss") await assertAvowApplicationAccess(permissions, actor, "claims");
     return doc!;
   }
+  async function standaloneSourceFormats(doc: AvowDocumentRow, actor: AvowActor) {
+    // Called only after native resource/owner/revision checks. Missing policy
+    // cannot establish non-company scope; caller workspace flags grant nothing.
+    if (!permissions || doc.kind !== "standalone") return { docx: false, images: false };
+    const company = await permissions.scope(doc.id);
+    if (company) {
+      const verified = actor.avowGoogleVerified === true;
+      return { docx: verified, images: verified };
+    }
+    // Never fall back to Claims for a persisted company document or a Google
+    // workspace principal. Native Claims admission and resource policy are both
+    // required, even for injected repositories with permissive resource hooks.
+    const claims = actor.avowGoogleVerified !== true && (await permissions.applications(actor)).claimsDesk;
+    return { docx: claims, images: false };
+  }
   async function deletable(repo: AvowRepository, doc: AvowDocumentRow, actor: AvowActor) {
     if (doc.ownerUserId !== actor.id || !repo.hasSigningRequests) return false;
     // Any native request protects the file, including failed or uncertain
@@ -609,11 +624,9 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
       if (input.append !== undefined && input.slot !== "document") bad("Appending is available for document sources only.");
       if (input.slot === "poa" && input.files.length !== 1) bad("This slot accepts exactly one PDF.");
       if ((originalDoc.kind === "standalone" && input.slot !== "document") || (originalDoc.kind === "total_loss" && input.slot === "document")) bad("Attachment slot is not available for this document kind.");
-      // A caller workspace flag is not proof: only verified identity plus the
-      // native persisted scope can admit DOCX/images to standalone document sources.
-      const allowCompanyFormats = originalDoc.kind === "standalone" && input.slot === "document" && actor.avowGoogleVerified === true && !!permissions && await permissions.scope(originalDoc.id);
+      const formats = input.slot === "document" ? await standaloneSourceFormats(originalDoc, actor) : { docx: false, images: false };
       const selectedCount = input.append === true ? originalDoc.draft.attachments.document.length : 0;
-      if (input.slot === "document" && selectedCount + input.files.length > 20) bad(`A signing document can contain at most 20 selected ${allowCompanyFormats ? "source files" : "PDFs"}. Remove a source before adding more.`);
+      if (input.slot === "document" && selectedCount + input.files.length > 20) bad(`A signing document can contain at most 20 selected ${formats.docx || formats.images ? "source files" : "PDFs"}. Remove a source before adding more.`);
       // Validate the entire request before storing anything; retained originals are
       // normalized only for rendering so source provenance is preserved.
       // Admit sequentially so one valid 20-file request cannot exhaust the
@@ -622,9 +635,10 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
       const inspected: { file: (typeof input.files)[number]; info: UploadInfo }[] = [];
       for (const f of input.files) {
         let info: UploadInfo;
-        if (!allowCompanyFormats || f.bytes.subarray(0, 5).toString("ascii") === "%PDF-") info = await inspectUpload(f.bytes, input.slot);
-        else if (f.bytes.subarray(0, 4).equals(Buffer.from([80, 75, 3, 4]))) info = await inspectWorkspaceDocx(f.bytes);
-        else info = await inspectWorkspaceImage(f.bytes);
+        if (f.bytes.subarray(0, 5).toString("ascii") === "%PDF-") info = await inspectUpload(f.bytes, input.slot);
+        else if (formats.docx && f.bytes.subarray(0, 4).equals(Buffer.from([80, 75, 3, 4]))) info = await inspectWorkspaceDocx(f.bytes);
+        else if (formats.images) info = await inspectWorkspaceImage(f.bytes);
+        else info = await inspectUpload(f.bytes, input.slot);
         inspected.push({ file: f, info });
       }
       const rows: AvowAssetRow[] = [];
@@ -633,7 +647,7 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
         const current = await owned(tx, input.id, actor, true); assertRevision(current, input.revision);
         const draft = clone(current.draft);
         draft.attachments[input.slot] = [...(input.append === true ? draft.attachments.document : []), ...rows.map(a => a.id)];
-        if (draft.attachments[input.slot].length > 20) bad(`A document can contain at most 20 selected ${allowCompanyFormats ? "source files" : "PDFs"}.`);
+        if (draft.attachments[input.slot].length > 20) bad(`A document can contain at most 20 selected ${formats.docx || formats.images ? "source files" : "PDFs"}.`);
         if (input.slot === "document" && draft.workflow) for (const step of draft.workflow.steps) step.assetIds = step.assetIds.filter(id => draft.attachments.document.includes(id));
         if (draft.tl && ["ccc", "license", "registration", "title"].includes(input.slot)) draft.tl.unavailable[input.slot as keyof typeof draft.tl.unavailable] = "";
         const patch: DocumentPatch = { draft, currentVersionId: null, revision: current.revision + 1, updatedAt: deps.now() };
@@ -651,6 +665,16 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
       if (source.kind === "standalone") {
         const missing = validateWorkflowAttachments(draft.workflow, draft.attachments.document);
         if (missing.length) bad(`${missing.join(" ")} Complete the workflow attachment steps before generating; no frozen version was replaced.`);
+        const formats = await standaloneSourceFormats(source, actor);
+        // Reject every ineligible retained source before reading even an earlier
+        // PDF in a mixed packet; missing policy must not release original bytes.
+        for (const asset of selected) {
+          if (asset.slot !== "document") bad("Document sources must belong to this document.");
+          if (asset.mimeType !== "application/pdf" &&
+              !(formats.docx && asset.mimeType === WORKSPACE_DOCX_MIME) &&
+              !(formats.images && ["image/png", "image/jpeg"].includes(asset.mimeType) && asset.pages === 1))
+            bad("Document sources must be PDFs, authorized Claims or verified company DOCX originals, or verified company PNG/JPEG originals.");
+        }
         let cover: RenderedPacket | undefined;
         if (draft.composition) {
           const { renderWorkspaceComposition } = await import("./avowWorkspaceComposition");
@@ -662,20 +686,19 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
           }
         }
         const parts = [];
-        const allowCompanyFormats = actor.avowGoogleVerified === true && !!permissions && await permissions.scope(source.id);
         for (const asset of selected) {
           if (asset.slot !== "document") bad("Document sources must belong to this document.");
           if (asset.mimeType === "application/pdf") {
             // Single static PDF without a cover still returns these exact bytes.
             parts.push({ filename: asset.filename, bytes: await readBytes(asset), pages: asset.pages });
-          } else if (allowCompanyFormats && ["image/png", "image/jpeg"].includes(asset.mimeType) && asset.pages === 1) {
+          } else if (formats.images && ["image/png", "image/jpeg"].includes(asset.mimeType) && asset.pages === 1) {
             const normalized = await workspaceImagePdf(await readBytes(asset), asset.mimeType);
             parts.push({ filename: asset.filename, ...normalized });
-          } else if (allowCompanyFormats && asset.mimeType === WORKSPACE_DOCX_MIME) {
+          } else if (formats.docx && asset.mimeType === WORKSPACE_DOCX_MIME) {
             const normalized = await workspaceDocxPdf(await readBytes(asset), asset.mimeType);
             if (normalized.pages !== asset.pages) bad("The Word conversion page count changed. Upload the original again and review a fresh PDF; no frozen version was replaced.");
             parts.push({ filename: asset.filename, ...normalized });
-          } else bad("Document sources must be PDF files, or verified DOCX/PNG/JPEG originals in a company workspace document.");
+          } else bad("Document sources are not authorized for conversion.");
         }
         rendered = await assembleWorkspacePacket(parts, cover);
       } else {

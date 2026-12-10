@@ -902,7 +902,7 @@ async function convert(bytes: Buffer) {
   }
 }
 
-/** Company standalone admission only, AFTER native authorization and BEFORE any
+/** Authorized standalone admission only, AFTER native authorization and BEFORE any
  * upload writes. Performs the entire conversion, not a metadata/page estimate. */
 export async function inspectWorkspaceDocx(
   bytes: Buffer

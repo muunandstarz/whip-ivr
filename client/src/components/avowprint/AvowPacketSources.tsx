@@ -19,6 +19,7 @@ export type AvowPacketSourcesProps = {
   disabled: boolean;
   /** Company workspace UI only; the server independently verifies native scope. */
   allowImages?: boolean;
+  /** Standalone Word sources; the server independently authorizes and converts. */
   allowDocx?: boolean;
 };
 

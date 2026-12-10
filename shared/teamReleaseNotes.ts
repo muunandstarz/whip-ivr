@@ -7,6 +7,12 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-avowprint-claims-word-20261210', publishedAt: Date.parse('2026-12-10T20:18:00Z'), source: 'release',
+    title: 'Upload Word releases directly to AvowPrint',
+    message: 'Standalone AvowPrint now accepts Word .docx releases and converts them internally to PDF while retaining the original Word file. Complete recipients and routing, place fields and review the converted PDF before sending; older .doc files and documents with macros or unsupported external content are not accepted.',
+    actionLabel: 'Open AvowPrint', actionHref: '/avowprint',
+  },
+  {
     id: 'release-avowprint-fields-first-20261210', publishedAt: Date.parse('2026-12-10T19:37:00Z'), source: 'release',
     title: 'Place fields before the final PDF review',
     message: 'Generate & Preview now opens Place Fields, not Review PDF. Complete Recipients and routing before placing fields; early previews remain available with unfinished contacts, and the final PDF still needs a fresh review before sending.',

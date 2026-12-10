@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -121,10 +122,42 @@ function original(b: Backend, asset: AvowAssetRow | AvowVersionRow) {
 async function dimensions(bytes: Buffer) {
   return (await PDFDocument.load(bytes)).getPages().map(page => [page.getWidth(), page.getHeight()]);
 }
+async function text(bytes: Buffer) {
+  const root = await fs.mkdtemp(path.join(tmpdir(), "avow-native-pdf-text-"));
+  try {
+    const file = path.join(root, "synthetic.pdf");
+    await fs.writeFile(file, bytes);
+    return execFileSync("/usr/bin/pdftotext", ["-layout", file, "-"], { encoding: "utf8" });
+  } finally { await fs.rm(root, { recursive: true, force: true }); }
+}
 
 // A missing guard/converter is an explicit test failure, not a skipped test or
 // successful mock. Each genuine DOCX call has room for the native 120s timeout.
-describe("company-only native DOCX source integration", () => {
+describe("native company and Claims standalone DOCX source integration", () => {
+  it("admits authorized Claims DOCX without Google or workspace flags and freezes a separate strict PDF with exact original provenance", async () => {
+    const b = backend(false), ctx = context(1, false), bytes = docx("Synthetic third-party Claims release for native conversion."), before = Buffer.from(bytes);
+    const created = await b.service.create(ctx, { kind: "standalone", title: "Synthetic Claims Word release" });
+    expect(b.companyDocuments.size).toBe(0);
+    const uploaded = await b.service.upload(ctx, { id: created.id, revision: created.revision, slot: "document", files: [{ filename: "release.docx", bytes }] });
+    const asset = copy(b.state.assets[0]);
+    expect(asset).toMatchObject({ documentId: created.id, slot: "document", mimeType: WORKSPACE_DOCX_MIME, size: bytes.length, pages: 1, sha256: sha256(bytes), createdByUserId: 1 });
+    expect(b.permissions.resource).toHaveBeenCalledWith(ctx.user, created.id, "write");
+    expect(b.permissions.applications).toHaveBeenCalledWith(ctx.user);
+    expect(b.objects.get(asset.storageKey)).not.toEqual(bytes); expect(original(b, asset)).toEqual(before);
+    expect((await b.service.artifact(ctx, { id: asset.id })).bytes).toEqual(before);
+    const frozen = await b.service.generate(ctx, { id: created.id, revision: uploaded.revision });
+    const generated = await b.service.artifact(ctx, { id: frozen.currentVersion!.id });
+    expect(generated.mimeType).toBe("application/pdf"); expect(generated.bytes).not.toEqual(bytes);
+    expect(await validateAvowSignablePdf(generated.bytes)).toEqual({ pages: asset.pages });
+    expect(await dimensions(generated.bytes)).toEqual([[504, 720]]);
+    expect(await text(generated.bytes)).toContain("Synthetic third-party Claims release for native conversion.");
+    expect(generated.sha256).toBe(sha256(generated.bytes)); expect(original(b, b.state.versions[0])).toEqual(generated.bytes);
+    expect(b.state.versions[0]).toMatchObject({ number: 1, pages: asset.pages, revision: frozen.revision, manifest: { kind: "standalone", sourceRevision: uploaded.revision, attachments: [{ id: asset.id, slot: "document", filename: "release.docx", sha256: asset.sha256, mimeType: WORKSPACE_DOCX_MIME, pages: asset.pages }] } });
+    expect(b.state.assets[0]).toEqual(asset); expect(original(b, asset)).toEqual(before); expect(bytes).toEqual(before);
+    expect(b.render).not.toHaveBeenCalled(); expect(b.state.events.filter(e => e.type === "version_frozen")).toHaveLength(1);
+    expect(b.state.events.some(e => ["sent", "completed", "signed"].includes(e.type))).toBe(false);
+  }, 300_000);
+
   it("admits genuine DOCX and freezes a strict PDF while retaining exact encrypted originals and SHA provenance", async () => {
     const b = backend(), bytes = docx(), before = Buffer.from(bytes);
     const created = await b.service.create({ ...context(), workspace: true }, { kind: "standalone", title: "Synthetic Word source" });
@@ -237,13 +270,55 @@ describe("company-only native DOCX source integration", () => {
     expect(b.render).not.toHaveBeenCalled(); expect(b.companyDocuments.size).toBe(0);
   });
 
-  it.each(["scope false", "unverified", "permissionless", "legacy Claims"] as const)("rejects genuine DOCX through %s despite a caller workspace flag, with zero writes", async mode => {
-    const b = backend(mode !== "scope false", mode !== "permissionless"), ctx = context(1, mode !== "unverified");
-    const created = await b.service.create(mode === "permissionless" || mode === "legacy Claims" ? ctx : { ...ctx, workspace: true }, { kind: "standalone" });
+  it.each(["company unverified", "company missing policy", "Claims missing policy", "Claims application denied", "Google non-company"] as const)("rejects genuine DOCX through %s despite a caller workspace flag, with zero writes", async mode => {
+    const company = mode.startsWith("company"), b = backend(company), ctx = context(1, mode === "company missing policy" || mode === "Google non-company");
+    const created = await b.service.create(company ? { ...ctx, workspace: true } : ctx, { kind: "standalone" });
+    if (mode === "Claims application denied") vi.mocked(b.permissions.applications).mockResolvedValue({ claimsDesk: false, workspace: true, workspaceAdmin: false, companyOwner: false });
+    const service = mode.endsWith("missing policy") ? b.serviceFor(false) : b.service;
     const before = copy(b.state); clearEffects(b);
-    await expect(b.service.upload({ ...ctx, workspace: true }, { id: created.id, revision: 1, slot: "document", files: [{ filename: "synthetic.docx", bytes: docx() }] })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    await expect(service.upload({ ...ctx, workspace: true }, { id: created.id, revision: 1, slot: "document", files: [{ filename: "synthetic.docx", bytes: docx() }] })).rejects.toMatchObject({ code: "BAD_REQUEST" });
     expectNoWrites(b, before); expect(b.read).not.toHaveBeenCalled(); expect(b.objects.size).toBe(0);
   });
+
+  it("keeps images company-only and rejects an entire Claims PDF/image batch without writes", async () => {
+    const b = backend(false), ctx = context(1, false), created = await b.service.create(ctx, { kind: "standalone" });
+    const before = copy(b.state); clearEffects(b);
+    await expect(b.service.upload({ ...ctx, workspace: true }, { id: created.id, revision: 1, slot: "document", append: true, files: [{ filename: "safe.pdf", bytes: await pdf() }, { filename: "image.png", bytes: await png() }] })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expectNoWrites(b, before); expect(b.read).not.toHaveBeenCalled(); expect(b.objects.size).toBe(0);
+  });
+
+  it("preserves Claims cover/PDF/DOCX order, field snapshots, append selection and immutable prior versions", async () => {
+    const b = backend(false), ctx = context(1, false), word = docx("Synthetic Claims ordered release."), sourcePdf = await pdf();
+    const recipients = [{ id: "claims-signer", name: "Synthetic signer", email: "signer@example.invalid", role: "signer" as const, order: 1, authentication: "email" as const }];
+    const created = await b.service.create(ctx, { kind: "standalone", title: "Synthetic Claims packet", composition: { body: "Synthetic Claims cover first." }, recipients });
+    const uploaded = await b.service.upload(ctx, { id: created.id, revision: 1, slot: "document", files: [{ filename: "actually-pdf.docx", bytes: sourcePdf }, { filename: "actually-word.pdf", bytes: word }] });
+    expect(uploaded.assets.map(a => a.mimeType)).toEqual(["application/pdf", WORKSPACE_DOCX_MIME]);
+    const ids = uploaded.draft.attachments.document, draft = copy(uploaded.draft);
+    draft.fields = [{ id: "claims-field", recipientId: recipients[0].id, type: "signature", page: 3, x: 10, y: 20, width: 30, height: 10, required: true, label: "Synthetic signature" }];
+    const saved = await b.service.save(ctx, { id: created.id, revision: uploaded.revision, draft });
+    const first = await b.service.generate(ctx, { id: created.id, revision: saved.revision });
+    const history = copy(b.state.versions[0]), historyBytes = original(b, history), historyContainer = Buffer.from(b.objects.get(history.storageKey)!);
+    expect(await validateAvowSignablePdf(historyBytes)).toEqual({ pages: 3 });
+    expect(await dimensions(historyBytes)).toEqual([[612, 792], [333, 444], [504, 720]]);
+    const pages = (await text(historyBytes)).split("\f");
+    expect(pages[0]).toContain("Synthetic Claims cover first."); expect(pages[2]).toContain("Synthetic Claims ordered release.");
+    expect(history.manifest.attachments.map(a => a.id)).toEqual(ids); expect(history.manifest.draft.fields).toEqual(draft.fields);
+    const extraPdf = await pdf(400, 500);
+    const appended = await b.service.upload(ctx, { id: created.id, revision: first.revision, slot: "document", append: true, files: [{ filename: "append.pdf", bytes: extraPdf }] });
+    expect(appended.currentVersion).toBeNull(); expect(appended.draft.attachments.document).toEqual([...ids, b.state.assets[2].id]);
+    const reordered = copy(appended.draft), order = [ids[1], b.state.assets[2].id, ids[0]];
+    reordered.attachments.document = order; reordered.fields[0].page = 2;
+    const selected = await b.service.save(ctx, { id: created.id, revision: appended.revision, draft: reordered });
+    const next = await b.service.generate(ctx, { id: created.id, revision: selected.revision });
+    expect(next.versions.map(v => v.number).sort()).toEqual([1, 2]);
+    expect(await validateAvowSignablePdf(original(b, b.state.versions[1]))).toEqual({ pages: 4 });
+    expect(await dimensions(original(b, b.state.versions[1]))).toEqual([[612, 792], [504, 720], [400, 500], [333, 444]]);
+    expect(b.state.versions[1].manifest.attachments.map(a => a.id)).toEqual(order); expect(b.state.versions[1].manifest.draft).toEqual(reordered);
+    expect(b.state.versions[0]).toEqual(history); expect(b.objects.get(history.storageKey)).toEqual(historyContainer);
+    expect((await b.service.artifact(ctx, { id: history.id })).bytes).toEqual(historyBytes);
+    expect(original(b, b.state.assets[0])).toEqual(sourcePdf); expect(original(b, b.state.assets[1])).toEqual(word); expect(original(b, b.state.assets[2])).toEqual(extraPdf);
+    expect(b.render).not.toHaveBeenCalled(); expect(b.companyDocuments.size).toBe(0);
+  }, 300_000);
 
   it("does not broaden any Total Loss slot, even with a malformed persisted company scope", async () => {
     const b = backend(), created = await b.service.create(context(), { kind: "total_loss" });
@@ -255,14 +330,14 @@ describe("company-only native DOCX source integration", () => {
     expect(b.objects.size).toBe(0);
   });
 
-  it("requires resource permission and sender ownership before admission, and rejects stale revisions before any write", async () => {
-    const b = backend(), created = await b.service.create({ ...context(), workspace: true }, { kind: "standalone" }), before = copy(b.state); clearEffects(b);
+  it.each([true, false])("requires resource permission, ownership and fresh upload revision before admission (company=%s)", async company => {
+    const b = backend(company), ctx = context(1, company), created = await b.service.create(company ? { ...ctx, workspace: true } : ctx, { kind: "standalone" }), before = copy(b.state); clearEffects(b);
     const input = { id: created.id, revision: 1, slot: "document" as const, files: [{ filename: "synthetic.docx", bytes: docx() }] };
-    await expect(b.service.upload(context(2), input)).rejects.toMatchObject({ code: "NOT_FOUND" }); expectNoWrites(b, before);
-    await expect(b.service.upload(context(), { ...input, revision: 2 })).rejects.toMatchObject({ code: "CONFLICT" }); expectNoWrites(b, before);
+    await expect(b.service.upload(context(2, company), input)).rejects.toMatchObject({ code: "NOT_FOUND" }); expectNoWrites(b, before);
+    await expect(b.service.upload(ctx, { ...input, revision: 2 })).rejects.toMatchObject({ code: "CONFLICT" }); expectNoWrites(b, before);
     vi.mocked(b.permissions.resource).mockRejectedValue(new TRPCError({ code: "FORBIDDEN", message: "Synthetic revoked resource permission" }));
-    await expect(b.service.upload(context(), input)).rejects.toMatchObject({ code: "FORBIDDEN" }); expectNoWrites(b, before);
-    expect(b.objects.size).toBe(0);
+    await expect(b.service.upload(ctx, input)).rejects.toMatchObject({ code: "FORBIDDEN" }); expectNoWrites(b, before);
+    expect(b.objects.size).toBe(0); expect(b.read).not.toHaveBeenCalled();
   });
 
   it("rejects an unsupported member of a mixed batch before storage, asset IDs, revisions or audit writes", async () => {
@@ -308,7 +383,7 @@ describe("company-only native DOCX source integration", () => {
 
   it("rechecks current verification, persisted scope and policy before reading any retained DOCX for generation; flags grant nothing", async () => {
     const b = backend(), created = await b.service.create({ ...context(), workspace: true }, { kind: "standalone" });
-    const uploaded = await b.service.upload(context(), { id: created.id, revision: 1, slot: "document", files: [{ filename: "source.docx", bytes: docx() }] });
+    const uploaded = await b.service.upload(context(), { id: created.id, revision: 1, slot: "document", files: [{ filename: "first.pdf", bytes: await pdf() }, { filename: "source.docx", bytes: docx() }] });
     const before = copy(b.state); clearEffects(b);
     for (const finalizeFields of [false, true]) {
       await expect(b.service.generate({ ...context(1, false), workspace: true }, { id: created.id, revision: uploaded.revision, finalizeFields })).rejects.toMatchObject({ code: "BAD_REQUEST" });
@@ -325,13 +400,32 @@ describe("company-only native DOCX source integration", () => {
     expect(b.read).not.toHaveBeenCalled(); expectNoWrites(b, before);
   }, 300_000);
 
-  it("fails changed admitted DOCX page metadata without replacing a frozen version", async () => {
-    const b = backend(), created = await b.service.create({ ...context(), workspace: true }, { kind: "standalone" });
-    const uploaded = await b.service.upload(context(), { id: created.id, revision: 1, slot: "document", files: [{ filename: "source.docx", bytes: docx() }] });
-    const frozen = await b.service.generate(context(), { id: created.id, revision: uploaded.revision });
+  it("rechecks Claims policy, application, owner, revision and resource before reading any mixed retained sources", async () => {
+    const b = backend(false), ctx = context(1, false), created = await b.service.create(ctx, { kind: "standalone" });
+    const uploaded = await b.service.upload(ctx, { id: created.id, revision: 1, slot: "document", files: [{ filename: "first.pdf", bytes: await pdf() }, { filename: "source.docx", bytes: docx() }] });
+    const input = { id: created.id, revision: uploaded.revision }, before = copy(b.state); clearEffects(b);
+    await expect(b.service.generate(context(2, false), input)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(b.service.generate(ctx, { ...input, revision: 1 })).rejects.toMatchObject({ code: "CONFLICT" });
+    for (const finalizeFields of [false, true]) {
+      await expect(b.serviceFor(false).generate({ ...ctx, workspace: true }, { ...input, finalizeFields })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      await expect(b.service.generate({ ...context(), workspace: true }, { ...input, finalizeFields })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      expect(b.read).not.toHaveBeenCalled(); expectNoWrites(b, before);
+    }
+    vi.mocked(b.permissions.applications).mockResolvedValue({ claimsDesk: false, workspace: true, workspaceAdmin: false, companyOwner: false });
+    await expect(b.service.generate(ctx, input)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(b.read).not.toHaveBeenCalled(); expectNoWrites(b, before);
+    vi.mocked(b.permissions.resource).mockRejectedValue(new TRPCError({ code: "FORBIDDEN", message: "Synthetic revoked Claims grant" }));
+    await expect(b.service.generate(ctx, input)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(b.read).not.toHaveBeenCalled(); expectNoWrites(b, before);
+  }, 300_000);
+
+  it.each([true, false])("fails changed admitted DOCX page metadata without replacing a frozen version (company=%s)", async company => {
+    const b = backend(company), ctx = context(1, company), created = await b.service.create(company ? { ...ctx, workspace: true } : ctx, { kind: "standalone" });
+    const uploaded = await b.service.upload(ctx, { id: created.id, revision: 1, slot: "document", files: [{ filename: "source.docx", bytes: docx() }] });
+    const frozen = await b.service.generate(ctx, { id: created.id, revision: uploaded.revision });
     const historyBytes = original(b, b.state.versions[0]); b.state.assets[0].pages = 2;
     const before = copy(b.state); clearEffects(b);
-    await expect(b.service.generate(context(), { id: created.id, revision: frozen.revision })).rejects.toMatchObject({ code: "BAD_REQUEST", message: expect.stringContaining("page count changed") });
+    await expect(b.service.generate(ctx, { id: created.id, revision: frozen.revision })).rejects.toMatchObject({ code: "BAD_REQUEST", message: expect.stringContaining("page count changed") });
     expect(b.read).toHaveBeenCalledTimes(1); expectNoWrites(b, before); expect(original(b, b.state.versions[0])).toEqual(historyBytes);
   }, 300_000);
 
@@ -340,25 +434,25 @@ describe("company-only native DOCX source integration", () => {
     const active = await PDFDocument.create(); active.addPage(); active.catalog.set(PDFName.of("OpenAction"), active.context.obj({ S: PDFName.of("JavaScript"), JS: "Synthetic inert test action" }));
     const uploaded = await b.service.upload(context(), { id: created.id, revision: 1, slot: "document", files: [{ filename: "active.pdf", bytes: Buffer.from(await active.save()) }, { filename: "source.docx", bytes: docx() }] });
     const before = copy(b.state); clearEffects(b);
-    await expect(b.service.generate(context(), { id: created.id, revision: uploaded.revision })).rejects.toMatchObject({ code: "BAD_REQUEST", message: expect.stringContaining("static unsigned PDF") });
+    await expect(b.service.generate(context(), { id: created.id, revision: uploaded.revision })).rejects.toMatchObject({ code: "BAD_REQUEST", message: expect.stringContaining("could not safely prepare") });
     expectNoWrites(b, before); expect(b.state.versions).toHaveLength(0);
   }, 300_000);
 
-  it("preserves upload CAS semantics: encrypted storage may orphan, but no asset/event/revision is committed", async () => {
-    const b = backend(), created = await b.service.create({ ...context(), workspace: true }, { kind: "standalone" });
+  it.each([true, false])("preserves upload CAS semantics: encrypted storage may orphan, but no asset/event/revision is committed (company=%s)", async company => {
+    const b = backend(company), ctx = context(1, company), created = await b.service.create(company ? { ...ctx, workspace: true } : ctx, { kind: "standalone" });
     const before = copy(b.state); clearEffects(b); b.failCAS();
-    await expect(b.service.upload(context(), { id: created.id, revision: 1, slot: "document", files: [{ filename: "source.docx", bytes: docx() }] })).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(b.service.upload(ctx, { id: created.id, revision: 1, slot: "document", files: [{ filename: "source.docx", bytes: docx() }] })).rejects.toMatchObject({ code: "CONFLICT" });
     expect(b.put).toHaveBeenCalledTimes(1); expect(b.objects.size).toBe(1); expect(b.repo.cas).toHaveBeenCalledTimes(1);
     expect(b.repo.insertAssets).not.toHaveBeenCalled(); expect(b.repo.insertVersion).not.toHaveBeenCalled(); expect(b.repo.event).not.toHaveBeenCalled(); expect(b.state).toEqual(before);
   }, 300_000);
 
-  it("preserves generation CAS semantics and earlier frozen bytes without a new version or event", async () => {
-    const b = backend(), created = await b.service.create({ ...context(), workspace: true }, { kind: "standalone" });
-    const uploaded = await b.service.upload(context(), { id: created.id, revision: 1, slot: "document", files: [{ filename: "source.docx", bytes: docx() }] });
-    const frozen = await b.service.generate(context(), { id: created.id, revision: uploaded.revision });
+  it.each([true, false])("preserves generation CAS semantics and earlier frozen bytes without a new version or event (company=%s)", async company => {
+    const b = backend(company), ctx = context(1, company), created = await b.service.create(company ? { ...ctx, workspace: true } : ctx, { kind: "standalone" });
+    const uploaded = await b.service.upload(ctx, { id: created.id, revision: 1, slot: "document", files: [{ filename: "source.docx", bytes: docx() }] });
+    const frozen = await b.service.generate(ctx, { id: created.id, revision: uploaded.revision });
     const history = copy(b.state.versions[0]), historyBytes = original(b, history), before = copy(b.state), objectCount = b.objects.size;
     clearEffects(b); b.failCAS();
-    await expect(b.service.generate(context(), { id: created.id, revision: frozen.revision })).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(b.service.generate(ctx, { id: created.id, revision: frozen.revision })).rejects.toMatchObject({ code: "CONFLICT" });
     expect(b.put).toHaveBeenCalledTimes(1); expect(b.objects.size).toBe(objectCount + 1); expect(b.repo.cas).toHaveBeenCalledTimes(1);
     expect(b.repo.insertAssets).not.toHaveBeenCalled(); expect(b.repo.insertVersion).not.toHaveBeenCalled(); expect(b.repo.event).not.toHaveBeenCalled(); expect(b.state).toEqual(before);
     expect(b.state.versions[0]).toEqual(history); expect(original(b, history)).toEqual(historyBytes); expect(b.state.docs[0].currentVersionId).toBe(history.id);

@@ -2209,7 +2209,7 @@ describe("native ordered sources and workflow generation readiness", () => {
     await render();
     expect(button("Generate & preview").disabled).toBe(true);
     expect(container.textContent).toContain("Agreement: Add at least one attachment");
-    const assignment = container.querySelector<HTMLSelectElement>('[aria-label="PDF packet sources"] select')!;
+    const assignment = container.querySelector<HTMLSelectElement>('[aria-label="Document packet sources"] select')!;
     await change(assignment, "agreement");
     expect(button("Generate & preview").disabled).toBe(false);
     expect(button("Send with AvowPrint").disabled).toBe(true);
@@ -2260,6 +2260,39 @@ describe("native ordered sources and workflow generation readiness", () => {
     expect(Array.from(container.querySelectorAll("textarea")).map(textarea => textarea.value)).toContain("Written cover stays first.");
     expect(mocks.data!.versions).toEqual(original.versions); expect(button("Send with AvowPrint").disabled).toBe(true);
     expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.generate).not.toHaveBeenCalled(); expect(mocks.send).not.toHaveBeenCalled();
+  });
+  it("uploads a Claims Word release without replacing PDF originals and requires fresh generated field review before Send", async () => {
+    const original = structuredClone(mocks.data!);
+    const mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    const addition = { ...original.assets[0], id: "word-release", filename: "carrier-release.docx", mimeType: mime, pages: 2 };
+    const uploaded = { ...original, revision: 5, currentVersion: null, status: "draft", assets: [...original.assets, addition], draft: { ...original.draft, attachments: { ...original.draft.attachments, document: ["original", addition.id] } } } as AvowDocument;
+    mocks.fetch.mockResolvedValueOnce({ ok: true, json: async () => { mocks.data = uploaded; return uploaded; } });
+    await render(); const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    expect(input.accept).toContain(".docx"); expect(input.accept).toContain(".pdf"); expect(input.accept).not.toContain("image/");
+    expect(container.textContent).toContain("Word files are converted to PDF with the original retained");
+    expect(container.textContent).toContain("Review the converted layout before sending");
+    await act(async () => { Object.defineProperty(input, "files", { configurable: true, value: [new File(["synthetic Word source"], addition.filename, { type: mime })] }); input.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(mocks.fetch).toHaveBeenCalledOnce(); const options = mocks.fetch.mock.calls[0][1];
+    expect(options.credentials).toBe("same-origin"); expect(options.body.get("append")).toBe("true"); expect(options.body.get("revision")).toBe("4");
+    expect(options.body.getAll("files").map((file: File) => file.name)).toEqual([addition.filename]);
+    expect(container.textContent).toContain("Word original"); expect(container.textContent).toContain(original.assets[0].filename);
+    expect(mocks.data!.versions).toEqual(original.versions); expect(mocks.generate).not.toHaveBeenCalled();
+    await click(button("Generate & preview")); expect(button("2 · Place fields").getAttribute("aria-selected")).toBe("true");
+    expect(mocks.field!.disabled).toBe(false); expect(button("Send with AvowPrint").disabled).toBe(true);
+    const fields = mocks.field!.fields.map(field => ({ ...field, x: field.x + 1 }));
+    await act(async () => mocks.field!.onChange(fields)); await click(button("Generate & preview"));
+    expect(mocks.save.mock.calls.at(-1)![0].draft.fields).toEqual(fields);
+    expect(mocks.data!.assets).toEqual(uploaded.assets); expect(button("Send with AvowPrint").disabled).toBe(true);
+    await click(button("3 · Review PDF")); expect(review().checked).toBe(false); expect(review().disabled).toBe(true);
+    await act(async () => mocks.pdf!.onFirstPageRendered()); expect(button("Send with AvowPrint").disabled).toBe(true);
+    await click(review()); expect(button("Send with AvowPrint").disabled).toBe(false);
+    expect(mocks.send).not.toHaveBeenCalled(); expect(mocks.setup).not.toHaveBeenCalled(); expect(mocks.driveChoose).not.toHaveBeenCalled();
+  });
+  it.each([["legacy.doc", "application/msword"], ["macro.docm", "application/vnd.ms-word.document.macroEnabled.12"], ["image.png", "image/png"]])("rejects unsupported Claims source %s before upload", async (filename, type) => {
+    await render(); const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    await act(async () => { Object.defineProperty(input, "files", { configurable: true, value: [new File(["synthetic"], filename, { type })] }); input.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(container.textContent).toContain("not a supported PDF or DOCX file");
+    expect(mocks.fetch).not.toHaveBeenCalled(); expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.generate).not.toHaveBeenCalled(); expect(mocks.send).not.toHaveBeenCalled();
   });
 });
 

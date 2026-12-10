@@ -206,7 +206,7 @@ describe("company-only native upload and generation", () => {
   it("keeps strict active PDF admission intact in mixed packets", async () => {
     const b = backend(); const created = await b.service.create(context(), { kind: "standalone" }); const active = await PDFDocument.create(); active.addPage(); active.catalog.set(PDFName.of("OpenAction"), active.context.obj({ S: PDFName.of("JavaScript") }));
     const uploaded = await b.service.upload(context(), { id: created.id, revision: 1, slot: "document", files: [{ filename: "image.png", bytes: await image() }, { filename: "active.pdf", bytes: Buffer.from(await active.save()) }] }); b.put.mockClear();
-    await expect(b.service.generate(context(), { id: created.id, revision: uploaded.revision })).rejects.toMatchObject({ code: "BAD_REQUEST", message: expect.stringContaining("static unsigned PDF") });
+    await expect(b.service.generate(context(), { id: created.id, revision: uploaded.revision })).rejects.toMatchObject({ code: "BAD_REQUEST", message: expect.stringContaining("source “active.pdf” as a supported static signing PDF") });
     expect(b.put).not.toHaveBeenCalled(); expect(b.state.versions).toHaveLength(0);
   });
   it("retains existing packet page and output byte caps without truncation", async () => {
