@@ -9,6 +9,9 @@ const docgen = readFileSync(new URL('../client/src/pages/DocGenerator.tsx', impo
 
 describe('team-facing published release catalogue', () => {
   it.each([
+    ['release-avowprint-fields-first-20261210', '2026-12-10T19:37:00Z', '/avowprint', 'opens Place Fields, not Review PDF', 'early previews remain available with unfinished contacts'],
+    ['release-avowprint-internal-pdf-20261210', '2026-12-10T19:32:00Z', '/avowprint', 'original upload remains unchanged', 'previously signed'],
+    ['release-klutch-optional-msrp-20261210', '2026-12-10T19:31:59Z', '/kb/klutch-policy-documents', 'Leave Base MSRP blank to issue', 'previously issued documents remain unchanged'],
     ['release-avowprint-static-links-20261210', '2026-12-10T16:55:00Z', '/avowprint', 'retaining the original upload', 'signed, encrypted or active'],
     ['release-claims-opening-20261210', '2026-12-10T16:58:00Z', '/', 'Private content still waits for verified access', 'without changing your files or permissions'],
   ])('dates and links the scoped Claims fix %s with normal expiry', (id, time, href, benefit, boundary) => {

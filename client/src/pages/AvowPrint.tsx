@@ -16,7 +16,7 @@ import { avowSigningEmailSubject, nextTLFileTitle } from "@shared/avowprintFileT
 import { useAvowDocument } from "@/components/avowprint/useAvowDocument";
 import { AvowRecipients, AvowRequestHistory, VersionHistory } from "@/components/avowprint/AvowSigningPanel";
 import { trpc } from "@/lib/trpc";
-import { addSuggestedTLOwnerFields, hasTLCoOwner, hasTLPoaRepresentative, syncTLOwnerRecipients, validateSigningFields, validateTLRequiredSigning, validateTLDraft, type TLDraft, type AvowLibraryScope } from "@shared/avowprint";
+import { addSuggestedTLOwnerFields, hasTLCoOwner, hasTLPoaRepresentative, syncTLOwnerRecipients, validateRecipientForSend, validateSigningFields, validateTLRequiredSigning, validateTLDraft, type TLDraft, type AvowLibraryScope } from "@shared/avowprint";
 import { AvowBrand } from "@/components/avowprint/AvowBrand";
 import { AvowCompositionEditor } from "@/components/avowprint/AvowCompositionEditor";
 import { AvowPacketSources } from "@/components/avowprint/AvowPacketSources";
@@ -100,6 +100,8 @@ export function AvowEditor({ id, onBack, nativeAdmin, claimsAccess = true, compa
   const [tab, setTab] = useState<"prepare" | "fields" | "preview">("prepare");
   const [renderedId, setRenderedId] = useState<string | null>(null);
   const renderedGate = useRef<string | null>(null);
+  const placementReady = useRef(false);
+  placementReady.current = false;
   const [fieldFinal, setFieldFinal] = useState<{ versionId: string; inputs: string } | null>(null);
   const fieldFinalGate = useRef<typeof fieldFinal>(null);
   const sendGate = useRef<(() => boolean) | null>(null);
@@ -180,6 +182,12 @@ export function AvowEditor({ id, onBack, nativeAdmin, claimsAccess = true, compa
   const requiresFieldStep = isTL || companyWorkspace;
   const current = !!file.currentVersion && !dirty;
   const hasCoOwner = !!draft.tl && hasTLCoOwner(draft.tl);
+  const recipientErrors = draft.recipients.flatMap(validateRecipientForSend);
+  if (!draft.recipients.some(recipient => recipient.role === "signer")) recipientErrors.push("Add at least one signer.");
+  if (new Set(draft.recipients.map(recipient => recipient.id)).size !== draft.recipients.length) recipientErrors.push("Recipient IDs must be unique.");
+  if (!["sequential", "parallel", "mixed"].includes(draft.routing)) recipientErrors.push("Choose a valid signing order.");
+  const recipientsReady = recipientErrors.length === 0;
+  placementReady.current = recipientsReady && !busy;
   const canCarryOwners = !!draft.tl?.claimantName.trim() && !!draft.tl.claimantEmail.trim() && (!hasCoOwner || (!!draft.tl.coOwnerName.trim() && !!draft.tl.coOwnerEmail?.trim()));
   const fieldErrors = preview ? [...validateSigningFields(draft.recipients, draft.fields, preview.pages), ...validateTLRequiredSigning(draft, preview.suggestedFields ?? [], preview.pages)] : ["Generate a preview PDF first."];
   const missingSlots = draft.tl ? (["ccc", "license", "registration", "title"] as const).filter(slot => !draft.attachments[slot].length && !draft.tl!.unavailable[slot].trim()) : [];
@@ -190,7 +198,7 @@ export function AvowEditor({ id, onBack, nativeAdmin, claimsAccess = true, compa
   const canGenerate = !busy && generationErrors.length === 0 && missingSlots.length === 0;
   const fieldStepComplete = !requiresFieldStep || (!!fieldFinal && fieldFinal.versionId === file.currentVersion?.id && fieldFinal.inputs === generationInputs && current);
   const sourceMatchesWorking = workingSource.current?.versionId === preview?.id && workingSource.current?.inputs === sourceInputs;
-  const canFinalizeFields = canGenerate && !!preview && fieldErrors.length === 0 && sourceMatchesWorking;
+  const canFinalizeFields = canGenerate && !!preview && fieldErrors.length === 0 && sourceMatchesWorking && (!companyWorkspace || recipientsReady);
   const canSend = !busy && current && fieldStepComplete && fieldErrors.length === 0 && !!readiness.data?.enabled && generationErrors.length === 0 && missingSlots.length === 0 && state.reviewedId === file.currentVersion?.id && renderedId === file.currentVersion?.id;
   sendGate.current = () => live.current && canSend && !!file.currentVersion && state.isCurrentReview(file.currentVersion.id) && renderedGate.current === file.currentVersion.id && (!requiresFieldStep || (fieldFinalGate.current?.versionId === file.currentVersion.id && fieldFinalGate.current.inputs === generationInputs));
   async function generate(finalFields = false) {
@@ -218,11 +226,11 @@ export function AvowEditor({ id, onBack, nativeAdmin, claimsAccess = true, compa
         setNotice("Fields saved and final preview generated. Review this exact PDF before sending.");
       } else if (companyWorkspace) {
         setTab("fields"); setNotice("Working PDF saved. Add recipients and routing, then place fields and generate the final preview.");
-      } else { setTab("preview"); setNotice("A new immutable PDF version has been saved. Review this exact version before sending."); }
+      } else { setTab("fields"); setNotice("Preview generated. Complete recipients and routing, then place fields. Review the final PDF after your fields are saved."); }
     }
   }
   function suggestedFields() {
-    if (!preview || busy) return;
+    if (!preview || busy || !placementReady.current) return;
     changeDraft(previous => addSuggestedTLOwnerFields(previous, preview.suggestedFields ?? []));
     setTab("fields");
   }
@@ -298,6 +306,11 @@ export function AvowEditor({ id, onBack, nativeAdmin, claimsAccess = true, compa
         </div>}
         {companyWorkspace && !isTL && <div data-avow-drive-source hidden={tab !== "prepare"} tabIndex={-1} className="rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"><CompanyAvowDriveImport disabled={busy || tab !== "prepare"} onUpload={uploadDriveFiles} onReload={reloadDriveFile} /></div>}
         {tab === "fields" && <div className="space-y-3">
+          <section aria-label="Recipients required before fields" className="rounded-xl border-2 border-blue-300 bg-blue-50 p-4 text-sm text-blue-950 dark:border-blue-700 dark:bg-blue-950/40 dark:text-blue-100">
+            <h2 className="font-semibold">Complete recipients and routing before placing fields</h2>
+            <p className="mt-1">Enter each signer and copy recipient, and confirm the signing order in Recipients &amp; routing. Then place fields, save your changes and review the final PDF before sending.</p>
+            {!recipientsReady && <><ul className="mt-2 list-disc pl-5" role="alert">{recipientErrors.map((message, index) => <li key={`${index}-${message}`}>{message}</li>)}</ul><Button className="mt-3" variant="outline" disabled={busy} onClick={() => { setTab("prepare"); const panel = editorRef.current?.querySelector<HTMLElement>('[aria-label="Recipients and routing"]'); panel?.scrollIntoView?.({ block: "center", behavior: "smooth" }); panel?.querySelector<HTMLInputElement>("input:not(:disabled)")?.focus(); }}>Complete recipients &amp; routing</Button></>}
+          </section>
           {companyWorkspace && !isTL && <section aria-label="Company field preparation" className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-blue-950 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-100 space-y-3">
             <h2 className="text-lg font-semibold">Place fields before final review</h2>
             <p className="text-sm">Add recipients and routing, then place each field for its assigned signer. Save the fields into a new preview before reviewing the PDF.</p>
@@ -310,10 +323,10 @@ export function AvowEditor({ id, onBack, nativeAdmin, claimsAccess = true, compa
             {fieldErrors.length > 0 ? <div role="alert"><h3 className="text-sm font-semibold">Required fields or recipients still need attention ({fieldErrors.length})</h3><ul className="mt-1 list-disc space-y-1 pl-5 text-sm">{fieldErrors.map(message => <li key={message}>{message}</li>)}</ul></div> : <p className="text-sm">Required signing fields are placed. Add any extras, then save fields and generate the final preview.</p>}
             {(generationErrors.length > 0 || missingSlots.length > 0) && <p className="text-sm">Complete the packet details and source attachments in Prepare before generating the final preview.</p>}
             {preview && !sourceMatchesWorking && <p role="alert" className="text-sm">Packet details or source attachments changed. Return to Prepare and generate a working PDF before confirming its fields.</p>}
-            <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy || !preview} onClick={suggestedFields}>Add suggested TL signature fields</Button><Button className="avow-primary" disabled={!canFinalizeFields} onClick={() => void generate(true)}>Save fields &amp; generate final preview</Button></div>
+            <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy || !preview || !recipientsReady} onClick={suggestedFields}>Add suggested TL signature fields</Button><Button className="avow-primary" disabled={!canFinalizeFields} onClick={() => void generate(true)}>Save fields &amp; generate final preview</Button></div>
             <p className="text-xs">This saves pending field, recipient and packet changes into a new immutable PDF version. Save file alone does not complete this required step.</p>
           </section>}
-          {preview ? <><div className="rounded-lg bg-blue-50 p-3 text-sm text-blue-900 dark:bg-blue-950/30 dark:text-blue-200">Place fields only for the assigned signer. Field or recipient edits require a fresh generated preview before sending.{hasCoOwner && " Both owners must sign the settlement letter, general release and power of attorney."}</div><AvowFieldEditor src={preview.url} fields={draft.fields} recipients={draft.recipients} onChange={fields => changeDraft(previous => ({ ...previous, fields }))} disabled={busy} /></> : <div className="rounded-xl border border-border bg-card p-6 text-sm text-card-foreground">Generate the first PDF, then return here to place signature fields.</div>}
+          {preview ? <><div className="rounded-lg bg-blue-50 p-3 text-sm text-blue-900 dark:bg-blue-950/30 dark:text-blue-200">Place fields only for the assigned signer. Field or recipient edits require a fresh generated preview before sending.{hasCoOwner && " Both owners must sign the settlement letter, general release and power of attorney."}</div><AvowFieldEditor src={preview.url} fields={draft.fields} recipients={draft.recipients} onChange={fields => { if (placementReady.current) changeDraft(previous => ({ ...previous, fields })); }} disabled={busy || !recipientsReady} /></> : <div className="rounded-xl border border-border bg-card p-6 text-sm text-card-foreground">Generate the first PDF, then return here to place signature fields.</div>}
         </div>}
         {tab === "preview" && <section className="space-y-3">{preview ? <>{companyWorkspace && !isTL && !fieldStepComplete && <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:bg-amber-950/30 dark:text-amber-200"><strong>Complete Place fields before final review.</strong><p className="mt-1">Add recipients and routing, place the fields, then save fields and generate the final preview. This working PDF cannot be confirmed or sent yet.</p><Button variant="outline" className="mt-3" disabled={busy} onClick={() => setTab("fields")}>Go to Place fields</Button></div>}{isTL && !fieldStepComplete && <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950 dark:bg-amber-950/30 dark:text-amber-200"><strong>Working PDF only — required field step unfinished.</strong><p className="mt-1">You can view this PDF, but cannot confirm review or send it. Visit Place fields, add suggested fields and any extras, then save fields and generate the final preview.</p><Button variant="outline" className="mt-3" disabled={busy} onClick={() => setTab("fields")}>Go to required Place fields step</Button></div>}<div className={`rounded-lg p-3 text-sm ${current ? "bg-teal-50 text-teal-900 dark:bg-teal-950/30 dark:text-teal-200" : "bg-amber-50 text-amber-900 dark:bg-amber-950/30 dark:text-amber-200"}`}>{current ? `Frozen version ${preview.number} · ${preview.pages} pages. This exact source PDF will be sent; completed signatures and the certificate are added afterward.` : "This is an earlier PDF. Your edits are not included. Generate a new preview before sending."}<p className="mt-1 break-all text-xs">SHA-256 {preview.sha256}</p></div><DocgenPdfPreview key={`${preview.id}:${generationInputs}`} src={preview.url} filename={preview.filename} title={`AvowPrint version ${preview.number}`} className="h-[70vh] min-h-[480px]" onFirstPageRendered={markRendered} onPreviewError={previewFailed} /><label className="flex items-start gap-2 rounded-lg border border-border bg-card p-3 text-sm text-card-foreground"><input type="checkbox" className="mt-1" disabled={!current || !fieldStepComplete || renderedId !== preview.id || busy} checked={state.reviewedId === preview.id && current && fieldStepComplete} onChange={e => { if (current && fieldStepComplete && renderedGate.current === preview.id && !busy) state.setReviewedId(e.target.checked ? preview.id : null); }} />I reviewed the full PDF and confirm the wording, amount, attachments, recipients and field placement for this version.</label></> : <div className="rounded-xl border border-border p-6 text-sm text-muted-foreground">Complete the document and generate its PDF to preview it here.</div>}</section>}
       </div>

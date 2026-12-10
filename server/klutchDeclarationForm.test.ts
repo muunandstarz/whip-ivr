@@ -96,11 +96,21 @@ describe("Klutch declaration form contract (isolated, synthetic data only)", () 
     expect(api.modelScheduleErrors({ ...base, vehicles: [{ ...vehicle("one", 1), valueBasis: "stated", baseMsrp: "bad", statedValue: 1 }] }).join(" ")).toContain("base MSRP");
   });
 
-  it("allows blank optional ACV MSRP and rejects supplied zero, negative, nonfinite or oversized MSRP", () => {
+  it.each(["acv", "stated"])("allows blank optional %s MSRP and rejects supplied invalid MSRP", valueBasis => {
     const { api } = helperVm();
     const base = { st: "FL", garagingSameAsMailing: true, operatorsConfirmed: true, operators: [{ name: "SYNTHETIC OPERATOR" }] };
-    for (const baseMsrp of [undefined, "", 1, 100000000]) expect(api.modelScheduleErrors({ ...base, vehicles: [vehicle("one", 1, { baseMsrp })] })).toEqual([]);
-    for (const baseMsrp of [0, -1, Infinity, NaN, "bad", 100000001]) expect(api.modelScheduleErrors({ ...base, vehicles: [vehicle("one", 1, { baseMsrp })] }).join(" ")).toContain("base MSRP");
+    for (const baseMsrp of [undefined, "", 1, 100000000]) expect(api.modelScheduleErrors({ ...base, vehicles: [vehicle("one", 1, { valueBasis, statedValue: 99999, baseMsrp })] })).toEqual([]);
+    for (const baseMsrp of [0, -1, Infinity, NaN, "bad", " ", "123", null, true, 100000001]) expect(api.modelScheduleErrors({ ...base, vehicles: [vehicle("one", 1, { valueBasis, statedValue: 99999, baseMsrp })] }).join(" ")).toContain("base MSRP");
+  });
+
+  it("still requires a valid stated value independently of optional MSRP", () => {
+    const { api } = helperVm();
+    const base = { st: "FL", garagingSameAsMailing: true, operatorsConfirmed: true, operators: [{ name: "SYNTHETIC OPERATOR" }] };
+    for (const statedValue of [undefined, "", 0, -1, NaN, Infinity, "bad", 100000001]) {
+      const errors = api.modelScheduleErrors({ ...base, vehicles: [vehicle("one", 1, { valueBasis: "stated", statedValue })] }).join(" ");
+      expect(errors).toContain("stated value");
+      expect(errors).not.toContain("base MSRP");
+    }
   });
 
   it("retains an existing identity during typing and replaces it once on committed VIN change", () => {
@@ -153,7 +163,7 @@ describe("Klutch declaration form contract (isolated, synthetic data only)", () 
     const start = htmlSource.indexOf("/* KLUTCH_MODEL_FORM_START */");
     const end = htmlSource.indexOf("/* KLUTCH_MODEL_FORM_END */");
     expect(start).toBeGreaterThanOrEqual(0); expect(end).toBeGreaterThan(start);
-    expect(htmlSource.slice(start, end)).toContain(helperSource.split("\n").slice(1, -1).join("\n").slice(0, 80));
+    expect(htmlSource.slice(start + "/* KLUTCH_MODEL_FORM_START */".length, end).trim()).toBe(helperSource.trim());
     expect(htmlSource).toContain('if(d==="dec"&&!s.issuedTermRendering&&typeof isModelDeclaration==="function"&&isModelDeclaration(s))return renderModelDeclaration(s,false);');
     expect(htmlSource).toContain('if(typeof isModelDeclaration==="function"&&isModelDeclaration(t))return renderModelDeclaration(');
     expect(htmlSource).toContain('Object.assign({},F,{issuedTermRendering:true');

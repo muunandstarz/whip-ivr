@@ -94,8 +94,8 @@ export function normalizeKlutchVehicleSchedule(vehicles: KlutchPolicyVehicle[]):
     if (typeof value !== "string" || value.trim().length > 255 || /[\u0000-\u001f\u007f]/.test(value) || (required && !value.trim())) throw new Error(`A valid ${label} is required.`);
     return value.trim();
   };
-  const amount = (value: unknown, label: string, required: boolean) => {
-    if (value === undefined && !required) return undefined;
+  const amount = (value: unknown, label: string, required: boolean, blankIsOmitted = false) => {
+    if ((value === undefined || (blankIsOmitted && value === "")) && !required) return undefined;
     if (typeof value !== "number" || !Number.isFinite(value) || value <= 0 || value > 100_000_000) throw new Error(`A positive, finite ${label} is required.`);
     return value;
   };
@@ -119,7 +119,7 @@ export function normalizeKlutchVehicleSchedule(vehicles: KlutchPolicyVehicle[]):
       bodyStyle: text(raw.bodyStyle, "body style"), use: text(raw.use, "vehicle use"),
       valueBasis: raw.valueBasis,
       statedValue: amount(raw.statedValue, "stated value", raw.valueBasis === "stated"),
-      baseMsrp: amount(raw.baseMsrp, "base MSRP", raw.valueBasis === "stated"),
+      baseMsrp: amount(raw.baseMsrp, "base MSRP", false, true),
       comprehensiveDeductible: deductible(raw.comprehensiveDeductible),
       collisionDeductible: deductible(raw.collisionDeductible),
     };
@@ -254,7 +254,7 @@ export function calculateKlutchModelPremium(input: Parameters<typeof calculateKl
       comprehensiveDeductible: vehicle.comprehensiveDeductible || input.comprehensiveDeductible,
       collisionDeductible: vehicle.collisionDeductible || input.collisionDeductible,
     };
-    if (vehicle.valueBasis === "acv" && vehicle.baseMsrp === undefined) {
+    if (vehicle.baseMsrp === undefined) {
       const premium = calculateKlutchPremium({ ...input, ...deductibles });
       return { ...vehicle, ...deductibles, coverages: premium.coverages, totalPremium: premium.totalPremium };
     }

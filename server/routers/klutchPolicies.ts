@@ -23,7 +23,7 @@ const termsSchema = z.object({
   vehicles: z.array(z.object({
     id: requiredText, vehicle: requiredText, vin: requiredText.max(17),
     valueBasis: z.enum(["acv", "stated"]), bodyStyle: shortText.optional(), use: shortText.optional(),
-    baseMsrp: z.number().finite().positive().max(100000000).optional(),
+    baseMsrp: z.union([z.number().finite().positive().max(100000000), z.literal("")]).optional().transform(value => value === "" ? undefined : value),
     statedValue: z.number().finite().positive().max(100000000).optional(),
     comprehensiveDeductible: z.string().trim().max(80).optional(), collisionDeductible: z.string().trim().max(80).optional(),
   })).min(1).max(10).optional(),

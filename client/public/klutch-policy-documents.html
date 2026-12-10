@@ -694,8 +694,8 @@ function modelScheduleErrors(s){
   if(vins.has(vin))errors.push(prefix+"VIN is listed more than once");vins.add(vin);
   if(!String(v.vehicle||"").trim())errors.push(prefix+"year, make and model");
   if(!["acv","stated"].includes(v.valueBasis))errors.push(prefix+"value basis");
-  if(v.valueBasis==="stated")for(const k of ["statedValue","baseMsrp"])if(!Number.isFinite(Number(v[k]))||Number(v[k])<=0||Number(v[k])>100000000)errors.push(prefix+(k==="baseMsrp"?"base MSRP":"stated value"));
-  if(v.valueBasis==="acv"&&v.baseMsrp!==undefined&&v.baseMsrp!==""&&(!Number.isFinite(Number(v.baseMsrp))||Number(v.baseMsrp)<=0||Number(v.baseMsrp)>100000000))errors.push(prefix+"base MSRP must be a positive amount");
+  if(v.valueBasis==="stated"&&(!Number.isFinite(Number(v.statedValue))||Number(v.statedValue)<=0||Number(v.statedValue)>100000000))errors.push(prefix+"stated value");
+  if(v.baseMsrp!==undefined&&v.baseMsrp!==""&&(typeof v.baseMsrp!=="number"||!Number.isFinite(v.baseMsrp)||v.baseMsrp<=0||v.baseMsrp>100000000))errors.push(prefix+"base MSRP must be a positive amount");
   for(const k of ["comprehensiveDeductible","collisionDeductible"])if(v[k]&&!/^\$?\d+(?:,\d{3})*(?:\.\d{1,2})?$/.test(String(v[k]).trim()))errors.push(prefix+"numeric deductible");
  });
  if(s.garagingSameAsMailing===false){const g=s.garagingAddress||{};if(!g.street||!g.city||!g.state||!g.zip)errors.push("complete garaging address");if(g.state!==s.st)errors.push("garaging address state must match the confirmed policy state")}

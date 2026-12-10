@@ -61,6 +61,32 @@ describe("versioned Klutch declaration premium model (pure, no database)", () =>
     expect(result.coverages.find(coverage => coverage.label === "Collision")?.limit).toBe("Actual Cash Value");
   });
 
+  it.each(["acv", "stated"] as const)("treats omitted and empty MSRP as optional for %s without changing supplied values", valueBasis => {
+    for (const blank of [undefined, ""]) {
+      const unpriced = { ...vehicle(), valueBasis, baseMsrp: blank } as KlutchPolicyVehicle;
+      const before = JSON.stringify(unpriced);
+      const result = calculateKlutchModelPremium({ ...input, vehicles: [unpriced] });
+      const legacy = calculateKlutchPremium({ ...input, comprehensiveDeductible: unpriced.comprehensiveDeductible, collisionDeductible: unpriced.collisionDeductible });
+      expect(result.totalPremium).toBe(1820);
+      expect(result.vehicles[0].coverages).toEqual(legacy.coverages);
+      expect(result.vehicles[0]).toMatchObject({ valueBasis, statedValue: 270300 });
+      expect(result.vehicles[0].baseMsrp).toBeUndefined();
+      expect(JSON.stringify(unpriced)).toBe(before);
+    }
+  });
+
+  it("mixes omitted ACV MSRP, blank formerly-stated MSRP, and a positive MSRP without repricing the positive vehicle", () => {
+    const result = calculateKlutchModelPremium({ ...input, vehicles: [
+      { ...vehicle("optional-acv"), valueBasis: "acv", baseMsrp: undefined, statedValue: undefined },
+      { ...vehicle("optional-stated"), vin: "5YJ3E1EA1RF000002", baseMsrp: "" } as unknown as KlutchPolicyVehicle,
+      { ...vehicle("priced"), vin: "5YJ3E1EA1RF000003" },
+    ] });
+    expect(result.vehicles.map(item => item.totalPremium)).toEqual([1820, 1820, 10141.55]);
+    expect(result.totalPremium).toBe(13781.55);
+    expect(result.vehicles[2]).toEqual(calculateKlutchModelPremium({ ...input, vehicles: [{ ...vehicle("priced"), vin: "5YJ3E1EA1RF000003" }] }).vehicles[0]);
+    expect(result.coverages.reduce((sum, coverage) => sum + Math.round(coverage.premium * 100), 0)).toBe(1378155);
+  });
+
   it.each(["MD", "VA", "PA", "FL", "IL", "GA", "MA", "TX"] as KlutchState[])("retains the unchanged $35/week per-vehicle ACV calculation for %s", state => {
     const acv = { ...vehicle(), valueBasis: "acv" as const, statedValue: undefined, baseMsrp: undefined };
     const legacy = calculateKlutchPremium({ ...input, state, comprehensiveDeductible: acv.comprehensiveDeductible, collisionDeductible: acv.collisionDeductible });
@@ -69,6 +95,18 @@ describe("versioned Klutch declaration premium model (pure, no database)", () =>
     expect(result.vehicles.map(item => item.totalPremium)).toEqual([1820, 1820]);
     expect(result.totalPremium).toBe(3640);
     expect(result.vehicles[0].valueBasis).toBe("acv");
+  });
+
+  it.each(["MD", "VA", "PA", "FL", "IL", "GA", "MA", "TX"] as KlutchState[])("uses the approved non-MSRP allocation for formerly-stated inputs in %s without changing elections", state => {
+    const unpriced = { ...vehicle(), baseMsrp: undefined };
+    for (const expiresOn of ["2027-06-12", "2027-12-12"]) {
+      const policy = { ...input, state, expiresOn, pipWaived: true, umRejected: true, comprehensiveDeductible: unpriced.comprehensiveDeductible, collisionDeductible: unpriced.collisionDeductible };
+      const legacy = calculateKlutchPremium(policy);
+      const result = calculateKlutchModelPremium({ ...policy, vehicles: [unpriced] });
+      expect(result.vehicles[0].coverages).toEqual(legacy.coverages);
+      expect(result.totalPremium).toBe(35 * legacy.coverageWeeks);
+      expect(result.vehicles[0]).toMatchObject({ valueBasis: "stated", statedValue: 270300 });
+    }
   });
 
   it("handles mixed value bases without silently changing ACV to stated", () => {
@@ -97,8 +135,13 @@ describe("versioned Klutch declaration premium model (pure, no database)", () =>
     ["invalid VIN letter", [{ ...vehicle(), vin: "5YJ3E1EA1RF00000I" }]],
     ["missing ID", [{ ...vehicle(), id: "" }]],
     ["missing stated value", [{ ...vehicle(), statedValue: undefined }]],
-    ["missing base MSRP", [{ ...vehicle(), baseMsrp: undefined }]],
     ["negative stated value", [{ ...vehicle(), statedValue: -1 }]],
+    ["zero MSRP", [{ ...vehicle(), baseMsrp: 0 }]],
+    ["negative MSRP", [{ ...vehicle(), baseMsrp: -1 }]],
+    ["NaN MSRP", [{ ...vehicle(), baseMsrp: NaN }]],
+    ["oversized MSRP", [{ ...vehicle(), baseMsrp: 100000001 }]],
+    ["whitespace MSRP", [{ ...vehicle(), baseMsrp: " " }]],
+    ["null MSRP", [{ ...vehicle(), baseMsrp: null }]],
     ["infinite MSRP", [{ ...vehicle(), baseMsrp: Infinity }]],
     ["string MSRP", [{ ...vehicle(), baseMsrp: "270300" }]],
     ["NaN stated value", [{ ...vehicle(), statedValue: NaN }]],

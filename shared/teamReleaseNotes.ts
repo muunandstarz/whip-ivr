@@ -7,6 +7,24 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-avowprint-fields-first-20261210', publishedAt: Date.parse('2026-12-10T19:37:00Z'), source: 'release',
+    title: 'Place fields before the final PDF review',
+    message: 'Generate & Preview now opens Place Fields, not Review PDF. Complete Recipients and routing before placing fields; early previews remain available with unfinished contacts, and the final PDF still needs a fresh review before sending.',
+    actionLabel: 'Open AvowPrint', actionHref: '/avowprint',
+  },
+  {
+    id: 'release-avowprint-internal-pdf-20261210', publishedAt: Date.parse('2026-12-10T19:32:00Z'), source: 'release',
+    title: 'AvowPrint prepares outside PDFs internally',
+    message: 'Ordinary links, visible filled-form appearances and right-angle page rotations are prepared automatically in a new signing preview; the original upload remains unchanged. Review the preview before sending, and protected, damaged or previously signed files still receive clear guidance rather than silent changes.',
+    actionLabel: 'Open AvowPrint', actionHref: '/avowprint',
+  },
+  {
+    id: 'release-klutch-optional-msrp-20261210', publishedAt: Date.parse('2026-12-10T19:31:59Z'), source: 'release',
+    title: 'Base MSRP is optional for Klutch documents',
+    message: 'Leave Base MSRP blank to issue policy documents using the existing standard premium calculation. Entering a positive MSRP keeps the current MSRP-based pricing; required policy details and previously issued documents remain unchanged.',
+    actionLabel: 'Open Klutch policy documents', actionHref: '/kb/klutch-policy-documents',
+  },
+  {
     id: 'release-claims-opening-20261210', publishedAt: Date.parse('2026-12-10T16:58:00Z'), source: 'release',
     title: 'Fewer waits when opening Claims Desk tools',
     message: 'Claims Desk now starts independent access checks together and downloads the requested AvowPrint, intake, document or Claims page while those checks run. Private content still waits for verified access; this removes avoidable opening delays without changing your files or permissions.',

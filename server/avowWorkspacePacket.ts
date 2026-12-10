@@ -17,11 +17,11 @@ export async function assembleWorkspacePacket(parts: Part[], cover?: { bytes: Ui
     totalBytes += part.bytes.length;
     if (totalBytes > 150 * 1024 * 1024) bad("Combined document sources exceed 150 MB. Reduce attachment sizes.");
     try {
-      const admitted = await inspectAvowDocumentPdf(part.bytes);
+      const admitted = await inspectAvowDocumentPdf(part.bytes, { willCopyPages: all.length > 1 });
       if (admitted.pages !== part.pages) throw new Error("Page metadata does not match the PDF.");
       totalPages += admitted.pages;
       plans.push({ part, plan: admitted });
-    } catch { bad(`Source “${part.filename.slice(0, 160)}” is not a supported static unsigned PDF. Replace encrypted, active, signed, malformed or rotated sources with reviewed originals. No frozen version was replaced.`); }
+    } catch { bad(`AvowPrint could not safely prepare source “${part.filename.slice(0, 160)}” as a supported static signing PDF. Ordinary links, visible form fields and right-angle rotation are handled automatically; protected, previously signed, damaged or unsupported active/appearance content cannot be silently changed. The original upload is retained and no frozen version was replaced.`); }
     if (totalPages > 250) bad("The combined document exceeds 250 pages. Remove or shorten source documents; no pages were truncated.");
   }
   const preparedParts: Part[] = [];
