@@ -488,7 +488,8 @@ describe("company workspace access and sender controls", () => {
       'a[href="https://provider.example.test/sign-in"]'
     );
     expect(confirm?.textContent).toBe("Confirm my existing account");
-    expect(host.textContent).toContain("admitted automatically");
+    expect(host.textContent).not.toContain("admitted automatically");
+    expect(host.textContent).toContain("Continue with Google");
     expect(m.nativeEditor).not.toHaveBeenCalled();
   });
   it("denies access before mounting any file controls", async () => {
@@ -497,8 +498,9 @@ describe("company workspace access and sender controls", () => {
     await render(<AvowCompanyWorkspace />);
     expect(host.textContent).toContain("Company Google account required");
     expect(host.textContent).toContain(
-      "no invitation or administrator approval is needed"
+      "Sign in with your drivewhip.com or drivewhip.page Google account."
     );
+    expect(host.textContent).not.toContain("admitted automatically");
     expect(m.nativeEditor).not.toHaveBeenCalled();
     expect(m.readOnly).not.toHaveBeenCalled();
   });
@@ -609,8 +611,10 @@ describe("company workspace access and sender controls", () => {
     ).toBeNull();
     expect(host.querySelector('a[href="/rental-handoff"]')).toBeNull();
     expect(host.textContent).toContain(
-      "Existing Claims and Total Loss files are not included"
+      "Company members can view all drafts, original uploads, previews and completed copies."
     );
+    expect(host.textContent).toContain("Only the sender can edit, send or manage signing requests");
+    expect(host.querySelector("h1")?.textContent).toBe("Documents");
   });
 });
 
@@ -1151,8 +1155,9 @@ describe("inert exact invitation previews", () => {
     );
     expect(m.invite).not.toHaveBeenCalled();
     expect(host.textContent).toContain(
-      "admitted automatically, without an invitation or administrator approval"
+      "Only the company owner can change administrator roles."
     );
+    expect(host.textContent).not.toContain("admitted automatically");
     expect(host.textContent).toContain("Optional sharing invitation");
     expect(m.previewQuery).toHaveBeenCalledWith(expect.anything(), {
       enabled: false,

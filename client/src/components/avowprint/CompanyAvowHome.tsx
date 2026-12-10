@@ -118,14 +118,9 @@ export function CompanyAvowHome({
         aria-labelledby="company-home-title"
       >
         <div>
-          <p className="company-home__eyebrow">YOUR COMPANY WORKSPACE</p>
           <h1 id="company-home-title">
             {name.trim() ? `Welcome, ${name.trim()}.` : "Welcome to AvowPrint."}
           </h1>
-          <p>
-            Prepare your next document. Keep every company file and its signing
-            history in one place.
-          </p>
           <div className="company-home__hero-actions">
             <Button
               className="company-home__primary"
@@ -152,11 +147,7 @@ export function CompanyAvowHome({
         </div>
         <div className="company-home__hero-note">
           <FileSignature aria-hidden="true" />
-          <span>
-            Start a draft.
-            <br />
-            Review before sending.
-          </span>
+          <span>Review before sending.</span>
         </div>
       </section>
 
@@ -215,8 +206,7 @@ export function CompanyAvowHome({
         aria-labelledby="company-start-title"
       >
         <div className="company-home__section-heading">
-          <h2 id="company-start-title">Start something new</h2>
-          <p>Choose how to prepare your draft.</p>
+          <h2 id="company-start-title">Create document</h2>
         </div>
         <div className="company-home__shortcuts">
           <button
@@ -229,7 +219,6 @@ export function CompanyAvowHome({
             </span>
             <span>
               <strong>Write from scratch</strong>
-              <span>Compose a document in the native editor.</span>
             </span>
             <ArrowRight aria-hidden="true" />
           </button>
@@ -239,7 +228,6 @@ export function CompanyAvowHome({
             </span>
             <span>
               <strong>Use template</strong>
-              <span>Choose shared text for a new document.</span>
             </span>
             <ArrowRight aria-hidden="true" />
           </button>
@@ -249,7 +237,7 @@ export function CompanyAvowHome({
             </span>
             <span>
               <strong>Use workflow</strong>
-              <span>Start with saved steps and signing roles.</span>
+              <span>Saved steps and signing roles.</span>
             </span>
             <ArrowRight aria-hidden="true" />
           </button>
@@ -262,8 +250,7 @@ export function CompanyAvowHome({
       >
         <div className="company-home__section-heading company-home__section-heading--row">
           <div>
-            <h2 id="company-recent-title">Recent company files</h2>
-            <p>Visible to all verified company users.</p>
+            <h2 id="company-recent-title">Recent documents</h2>
           </div>
           <div className="company-home__recent-actions">
             <Button
@@ -284,7 +271,6 @@ export function CompanyAvowHome({
           <div className="company-home__empty">
             <FileText aria-hidden="true" />
             <h3>No company files yet</h3>
-            <p>Create a document or use a shared template to get started.</p>
           </div>
         )}
         {ready &&

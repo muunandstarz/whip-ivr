@@ -82,22 +82,32 @@ describe("Company AvowPrint public intro", () => {
     }
   );
 
-  it("shows both exact domains and automatic entry guidance tied to the CTA", () => {
+  it("keeps sign-in concise without domain instructions or decorative slogans", () => {
     const host = markup();
-    const account = host.querySelector(".company-avow-intro__account")!;
-    const invitation = host.querySelector(".company-avow-intro__invitation")!;
-    expect(account.textContent).toContain("drivewhip.com or drivewhip.page");
-    expect(account.querySelectorAll("a, code, button")).toHaveLength(0);
-    expect(invitation.textContent).toContain("admitted automatically");
-    expect(invitation.textContent).toContain(
-      "No invitation or administrator approval is needed"
+    expect(host.querySelector("h1")?.textContent).toBe("Documents.Signatures.");
+    expect(host.querySelector(".company-avow-intro__description")?.textContent).toBe(
+      "Create, sign, and manage company documents."
     );
-    expect(host.textContent).not.toContain("invite-only");
-    const ids = host
-      .querySelector("a")!
-      .getAttribute("aria-describedby")!
-      .split(" ");
-    expect(ids).toEqual([account.id, invitation.id]);
+    expect(host.textContent).not.toMatch(
+      /drivewhip\.com|drivewhip\.page|admitted automatically|invitation or administrator approval|little less paperwork|make it official|Made for the Whip team/i
+    );
+    expect(host.querySelectorAll(
+      ".company-avow-intro__account, .company-avow-intro__invitation, .company-avow-intro__eyebrow, .company-avow-intro__art-note"
+    )).toHaveLength(0);
+    expect(host.querySelector("a")!.hasAttribute("aria-describedby")).toBe(false);
+  });
+
+  it("describes only rendered error and busy messages on the sign-in link", () => {
+    const host = markup({ error: "Sign-in failed. Please try again.", busy: true });
+    const ids = host.querySelector("a")!.getAttribute("aria-describedby")!.split(" ");
+    expect(ids).toHaveLength(2);
+    expect(ids).toEqual([
+      host.querySelector('[role="alert"]')!.id,
+      host.querySelector('[role="status"]')!.id,
+    ]);
+    for (const id of ids) {
+      expect(Array.from(host.querySelectorAll("[id]")).some(element => element.id === id)).toBe(true);
+    }
   });
 
   it("reuses the real AvowBrand and Whip PNG without dark-theme inversion", () => {

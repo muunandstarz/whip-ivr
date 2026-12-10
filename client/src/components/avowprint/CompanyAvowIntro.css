@@ -69,20 +69,6 @@
   max-width: 560px;
 }
 
-.company-avow-intro__eyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 23px;
-  padding: 8px 12px;
-  border: 1px solid #c9e6d9;
-  border-radius: 8px 8px 8px 2px;
-  color: #35604f;
-  background: #f0faf5;
-  font-size: 12px;
-  font-weight: 500;
-}
-
 .company-avow-intro__heading {
   margin: 0;
   font-family:
@@ -165,25 +151,6 @@
   background: #f5f7fb;
   border-style: dashed;
   box-shadow: none;
-}
-
-.company-avow-intro__account {
-  margin: 20px 0 0;
-  color: var(--intro-muted);
-  font-size: 12px;
-  line-height: 1.8;
-}
-
-.company-avow-intro__account > span {
-  color: #394b65;
-  font-weight: 500;
-}
-
-.company-avow-intro__invitation {
-  margin: 12px 0 0;
-  color: var(--intro-muted);
-  font-size: 12px;
-  line-height: 1.8;
 }
 
 .company-avow-intro__status {
@@ -404,17 +371,6 @@
   transform: rotate(-12deg) scale(0.75);
 }
 
-.company-avow-intro__art-note {
-  position: absolute;
-  right: 39px;
-  bottom: 0;
-  margin: 0;
-  color: #6d6584;
-  font-size: 12px;
-  letter-spacing: 0.015em;
-  transform: rotate(-3deg);
-}
-
 .company-avow-intro__footer {
   display: flex;
   align-items: center;
@@ -473,11 +429,6 @@
     width: 70px;
     height: 70px;
     border-radius: 23px;
-  }
-
-  .company-avow-intro__art-note {
-    right: 12px;
-    font-size: 11px;
   }
 }
 
@@ -569,11 +520,6 @@
   .company-avow-intro__spark--bottom {
     left: 3px;
     bottom: 70px;
-  }
-
-  .company-avow-intro__art-note {
-    right: 20px;
-    font-size: 10px;
   }
 }
 

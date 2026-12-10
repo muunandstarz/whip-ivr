@@ -113,7 +113,7 @@ export function CompanyAvowMembers({
           ? "The sender's acceptance is uncertain. Do not resend. Refresh invitations and ask the owner to review delivery."
           : result.status === "failed"
             ? "The invitation email failed. Review the invitation record before a new send."
-            : `Invitation status: ${result.status}. Email acceptance is not confirmation of inbox delivery. This invitation is optional; verified company Google sign-in is open without acceptance.`
+            : `Invitation status: ${result.status}. Email acceptance is not confirmation of inbox delivery.`
       );
       try {
         await invitations.refetch();
@@ -203,11 +203,8 @@ export function CompanyAvowMembers({
             Team settings
           </h1>
           <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-            Verified Google accounts at drivewhip.com or drivewhip.page are
-            admitted automatically, without an invitation or administrator
-            approval. Only the company owner manages administrator roles. These
-            settings never block ordinary company sign-in or grant Claims
-            access.
+            Only the company owner can change administrator roles. Team roles
+            do not restrict company sign-in or grant Claims access.
           </p>
         </div>
         <Button
@@ -237,8 +234,7 @@ export function CompanyAvowMembers({
       <section className="rounded-xl border border-border bg-card p-5 text-card-foreground">
         <h2 className="text-lg font-semibold">Optional sharing invitation</h2>
         <p className="mt-2 text-xs leading-5 text-muted-foreground">
-          Company accounts can sign in now; an invitation is not required for
-          entry. Preview the exact branded email before sending. Preview never
+          Preview the email before sending. Preview never
           creates a member, reserves a token or sends an email.
         </p>
         <form

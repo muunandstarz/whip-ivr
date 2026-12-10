@@ -70,6 +70,16 @@ describe("typed company home", () => {
     expect(props.onCreate).not.toHaveBeenCalled();
     expect(props.onOpen).not.toHaveBeenCalled();
   });
+  it("uses concise headings while keeping review and company visibility notices", async () => {
+    await render();
+    expect(host.querySelector("#company-start-title")?.textContent).toBe("Create document");
+    expect(host.querySelector("#company-recent-title")?.textContent).toBe("Recent documents");
+    expect(host.textContent).toContain("Review before sending.");
+    expect(host.textContent).toContain("Company members can view all drafts, original uploads, previews and completed copies.");
+    expect(host.textContent).not.toMatch(
+      /YOUR COMPANY WORKSPACE|Prepare your next document|Start something new|Choose how to prepare your draft|native editor|Visible to all verified company users/
+    );
+  });
   it("routes every primary shortcut through an explicit callback", async () => {
     await render();
     await click("New document");

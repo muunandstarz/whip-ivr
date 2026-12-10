@@ -74,9 +74,6 @@ function Stationery() {
       <div className="company-avow-intro__sticker">
         <FileSignature size={29} strokeWidth={1.5} />
       </div>
-      <p className="company-avow-intro__art-note">
-        a little room to make it official
-      </p>
     </div>
   );
 }
@@ -91,13 +88,9 @@ export function CompanyAvowIntro({
     : loginUrl;
   const id = useId();
   const headingId = `${id}-heading`;
-  const accountId = `${id}-account`;
-  const accessId = `${id}-access`;
   const errorId = `${id}-error`;
   const statusId = `${id}-status`;
   const descriptionIds = [
-    accountId,
-    accessId,
     error ? errorId : null,
     busy ? statusId : null,
   ]
@@ -119,18 +112,13 @@ export function CompanyAvowIntro({
 
         <main className="company-avow-intro__hero" aria-labelledby={headingId}>
           <section className="company-avow-intro__copy">
-            <p className="company-avow-intro__eyebrow">
-              <FileSignature size={16} strokeWidth={1.75} aria-hidden="true" />A
-              little less paperwork.
-            </p>
             <h1 id={headingId} className="company-avow-intro__heading">
-              Big plans.
+              Documents.
               <br />
-              <span>Neat paperwork.</span>
+              <span>Signatures.</span>
             </h1>
             <p className="company-avow-intro__description">
-              Your company’s documents and signatures, together in AvowPrint. A
-              shared space to get the details in order.
+              Create, sign, and manage company documents.
             </p>
 
             <div className="company-avow-intro__signin">
@@ -141,7 +129,7 @@ export function CompanyAvowIntro({
                 tabIndex={busy ? -1 : undefined}
                 aria-disabled={busy || undefined}
                 aria-busy={busy || undefined}
-                aria-describedby={descriptionIds}
+                aria-describedby={descriptionIds || undefined}
                 onClick={event => {
                   if (busy) event.preventDefault();
                 }}
@@ -169,16 +157,6 @@ export function CompanyAvowIntro({
                   {error}
                 </p>
               )}
-
-              <p id={accountId} className="company-avow-intro__account">
-                Use your work Google account at
-                <br />
-                <span>drivewhip.com</span> or <span>drivewhip.page</span>.
-              </p>
-              <p id={accessId} className="company-avow-intro__invitation">
-                Verified company Google accounts are admitted automatically. No
-                invitation or administrator approval is needed.
-              </p>
             </div>
           </section>
 
@@ -193,7 +171,6 @@ export function CompanyAvowIntro({
             draggable={false}
             className="company-avow-intro__whip-logo"
           />
-          <span>Made for the Whip team.</span>
         </footer>
       </div>
     </div>

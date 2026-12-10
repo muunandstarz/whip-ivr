@@ -23,7 +23,7 @@ import {
 } from "@/components/ui/dialog";
 
 export const COMPANY_VISIBILITY =
-  "Everyone signed in with a verified company Google account can see every company file, including drafts, original uploads, previews and completed copies. Existing Claims and Total Loss files are not included.";
+  "Company members can view all drafts, original uploads, previews and completed copies.";
 export type CompanyLibraryFile = AvowSummary & {
   ownerUserId: number;
   folderId: string | null;
@@ -138,16 +138,11 @@ export function CompanyAvowLibrary({
   return (
     <div className="company-library space-y-6">
       <section className="rounded-2xl border border-border bg-card p-6 text-card-foreground sm:p-8">
-        <p className="avow-eyebrow">COMPANY DOCUMENT WORKSPACE</p>
-        <div className="mt-3 flex flex-wrap items-start justify-between gap-5">
+        <div className="flex flex-wrap items-start justify-between gap-5">
           <div>
             <h1 className="text-3xl font-semibold tracking-tight text-foreground">
-              Documents. Signatures. One shared record.
+              Documents
             </h1>
-            <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">
-              Prepare a PDF, collect signatures with private recipient links,
-              and keep the native signing history and completed copy together.
-            </p>
           </div>
           <Button
             className="company-home__primary gap-2"
@@ -232,8 +227,8 @@ export function CompanyAvowLibrary({
         </div>
         <p className="text-xs text-muted-foreground">
           {mine
-            ? "Files you created. You control preparation and sending; completed copies stay read-only."
-            : "Every company workspace file. Only its sender can edit, send, correct recipients, void requests, set reminders or delete a never-sent draft."}
+            ? "Your documents. Completed copies are read-only."
+            : "Only the sender can edit, send or manage signing requests, or delete a never-sent draft."}
         </p>
         {notice && (
           <p role="status" className="text-sm text-teal-800 dark:text-teal-200">

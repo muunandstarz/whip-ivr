@@ -121,7 +121,7 @@ function WorkspaceProfile({
     setNotice(null);
     try {
       await save.mutateAsync({ name: name.trim(), title: title.trim() });
-      setNotice("Your AvowPrint profile is saved.");
+      setNotice("Profile saved.");
       await onSaved();
     } catch (failure) {
       setError(
@@ -136,11 +136,10 @@ function WorkspaceProfile({
   return (
     <section className="company-workspace__profile max-w-2xl rounded-xl border border-border bg-card p-6 text-card-foreground">
       <h1 className="text-2xl font-semibold tracking-tight">
-        Your AvowPrint profile
+        Profile
       </h1>
       <p className="mt-2 text-sm text-muted-foreground">
-        Your display name and title are saved separately from Claims handler
-        information. Your sign-in email is managed by your identity provider.
+        Your sign-in email is managed by Google.
       </p>
       <form className="mt-6 space-y-5" onSubmit={event => void submit(event)}>
         <label className="block text-sm font-medium">
@@ -512,7 +511,7 @@ function CompanyLibrary({
               folderId,
               expectedFolderId: file.folderId,
             }),
-          "File folder updated. The document and signed copies are unchanged."
+          "File moved."
         )
       }
       mine={mine}
@@ -701,9 +700,7 @@ export function AvowWorkspaceJoin() {
           Company AvowPrint invitation
         </h1>
         <p className="mt-3 text-sm leading-6 text-muted-foreground">
-          Verified Google accounts at drivewhip.com or drivewhip.page are
-          admitted automatically. No invitation or administrator approval is
-          required. This optional invitation records your acceptance only;
+          This optional invitation records your acceptance only;
           company sign-in does not grant Claims access.
         </p>
         <Button
@@ -719,8 +716,7 @@ export function AvowWorkspaceJoin() {
               role="status"
               className="text-sm text-teal-800 dark:text-teal-200"
             >
-              Invitation accepted. Company sign-in is available independently of
-              this invitation.
+              Invitation accepted.
             </p>
             <Button onClick={() => navigate(ROOT)}>
               Open company workspace
@@ -900,11 +896,9 @@ export default function AvowCompanyWorkspace() {
             Company Google account required
           </h1>
           <p className="mt-3 text-sm leading-6 text-muted-foreground">
-            Sign in with a verified Google organizational account at
-            drivewhip.com or drivewhip.page. Eligible company accounts are
-            admitted automatically; no invitation or administrator approval is
-            needed. If this is your company account, check access again or sign
-            out and retry Google sign-in.
+            Sign in with your drivewhip.com or drivewhip.page Google account.
+            If you’re using your company account, check access again or sign out
+            and try again.
           </p>
           <p className="mt-3 break-all text-xs text-muted-foreground">
             Signed in with Google as {me.data.profile.email}
