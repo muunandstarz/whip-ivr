@@ -1,10 +1,12 @@
-import { isAvowPrintCompanyHost } from "./avowCompanyHost";
+import { isAvowPrintCompanyHost, isAvowPrintCompanySurface } from "./avowCompanyHost";
 
 const COMPANY_GOOGLE_START = "https://whipclaimsivr.com/api/avowprint/google/start";
 
 /** Company-host sign-in uses its dedicated client and fixed callback. */
 export function getCompanyGoogleLoginUrl(joinToken?: string, hostname?: string): string {
-  const start = isAvowPrintCompanyHost(hostname) ? "/api/avowprint/google/company-start" : COMPANY_GOOGLE_START;
+  const start = isAvowPrintCompanyHost(hostname) ? "/api/avowprint/google/company-start"
+    : isAvowPrintCompanySurface(hostname) ? "https://avowprint.drivewhip.com/api/avowprint/google/company-start"
+    : COMPANY_GOOGLE_START;
   if (!joinToken || !/^[A-Za-z0-9_-]{43}$/.test(joinToken)) return start;
   return `${start}?joinToken=${encodeURIComponent(joinToken)}`;
 }

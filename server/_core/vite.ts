@@ -6,6 +6,7 @@ import path from "path";
 import { createServer as createViteServer } from "vite";
 import viteConfig from "../../vite.config";
 import { createCompanyAvowWebMiddleware, isCompanyAvowWebRequest } from "./avowCompanyWeb";
+import { isCompanyAvowDevelopmentPreview } from "./avowCompanyPreview";
 
 export async function setupVite(app: Express, server: Server) {
   const serverOptions = {
@@ -16,6 +17,10 @@ export async function setupVite(app: Express, server: Server) {
 
   const vite = await createViteServer({
     ...viteConfig,
+    define: {
+      ...viteConfig.define,
+      "import.meta.env.VITE_AVOWPRINT_COMPANY_PREVIEW": JSON.stringify(isCompanyAvowDevelopmentPreview() ? "true" : "false"),
+    },
     configFile: false,
     server: serverOptions,
     appType: "custom",

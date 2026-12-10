@@ -23,6 +23,7 @@ beforeEach(() => vi.stubGlobal("window", { location: { pathname: "/intake" } }))
 afterEach(async () => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
   await Promise.all(servers.splice(0).map(server => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()); })));
 });
 
@@ -91,5 +92,18 @@ describe("Claims Desk progressive query transport", () => {
     const options = fetch.mock.calls[0][1] as RequestInit;
     expect(options).toMatchObject({ credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer", method: "POST", body: "private-test" });
     expect(new Headers(options.headers).has("x-impersonate-handler-id")).toBe(false);
+  });
+});
+
+describe("company transport isolation", () => {
+  it.each(["avowprint.drivewhip.com", "preview.manus.computer"])("strips Claims impersonation on %s", async hostname => {
+    if (hostname === "preview.manus.computer") { vi.stubEnv("DEV", true); vi.stubEnv("VITE_AVOWPRINT_COMPANY_PREVIEW", "true"); }
+    Object.assign(window, { location: { pathname: "/", hostname }, __whipActiveImpersonation: "72" });
+    const fetch = vi.fn().mockResolvedValue(new Response("ok")); vi.stubGlobal("fetch", fetch);
+    await claimsDeskFetch("/api/trpc/avowWorkspace.me", { headers: new Headers({ "x-impersonate-handler-id": "99", "x-existing": "kept" }) });
+    const options = fetch.mock.calls[0][1] as RequestInit;
+    expect(new Headers(options.headers).has("x-impersonate-handler-id")).toBe(false);
+    expect(new Headers(options.headers).get("x-existing")).toBe("kept");
+    expect(options.credentials).toBe("include");
   });
 });

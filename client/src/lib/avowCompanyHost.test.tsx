@@ -3,7 +3,7 @@ import React, { act, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { Router, useLocation, useRoute, useSearch } from "wouter";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { isAvowPrintCompanyHost } from "./avowCompanyHost";
+import { isAvowPrintCompanyHost, isAvowPrintCompanySurface } from "./avowCompanyHost";
 import { companyGoogleError, getCompanyGoogleLoginUrl } from "./avowGoogle";
 import { CompanyAvowIntro } from "@/components/avowprint/CompanyAvowIntro";
 import App from "@/App";
@@ -78,6 +78,7 @@ afterEach(async () => {
   host.remove();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 async function render(hostname: string, path = "/", search = "") {
@@ -200,6 +201,42 @@ describe("hostname-aware company entry provider isolation", () => {
     expect(host.querySelector("[data-not-found]")).not.toBeNull();
     expect(host.querySelector("[data-workspace]")).toBeNull();
     expect(document.title).toBe("AvowPrint by Whip");
+    expectNoClaimsProviders();
+  });
+});
+
+describe("explicit task-only company Preview", () => {
+  it("uses company root, metadata, fixed live Google entry and no Claims providers", async () => {
+    vi.stubEnv("DEV", true);
+    vi.stubEnv("VITE_AVOWPRINT_COMPANY_PREVIEW", "true");
+    await render("preview.manus.computer");
+    expect(isAvowPrintCompanyHost()).toBe(false);
+    expect(isAvowPrintCompanySurface()).toBe(true);
+    expect(host.querySelector("[data-workspace]")).not.toBeNull();
+    expect(document.title).toBe("AvowPrint by Whip");
+    expect(host.querySelector("a")?.getAttribute("href")).toBe("https://avowprint.drivewhip.com/api/avowprint/google/company-start");
+    expectNoClaimsProviders();
+    await render("preview.manus.computer", "/claims-workspace");
+    expect(host.querySelector("[data-not-found]")).not.toBeNull();
+    expectNoClaimsProviders();
+  });
+  it.each([undefined, "false", "TRUE", "1"])("does not opt in with marker flag %s", async flag => {
+    vi.stubEnv("DEV", true);
+    vi.stubEnv("VITE_AVOWPRINT_COMPANY_PREVIEW", flag);
+    await render("preview.manus.computer");
+    expect(host.querySelector("[data-claims-home]")).not.toBeNull();
+    expect(isAvowPrintCompanySurface()).toBe(false);
+  });
+  it("ignores a stray Preview flag in production", async () => {
+    vi.stubEnv("DEV", false);
+    vi.stubEnv("VITE_AVOWPRINT_COMPANY_PREVIEW", "true");
+    await render("whipclaimsivr.com");
+    expect(host.querySelector("[data-claims-home]")).not.toBeNull();
+    expect(isAvowPrintCompanySurface()).toBe(false);
+    expect(getCompanyGoogleLoginUrl()).toBe("https://whipclaimsivr.com/api/avowprint/google/start");
+    vi.clearAllMocks();
+    await render("avowprint.drivewhip.com");
+    expect(host.querySelector("[data-workspace]")).not.toBeNull();
     expectNoClaimsProviders();
   });
 });

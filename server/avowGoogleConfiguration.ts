@@ -27,11 +27,11 @@ export function selectAvowGoogleConfiguration(
   route: AvowGoogleRoute,
   environment: AvowGoogleEnvironment = process.env,
 ): AvowGoogleConfiguration | null {
-  const dedicatedAbsent = environment.AVOW_GOOGLE_CLIENT_ID === undefined &&
-    environment.AVOW_GOOGLE_CLIENT_SECRET === undefined;
-  if (route === "company" && dedicatedAbsent) return null;
-  const clientId = dedicatedAbsent ? environment.GMAIL_CLIENT_ID : environment.AVOW_GOOGLE_CLIENT_ID;
-  const clientSecret = dedicatedAbsent ? environment.GMAIL_CLIENT_SECRET : environment.AVOW_GOOGLE_CLIENT_SECRET;
+  // Adding or rotating the company client must not switch legacy sign-in.
+  // Select each route's entire pair; neither route borrows from the other.
+  const company = route === "company";
+  const clientId = company ? environment.AVOW_GOOGLE_CLIENT_ID : environment.GMAIL_CLIENT_ID;
+  const clientSecret = company ? environment.AVOW_GOOGLE_CLIENT_SECRET : environment.GMAIL_CLIENT_SECRET;
   if (!validPair(clientId, clientSecret)) return null;
   return {
     clientId: clientId!,

@@ -14,7 +14,7 @@ import MailFeaturePaused from "./components/MailFeaturePaused";
 import { trpc } from "@/lib/trpc";
 import RentalHandoffPwa from "./components/RentalHandoffPwa";
 import { CompanyApplicationAccess } from "./components/avowprint/CompanyApplicationAccess";
-import { isAvowPrintCompanyHost } from "./lib/avowCompanyHost";
+import { isAvowPrintCompanySurface } from "./lib/avowCompanyHost";
 import { preloadClaimsDeskRoute } from "./lib/claimsDeskRoutePreload";
 
 // Stable module-scope components defer unvisited pages without resetting state.
@@ -209,7 +209,7 @@ function AppInner() {
 
 function App() {
   const [location] = useLocation();
-  const companyHost = isAvowPrintCompanyHost();
+  const companyHost = isAvowPrintCompanySurface();
   useEffect(() => {
     if (!companyHost) return;
     const previousTitle = document.title;

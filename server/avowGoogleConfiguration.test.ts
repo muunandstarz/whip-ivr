@@ -3,19 +3,20 @@ import { AVOW_GOOGLE_COMPANY_CALLBACK, AVOW_GOOGLE_LEGACY_CALLBACK, selectAvowGo
 
 const legacy = { GMAIL_CLIENT_ID: "111-legacy.apps.googleusercontent.com", GMAIL_CLIENT_SECRET: "synthetic-legacy-secret" };
 const dedicated = { AVOW_GOOGLE_CLIENT_ID: "222-avow.apps.googleusercontent.com", AVOW_GOOGLE_CLIENT_SECRET: "synthetic-avow-secret" };
+const legacyConfiguration = {
+  clientId: legacy.GMAIL_CLIENT_ID, clientSecret: legacy.GMAIL_CLIENT_SECRET, callbackUrl: AVOW_GOOGLE_LEGACY_CALLBACK,
+};
+const companyConfiguration = {
+  clientId: dedicated.AVOW_GOOGLE_CLIENT_ID, clientSecret: dedicated.AVOW_GOOGLE_CLIENT_SECRET, callbackUrl: AVOW_GOOGLE_COMPANY_CALLBACK,
+};
 
-describe("Avow Google atomic configuration — synthetic credentials only", () => {
-  it("uses the legacy pair only when both dedicated settings are absent", () => {
-    expect(selectAvowGoogleConfiguration("legacy", legacy)).toEqual({
-      clientId: legacy.GMAIL_CLIENT_ID, clientSecret: legacy.GMAIL_CLIENT_SECRET, callbackUrl: AVOW_GOOGLE_LEGACY_CALLBACK,
-    });
+describe("Avow Google atomic route-specific configuration — synthetic credentials only", () => {
+  it("retains the legacy pair when company settings are absent", () => {
+    expect(selectAvowGoogleConfiguration("legacy", legacy)).toEqual(legacyConfiguration);
   });
-  it.each(["legacy", "company"] as const)("selects the entire dedicated pair for %s without changing Gmail settings", route => {
+  it.each(["legacy", "company"] as const)("selects only the entire %s route pair without changing settings", route => {
     const environment = Object.freeze({ ...legacy, ...dedicated });
-    expect(selectAvowGoogleConfiguration(route, environment)).toEqual({
-      clientId: dedicated.AVOW_GOOGLE_CLIENT_ID, clientSecret: dedicated.AVOW_GOOGLE_CLIENT_SECRET,
-      callbackUrl: route === "company" ? AVOW_GOOGLE_COMPANY_CALLBACK : AVOW_GOOGLE_LEGACY_CALLBACK,
-    });
+    expect(selectAvowGoogleConfiguration(route, environment)).toEqual(route === "company" ? companyConfiguration : legacyConfiguration);
     expect(environment).toEqual({ ...legacy, ...dedicated });
   });
   const invalidDedicated: AvowGoogleEnvironment[] = [
@@ -32,15 +33,26 @@ describe("Avow Google atomic configuration — synthetic credentials only", () =
     { ...dedicated, AVOW_GOOGLE_CLIENT_SECRET: "synthetic\nsecret" },
     { ...dedicated, AVOW_GOOGLE_CLIENT_SECRET: "x".repeat(4097) },
   ];
-  it.each(invalidDedicated.map((settings, index) => ({ settings, index })))("fails closed on dedicated partial/empty/malformed case $index, never legacy-fallback", ({ settings }) => {
-    for (const route of ["legacy", "company"] as const) expect(selectAvowGoogleConfiguration(route, { ...legacy, ...settings })).toBeNull();
+  it.each(invalidDedicated.map((settings, index) => ({ settings, index })))
+  ("fails closed on dedicated partial/empty/malformed case $index without breaking the legacy pair", ({ settings }) => {
+    const environment = { ...legacy, ...settings };
+    expect(selectAvowGoogleConfiguration("company", environment)).toBeNull();
+    expect(selectAvowGoogleConfiguration("legacy", environment)).toEqual(legacyConfiguration);
   });
   it("requires dedicated credentials for the company route even with a complete legacy pair", () => {
     expect(selectAvowGoogleConfiguration("company", legacy)).toBeNull();
     expect(selectAvowGoogleConfiguration("company", {})).toBeNull();
   });
-  it.each([{}, { GMAIL_CLIENT_ID: legacy.GMAIL_CLIENT_ID }, { GMAIL_CLIENT_SECRET: legacy.GMAIL_CLIENT_SECRET }, { ...legacy, GMAIL_CLIENT_ID: "" }, { ...legacy, GMAIL_CLIENT_SECRET: "" }])("fails closed on incomplete legacy pair %j", environment => {
-    expect(selectAvowGoogleConfiguration("legacy", environment)).toBeNull();
+  const invalidLegacy: AvowGoogleEnvironment[] = [
+    {}, { GMAIL_CLIENT_ID: legacy.GMAIL_CLIENT_ID }, { GMAIL_CLIENT_SECRET: legacy.GMAIL_CLIENT_SECRET },
+    { ...legacy, GMAIL_CLIENT_ID: "" }, { ...legacy, GMAIL_CLIENT_SECRET: "" },
+    { ...legacy, GMAIL_CLIENT_ID: "not-a-google-client" }, { ...legacy, GMAIL_CLIENT_SECRET: "synthetic secret" },
+  ];
+  it.each(invalidLegacy.map((settings, index) => ({ settings, index })))
+  ("fails closed on legacy case $index, never borrowing company credentials", ({ settings }) => {
+    expect(selectAvowGoogleConfiguration("legacy", settings)).toBeNull();
+    expect(selectAvowGoogleConfiguration("legacy", { ...dedicated, ...settings })).toBeNull();
+    expect(selectAvowGoogleConfiguration("company", { ...dedicated, ...settings })).toEqual(companyConfiguration);
   });
   it("has exactly the two owner-approved callbacks", () => {
     expect(AVOW_GOOGLE_COMPANY_CALLBACK).toBe("https://avowprint.drivewhip.com/api/avowprint/google/callback");

@@ -1,6 +1,7 @@
 import { httpBatchLink, httpBatchStreamLink, splitLink } from "@trpc/client";
 import superjson from "superjson";
 import type { AppRouter } from "../../../server/routers";
+import { isAvowPrintCompanySurface } from "./avowCompanyHost";
 
 /** Preserve the session, preview and private-signing boundaries for both links. */
 export const claimsDeskFetch: typeof fetch = (input, init) => {
@@ -12,7 +13,8 @@ export const claimsDeskFetch: typeof fetch = (input, init) => {
   // Read the current in-memory selection, never an obsolete persisted identity.
   const impersonateId = (window as typeof window & { __whipActiveImpersonation?: string }).__whipActiveImpersonation;
   const headers = new Headers(init?.headers);
-  if (impersonateId) headers.set("x-impersonate-handler-id", impersonateId);
+  if (isAvowPrintCompanySurface()) headers.delete("x-impersonate-handler-id");
+  else if (impersonateId) headers.set("x-impersonate-handler-id", impersonateId);
   return globalThis.fetch(input, { ...(init ?? {}), credentials: "include", headers });
 };
 

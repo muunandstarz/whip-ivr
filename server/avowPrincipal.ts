@@ -10,6 +10,7 @@ import { authenticateAvowGoogleRequest, type GoogleWorkspaceUser } from "./avowG
 import { sdk } from "./_core/sdk";
 import type { AvowActor } from "./avowprintService";
 import { isCompanyAvowWebRequest } from "./_core/avowCompanyWeb";
+import { isCompanyAvowDevelopmentPreview } from "./_core/avowCompanyPreview";
 
 export type AvowPrincipal =
   | { actor: GoogleWorkspaceUser; workspace: true; google: true }
@@ -77,6 +78,7 @@ export async function resolveAvowPrincipal(req: Request, documentId?: string, au
     const google = await authenticateAvowGoogleRequest(req).catch(() => null);
     return google?.avowGoogleVerified === true ? { actor: google, workspace: true, google: true } : null;
   }
+  if (isCompanyAvowDevelopmentPreview()) return null;
   if (isCompanyAvowWebRequest(req) && (documentId || req.path?.toLowerCase().replace(/\/$/, "") !== "/api/avowprint/seal/certificate")) return null;
   // A Google cookie must neither replace nor block the actual legacy Claims actor.
   const claims = await authenticateClaims(req).catch(() => null);

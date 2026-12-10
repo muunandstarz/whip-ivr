@@ -66,6 +66,7 @@ import mysql from "mysql2/promise";
 import { assertClaimsAccess, getApplicationAccess } from "../avowWorkspaceAccess";
 import { begin as beginAvowGoogle, finish as finishAvowGoogle, beginCompany as beginAvowCompanyGoogle, finishCompany as finishAvowCompanyGoogle, isAvowGoogleState } from "../avowGoogleAuth";
 import { createCompanyAvowApiGate } from "./avowCompanyWeb";
+import { isCompanyAvowDevelopmentPreview } from "./avowCompanyPreview";
 
 export type HttpApplicationPolicy = "public" | "procedure" | "avow" | "claims" | "scheduled" | "aircallProvider" | "independent" | "static";
 const SCHEDULED_CALLBACKS = new Set([
@@ -927,8 +928,8 @@ async function startServer() {
 
   server.listen(port, () => {
     console.log(`Server running on http://localhost:${port}/`);
-    // Start the Aircall background sync job after server is up
-    startAircallSyncJob();
+    // The dedicated company Preview must not run Claims synchronization.
+    if (!isCompanyAvowDevelopmentPreview()) startAircallSyncJob();
   });
 }
 

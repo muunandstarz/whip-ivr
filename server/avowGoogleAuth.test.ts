@@ -157,7 +157,7 @@ describe("AvowPrint Google login — all identities and transports are synthetic
 const LEGACY_PAIR = { GMAIL_CLIENT_ID: "111-legacy.apps.googleusercontent.com", GMAIL_CLIENT_SECRET: "synthetic-legacy-secret" };
 const AVOW_PAIR = { AVOW_GOOGLE_CLIENT_ID: "222-avow.apps.googleusercontent.com", AVOW_GOOGLE_CLIENT_SECRET: "synthetic-avow-secret" };
 function configuredHarness(route: AvowGoogleRoute, environment: AvowGoogleEnvironment, claims: Record<string, unknown> = {}) {
-  const clientId = environment.AVOW_GOOGLE_CLIENT_ID ?? environment.GMAIL_CLIENT_ID;
+  const clientId = route === "company" ? environment.AVOW_GOOGLE_CLIENT_ID : environment.GMAIL_CLIENT_ID;
   return harness({ claims: { aud: clientId, azp: clientId, ...claims }, authDeps: { clientId: undefined, clientSecret: undefined, route, environment } });
 }
 function rewriteSyntheticIntent(cookie: string, state: string, change: (intent: Record<string, unknown>) => void): string {
@@ -177,7 +177,7 @@ function rewriteSyntheticIntent(cookie: string, state: string, change: (intent: 
 describe("Avow Google company origin and atomic client binding — synthetic only", () => {
   it.each([
     { label: "legacy fallback", route: "legacy", environment: LEGACY_PAIR, clientId: LEGACY_PAIR.GMAIL_CLIENT_ID, clientSecret: LEGACY_PAIR.GMAIL_CLIENT_SECRET, callback: AVOW_GOOGLE_LEGACY_CALLBACK },
-    { label: "dedicated legacy entry", route: "legacy", environment: { ...LEGACY_PAIR, ...AVOW_PAIR }, clientId: AVOW_PAIR.AVOW_GOOGLE_CLIENT_ID, clientSecret: AVOW_PAIR.AVOW_GOOGLE_CLIENT_SECRET, callback: AVOW_GOOGLE_LEGACY_CALLBACK },
+    { label: "preserved legacy entry with company configured", route: "legacy", environment: { ...LEGACY_PAIR, ...AVOW_PAIR }, clientId: LEGACY_PAIR.GMAIL_CLIENT_ID, clientSecret: LEGACY_PAIR.GMAIL_CLIENT_SECRET, callback: AVOW_GOOGLE_LEGACY_CALLBACK },
     { label: "dedicated company entry", route: "company", environment: { ...LEGACY_PAIR, ...AVOW_PAIR }, clientId: AVOW_PAIR.AVOW_GOOGLE_CLIENT_ID, clientSecret: AVOW_PAIR.AVOW_GOOGLE_CLIENT_SECRET, callback: AVOW_GOOGLE_COMPANY_CALLBACK },
   ] as const)("uses the selected pair, exact callback and ID-token audience for $label", async ({ route, environment, clientId, clientSecret, callback }) => {
     const h = configuredHarness(route, environment), start = await h.begin();
@@ -193,8 +193,9 @@ describe("Avow Google company origin and atomic client binding — synthetic onl
     expect(start.res.headers.join("\n")).not.toContain("Domain=");
     expect(done.res.headers.join("\n")).not.toContain("Domain=");
   });
-  it.each(["legacy", "company"] as const)("rejects the wrong audience or azp for dedicated %s before identity writes", async route => {
-    for (const claims of [{ aud: LEGACY_PAIR.GMAIL_CLIENT_ID }, { azp: LEGACY_PAIR.GMAIL_CLIENT_ID }, { aud: [AVOW_PAIR.AVOW_GOOGLE_CLIENT_ID, LEGACY_PAIR.GMAIL_CLIENT_ID] }]) {
+  it.each(["legacy", "company"] as const)("rejects the other route client audience or azp for %s before identity writes", async route => {
+    const otherClient = route === "company" ? LEGACY_PAIR.GMAIL_CLIENT_ID : AVOW_PAIR.AVOW_GOOGLE_CLIENT_ID;
+    for (const claims of [{ aud: otherClient }, { azp: otherClient }, { aud: [AVOW_PAIR.AVOW_GOOGLE_CLIENT_ID, LEGACY_PAIR.GMAIL_CLIENT_ID] }]) {
       const h = configuredHarness(route, { ...LEGACY_PAIR, ...AVOW_PAIR }, claims);
       const done = await h.finish(await h.begin());
       expect(done.res.redirect).toHaveBeenCalledWith(302, "/avowprint/workspace?googleError=invalid");
@@ -210,7 +211,7 @@ describe("Avow Google company origin and atomic client binding — synthetic onl
     { label: "malformed ID", settings: { ...AVOW_PAIR, AVOW_GOOGLE_CLIENT_ID: "foreign-client" } },
     { label: "malformed secret", settings: { ...AVOW_PAIR, AVOW_GOOGLE_CLIENT_SECRET: "bad secret" } },
   ])("fails before saveState for $label, never mixes in valid Gmail credentials", async ({ settings }) => {
-    for (const route of ["legacy", "company"] as const) {
+    for (const route of ["company"] as const) {
       const h = configuredHarness(route, { ...LEGACY_PAIR, ...settings });
       const res = response(); await h.auth.begin(req(), res);
       expect(res.status).toHaveBeenCalledWith(503); expect(res.redirect).not.toHaveBeenCalled();
@@ -226,7 +227,7 @@ describe("Avow Google company origin and atomic client binding — synthetic onl
     }
   });
   it.each(["legacy", "company"] as const)("ignores arbitrary callback input and forwarded hosts for the %s route", async route => {
-    const h = configuredHarness(route, AVOW_PAIR);
+    const h = configuredHarness(route, { ...LEGACY_PAIR, ...AVOW_PAIR });
     const auth = h.makeAuth({ callbackUrl: "https://attacker.test/callback" } as any), res = response();
     const request = req({ callbackUrl: "https://attacker.test", redirect_uri: "https://attacker.test", returnTo: "https://attacker.test" });
     request.headers.host = "attacker.test"; request.headers["x-forwarded-host"] = "attacker.test";
@@ -237,7 +238,7 @@ describe("Avow Google company origin and atomic client binding — synthetic onl
     expect(url.toString()).not.toContain("attacker.test");
   });
   it.each(["legacy", "company"] as const)("blocks callback-route drift from %s before consume or exchange", async route => {
-    const h = configuredHarness(route, AVOW_PAIR), start = await h.begin(), res = response();
+    const h = configuredHarness(route, { ...LEGACY_PAIR, ...AVOW_PAIR }), start = await h.begin(), res = response();
     const opposite = h.makeAuth({ route: route === "legacy" ? "company" : "legacy" });
     await opposite.finish(req({ state: start.state, code: "synthetic-code" }, start.cookie), res);
     expect(res.redirect).toHaveBeenCalledWith(302, "/avowprint/workspace?googleError=invalid");
@@ -246,19 +247,27 @@ describe("Avow Google company origin and atomic client binding — synthetic onl
   });
   it.each(["legacy", "company"] as const)("blocks client-ID configuration drift for %s before consume or exchange", async route => {
     const environment = { ...LEGACY_PAIR, ...AVOW_PAIR }, h = configuredHarness(route, environment), start = await h.begin();
-    environment.AVOW_GOOGLE_CLIENT_ID = "333-replacement.apps.googleusercontent.com";
+    if (route === "company") environment.AVOW_GOOGLE_CLIENT_ID = "333-replacement.apps.googleusercontent.com";
+    else environment.GMAIL_CLIENT_ID = "333-replacement.apps.googleusercontent.com";
     const done = await h.finish(start);
     expect(done.res.redirect).toHaveBeenCalledWith(302, "/avowprint/workspace?googleError=invalid");
     expect(h.repo.consumeState).not.toHaveBeenCalled(); expect(h.fetcher).not.toHaveBeenCalled();
   });
-  it("blocks legacy-fallback to dedicated-client drift before consume or exchange", async () => {
+  it("keeps an in-flight legacy sign-in on its original client when company credentials are added", async () => {
     const environment: AvowGoogleEnvironment = { ...LEGACY_PAIR }, h = configuredHarness("legacy", environment), start = await h.begin();
-    Object.assign(environment, AVOW_PAIR); await h.finish(start);
-    expect(h.repo.consumeState).not.toHaveBeenCalled(); expect(h.fetcher).not.toHaveBeenCalled();
+    Object.assign(environment, AVOW_PAIR); const done = await h.finish(start);
+    expect(start.url.searchParams.get("client_id")).toBe(LEGACY_PAIR.GMAIL_CLIENT_ID);
+    expect(done.res.redirect).toHaveBeenCalledWith(302, "/avowprint/workspace");
+    const body = (h.fetcher.mock.calls[0] as any)[1].body as URLSearchParams;
+    expect(body.get("client_id")).toBe(LEGACY_PAIR.GMAIL_CLIENT_ID);
+    expect(body.get("client_secret")).toBe(LEGACY_PAIR.GMAIL_CLIENT_SECRET);
+    expect(body.get("redirect_uri")).toBe(AVOW_GOOGLE_LEGACY_CALLBACK);
+    expect(h.verifyJWT).toHaveBeenCalledWith("synthetic-provider-token", LEGACY_PAIR.GMAIL_CLIENT_ID);
   });
   it.each(["legacy", "company"] as const)("blocks a partial pair at %s callback before consume or exchange", async route => {
     const environment: AvowGoogleEnvironment = { ...LEGACY_PAIR, ...AVOW_PAIR }, h = configuredHarness(route, environment), start = await h.begin();
-    delete environment.AVOW_GOOGLE_CLIENT_SECRET;
+    if (route === "company") delete environment.AVOW_GOOGLE_CLIENT_SECRET;
+    else delete environment.GMAIL_CLIENT_SECRET;
     const done = await h.finish(start);
     expect(done.res.redirect).toHaveBeenCalledWith(302, "/avowprint/workspace?googleError=invalid");
     expect(h.repo.consumeState).not.toHaveBeenCalled(); expect(h.fetcher).not.toHaveBeenCalled();

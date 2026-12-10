@@ -5,6 +5,7 @@ import type { TrpcContext } from "./context";
 import { assertClaimsAccess, assertWorkspaceAccess, getApplicationAccess } from "../avowWorkspaceAccess";
 import { getAvowOperationDocumentId, isCompanyDocument } from "../avowPrincipal";
 import { isCompanyAvowWebRequest } from "./avowCompanyWeb";
+import { isCompanyAvowDevelopmentPreview } from "./avowCompanyPreview";
 
 const t = initTRPC.context<TrpcContext>().create({ transformer: superjson });
 
@@ -43,6 +44,9 @@ export function classifyProcedureApplicationAccess(path: string): ProcedureAppli
 const applicationGate = t.middleware(async ({ ctx, path, next, getRawInput }) => {
   const policy = classifyProcedureApplicationAccess(path);
   const companyHost = isCompanyAvowWebRequest(ctx.req);
+  if (isCompanyAvowDevelopmentPreview() && path.startsWith("auth.")) {
+    throw new TRPCError({ code: "NOT_FOUND", message: "Not available on this workspace." });
+  }
   if (companyHost && !/^(avowWorkspace|avowprint|avowprintSigning)\./.test(path) &&
       !["auth.me", "auth.access", "auth.logout", "system.health", "errors.report"].includes(path)) {
     throw new TRPCError({ code: "NOT_FOUND", message: "Not available on this workspace." });
@@ -85,7 +89,7 @@ const applicationGate = t.middleware(async ({ ctx, path, next, getRawInput }) =>
     }
     // Only non-resource native setup retains independently verified native-admin
     // privileges. Legacy document/list/create operations never fall back here.
-    if (companyHost && !["avowprintSigning.readiness", "avowprintSigning.initializeSeal"].includes(path)) {
+    if (companyHost && (isCompanyAvowDevelopmentPreview() || !["avowprintSigning.readiness", "avowprintSigning.initializeSeal"].includes(path))) {
       throw new TRPCError({ code: "NOT_FOUND", message: "Not available on this workspace." });
     }
     const claims = ctx.userClaims ?? ctx.user ?? (ctx.resolveClaimsUser ? await ctx.resolveClaimsUser() : null);

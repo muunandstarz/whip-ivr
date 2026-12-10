@@ -1,4 +1,5 @@
 import type { Request, RequestHandler } from "express";
+import { isCompanyAvowDevelopmentPreview } from "./avowCompanyPreview";
 
 const COMPANY_HOST = "avowprint.drivewhip.com";
 const COMPANY_ORIGIN = `https://${COMPANY_HOST}`;
@@ -6,6 +7,7 @@ const DESCRIPTION = "Create, sign, and manage company documents with AvowPrint b
 
 /** Presentation/routing only. Never use forwarded hints to authenticate a user. */
 export function isCompanyAvowWebRequest(req: Pick<Request, "headers">): boolean {
+  if (isCompanyAvowDevelopmentPreview()) return true;
   return [req?.headers?.host, req?.headers?.["x-forwarded-host"]].some(value =>
     typeof value === "string" && (value === COMPANY_HOST || value === `${COMPANY_HOST}:443`)
   );
@@ -16,6 +18,7 @@ export function companyAvowPageStatus(rawPath: string): 200 | 404 | null {
   if (rawPath.startsWith("/api/") || rawPath === "/api" || rawPath.startsWith("/assets/") ||
       rawPath.startsWith("/manus-storage/") || rawPath.startsWith("/src/") ||
       rawPath.startsWith("/@") || rawPath.startsWith("/node_modules/")) return null;
+  if (isCompanyAvowDevelopmentPreview() && ["/__manus__/debug-collector.js", "/__manus__/logs"].includes(rawPath)) return null;
   if (rawPath.includes("%") || rawPath.includes("\\")) return 404;
   const path = rawPath === "/" ? rawPath : rawPath.replace(/\/$/, "");
   return ["/", "/index.html", "/avowprint/workspace", "/avowprint/join", "/avowprint/sign"].includes(path) ||
