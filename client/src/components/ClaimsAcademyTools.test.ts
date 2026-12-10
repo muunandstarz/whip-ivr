@@ -185,18 +185,18 @@ describe("Tools native player", () => {
     expect(button("I watched").disabled).toBe(false);
     expect(back).toHaveBeenCalledTimes(1);
   });
-  it("collection enables all nine approved Tools including Pulse without seeding watched progress", async () => {
-    const tools = { total: 9, planned: 9, watched: 0, modules: ACADEMY_TOOLS.map(m => ({ ...m, available: toolMediaReady(m), watched: false, coveredSeconds: 0, position: 0, ended: false, completedAt: null })) };
-    expect(tools.modules.filter(module => module.available).map(module => module.id)).toEqual(["tools-driveplus", "tools-snapsheet-queues-details", "tools-snapsheet-exposures", "tools-snapsheet-financials", "tools-snapsheet-notes", "tools-snapsheet-email", "tools-slack", "tools-claims-desk", "tools-claims-pulse"]);
+  it("collection enables all ten approved Tools including Pulse without seeding watched progress", async () => {
+    const tools = { total: 10, planned: 10, watched: 0, modules: ACADEMY_TOOLS.map(m => ({ ...m, available: toolMediaReady(m), watched: false, coveredSeconds: 0, position: 0, ended: false, completedAt: null })) };
+    expect(tools.modules.filter(module => module.available).map(module => module.id)).toEqual(["tools-driveplus", "tools-snapsheet-queues-details", "tools-snapsheet-exposures", "tools-snapsheet-financials", "tools-snapsheet-notes", "tools-snapsheet-email", "tools-slack", "tools-claims-desk", "tools-claims-pulse", "tools-fnol-reporting"]);
     expect(tools.modules.filter(module => !module.available)).toEqual([]);
     await act(async () => root.render(React.createElement(Collection, { tools, preview: false, canWrite: true, unknown: false, onSaved: saved })));
-    expect(container.querySelectorAll("article")).toHaveLength(9); expect(container.querySelectorAll("article button:disabled")).toHaveLength(0);
-    expect(container.textContent).toContain("0 / 9 available modules watched"); expect(mocks.start).not.toHaveBeenCalled();
+    expect(container.querySelectorAll("article")).toHaveLength(10); expect(container.querySelectorAll("article button:disabled")).toHaveLength(0);
+    expect(container.textContent).toContain("0 / 10 available modules watched"); expect(mocks.start).not.toHaveBeenCalled();
   });
 });
 
 const collectionTools = () => ({
-  total: 9, planned: 9, watched: 0,
+  total: 10, planned: 10, watched: 0,
   modules: ACADEMY_TOOLS.map(module => ({
     ...module, available: toolMediaReady(module), watched: false,
     coveredSeconds: 0, position: 0, ended: false, completedAt: null,
@@ -218,7 +218,7 @@ describe("Tools collection routed and independent selection", () => {
     expect(mocks.start).toHaveBeenCalledTimes(1);
     await act(async () => button("Back to Tools").click());
     expect(video()).toBeNull();
-    expect(container.querySelectorAll(".ca-tool-card")).toHaveLength(9);
+    expect(container.querySelectorAll(".ca-tool-card")).toHaveLength(10);
     expect(mocks.ack).not.toHaveBeenCalled();
   });
   it("controlled selection only opens when the routing owner changes selectedId", async () => {
@@ -258,7 +258,7 @@ describe("Tools collection routed and independent selection", () => {
     await renderCollection({ tools: { ...tools, modules: tools.modules.map(module => ({ ...module, available: false, media: null })) } });
     expect(video()).toBeNull();
     expect(container.querySelector(".ca-tool-player")).toBeNull();
-    expect(container.querySelectorAll("article button:disabled")).toHaveLength(9);
+    expect(container.querySelectorAll("article button:disabled")).toHaveLength(10);
     expect(mocks.start).toHaveBeenCalledTimes(1);
     expect(mocks.ack).not.toHaveBeenCalled();
   });
@@ -270,5 +270,22 @@ describe("Tools collection routed and independent selection", () => {
     expect(mocks.start).not.toHaveBeenCalled();
     expect(mocks.report).not.toHaveBeenCalled();
     expect(mocks.ack).not.toHaveBeenCalled();
+  });
+});
+
+
+describe("upcoming FNOL reporting walkthrough", () => {
+  it("plays the supplied private video with real captions and chapters without launch or preview writes", async () => {
+    const fnol = ACADEMY_TOOLS.find(module => module.id === "tools-fnol-reporting")!;
+    await render({ module: fnol, preview: true, canWrite: false });
+    expect(container.textContent).toContain("upcoming tool walkthrough");
+    expect(video().getAttribute("src")).toBe("/api/academy-tools/tools-fnol-reporting/video");
+    expect(video().controls).toBe(true); expect(video().hasAttribute("autoplay")).toBe(false);
+    expect(container.querySelector("track")?.getAttribute("src")).toBe("/api/academy-tools/tools-fnol-reporting/captions");
+    expect(container.querySelectorAll(".ca-tool-chapters li")).toHaveLength(12);
+    expect(container.querySelector("details")?.textContent).toContain("first notice of loss");
+    await act(async () => button("Start a third-party or representative report").click());
+    expect(video().currentTime).toBe(240.66);
+    expect(mocks.start).not.toHaveBeenCalled(); expect(mocks.report).not.toHaveBeenCalled(); expect(mocks.ack).not.toHaveBeenCalled();
   });
 });

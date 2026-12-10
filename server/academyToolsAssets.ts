@@ -4,6 +4,27 @@ export type ToolAssetSet = { version: string; video: ToolAsset; captions: ToolAs
  * Never expose keys in the shared/client catalog. No superseded recording is linked.
  */
 export const TOOL_ASSETS: Record<string, ToolAssetSet> = {
+  "tools-fnol-reporting": {
+    "version": "fnol-reporting-20261209-v1",
+    "video": {
+      "key": "private/3171af40-f449-11f1-a274-c9aa67edf078_ac94aa7f.mp4",
+      "sha256": "70300c2da53f744ec2833f1f5288b3a1e17bc319b197ff22767f5cf2fdf5b4f7",
+      "bytes": 20114495,
+      "mime": "video/mp4"
+    },
+    "captions": {
+      "key": "private/academy-revisions/fnol-reporting-20261209-v1/FNOL-reporting-tool_45f12cb0.vtt",
+      "sha256": "72bcf25f38d9a0aa0cfed5c911e731655ddb8890613db6f58d01c800157b84e9",
+      "bytes": 7920,
+      "mime": "text/vtt"
+    },
+    "transcript": {
+      "key": "private/academy-revisions/fnol-reporting-20261209-v1/FNOL-reporting-tool_ff258017.md",
+      "sha256": "cc4aaad47db54643b6eac50c9cf6967c71a7d1eafdd23f9256b615c29a80ecd6",
+      "bytes": 5949,
+      "mime": "text/markdown"
+    }
+  },
   "tools-driveplus": {
     version: "driveplus-corrected-20261205-v1",
     video: { key: "private/DrivePlus-for-Claims_c67d2ca0.mp4", sha256: "0d3c5f2990c3cd5340752aaa261a2a1a5819dfd1920ab383f06bc2e1f96a9111", bytes: 10403007, mime: "video/mp4" },

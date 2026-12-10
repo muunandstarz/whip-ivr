@@ -1,3 +1,4 @@
+import { FNOL_REPORTING_MEDIA } from "./academyToolFnol";
 import { CLAIMS_DESK_MEDIA } from "./academyToolClaimsDesk";
 import { CLAIMS_PULSE_MEDIA } from "./academyToolClaimsPulse";
 import { DRIVEPLUS_MEDIA } from "./academyToolDrivePlus";
@@ -47,6 +48,8 @@ export const ACADEMY_TOOLS: readonly ToolModule[] = [
   { id: "tools-claims-desk", title: "Claims Desk walkthrough", order: 8, version: "claims-desk-20261206-v2", media: CLAIMS_DESK_MEDIA,
     unavailableReason: "Walkthrough not yet available." },
   { id: "tools-claims-pulse", title: "Claims Pulse walkthrough", order: 9, version: "claims-pulse-20261206-v2", media: CLAIMS_PULSE_MEDIA,
+    unavailableReason: "Walkthrough not yet available." },
+  { id: "tools-fnol-reporting", title: "FNOL reporting: upcoming tool walkthrough", order: 10, version: "fnol-reporting-20261209-v1", media: FNOL_REPORTING_MEDIA,
     unavailableReason: "Walkthrough not yet available." },
 ];
 

@@ -7,6 +7,12 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-academy-fnol-reporting-20261209', publishedAt: Date.parse('2026-12-10T04:40:00Z'), source: 'release',
+    title: 'Preview the upcoming FNOL reporting tool',
+    message: 'Claims Academy now includes the supplied FNOL reporting walkthrough with captions, chapters and a transcript. Find it in Video walkthroughs to preview the upcoming accident and damage reporting tool.',
+    actionLabel: 'Watch the FNOL walkthrough', actionHref: '/training?collection=tools&video=tools-fnol-reporting',
+  },
+  {
     id: 'release-avowprint-workflows-20261209', publishedAt: Date.parse('2026-12-10T04:12:00Z'), source: 'release',
     title: 'Build reusable workflows and combine signing attachments',
     message: 'Company AvowPrint now lets you build reusable document workflows with attachment requirements and signer roles. Add an optional written cover, arrange multiple PDFs into one reviewed signing document and keep completed copies locked; Total Loss stays in Claims Desk.',

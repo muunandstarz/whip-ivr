@@ -13,12 +13,12 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals(); });
 describe("Academy walkthrough discovery", () => {
-  it("lists all nine ready titles, exact direct links and durations on the Academy homepage without loading media", async () => {
+  it("lists all ten ready titles, exact direct links and durations on the Academy homepage without loading media", async () => {
     await act(async () => root.render(React.createElement(AcademyWalkthroughSpotlight, { variant: "academy" })));
     const ready = ACADEMY_TOOLS.filter(toolMediaReady);
     const links = Array.from(container.querySelectorAll<HTMLAnchorElement>(".aw-video-link"));
-    expect(ready).toHaveLength(9); expect(links).toHaveLength(9);
-    expect(container.textContent).toContain("9 videos available");
+    expect(ready).toHaveLength(10); expect(links).toHaveLength(10);
+    expect(container.textContent).toContain("10 videos available");
     for (const [index, module] of ready.entries()) {
       expect(links[index].textContent).toContain(module.title);
       expect(links[index].getAttribute("aria-label")).toBe(`Watch: ${module.title}`);
@@ -41,7 +41,7 @@ describe("Academy walkthrough discovery", () => {
     await act(async () => container.querySelector<HTMLButtonElement>(".aw-browse")!.click());
     expect(onBrowse).toHaveBeenCalledOnce(); expect(container.querySelector("a, video, audio, iframe")).toBeNull();
   });
-  it("collapses and expands all nine videos without opening media or requesting credit", async () => {
+  it("collapses and expands all ten videos without opening media or requesting credit", async () => {
     const onOpen = vi.fn();
     await act(async () => root.render(React.createElement(AcademyWalkthroughSpotlight, { onOpen })));
     const toggle = container.querySelector<HTMLButtonElement>(".aw-collapse")!;
@@ -51,7 +51,7 @@ describe("Academy walkthrough discovery", () => {
     await act(async () => toggle.click());
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(list.hidden).toBe(true);
-    expect(container.querySelectorAll(".aw-video-link")).toHaveLength(9);
+    expect(container.querySelectorAll(".aw-video-link")).toHaveLength(10);
     await act(async () => toggle.click());
     expect(list.hidden).toBe(false);
     expect(onOpen).not.toHaveBeenCalled();

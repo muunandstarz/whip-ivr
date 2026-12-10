@@ -160,12 +160,12 @@ describe("final Claims Desk and Claims Pulse narration scope", () => {
     expect(members.text).not.toMatch(/\bCSV\b|beta|Claims Quality|automatically terminat|termination (?:approved|completed)/i);
   });
 
-  it("keeps all nine Tools separate from the original thirty-six lessons", () => {
+  it("keeps all ten Tools separate from the original thirty-six lessons", () => {
     expect(ACADEMY_MODULES).toHaveLength(36);
-    expect(ACADEMY_TOOLS).toHaveLength(9);
-    expect(ACADEMY_TOOLS.filter(toolMediaReady)).toHaveLength(9);
+    expect(ACADEMY_TOOLS).toHaveLength(10);
+    expect(ACADEMY_TOOLS.filter(toolMediaReady)).toHaveLength(10);
     expect(ACADEMY_TOOLS.filter(module => !toolMediaReady(module))).toEqual([]);
-    const lessonIds = new Set(ACADEMY_MODULES.map(module => module.id));
+    const lessonIds = new Set<string>(ACADEMY_MODULES.map(module => module.id));
     expect(ACADEMY_TOOLS.every(module => !lessonIds.has(module.id))).toBe(true);
     const training = desk.media!.transcript[5].text;
     for (const phrase of [

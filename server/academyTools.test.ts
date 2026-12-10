@@ -23,6 +23,7 @@ function caller(user: TrpcContext["user"] = person(41), headers: Record<string, 
 let tables: Record<string, any[]>;
 let writes: any[];
 let locks: string[];
+let reads: string[];
 const dialect = new MySqlDialect();
 function filter(rows: any[], expression: SQL) {
   const { sql, params } = dialect.sqlToQuery(expression);
@@ -35,6 +36,7 @@ function database() {
   const db = {
     transaction: async (fn: (transaction: any) => unknown) => fn(db),
     select: (selection?: Record<string, unknown>) => ({ from: (table: Parameters<typeof getTableName>[0]) => {
+      reads.push(getTableName(table));
       let rows = [...tables[getTableName(table)]];
       const columns = getTableColumns(table);
       const finish = () => rows.map(row => selection ? Object.fromEntries(Object.entries(selection).map(([key, column]) => {
@@ -67,7 +69,8 @@ const run = (overrides: Partial<TrainingAcademyRun> = {}): TrainingAcademyRun =>
 beforeEach(() => {
   vi.useFakeTimers(); vi.setSystemTime(new Date("2026-12-05T04:00:00Z"));
   tables = { users: [person(41), person(92, 7)], handlers: [handler(7)], training_completions: [], training_academy_runs: [] };
-  writes = []; locks = [];
+  tables.avowprint_workspace_members = [41, 92].map(userId => ({ userId, claimsAccess: true, role: "none", active: true }));
+  writes = []; locks = []; reads = [];
   mocks.getDb.mockReset().mockResolvedValue(database());
 });
 
@@ -233,12 +236,12 @@ const NEW_APPROVED_TOOLS = [
 }
 ];
 describe("Tools protected video progress", () => {
-  it("preserves original36 and enables exactly DrivePlus, all five Snapsheet modules, Slack, Claims Desk and Claims Pulse with zero seeds", async () => {
+  it("preserves original36 and enables exactly DrivePlus, all five Snapsheet modules, Slack, Claims Desk, Claims Pulse and upcoming FNOL with zero seeds", async () => {
     const summary = await caller().academySummary();
-    expect(summary).toMatchObject({ total: 36, tools: { total: 9, planned: 9, watched: 0 } });
-    expect(summary.tools.modules.filter(m => m.available).map(m => m.id)).toEqual(["tools-driveplus", "tools-snapsheet-queues-details", "tools-snapsheet-exposures", "tools-snapsheet-financials", "tools-snapsheet-notes", "tools-snapsheet-email", "tools-slack", "tools-claims-desk", "tools-claims-pulse"]);
+    expect(summary).toMatchObject({ total: 36, tools: { total: 10, planned: 10, watched: 0 } });
+    expect(summary.tools.modules.filter(m => m.available).map(m => m.id)).toEqual(["tools-driveplus", "tools-snapsheet-queues-details", "tools-snapsheet-exposures", "tools-snapsheet-financials", "tools-snapsheet-notes", "tools-snapsheet-email", "tools-slack", "tools-claims-desk", "tools-claims-pulse", "tools-fnol-reporting"]);
     expect(summary.tools.modules.filter(m => !m.available)).toEqual([]);
-    expect(summary.tools.modules.map(m => m.order)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(summary.tools.modules.map(m => m.order)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     expect(ACADEMY_TOOLS.find(m => m.id === "tools-claims-desk")?.version).toBe("claims-desk-20261206-v2");
     expect(ACADEMY_TOOLS.find(m => m.id === "tools-claims-pulse")?.version).toBe("claims-pulse-20261206-v2");
     const snapsheet = ACADEMY_TOOLS.find(m => m.id === "tools-snapsheet-queues-details")!;
@@ -253,7 +256,7 @@ describe("Tools protected video progress", () => {
     expect(JSON.stringify(summary)).not.toContain("private/");
     expect(writes).toEqual([]);
   });
-  it("denies unknown/unavailable/foreign input before DB", async () => {
+  it("denies unknown/unavailable/foreign input before Academy DB access", async () => {
     await expect(caller().startToolModule({ moduleId: "unknown" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
     const unavailable = ACADEMY_TOOLS.find(module => module.id === "tools-claims-pulse")!;
     const approvedMedia = unavailable.media;
@@ -261,7 +264,8 @@ describe("Tools protected video progress", () => {
       unavailable.media = null;
       expect(toolMediaReady(unavailable)).toBe(false);
       await expect(caller().startToolModule({ moduleId: unavailable.id })).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
-      expect(mocks.getDb).not.toHaveBeenCalled();
+      expect(reads.filter(table => table !== "avowprint_workspace_members")).toEqual([]);
+      expect(writes).toEqual([]);
     } finally {
       unavailable.media = approvedMedia;
     }
@@ -271,19 +275,21 @@ describe("Tools protected video progress", () => {
       await expect((caller().reportToolPlayback as Function)({ attemptId: run().attemptId, segment: null, position: 0, ended: false, [key]: 92 })).rejects.toMatchObject({ code: "BAD_REQUEST" });
       await expect((caller().acknowledgeToolModule as Function)({ attemptId: run().attemptId, acknowledged: true, [key]: 92 })).rejects.toMatchObject({ code: "BAD_REQUEST" });
     }
-    expect(mocks.getDb).not.toHaveBeenCalled();
+    expect(reads.filter(table => table !== "avowprint_workspace_members")).toEqual([]);
+    expect(writes).toEqual([]);
   });
   it.each(["startToolModule", "reportToolPlayback", "acknowledgeToolModule"] as const)("denies anonymous %s", async method => {
     await expect((caller(null)[method] as Function)({ moduleId: tool.id, attemptId: run().attemptId, acknowledged: true, segment: null, position: 0, ended: false })).rejects.toMatchObject({ code: "UNAUTHORIZED" });
     expect(mocks.getDb).not.toHaveBeenCalled();
   });
-  it("denies preview writes and mismatched identity before DB", async () => {
+  it("denies preview writes and mismatched identity before Academy DB access", async () => {
     const preview = caller(person(41, 7, "admin"), { "x-impersonate-handler-id": "7" });
     await expect(preview.startToolModule({ moduleId: tool.id })).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(preview.reportToolPlayback({ attemptId: run().attemptId, segment: null, position: 0, ended: false })).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(preview.acknowledgeToolModule({ attemptId: run().attemptId, acknowledged: true })).rejects.toMatchObject({ code: "FORBIDDEN" });
     await expect(caller().startToolModule({ moduleId: tool.id, previewHandlerId: 7 })).rejects.toMatchObject({ code: "FORBIDDEN" });
-    expect(mocks.getDb).not.toHaveBeenCalled();
+    expect(reads.filter(table => table !== "avowprint_workspace_members")).toEqual([]);
+    expect(writes).toEqual([]);
   });
   it("seeking, early end, huge jumps and fake immediate coverage do not mark watched", async () => {
     const { attemptId } = await startTool();
@@ -344,7 +350,7 @@ describe("Tools protected video progress", () => {
     const count = writes.length;
     expect(await client.acknowledgeToolModule({ attemptId: started.attemptId, acknowledged: true })).toEqual(result);
     expect(writes).toHaveLength(count);
-    expect(await client.academySummary()).toMatchObject({ total: 36, completed: 0, tools: { total: 9, watched: 1 } });
+    expect(await client.academySummary()).toMatchObject({ total: 36, completed: 0, tools: { total: 10, watched: 1 } });
     expect(tables.training_academy_runs[0]).toEqual(oldRun);
     expect(tables.training_completions).toEqual([]);
   });
@@ -382,7 +388,7 @@ describe("Tools protected video progress", () => {
     expect(result).toMatchObject({ watched: true, completedAt: expect.any(Number) });
     expect(await client.acknowledgeToolModule({ attemptId: started.attemptId, acknowledged: true })).toEqual(result);
     expect(writes).toHaveLength(count);
-    expect(await client.academySummary()).toMatchObject({ total: 36, completed: 0, tools: { total: 9, watched: 1 } });
+    expect(await client.academySummary()).toMatchObject({ total: 36, completed: 0, tools: { total: 10, watched: 1 } });
     expect(tables.training_academy_runs[0]).toEqual(oldSnapshot);
     expect(tables.training_completions).toEqual([]);
   });
@@ -424,7 +430,7 @@ describe("Tools protected video progress", () => {
     expect(result).toMatchObject({ watched: true, completedAt: expect.any(Number) });
     expect(await client.acknowledgeToolModule({ attemptId: started.attemptId, acknowledged: true })).toEqual(result);
     expect(writes).toHaveLength(count);
-    expect(await client.academySummary()).toMatchObject({ total: 36, completed: 0, tools: { total: 9, watched: 1 } });
+    expect(await client.academySummary()).toMatchObject({ total: 36, completed: 0, tools: { total: 10, watched: 1 } });
     expect(tables.training_academy_runs[0]).toEqual(oldSnapshot);
     expect(tables.training_completions).toEqual([]);
   });
@@ -463,7 +469,7 @@ describe("Tools protected video progress", () => {
     const result = await client.acknowledgeToolModule({ attemptId: started.attemptId, acknowledged: true }); const count = writes.length;
     expect(result).toMatchObject({ watched: true, completedAt: expect.any(Number) });
     expect(await client.acknowledgeToolModule({ attemptId: started.attemptId, acknowledged: true })).toEqual(result); expect(writes).toHaveLength(count);
-    expect(await client.academySummary()).toMatchObject({ total: 36, completed: 0, tools: { total: 9, watched: 1 } });
+    expect(await client.academySummary()).toMatchObject({ total: 36, completed: 0, tools: { total: 10, watched: 1 } });
     expect(tables.training_academy_runs[0]).toEqual(oldSnapshot); expect(tables.training_completions).toEqual([]);
   });
   it.each([
@@ -478,7 +484,7 @@ describe("Tools protected video progress", () => {
     tables.training_academy_runs = [oldRun];
     const client = caller();
     const summary = await client.academySummary();
-    expect(summary).toMatchObject({ total: 36, completed: 0, tools: { total: 9, watched: 0 } });
+    expect(summary).toMatchObject({ total: 36, completed: 0, tools: { total: 10, watched: 0 } });
     expect(summary.tools.modules.find(module => module.id === id)).toMatchObject({ version, watched: false, coveredSeconds: 0 });
     const started = await client.startToolModule({ moduleId: id });
     expect(started).toMatchObject({ moduleId: id, version, watched: false, coveredSeconds: 0 });
@@ -499,7 +505,7 @@ describe("Tools protected video progress", () => {
     tables.training_academy_runs = [oldRun];
     const client = caller();
     const summary = await client.academySummary();
-    expect(summary).toMatchObject({ total: 36, completed: 0, tools: { total: 9, watched: 0 } });
+    expect(summary).toMatchObject({ total: 36, completed: 0, tools: { total: 10, watched: 0 } });
     expect(summary.tools.modules.find(m => m.id === id)).toMatchObject({ version, watched: false, coveredSeconds: 0, position: 0 });
     const started = await client.startToolModule({ moduleId: id });
     expect(started).toMatchObject({ moduleId: id, version, watched: false, coveredSeconds: 0, position: 0 });
@@ -531,7 +537,7 @@ describe("Tools protected video progress", () => {
     const completedWrites = writes.length;
     expect(await client.acknowledgeToolModule({ attemptId: started.attemptId, acknowledged: true })).toEqual(completed);
     expect(writes).toHaveLength(completedWrites);
-    expect(await client.academySummary()).toMatchObject({ total: 36, completed: 0, tools: { total: 9, watched: 1 } });
+    expect(await client.academySummary()).toMatchObject({ total: 36, completed: 0, tools: { total: 10, watched: 1 } });
     expect(tables.training_academy_runs).toHaveLength(2);
     expect(tables.training_academy_runs[0]).toEqual(oldSnapshot);
     expect(tables.training_completions).toEqual([]);

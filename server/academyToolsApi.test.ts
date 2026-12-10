@@ -15,7 +15,7 @@ let server: Server; let base: string;
 const media = Buffer.from("TEST_ONLY_MP4_BYTES");
 const captions = Buffer.from("WEBVTT\n\n00:00.000 --> 00:01.000\nTest-only caption\n");
 const transcript = Buffer.from("# Test-only transcript\n");
-const readyIds = ["tools-driveplus", "tools-snapsheet-queues-details", "tools-snapsheet-exposures", "tools-snapsheet-financials", "tools-snapsheet-notes", "tools-snapsheet-email", "tools-slack", "tools-claims-desk", "tools-claims-pulse"] as const;
+const readyIds = ["tools-driveplus", "tools-snapsheet-queues-details", "tools-snapsheet-exposures", "tools-snapsheet-financials", "tools-snapsheet-notes", "tools-snapsheet-email", "tools-slack", "tools-claims-desk", "tools-claims-pulse", "tools-fnol-reporting"] as const;
 const original = structuredClone(TOOL_ASSETS);
 beforeAll(async () => {
   const app = express(); registerAcademyToolsApi(app); server = app.listen(0, "127.0.0.1");
@@ -45,7 +45,7 @@ beforeEach(() => {
 });
 describe.each(readyIds)("private Tools media API: %s", moduleId => {
   const request = (resource = "video", init?: RequestInit) => nativeFetch(`${base}/api/academy-tools/${moduleId}/${resource}`, init);
-  it("allows exactly the nine approved ready IDs with matching asset revisions", () => {
+  it("allows exactly the ten approved ready IDs with matching asset revisions", () => {
     expect(ACADEMY_TOOLS.filter(toolMediaReady).map(module => module.id)).toEqual(readyIds);
     expect(Object.keys(TOOL_ASSETS).sort()).toEqual([...readyIds].sort());
     for (const id of readyIds) expect(TOOL_ASSETS[id].version).toBe(ACADEMY_TOOLS.find(module => module.id === id)!.version);
