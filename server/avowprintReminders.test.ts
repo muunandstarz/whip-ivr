@@ -41,9 +41,9 @@ function fixture(company = false) {
   const marked = (actor: AvowActor) => (actor as AvowActor & { avowGoogleVerified?: true }).avowGoogleVerified === true;
   const permissions: AvowPermissionPolicy = {
     scope: vi.fn(async requested => company && requested === doc),
-    applications: vi.fn(async actor => ({ claimsDesk: !marked(actor), workspace: marked(actor) && binding?.member.active === true && binding.member.role !== "none", workspaceAdmin: false, companyOwner: false })),
+    applications: vi.fn(async actor => ({ claimsDesk: !marked(actor), workspace: marked(actor), workspaceAdmin: false, companyOwner: false })),
     resource: vi.fn(async (actor, requested, mode) => {
-      const allowed = company ? marked(actor) && binding?.member.active === true && binding.member.role !== "none" : !marked(actor);
+      const allowed = company ? marked(actor) : !marked(actor);
       if (requested !== doc || !allowed || (mode === "write" && actor.id !== 7)) throw new TRPCError({ code: "NOT_FOUND" });
     }),
   };
@@ -204,7 +204,14 @@ describe("persisted Google owner proof is internal to scheduled company reminder
     await expect(f.native.setReminder(owner, f.input)).rejects.toMatchObject({ code: "NOT_FOUND" });
     expect(f.state()).toEqual(before); expect(f.create).not.toHaveBeenCalled(); expect(f.lookup).not.toHaveBeenCalled();
   });
-  it.each(["missing-binding", "different-id", "different-email", "missing-owner-email", "suffix-domain", "subdomain", "hd-suffix", "hd-subdomain", "empty-sub", "inactive", "no-role", "storage-unavailable", "storage-error"])('stops on %s before any delivery claim', async kind => {
+  it.each(["inactive", "no-role"])("keeps due reminders admitted with sound Google binding and %s metadata", async kind => {
+    const f = fixture(true); await f.native.setReminder(googleOwner, f.input);
+    if (kind === "inactive") f.binding().member.active = false;
+    else f.binding().member.role = "none";
+    const before = copy(f.state().request); f.due(); await f.native.reminderHeartbeat(f.task());
+    expect(f.notify).toHaveBeenCalledTimes(1); expect(f.state().reminders[0].status).toBe("scheduled"); expect(f.state().request).toEqual(before);
+  });
+  it.each(["missing-binding", "different-id", "different-email", "missing-owner-email", "suffix-domain", "subdomain", "hd-suffix", "hd-subdomain", "empty-sub", "storage-unavailable", "storage-error"])('stops on %s before any delivery claim', async kind => {
     const f = fixture(true); await f.native.setReminder(googleOwner, f.input); f.due();
     if (kind === "missing-binding") f.unbind();
     else if (kind === "different-id") f.binding().identity.userId = 8;
@@ -216,8 +223,6 @@ describe("persisted Google owner proof is internal to scheduled company reminder
     } else if (kind === "hd-suffix") f.binding().identity.hd = "drivewhip.com.evil.test";
     else if (kind === "hd-subdomain") f.binding().identity.hd = "sub.drivewhip.com";
     else if (kind === "empty-sub") f.binding().identity.sub = "";
-    else if (kind === "inactive") f.binding().member.active = false;
-    else if (kind === "no-role") f.binding().member.role = "none";
     else if (kind === "storage-unavailable") dbMock.getDb.mockResolvedValue(undefined);
     else f.lookup.mockRejectedValue(new Error("synthetic identity query error"));
     await f.native.reminderHeartbeat(f.task());

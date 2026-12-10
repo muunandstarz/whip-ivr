@@ -13,6 +13,13 @@ export function resolveApplicationAccess(user: AccessActor | null | undefined, m
   const owner = !!ownerOpenId && user.openId === ownerOpenId;
   return { claimsDesk: owner || member?.claimsAccess === true, workspace: owner || (member?.active === true && member.role !== "none"), workspaceAdmin: owner || (member?.active === true && member.role === "admin"), companyOwner: owner };
 }
+/** The marker is internal proof from validated organizational Google sessions. */
+export function resolveEffectiveApplicationAccess(user: AccessActor | null | undefined, member: { claimsAccess: boolean; role: string; active: boolean } | undefined, ownerOpenId: string): AppAccess {
+  const raw = resolveApplicationAccess(user, member, ownerOpenId);
+  if (!user || user.isCron || user.id <= 0) return { ...denied };
+  if (user.avowGoogleVerified !== true) return { ...raw, workspace: false, workspaceAdmin: false };
+  return { ...raw, claimsDesk: false, workspace: true };
+}
 export async function workspaceDb() {
   const db = await getDb();
   if (!db) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "AvowPrint access storage is unavailable." });
@@ -22,11 +29,9 @@ export async function getApplicationAccess(user: AccessActor | null | undefined)
   if (!user || user.isCron || user.id <= 0) return { ...denied };
   const db = await workspaceDb();
   const [member] = await db.select().from(avowWorkspaceMembers).where(eq(avowWorkspaceMembers.userId, user.id)).limit(1);
-  const raw = resolveApplicationAccess(user, member, ENV.ownerOpenId);
   // Google is a workspace proof only. It must never bootstrap or inherit the
   // legacy Claims Desk surface, even when the linked account is the owner.
-  if (user.avowGoogleVerified !== true) return { ...raw, workspace: false, workspaceAdmin: false };
-  return { ...raw, claimsDesk: false, workspace: raw.workspace, workspaceAdmin: raw.workspaceAdmin, companyOwner: raw.companyOwner };
+  return resolveEffectiveApplicationAccess(user, member, ENV.ownerOpenId);
 }
 export async function assertClaimsAccess(user: AccessActor | null | undefined) {
   if (!(await getApplicationAccess(user)).claimsDesk) throw new TRPCError({ code: "FORBIDDEN", message: "Your account does not have Claims Desk access." });
@@ -34,7 +39,7 @@ export async function assertClaimsAccess(user: AccessActor | null | undefined) {
 export async function assertWorkspaceAccess(user: AccessActor | null | undefined): Promise<AppAccess> {
   if (user?.avowGoogleVerified !== true) throw new TRPCError({ code: "FORBIDDEN", message: "A verified Google workspace session is required." });
   const access = await getApplicationAccess(user);
-  if (!access.workspace) throw new TRPCError({ code: "FORBIDDEN", message: "An active AvowPrint workspace invitation is required." });
+  if (!access.workspace) throw new TRPCError({ code: "FORBIDDEN", message: "Sign in with Google using your drivewhip.com or drivewhip.page account." });
   return access;
 }
 export async function grantClaimsAccess(userId: number) {
@@ -47,8 +52,12 @@ export async function getWorkspaceDocumentScope(documentId: string): Promise<boo
   const [row] = await db.select({ id: avowWorkspaceDocuments.documentId }).from(avowWorkspaceDocuments).where(eq(avowWorkspaceDocuments.documentId, documentId)).limit(1);
   return !!row;
 }
-export async function registerWorkspaceDocument(dbOrTx: any, documentId: string, ownerUserId: number): Promise<void> {
+export async function registerWorkspaceDocument(dbOrTx: any, documentId: string, ownerUserId: number, folderId?: string): Promise<void> {
   await dbOrTx.insert(avowWorkspaceDocuments).values({ documentId, ownerUserId, createdAt: Date.now() });
+  if (folderId) {
+    const { assignWorkspaceFolderOnCreate } = await import("./avowWorkspaceFolders");
+    await assignWorkspaceFolderOnCreate(dbOrTx, documentId, ownerUserId, folderId);
+  }
 }
 export function canReadAvowResource(access: AppAccess, company: boolean): boolean { return company ? access.workspace : access.claimsDesk; }
 export function canWriteAvowResource(access: AppAccess, company: boolean, actor: AccessActor, ownerUserId: number): boolean {
@@ -59,7 +68,7 @@ export async function checkAvowResourceAccess(actor: AccessActor, documentId: st
   const [doc] = await db.select({ ownerUserId: avowDocuments.ownerUserId }).from(avowDocuments).where(eq(avowDocuments.id, documentId)).limit(1);
   const access = await getApplicationAccess(actor);
   const company = await getWorkspaceDocumentScope(documentId);
-  // Company files require the marker, active membership, and the sender for
+  // Company files require verified organizational Google proof, and the sender for
   // writes. Legacy files require an actual Manus Claims admission.
   const trustedCompany = company && actor.avowGoogleVerified === true && access.workspace;
   const trustedLegacy = !company && actor.avowGoogleVerified !== true && access.claimsDesk;

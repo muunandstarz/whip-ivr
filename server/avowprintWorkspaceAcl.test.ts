@@ -106,6 +106,16 @@ describe("native permanent company file ACL (no database or provider writes)", (
     await expect(f.service.create({ ...reader, workspace: true }, { kind: "total_loss" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
     await expect(f.service.create(reader, { kind: "standalone" })).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
+  it("passes selected folder registration inside native creation and rolls back every document/scope/event on failure", async () => {
+    const f = fixture(); const folderId = randomUUID();
+    const created = await f.service.create({ ...reader, workspace: true, workspaceFolderId: folderId }, { kind: "standalone", composition: { body: "Copied template text." } });
+    expect(f.repo.registerWorkspaceDocument).toHaveBeenCalledWith(created.id, 8, folderId);
+    expect(created.draft.composition).toEqual({ body: "Copied template text." }); expect(created.draft.recipients).toEqual([]);
+    const before = structuredClone({ documents: f.documents, scopes: Array.from(f.scopes), events: f.events });
+    vi.mocked(f.repo.registerWorkspaceDocument!).mockRejectedValueOnce(new TRPCError({ code: "NOT_FOUND", message: "Selected folder removed." }));
+    await expect(f.service.create({ ...reader, workspace: true, workspaceFolderId: folderId }, { kind: "standalone" })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect({ documents: f.documents, scopes: Array.from(f.scopes), events: f.events }).toEqual(before); expect(f.put).not.toHaveBeenCalled();
+  });
   it("requires Claims for historical detail and keeps owner/admin detail narrower than shared completion", async () => {
     const f = fixture(false);
     await expect(f.service.get(reader, { id: f.doc.id })).rejects.toBeDefined();

@@ -5,9 +5,10 @@ import { users } from "../drizzle/schema";
 import { avowDocuments, avowEvents } from "../drizzle/avowprintSchema";
 import { avowSigningRequests } from "../drizzle/avowprintSigningSchema";
 import { avowWorkspaceDocuments, avowWorkspaceEvents, avowWorkspaceInvitations, avowWorkspaceMembers } from "../drizzle/avowWorkspaceSchema";
+import { avowWorkspaceFolders, avowWorkspaceFileFolders } from "../drizzle/avowWorkspaceFolderSchema";
 import type { AvowSummary } from "../shared/avowprint";
 import { assertAvowActor, avowPrintService, type AvowContext } from "./avowprintService";
-import { assertWorkspaceAccess, getApplicationAccess, resolveApplicationAccess, workspaceDb, getWorkspaceDocumentScope, type AppAccess } from "./avowWorkspaceAccess";
+import { assertWorkspaceAccess, resolveApplicationAccess, resolveEffectiveApplicationAccess, workspaceDb, getWorkspaceDocumentScope, type AppAccess, type AccessActor } from "./avowWorkspaceAccess";
 import { ENV } from "./_core/env";
 import { getAvowNotificationReadiness, sendAvowNotification } from "./avowprintNotifications";
 import { renderWorkspaceInvitation } from "./avowWorkspaceEmail";
@@ -31,9 +32,9 @@ export function createAvowWorkspaceService(overrides: Partial<{
   async function append(db: any, actorId: number, targetId: string, action: string, description: string) {
     await db.insert(avowWorkspaceEvents).values({ id: deps.id(), actorUserId: actorId, targetId, action, description, createdAt: deps.now() });
   }
-  async function lockedAccess(db: any, actor: { id: number; openId?: string }) {
+  async function lockedAccess(db: any, actor: AccessActor) {
     const [member] = await db.select().from(avowWorkspaceMembers).where(eq(avowWorkspaceMembers.userId, actor.id)).for("update");
-    return resolveApplicationAccess(actor, member, ENV.ownerOpenId);
+    return actor.avowGoogleVerified === true ? resolveEffectiveApplicationAccess(actor, member, ENV.ownerOpenId) : resolveApplicationAccess(actor, member, ENV.ownerOpenId);
   }
   async function admin(context: AvowContext) {
     const actor = assertAvowActor(context); const access = await assertWorkspaceAccess(actor);
@@ -56,7 +57,7 @@ export function createAvowWorkspaceService(overrides: Partial<{
       if (google?.avowGoogleVerified !== true) return { googleAuthenticated: false, authorized: false, role: "none" as const, owner: false, claimsAccess: false, profile: { userId: 0, name: "", email: "", title: "" }, senderReady: false, nativeAdmin: false };
       const actor = assertAvowActor({ ...context, user: google }); const db = await deps.database();
       const [member] = await db.select().from(avowWorkspaceMembers).where(eq(avowWorkspaceMembers.userId, actor.id)).limit(1);
-      const access = resolveApplicationAccess(google, member, ENV.ownerOpenId);
+      const access = resolveEffectiveApplicationAccess(google, member, ENV.ownerOpenId);
       const claims = context.userClaims ?? (context.readClaimsUser ? await context.readClaimsUser() : null);
       const sameClaims = claims && claims.id === actor.id ? claims : null;
       const claimsAccess = !!sameClaims && sameClaims.avowGoogleVerified !== true && resolveApplicationAccess(sameClaims, member, ENV.ownerOpenId).claimsDesk;
@@ -65,8 +66,12 @@ export function createAvowWorkspaceService(overrides: Partial<{
     async profile(context: AvowContext, input: { name: string; title: string }) {
       const actor = assertAvowActor(context); await assertWorkspaceAccess(actor); const db = await deps.database();
       await db.transaction(async tx => {
-        if (!(await lockedAccess(tx, actor)).workspace) error("FORBIDDEN", "Workspace access was revoked.");
-        await tx.update(avowWorkspaceMembers).set({ profileName: input.name, title: input.title, updatedAt: deps.now(), revision: sql`${avowWorkspaceMembers.revision} + 1` }).where(eq(avowWorkspaceMembers.userId, actor.id));
+        if (!(await lockedAccess(tx, actor)).workspace) error("FORBIDDEN", "A verified company Google session is required.");
+        const now = deps.now();
+        // This explicit save creates display metadata only. Existing Claims,
+        // role and active fields are never changed by the duplicate-key update.
+        await tx.insert(avowWorkspaceMembers).values({ userId: actor.id, role: "member", profileName: input.name, title: input.title, createdAt: now, updatedAt: now })
+          .onDuplicateKeyUpdate({ set: { profileName: input.name, title: input.title, updatedAt: now, revision: sql`${avowWorkspaceMembers.revision} + 1` } });
         await append(tx, actor.id, String(actor.id), "profile_updated", "AvowPrint display profile updated; Claims profile unchanged.");
       });
       return { success: true as const };
@@ -169,23 +174,25 @@ export function createAvowWorkspaceService(overrides: Partial<{
       if (!await getWorkspaceDocumentScope(input.id)) error("NOT_FOUND", "Company workspace file not found.");
       return avowPrintService.get(context, input);
     },
-    async create(context: AvowContext, input: { title?: string }) {
+    async create(context: AvowContext, input: { title?: string; folderId?: string; composition?: { body: string } }) {
       const actor = assertAvowActor(context); await assertWorkspaceAccess(actor);
-      return avowPrintService.create({ ...context, workspace: true }, { kind: "standalone", title: input.title });
+      return avowPrintService.create({ ...context, workspace: true, workspaceFolderId: input.folderId }, { kind: "standalone", title: input.title, ...(input.composition ? { composition: input.composition } : {}) });
     },
-    async files(context: AvowContext, input: { query?: string; mine?: boolean }): Promise<(AvowSummary & { ownerUserId: number })[]> {
+    async files(context: AvowContext, input: { query?: string; mine?: boolean; folderId?: string | null }): Promise<(AvowSummary & { ownerUserId: number; folderId: string | null; folderName: string | null })[]> {
       const actor = assertAvowActor(context); await assertWorkspaceAccess(actor); const db = await deps.database();
-      const conditions = [sql`not exists (select 1 from ${avowEvents} where ${avowEvents.documentId} = ${avowDocuments.id} and ${avowEvents.type} = 'draft_deleted')`];
+      const conditions = [eq(avowDocuments.kind, "standalone"), sql`not exists (select 1 from ${avowEvents} where ${avowEvents.documentId} = ${avowDocuments.id} and ${avowEvents.type} = 'draft_deleted')`];
       if (input.mine) conditions.push(eq(avowDocuments.ownerUserId, actor.id));
+      if (input.folderId === null) conditions.push(sql`${avowWorkspaceFolders.id} is null`);
+      else if (input.folderId !== undefined) conditions.push(eq(avowWorkspaceFolders.id, input.folderId));
       if (input.query) { const term = `%${input.query.replace(/[\\%_]/g, "\\$&")}%`; conditions.push(or(like(avowDocuments.title, term), like(avowDocuments.claimNumber, term), like(users.name, term))!); }
-      const docs = await db.select({ id: avowDocuments.id, avowId: avowDocuments.avowId, kind: avowDocuments.kind, title: avowDocuments.title, claimNumber: avowDocuments.claimNumber, revision: avowDocuments.revision, currentVersionId: avowDocuments.currentVersionId, ownerUserId: avowDocuments.ownerUserId, ownerName: users.name, createdAt: avowDocuments.createdAt, updatedAt: avowDocuments.updatedAt, canDeleteDraft: sql<boolean>`not exists (select 1 from ${avowSigningRequests} where ${avowSigningRequests.documentId} = ${avowDocuments.id})`.mapWith(Boolean) }).from(avowDocuments).innerJoin(avowWorkspaceDocuments, eq(avowWorkspaceDocuments.documentId, avowDocuments.id)).leftJoin(users, eq(users.id, avowDocuments.ownerUserId)).where(and(...conditions)).orderBy(desc(avowDocuments.updatedAt));
+      const docs = await db.select({ id: avowDocuments.id, avowId: avowDocuments.avowId, kind: avowDocuments.kind, title: avowDocuments.title, claimNumber: avowDocuments.claimNumber, revision: avowDocuments.revision, currentVersionId: avowDocuments.currentVersionId, ownerUserId: avowDocuments.ownerUserId, ownerName: users.name, createdAt: avowDocuments.createdAt, updatedAt: avowDocuments.updatedAt, folderId: avowWorkspaceFolders.id, folderName: avowWorkspaceFolders.name, canDeleteDraft: sql<boolean>`not exists (select 1 from ${avowSigningRequests} where ${avowSigningRequests.documentId} = ${avowDocuments.id})`.mapWith(Boolean) }).from(avowDocuments).innerJoin(avowWorkspaceDocuments, and(eq(avowWorkspaceDocuments.documentId, avowDocuments.id), eq(avowWorkspaceDocuments.ownerUserId, avowDocuments.ownerUserId))).leftJoin(users, eq(users.id, avowDocuments.ownerUserId)).leftJoin(avowWorkspaceFileFolders, eq(avowWorkspaceFileFolders.documentId, avowDocuments.id)).leftJoin(avowWorkspaceFolders, eq(avowWorkspaceFolders.id, avowWorkspaceFileFolders.folderId)).where(and(...conditions)).orderBy(desc(avowDocuments.updatedAt));
       if (!docs.length) return [];
       const rows = await db.select({ id: avowSigningRequests.id, documentId: avowSigningRequests.documentId, versionId: avowSigningRequests.versionId, status: avowSigningRequests.status, createdAt: avowSigningRequests.createdAt, expiresAt: avowSigningRequests.expiresAt, completedAt: avowSigningRequests.completedAt, versionNumber: sql<number>`cast(json_unquote(json_extract(${avowSigningRequests.snapshot}, '$.source.number')) as unsigned)`.mapWith(Number), hasCompleted: sql<boolean>`${avowSigningRequests.completed} is not null`.mapWith(Boolean), hasAudit: sql<boolean>`${avowSigningRequests.audit} is not null`.mapWith(Boolean) }).from(avowSigningRequests).where(inArray(avowSigningRequests.documentId, docs.map(d => d.id))).orderBy(desc(avowSigningRequests.createdAt));
       const byDoc = new Map<string, typeof rows>(); for (const row of rows) { const group = byDoc.get(row.documentId) ?? []; group.push(row); byDoc.set(row.documentId, group); }
       return docs.map(doc => {
         const history = byDoc.get(doc.id) ?? []; const latest = history[0];
         const completed = history.filter(r => r.status === "completed").sort((a, b) => (b.completedAt ?? b.createdAt) - (a.completedAt ?? a.createdAt))[0];
-        return { id: doc.id, ownerUserId: doc.ownerUserId, avowId: doc.avowId, kind: doc.kind, title: doc.title, claimNumber: doc.claimNumber, revision: doc.revision, createdAt: doc.createdAt, updatedAt: doc.updatedAt, status: doc.currentVersionId ? "preview_ready" : "draft", ownerName: doc.ownerName || "Member", canDeleteDraft: actor.id === doc.ownerUserId && doc.canDeleteDraft, signing: { awaitingSignatures: history.some(r => r.status === "active" && r.expiresAt > deps.now()), ...(latest ? { latestRequest: { id: latest.id, versionNumber: latest.versionNumber, status: latest.status, createdAt: latest.createdAt, expiresAt: latest.expiresAt, isCurrentVersion: latest.versionId === doc.currentVersionId } } : {}), ...(completed ? { latestCompleted: { id: completed.id, versionNumber: completed.versionNumber, ...(completed.completedAt ? { completedAt: completed.completedAt } : {}), ...(completed.hasCompleted ? { completedUrl: `/api/avowprint/requests/${completed.id}/completed` } : {}), ...(completed.hasAudit ? { auditUrl: `/api/avowprint/requests/${completed.id}/audit` } : {}) } } : {}) } };
+        return { id: doc.id, ownerUserId: doc.ownerUserId, folderId: doc.folderId ?? null, folderName: doc.folderName ?? null, avowId: doc.avowId, kind: doc.kind, title: doc.title, claimNumber: doc.claimNumber, revision: doc.revision, createdAt: doc.createdAt, updatedAt: doc.updatedAt, status: doc.currentVersionId ? "preview_ready" : "draft", ownerName: doc.ownerName || "Member", canDeleteDraft: actor.id === doc.ownerUserId && doc.canDeleteDraft, signing: { awaitingSignatures: history.some(r => r.status === "active" && r.expiresAt > deps.now()), ...(latest ? { latestRequest: { id: latest.id, versionNumber: latest.versionNumber, status: latest.status, createdAt: latest.createdAt, expiresAt: latest.expiresAt, isCurrentVersion: latest.versionId === doc.currentVersionId } } : {}), ...(completed ? { latestCompleted: { id: completed.id, versionNumber: completed.versionNumber, ...(completed.completedAt ? { completedAt: completed.completedAt } : {}), ...(completed.hasCompleted ? { completedUrl: `/api/avowprint/requests/${completed.id}/completed` } : {}), ...(completed.hasAudit ? { auditUrl: `/api/avowprint/requests/${completed.id}/audit` } : {}) } } : {}) } };
       });
     },
   };

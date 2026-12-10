@@ -87,12 +87,12 @@ export function CompanyAvowIntro({
   const id = useId();
   const headingId = `${id}-heading`;
   const accountId = `${id}-account`;
-  const invitationId = `${id}-invitation`;
+  const accessId = `${id}-access`;
   const errorId = `${id}-error`;
   const statusId = `${id}-status`;
   const descriptionIds = [
     accountId,
-    invitationId,
+    accessId,
     error ? errorId : null,
     busy ? statusId : null,
   ]
@@ -167,9 +167,9 @@ export function CompanyAvowIntro({
                 <br />
                 <span>drivewhip.com</span> or <span>drivewhip.page</span>.
               </p>
-              <p id={invitationId} className="company-avow-intro__invitation">
-                Company workspace access is invite-only. Need an invitation? Ask
-                your workspace administrator.
+              <p id={accessId} className="company-avow-intro__invitation">
+                Verified company Google accounts are admitted automatically. No
+                invitation or administrator approval is needed.
               </p>
             </div>
           </section>

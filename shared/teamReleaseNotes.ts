@@ -7,9 +7,15 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-avowprint-open-folders-20261209', publishedAt: Date.parse('2026-12-10T03:26:57Z'), source: 'release',
+    title: 'Create documents, templates and folders in company AvowPrint',
+    message: 'Everyone with a verified drivewhip.com or drivewhip.page Google account can enter without an invitation, write documents from scratch and use shared templates or folders. Company files stay visible to everyone; senders control their own documents, and completed PDFs stay locked.',
+    actionLabel: 'Open company AvowPrint', actionHref: '/avowprint/workspace',
+  },
+  {
     id: 'release-avowprint-company-google-20261209', publishedAt: Date.parse('2026-12-09T23:10:00Z'), source: 'release',
     title: 'Google sign-in for company AvowPrint',
-    message: 'The bright company welcome page now uses Google sign-in for drivewhip.com and drivewhip.page accounts, with invitations still controlling access. Refresh uses one entry check instead of separate account and access screens; Claims and external signing keep their existing login methods.',
+    message: 'The bright company welcome page uses Google sign-in for drivewhip.com and drivewhip.page accounts. Refresh uses one entry check instead of separate account and access screens; Claims and external signing keep their existing login methods.',
     actionLabel: 'Open company AvowPrint', actionHref: '/avowprint/workspace',
   },
   {

@@ -38,6 +38,6 @@ describe("company route and provider isolation", () => {
     expect(workspace).not.toContain("console.log");
   });
   it("gates sender readiness to a verified strict administrator members area", () => {
-    expect(workspace).toContain("enabled: area === \"members\" && me.isFetchedAfterMount && me.data?.authorized === true && (me.data.owner || me.data.role === \"admin\")");
+    expect(workspace.replace(/\s+/g, " ")).toContain("enabled: area === \"members\" && me.isFetchedAfterMount && me.data?.authorized === true && (me.data.owner || me.data.role === \"admin\")");
   });
 });

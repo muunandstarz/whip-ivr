@@ -374,17 +374,14 @@ async function verifiedScheduledCompanyActor(actor: AvowActor): Promise<(AvowAct
   if (!db) return undefined;
   const { avowGoogleIdentities } = await import("../drizzle/avowGoogleSchema");
   const { avowWorkspaceMembers } = await import("../drizzle/avowWorkspaceSchema");
-  const { resolveApplicationAccess } = await import("./avowWorkspaceAccess");
-  const { ENV } = await import("./_core/env");
   const [binding] = await db.select({ identity: avowGoogleIdentities, member: avowWorkspaceMembers })
     .from(avowGoogleIdentities)
     .leftJoin(avowWorkspaceMembers, eq(avowWorkspaceMembers.userId, avowGoogleIdentities.userId))
     .where(eq(avowGoogleIdentities.userId, actor.id)).limit(1);
   const identity = binding?.identity;
   if (!identity || identity.userId !== actor.id || identity.email !== normalized || !["drivewhip.com", "drivewhip.page"].includes(identity.hd) || !/^[\x21-\x7e]{1,255}$/.test(identity.sub)) return undefined;
-  if (!resolveApplicationAccess(actor, binding.member ?? undefined, ENV.ownerOpenId).workspace) return undefined;
-  // A persisted Google binding plus current raw entitlement is sufficient for
-  // this internal cron path. No browser cookie is read, created or returned.
+  // A persisted verified organizational Google binding admits this company actor
+  // for this internal cron path. No browser cookie is read, created or returned.
   return { ...actor, avowGoogleVerified: true };
 }
 const defaults: AvowSigningDependencies = {
@@ -2093,7 +2090,7 @@ export function createAvowPrintSigningService(
       if (!row || row.status !== "completed")
         return fail("NOT_FOUND", "Completed artifact is unavailable.");
       // Legacy all-Claims completion sharing stays broader than editable detail.
-      // Company completion sharing requires current active workspace membership.
+      // Company completion sharing requires verified company Google admission.
       await permissions?.resource(actor, row.documentId, "read");
       const company = !!permissions && await permissions.scope(row.documentId);
       await assertAvowApplicationAccess(permissions, actor, company ? "workspace" : "claims");

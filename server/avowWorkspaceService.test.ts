@@ -29,6 +29,22 @@ const acceptRows = (row: any = inviteRow, email = inviteRow.email, current: any[
 const grantWrites = (f: ReturnType<typeof fakeDatabase>) => f.writes.filter(w => w.table === avowWorkspaceMembers && w.values);
 const makeService = (f: ReturnType<typeof fakeDatabase>, notify = vi.fn().mockResolvedValue({ messageId: "accepted" })) => ({ service: createAvowWorkspaceService({ database: async () => f.db, now: () => 1000, id: () => "00000000-0000-4000-8000-000000000001", token: () => token, notify, readiness: async () => ({ ready: true, email: "claims@drivewhip.com" }) }), notify });
 beforeEach(() => { accessMocks.assertWorkspaceAccess.mockResolvedValue({ workspace: true, workspaceAdmin: true, claimsDesk: false, companyOwner: false }); });
+describe("explicit Google display-profile saves", () => {
+  it.each([[], [{ role: "none", active: true, claimsAccess: true }], [{ role: "admin", active: false, claimsAccess: true }]].map(rows => [rows]))("upserts display metadata without changing admission or administrative fields: %j", async rows => {
+    const f = fakeDatabase([rows]);
+    await expect(makeService(f).service.profile({ user: actor }, { name: "New display name", title: "Operations" })).resolves.toEqual({ success: true });
+    const [write] = grantWrites(f); expect(write.values).toMatchObject({ userId: actor.id, profileName: "New display name", title: "Operations", createdAt: 1000 });
+    expect(Object.keys(write.patch).sort()).toEqual(["profileName", "revision", "title", "updatedAt"]);
+    expect(write.values.role).toBe("member");
+    for (const field of ["claimsAccess", "active", "handlerProfileId"]) expect(write.values).not.toHaveProperty(field);
+    expect(f.writes).toHaveLength(2);
+  });
+  it("does not restore ordinary company entry for an unmarked actor even if a mocked outer guard succeeds", async () => {
+    const f = fakeDatabase([[]]);
+    await expect(makeService(f).service.profile({ user: { ...actor, avowGoogleVerified: undefined } }, { name: "Name", title: "" })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(f.writes).toHaveLength(0);
+  });
+});
 describe("invitation acceptance transaction", () => {
   it("grants only ordinary workspace membership and consumes the token", async () => {
     const f = fakeDatabase(acceptRows());

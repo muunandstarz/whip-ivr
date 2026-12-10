@@ -14,6 +14,9 @@ import {
 } from "@/components/avowprint/CompanyAvowLibrary";
 import { CompanyAvowReadOnly } from "@/components/avowprint/CompanyAvowReadOnly";
 import { CompanyAvowMembers } from "@/components/avowprint/CompanyAvowMembers";
+import { CompanyAvowTemplates } from "@/components/avowprint/CompanyAvowTemplates";
+import type { WorkspaceFolder } from "@shared/avowWorkspaceFolders";
+import type { CompanyFolderView } from "@/components/avowprint/CompanyAvowFolders";
 import { AvowEditor } from "./AvowPrint";
 import "./AvowPrint.css";
 
@@ -152,16 +155,34 @@ function WorkspaceProfile({
   );
 }
 
-function CompanyLibrary() {
+function CompanyLibrary({ currentUserId }: { currentUserId: number }) {
   const [, navigate] = useLocation();
   const [mine, setMine] = useState(false);
   const [query, setQuery] = useState("");
+  const [selectedFolder, setSelectedFolder] =
+    useState<CompanyFolderView>("all");
   const files = trpc.avowWorkspace.files.useQuery(
-    { mine, query: query.trim() || undefined },
+    {
+      mine,
+      query: query.trim() || undefined,
+      ...(selectedFolder === "all" ? {} : { folderId: selectedFolder }),
+    },
     { retry: false, refetchOnMount: "always" }
   );
+  const folders = trpc.avowWorkspace.folders.useQuery(undefined, {
+    retry: false,
+    refetchOnMount: "always",
+  });
+  const utils = trpc.useUtils();
   const create = trpc.avowWorkspace.create.useMutation();
+  const createFolder = trpc.avowWorkspace.createFolder.useMutation();
+  const renameFolder = trpc.avowWorkspace.renameFolder.useMutation();
+  const removeFolder = trpc.avowWorkspace.removeFolder.useMutation();
+  const moveFile = trpc.avowWorkspace.moveFile.useMutation();
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [working, setWorking] = useState(false);
+  const [refreshRequired, setRefreshRequired] = useState(false);
   const lock = useRef(false);
   const live = useRef(true);
   useEffect(() => {
@@ -170,31 +191,146 @@ function CompanyLibrary() {
       live.current = false;
     };
   }, []);
-  async function newFile() {
-    if (lock.current) return;
+  async function refreshCanonical() {
+    // Other cached folder/ownership/search views must not retain old assignments.
+    await utils.avowWorkspace.files.invalidate(undefined, {
+      refetchType: "none",
+    });
+    const results = await Promise.all([folders.refetch(), files.refetch()]);
+    const failed = results.find(result => result.error);
+    if (failed?.error) throw failed.error;
+  }
+  async function refresh() {
+    if (lock.current) return false;
     lock.current = true;
+    setWorking(true);
     setError(null);
     try {
-      const result = await create.mutateAsync({});
-      if (live.current) navigate(`${ROOT}/${result.id}`);
+      await refreshCanonical();
+      if (live.current) setRefreshRequired(false);
+      return true;
     } catch (failure) {
-      if (live.current)
+      if (live.current) {
+        setRefreshRequired(true);
         setError(
           failure instanceof Error
             ? failure.message
-            : "Could not create the document."
+            : "Could not refresh files and folders."
         );
+      }
+      return false;
     } finally {
       lock.current = false;
+      if (live.current) setWorking(false);
     }
   }
+  async function change(
+    operation: () => Promise<unknown>,
+    success: string,
+    after?: () => void
+  ) {
+    if (
+      lock.current ||
+      refreshRequired ||
+      files.isFetching ||
+      folders.isFetching
+    )
+      return false;
+    lock.current = true;
+    setWorking(true);
+    setError(null);
+    setNotice(null);
+    let confirmed = false;
+    try {
+      await operation();
+      confirmed = true;
+      await refreshCanonical();
+      if (live.current) {
+        setNotice(success);
+        after?.();
+      }
+      return true;
+    } catch (failure) {
+      if (live.current) {
+        setRefreshRequired(true);
+        setError(
+          `${confirmed ? "The change was saved, but the current files and folders could not be loaded." : "The change could not be confirmed."} ${failure instanceof Error ? failure.message : "Please check the current records."} Refresh files and folders before trying another change.`
+        );
+      }
+      return false;
+    } finally {
+      lock.current = false;
+      if (live.current) setWorking(false);
+    }
+  }
+  const freshFolders =
+    folders.isFetchedAfterMount && !folders.error ? folders.data : undefined;
+  const selectedExists =
+    selectedFolder === "all" ||
+    selectedFolder === null ||
+    !!freshFolders?.some(folder => folder.id === selectedFolder);
+  const busy = working || files.isFetching || folders.isFetching;
   return (
     <CompanyAvowLibrary
-      files={files.isFetchedAfterMount ? files.data : undefined}
+      files={
+        files.isFetchedAfterMount && !files.isFetching ? files.data : undefined
+      }
+      currentUserId={currentUserId}
+      folderActions={{
+        folders: freshFolders,
+        selectedFolder,
+        onFolder: value => {
+          if (!lock.current) {
+            if (!refreshRequired) setError(null);
+            setSelectedFolder(value);
+          }
+        },
+        foldersLoading: folders.isLoading || !folders.isFetchedAfterMount,
+        busy,
+        refreshRequired,
+        operationError: error,
+        onRefresh: refresh,
+        onCreateFolder: name =>
+          change(
+            () => createFolder.mutateAsync({ name }),
+            "Shared folder created."
+          ),
+        onRenameFolder: (folder: WorkspaceFolder, name: string) =>
+          change(
+            () =>
+              renameFolder.mutateAsync({
+                id: folder.id,
+                name,
+                revision: folder.revision,
+              }),
+            "Shared folder renamed."
+          ),
+        onRemoveFolder: (folder: WorkspaceFolder) =>
+          change(
+            () =>
+              removeFolder.mutateAsync({
+                id: folder.id,
+                revision: folder.revision,
+              }),
+            "Empty folder removed.",
+            () => setSelectedFolder("all")
+          ),
+      }}
+      onMove={(file, folderId) =>
+        change(
+          () =>
+            moveFile.mutateAsync({
+              documentId: file.id,
+              folderId,
+              expectedFolderId: file.folderId,
+            }),
+          "File folder updated. The document and signed copies are unchanged."
+        )
+      }
       mine={mine}
       onMine={value => {
         if (!lock.current) {
-          setError(null);
+          if (!refreshRequired) setError(null);
           setMine(value);
         }
       }}
@@ -202,15 +338,39 @@ function CompanyLibrary() {
       onQuery={value => {
         if (!lock.current) setQuery(value);
       }}
-      loading={files.isLoading || !files.isFetchedAfterMount}
-      refreshing={files.isFetching}
+      loading={
+        files.isLoading || !files.isFetchedAfterMount || files.isFetching
+      }
+      refreshing={busy}
       creating={create.isPending}
-      error={error || files.error?.message || null}
-      onCreate={() => void newFile()}
-      onRefresh={() => {
-        setError(null);
-        void files.refetch();
+      createDisabled={
+        busy || refreshRequired || !freshFolders || !selectedExists
+      }
+      error={
+        error ||
+        folders.error?.message ||
+        files.error?.message ||
+        (!selectedExists && freshFolders
+          ? "This folder is no longer available. Choose All files or another folder."
+          : null)
+      }
+      notice={notice}
+      onCreate={() => {
+        let id: string;
+        void change(
+          async () => {
+            const result = await create.mutateAsync(
+              typeof selectedFolder === "string" && selectedFolder !== "all"
+                ? { folderId: selectedFolder }
+                : {}
+            );
+            id = result.id;
+          },
+          "Document created.",
+          () => navigate(`${ROOT}/${id}`)
+        );
       }}
+      onRefresh={() => void refresh()}
       onOpen={id => {
         if (!lock.current) navigate(`${ROOT}/${id}`);
       }}
@@ -315,7 +475,13 @@ export function AvowWorkspaceJoin() {
   const [attempted, setAttempted] = useState(false);
   const lock = useRef(false);
   async function acceptInvitation() {
-    if (lock.current || attempted || !validToken || !me.data?.googleAuthenticated) return;
+    if (
+      lock.current ||
+      attempted ||
+      !validToken ||
+      !me.data?.googleAuthenticated
+    )
+      return;
     lock.current = true;
     setAttempted(true);
     setError(null);
@@ -340,20 +506,29 @@ export function AvowWorkspaceJoin() {
     <CompanyShell>
       <section className="mx-auto max-w-xl rounded-2xl border border-border bg-card p-6 text-card-foreground sm:p-8">
         <h1 className="text-2xl font-semibold tracking-tight">
-          Join the company AvowPrint workspace
+          Company AvowPrint invitation
         </h1>
         <p className="mt-3 text-sm leading-6 text-muted-foreground">
-          Use the Google Workspace account matching your invited work email at
-          drivewhip.com or drivewhip.page. Your invitation controls access to the
-          company workspace; joining does not grant Claims access.
+          Verified Google accounts at drivewhip.com or drivewhip.page are
+          admitted automatically. No invitation or administrator approval is
+          required. This optional invitation records your acceptance only;
+          company sign-in does not grant Claims access.
         </p>
+        <Button
+          className="mt-4"
+          variant="outline"
+          onClick={() => navigate(ROOT)}
+        >
+          Open company workspace
+        </Button>
         {accepted ? (
           <div className="mt-5 space-y-4">
             <p
               role="status"
               className="text-sm text-teal-800 dark:text-teal-200"
             >
-              Invitation accepted. Your company workspace access is ready.
+              Invitation accepted. Company sign-in is available independently of
+              this invitation.
             </p>
             <Button onClick={() => navigate(ROOT)}>
               Open company workspace
@@ -364,8 +539,9 @@ export function AvowWorkspaceJoin() {
             role="alert"
             className="mt-5 text-sm text-red-700 dark:text-red-300"
           >
-            This invitation link is missing or invalid. Ask a workspace
-            administrator for a valid invitation.
+            This optional invitation link is missing or invalid. You can still
+            open the workspace and sign in with your verified company Google
+            account.
           </p>
         ) : me.isLoading || !me.isFetchedAfterMount ? (
           <p role="status" className="mt-5 text-sm">
@@ -388,13 +564,12 @@ export function AvowWorkspaceJoin() {
         ) : (
           <div className="mt-5 space-y-4">
             <p className="break-all text-sm">
-              Signed in as{" "}
-              {me.data.profile.email}
+              Signed in as {me.data.profile.email}
             </p>
             <p className="text-xs leading-5 text-muted-foreground">
-              All new workspace files are visible to every authorized member.
-              This action accepts your employee invitation only; no email is
-              sent.
+              All company files are visible to every verified company Google
+              user. To accept this optional invitation, use its matching work
+              email. This action records acceptance only; no email is sent.
             </p>
             {error && (
               <p
@@ -437,13 +612,20 @@ export default function AvowCompanyWorkspace() {
   });
   const logout = trpc.avowWorkspace.logout.useMutation();
   const utils = trpc.useUtils();
-  const [area, setArea] = useState<"files" | "profile" | "members">("files");
+  const [area, setArea] = useState<"files" | "templates" | "profile" | "members">("files");
   const [logoutError, setLogoutError] = useState<string | null>(null);
-  const senderReadiness = trpc.avowWorkspace.senderReadiness.useQuery(undefined, {
-    enabled: area === "members" && me.isFetchedAfterMount && me.data?.authorized === true && (me.data.owner || me.data.role === "admin"),
-    retry: false,
-    refetchOnMount: "always",
-  });
+  const senderReadiness = trpc.avowWorkspace.senderReadiness.useQuery(
+    undefined,
+    {
+      enabled:
+        area === "members" &&
+        me.isFetchedAfterMount &&
+        me.data?.authorized === true &&
+        (me.data.owner || me.data.role === "admin"),
+      retry: false,
+      refetchOnMount: "always",
+    }
+  );
   async function signOut() {
     setLogoutError(null);
     try {
@@ -476,7 +658,10 @@ export default function AvowCompanyWorkspace() {
   if (!me.data?.googleAuthenticated)
     return (
       <>
-        <CompanyAvowIntro loginUrl={getCompanyGoogleLoginUrl()} error={companyGoogleError(search)} />
+        <CompanyAvowIntro
+          loginUrl={getCompanyGoogleLoginUrl()}
+          error={companyGoogleError(search)}
+        />
         {new URLSearchParams(search).get("googleError") === "link_required" && (
           <div className="mx-auto max-w-xl px-6 pb-8 text-center">
             <Button asChild variant="outline">
@@ -501,11 +686,15 @@ export default function AvowCompanyWorkspace() {
         }
       >
         <section className="max-w-xl rounded-xl border border-border bg-card p-6 text-card-foreground">
-          <h1 className="text-2xl font-semibold">Workspace access required</h1>
+          <h1 className="text-2xl font-semibold">
+            Company Google account required
+          </h1>
           <p className="mt-3 text-sm leading-6 text-muted-foreground">
-            Your account does not currently have company AvowPrint access. Ask
-            the company owner or a workspace administrator for an invitation, or
-            open the employee invitation sent to your work email.
+            Sign in with a verified Google organizational account at
+            drivewhip.com or drivewhip.page. Eligible company accounts are
+            admitted automatically; no invitation or administrator approval is
+            needed. If this is your company account, check access again or sign
+            out and retry Google sign-in.
           </p>
           <p className="mt-3 break-all text-xs text-muted-foreground">
             Signed in with Google as {me.data.profile.email}
@@ -548,6 +737,7 @@ export default function AvowCompanyWorkspace() {
               <FileSignature className="h-4 w-4" />
               Files
             </Button>
+            <Button variant={area === "templates" && !params?.id ? "secondary" : "ghost"} size="sm" onClick={() => openArea("templates")}>Templates</Button>
             <Button
               variant={
                 area === "profile" && !params?.id ? "secondary" : "ghost"
@@ -569,7 +759,7 @@ export default function AvowCompanyWorkspace() {
                 onClick={() => openArea("members")}
               >
                 <UsersRound className="h-4 w-4" />
-                Members
+                Team settings
               </Button>
             )}
           </nav>
@@ -599,6 +789,8 @@ export default function AvowCompanyWorkspace() {
             nativeAdmin={access.nativeAdmin}
             claimsAccess={access.claimsAccess}
           />
+        ) : area === "templates" ? (
+          <CompanyAvowTemplates onOpen={id => navigate(`${ROOT}/${id}`)} />
         ) : area === "profile" ? (
           <WorkspaceProfile
             key={access.profile.userId}
@@ -612,7 +804,7 @@ export default function AvowCompanyWorkspace() {
             senderReady={senderReadiness.data?.ready === true}
           />
         ) : (
-          <CompanyLibrary />
+          <CompanyLibrary currentUserId={access.profile.userId} />
         )}
       </div>
     </CompanyShell>

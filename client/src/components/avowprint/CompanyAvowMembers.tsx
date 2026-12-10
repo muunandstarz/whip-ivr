@@ -113,7 +113,7 @@ export function CompanyAvowMembers({
           ? "The sender's acceptance is uncertain. Do not resend. Refresh invitations and ask the owner to review delivery."
           : result.status === "failed"
             ? "The invitation email failed. Review the invitation record before a new send."
-            : `Invitation status: ${result.status}. Email acceptance is not confirmation of inbox delivery. The employee must sign in and accept their own invitation.`
+            : `Invitation status: ${result.status}. Email acceptance is not confirmation of inbox delivery. This invitation is optional; verified company Google sign-in is open without acceptance.`
       );
       try {
         await invitations.refetch();
@@ -145,7 +145,9 @@ export function CompanyAvowMembers({
         revision: target.revision,
       });
       setSelected(null);
-      setNotice(`Access updated for ${target.name}.`);
+      setNotice(
+        `Administrative role settings updated for ${target.name}. Company Google sign-in remains open.`
+      );
       await refresh();
     } catch (failure) {
       setDialogError(
@@ -167,7 +169,7 @@ export function CompanyAvowMembers({
       await revoke.mutateAsync({ id: revokeId });
       setRevokeId(null);
       setNotice(
-        "Invitation revoked. Its access link can no longer be accepted."
+        "Invitation revoked. Its link can no longer be accepted; verified company Google sign-in remains open."
       );
       await invitations.refetch();
     } catch (failure) {
@@ -198,12 +200,14 @@ export function CompanyAvowMembers({
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">
-            Members &amp; invitations
+            Team settings
           </h1>
           <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-            Administrators invite ordinary members. Only the company owner can
-            appoint administrators or change an administrator's access.
-            Workspace roles do not grant Claims access.
+            Verified Google accounts at drivewhip.com or drivewhip.page are
+            admitted automatically, without an invitation or administrator
+            approval. Only the company owner manages administrator roles. These
+            settings never block ordinary company sign-in or grant Claims
+            access.
           </p>
         </div>
         <Button
@@ -231,10 +235,11 @@ export function CompanyAvowMembers({
         </p>
       )}
       <section className="rounded-xl border border-border bg-card p-5 text-card-foreground">
-        <h2 className="text-lg font-semibold">Invite a member</h2>
+        <h2 className="text-lg font-semibold">Optional sharing invitation</h2>
         <p className="mt-2 text-xs leading-5 text-muted-foreground">
-          Preview the exact branded email before sending. Preview is inert: it
-          never creates a member, reserves a token or sends an email.
+          Company accounts can sign in now; an invitation is not required for
+          entry. Preview the exact branded email before sending. Preview never
+          creates a member, reserves a token or sends an email.
         </p>
         <form
           ref={form}
@@ -381,8 +386,9 @@ export function CompanyAvowMembers({
                   {member.email}
                 </p>
                 <p className="mt-2 text-xs">
-                  {member.role === "admin" ? "Administrator" : "Member"} ·{" "}
-                  {member.active ? "Active" : "Access removed"}
+                  {member.role === "admin"
+                    ? `Administrator role ${member.active ? "enabled" : "disabled"}`
+                    : "Company member"}
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">
                   Last signed in:{" "}
@@ -410,7 +416,7 @@ export function CompanyAvowMembers({
                       : "Make administrator"}
                   </Button>
                 )}
-                {!protectedRow && (
+                {owner && member.role === "admin" && !protectedRow && (
                   <Button
                     variant="outline"
                     size="sm"
@@ -420,7 +426,9 @@ export function CompanyAvowMembers({
                       setSelected({ ...member, active: !member.active });
                     }}
                   >
-                    {member.active ? "Remove access" : "Restore access"}
+                    {member.active
+                      ? "Disable administrator role"
+                      : "Enable administrator role"}
                   </Button>
                 )}
               </div>
@@ -431,9 +439,10 @@ export function CompanyAvowMembers({
       <section aria-label="Employee invitation records" className="space-y-3">
         <h2 className="text-lg font-semibold">Invitations</h2>
         <p className="text-xs text-muted-foreground">
-          Pending means employee acceptance is still outstanding, not that the
-          email reached their inbox. Failed and uncertain sends are shown
-          honestly; no automatic retries are made.
+          These optional invitation records do not control company admission.
+          Pending means invitation acceptance is outstanding, not that the email
+          reached their inbox. Failed and uncertain sends are shown; no
+          automatic retries are made.
         </p>
         {invitations.isLoading && (
           <p role="status" className="text-sm text-muted-foreground">
@@ -483,20 +492,16 @@ export function CompanyAvowMembers({
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Confirm member access change</DialogTitle>
+            <DialogTitle>Confirm administrative role change</DialogTitle>
             <DialogDescription>
               Update {selected?.name} to{" "}
-              {selected?.role === "admin" ? "administrator" : "member"}, with{" "}
-              {selected?.active ? "active" : "removed"} workspace access. This
-              does not change their Claims role.
+              {selected?.role === "admin"
+                ? `administrator role ${selected.active ? "enabled" : "disabled"}`
+                : "company member"}
+              . Verified company Google sign-in remains open. Their Claims role
+              is unchanged.
             </DialogDescription>
           </DialogHeader>
-          {selected?.active === false && (
-            <p className="text-sm text-muted-foreground">
-              Future workspace access is denied. Existing signed records and
-              external recipients' signing links are preserved.
-            </p>
-          )}
           {dialogError && (
             <p role="alert" className="text-sm text-red-700">
               {dialogError}
@@ -526,8 +531,8 @@ export function CompanyAvowMembers({
           <DialogHeader>
             <DialogTitle>Revoke this invitation?</DialogTitle>
             <DialogDescription>
-              The employee will no longer be able to accept this invitation
-              link. Existing member access is changed separately.
+              This optional invitation link can no longer be accepted. Verified
+              company Google sign-in remains open without an invitation.
             </DialogDescription>
           </DialogHeader>
           {dialogError && (

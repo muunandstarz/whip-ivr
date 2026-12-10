@@ -3,6 +3,7 @@ import React, { act, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import type { AvowSummary } from "@shared/avowprint";
+import type { WorkspaceFolder } from "@shared/avowWorkspaceFolders";
 
 // All identities and transport results here are synthetic in-memory fixtures.
 // No browser automation, backend, database, email, storage or network calls.
@@ -31,7 +32,14 @@ const m = vi.hoisted(() => ({
     senderReady: true,
   },
   accessFetched: true,
-  files: [] as (AvowSummary & { ownerUserId: number })[],
+  files: [] as (AvowSummary & {
+    ownerUserId: number;
+    folderId: string | null;
+    folderName: string | null;
+  })[],
+  folders: [] as WorkspaceFolder[],
+  filesFetching: false,
+  filesFetched: true,
   requests: [] as any[],
   members: [] as any[],
   preview: {
@@ -56,6 +64,14 @@ const m = vi.hoisted(() => ({
   workspaceMeQuery: vi.fn(),
   senderReadinessQuery: vi.fn(),
   claimsLogout: vi.fn(),
+  filesQuery: vi.fn(),
+  filesRefetch: vi.fn(),
+  folderRefetch: vi.fn(),
+  createFolder: vi.fn(),
+  renameFolder: vi.fn(),
+  removeFolder: vi.fn(),
+  moveFile: vi.fn(),
+  templates: vi.fn(),
 }));
 vi.mock("wouter", () => ({
   Link: ({ children, href, ...props }: any) => (
@@ -88,6 +104,12 @@ vi.mock("@/components/avowprint/CompanyAvowReadOnly", () => ({
     return <div data-read-only>Native read-only file</div>;
   },
 }));
+vi.mock("@/components/avowprint/CompanyAvowTemplates", () => ({
+  CompanyAvowTemplates: (props: { onOpen: (id: string) => void }) => {
+    m.templates(props);
+    return <section aria-label="Shared company templates"><button onClick={() => props.onOpen("10000000-0000-4000-8000-000000000001")}>Open copied template document</button></section>;
+  },
+}));
 vi.mock("@/lib/trpc", () => {
   const query = (data: () => any, fetched = () => true) => ({
     useQuery: () => ({
@@ -106,7 +128,15 @@ vi.mock("@/lib/trpc", () => {
     trpc: {
       auth: {
         me: query(() => m.user),
-        access: query(() => ({ claimsDesk: m.access.claimsAccess, workspace: m.access.authorized, workspaceAdmin: m.access.role === "admin", companyOwner: m.access.owner }), () => m.accessFetched),
+        access: query(
+          () => ({
+            claimsDesk: m.access.claimsAccess,
+            workspace: m.access.authorized,
+            workspaceAdmin: m.access.role === "admin",
+            companyOwner: m.access.owner,
+          }),
+          () => m.accessFetched
+        ),
         logout: mutation(m.claimsLogout),
       },
       rentalHandoff: { session: query(() => ({ actor: null })) },
@@ -122,12 +152,51 @@ vi.mock("@/lib/trpc", () => {
           );
         }),
         me: query(
-          () => { m.workspaceMeQuery(); return m.access; },
+          () => {
+            m.workspaceMeQuery();
+            return m.access;
+          },
           () => m.accessFetched
         ),
-        senderReadiness: { useQuery: (options: any) => { m.senderReadinessQuery(options?.enabled === true); return { data: { ready: m.access.senderReady }, isLoading: false, isFetching: false, error: null }; } },
-        files: query(() => m.files),
+        senderReadiness: {
+          useQuery: (_input: any, options: any) => {
+            m.senderReadinessQuery(options?.enabled === true);
+            return {
+              data: { ready: m.access.senderReady },
+              isLoading: false,
+              isFetching: false,
+              error: null,
+            };
+          },
+        },
+        files: {
+          useQuery: (input: any) => {
+            m.filesQuery(input);
+            return {
+              data: m.files,
+              isFetchedAfterMount: m.filesFetched,
+              isLoading: false,
+              isFetching: m.filesFetching,
+              error: null,
+              refetch: m.filesRefetch,
+            };
+          },
+        },
+        folders: {
+          useQuery: () => ({
+            data: m.folders,
+            isFetchedAfterMount: true,
+            isLoading: false,
+            isFetching: false,
+            error: null,
+            refetch: m.folderRefetch,
+          }),
+        },
         create: mutation(m.create),
+        createFolder: mutation(m.createFolder),
+        renameFolder: mutation(m.renameFolder),
+        removeFolder: mutation(m.removeFolder),
+        moveFile: mutation(m.moveFile),
         profile: mutation(m.profile),
         members: query(() => m.members),
         invitations: query(() => []),
@@ -149,7 +218,11 @@ vi.mock("@/lib/trpc", () => {
       },
       useUtils: () => ({
         auth: { me: { setData: vi.fn() } },
-        avowWorkspace: { me: { invalidate: m.invalidate, setData: vi.fn() }, invalidate: m.invalidate },
+        avowWorkspace: {
+          files: { invalidate: m.invalidate },
+          me: { invalidate: m.invalidate, setData: vi.fn() },
+          invalidate: m.invalidate,
+        },
         invalidate: m.invalidate,
       }),
     },
@@ -165,9 +238,32 @@ import {
   nativeCopyUrl,
 } from "@/components/avowprint/CompanyAvowLibrary";
 const ID = "10000000-0000-4000-8000-000000000001";
+const FOLDER_ID = "10000000-0000-4000-8000-000000000002";
+const SECOND_FOLDER_ID = "10000000-0000-4000-8000-000000000003";
+const folder = (overrides: Partial<WorkspaceFolder> = {}): WorkspaceFolder => ({
+  id: FOLDER_ID,
+  name: "Shared contracts",
+  ownerUserId: 7,
+  revision: 4,
+  createdAt: 1,
+  updatedAt: 1,
+  documentCount: 0,
+  canManage: true,
+  ...overrides,
+});
 const file = (
-  overrides: Partial<AvowSummary & { ownerUserId: number }> = {}
-): AvowSummary & { ownerUserId: number } => ({
+  overrides: Partial<
+    AvowSummary & {
+      ownerUserId: number;
+      folderId: string | null;
+      folderName: string | null;
+    }
+  > = {}
+): AvowSummary & {
+  ownerUserId: number;
+  folderId: string | null;
+  folderName: string | null;
+} => ({
   id: ID,
   title: "Synthetic company file",
   avowId: "AVOW-TEST",
@@ -178,6 +274,8 @@ const file = (
   updatedAt: 1,
   status: "draft",
   ownerUserId: 7,
+  folderId: null,
+  folderName: null,
   ...overrides,
 });
 let host: HTMLDivElement;
@@ -206,10 +304,27 @@ beforeEach(() => {
   };
   m.accessFetched = true;
   m.files = [];
+  m.folders = [];
+  m.filesFetching = false;
+  m.filesFetched = true;
   m.requests = [];
   m.members = [];
   m.accept.mockResolvedValue({ success: true });
   m.refetch.mockResolvedValue({ data: m.access });
+  m.filesRefetch.mockImplementation(async () => ({
+    data: m.files,
+    error: null,
+  }));
+  m.folderRefetch.mockImplementation(async () => ({
+    data: m.folders,
+    error: null,
+  }));
+  m.create.mockResolvedValue({ id: ID });
+  m.createFolder.mockResolvedValue({ id: FOLDER_ID });
+  m.renameFolder.mockResolvedValue({ success: true });
+  m.removeFolder.mockResolvedValue({ success: true });
+  m.moveFile.mockResolvedValue({ success: true });
+  m.invalidate.mockResolvedValue(undefined);
   m.invite.mockResolvedValue({ id: ID, status: "pending" });
   host = document.createElement("div");
   document.body.append(host);
@@ -240,6 +355,19 @@ async function fill(input: HTMLInputElement, value: string) {
     input.dispatchEvent(new Event("change", { bubbles: true }));
   });
 }
+async function dialogClick(text: string) {
+  const button = Array.from(
+    document.querySelectorAll('[role="dialog"] button')
+  ).find(button => button.textContent === text);
+  expect(button).toBeDefined();
+  await act(async () => (button as HTMLButtonElement).click());
+}
+async function choose(select: HTMLSelectElement, value: string) {
+  await act(async () => {
+    select.value = value;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
 
 describe("company workspace access and sender controls", () => {
   it("offers the current provider login when logged out", async () => {
@@ -247,19 +375,35 @@ describe("company workspace access and sender controls", () => {
     m.access.googleAuthenticated = false;
     await render(<AvowCompanyWorkspace />);
     expect(
-      host.querySelector('a[href="https://whipclaimsivr.com/api/avowprint/google/start"]')
+      host.querySelector(
+        'a[href="https://whipclaimsivr.com/api/avowprint/google/start"]'
+      )
     ).not.toBeNull();
+    expect(m.nativeEditor).not.toHaveBeenCalled();
+  });
+  it("preserves explicit existing-account confirmation for a first Google link", async () => {
+    m.access.googleAuthenticated = false;
+    m.search = "googleError=link_required";
+    await render(<AvowCompanyWorkspace />);
+    const confirm = host.querySelector(
+      'a[href="https://provider.example.test/sign-in"]'
+    );
+    expect(confirm?.textContent).toBe("Confirm my existing account");
+    expect(host.textContent).toContain("admitted automatically");
     expect(m.nativeEditor).not.toHaveBeenCalled();
   });
   it("denies access before mounting any file controls", async () => {
     m.access.authorized = false;
     m.fileId = ID;
     await render(<AvowCompanyWorkspace />);
-    expect(host.textContent).toContain("Workspace access required");
+    expect(host.textContent).toContain("Company Google account required");
+    expect(host.textContent).toContain(
+      "no invitation or administrator approval is needed"
+    );
     expect(m.nativeEditor).not.toHaveBeenCalled();
     expect(m.readOnly).not.toHaveBeenCalled();
   });
-  it("waits for a fresh membership check instead of adopting cached authorization", async () => {
+  it("waits for a fresh Google admission check instead of adopting cached authorization", async () => {
     m.accessFetched = false;
     m.fileId = ID;
     m.files = [file()];
@@ -296,7 +440,9 @@ describe("company workspace access and sender controls", () => {
     m.files = [file()];
     m.access.nativeAdmin = true;
     await render(<AvowCompanyWorkspace />);
-    expect(m.nativeEditor).toHaveBeenCalledWith(expect.objectContaining({ nativeAdmin: true }));
+    expect(m.nativeEditor).toHaveBeenCalledWith(
+      expect.objectContaining({ nativeAdmin: true })
+    );
   });
   it("opens other senders' files read-only even for administrators", async () => {
     m.fileId = ID;
@@ -337,18 +483,23 @@ describe("company workspace access and sender controls", () => {
   });
   it("signs out through the workspace mutation and never Claims logout", async () => {
     await render(<AvowCompanyWorkspace />);
-    const logoutButton = host.querySelector('button[aria-label="Sign out of AvowPrint"]');
+    const logoutButton = host.querySelector(
+      'button[aria-label="Sign out of AvowPrint"]'
+    );
     expect(logoutButton).not.toBeNull();
-    await act(async () => logoutButton!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    await act(async () =>
+      logoutButton!.dispatchEvent(new MouseEvent("click", { bubbles: true }))
+    );
     expect(m.logout).toHaveBeenCalledOnce();
     expect(m.claimsLogout).not.toHaveBeenCalled();
     expect(m.invalidate).toHaveBeenCalled();
   });
-  it("only requests sender readiness in the strict administrator members area", async () => {
+  it("only requests sender readiness in the strict administrator team settings area", async () => {
     m.access.owner = true;
     await render(<AvowCompanyWorkspace />);
     expect(m.senderReadinessQuery).toHaveBeenLastCalledWith(false);
-    expect(m.senderReadinessQuery).toHaveBeenLastCalledWith(false);
+    await click("Team settings");
+    expect(m.senderReadinessQuery).toHaveBeenLastCalledWith(true);
   });
   it("never shows Claims/Total Loss/Gmail links in the company library", async () => {
     await render(<AvowCompanyWorkspace />);
@@ -361,6 +512,312 @@ describe("company workspace access and sender controls", () => {
     expect(host.textContent).toContain(
       "Existing Claims and Total Loss files are not included"
     );
+  });
+});
+
+describe("shared company folder organization", () => {
+  it("keeps all files, Unfiled, folder, ownership and search inputs separate", async () => {
+    m.folders = [folder()];
+    await render(<AvowCompanyWorkspace />);
+    expect(m.filesQuery).toHaveBeenLastCalledWith({
+      mine: false,
+      query: undefined,
+    });
+    expect(host.textContent).toContain("They do not restrict company access");
+    await click("Unfiled");
+    expect(m.filesQuery).toHaveBeenLastCalledWith({
+      mine: false,
+      query: undefined,
+      folderId: null,
+    });
+    await click("Shared contracts");
+    await click("My files");
+    await fill(
+      host.querySelector('input[placeholder="Search title or reference"]')!,
+      "  contract  "
+    );
+    expect(m.filesQuery).toHaveBeenLastCalledWith({
+      mine: true,
+      query: "contract",
+      folderId: FOLDER_ID,
+    });
+    expect(
+      host
+        .querySelector('select[aria-label="Folder view"]')
+        ?.getAttribute("class")
+    ).toBeTruthy();
+    await choose(
+      host.querySelector('select[aria-label="Folder view"]')!,
+      "all"
+    );
+    expect(m.filesQuery).toHaveBeenLastCalledWith({
+      mine: true,
+      query: "contract",
+    });
+    expect(host.querySelector('button[aria-pressed="true"]')?.textContent).toBe(
+      "All files"
+    );
+  });
+  it("uses the selected shared folder on a new document and refreshes both canonical lists", async () => {
+    m.folders = [folder()];
+    await render(<AvowCompanyWorkspace />);
+    await click("Shared contracts");
+    await click("New document");
+    expect(m.create).toHaveBeenCalledOnce();
+    expect(m.create).toHaveBeenCalledWith({ folderId: FOLDER_ID });
+    expect(m.filesRefetch).toHaveBeenCalledOnce();
+    expect(m.folderRefetch).toHaveBeenCalledOnce();
+    expect(m.invalidate).toHaveBeenCalledWith(undefined, {
+      refetchType: "none",
+    });
+    expect(m.navigate).toHaveBeenCalledWith(`/avowprint/workspace/${ID}`);
+  });
+  it.each(["All files", "Unfiled"])(
+    "omits folder input for a new document in %s",
+    async view => {
+      await render(<AvowCompanyWorkspace />);
+      await click(view);
+      await click("New document");
+      expect(m.create).toHaveBeenCalledWith({});
+    }
+  );
+  it("allows an ordinary Google user to create a named shared folder", async () => {
+    await render(<AvowCompanyWorkspace />);
+    expect(host.textContent).not.toContain("Team settings");
+    await click("New folder");
+    const input = document.querySelector<HTMLInputElement>(
+      '[role="dialog"] input'
+    )!;
+    await fill(input, "  Shared operations  ");
+    await dialogClick("Create folder");
+    expect(m.createFolder).toHaveBeenCalledOnce();
+    expect(m.createFolder).toHaveBeenCalledWith({ name: "Shared operations" });
+    expect(m.filesRefetch).toHaveBeenCalledOnce();
+    expect(m.folderRefetch).toHaveBeenCalledOnce();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(host.textContent).toContain("Shared folder created");
+  });
+  it("uses canonical revisions to rename and remove an empty managed folder", async () => {
+    m.folders = [folder()];
+    await render(<AvowCompanyWorkspace />);
+    await click("Shared contracts");
+    await click("Rename folder");
+    await fill(
+      document.querySelector<HTMLInputElement>('[role="dialog"] input')!,
+      "Updated contracts"
+    );
+    await dialogClick("Save folder name");
+    expect(m.renameFolder).toHaveBeenCalledWith({
+      id: FOLDER_ID,
+      name: "Updated contracts",
+      revision: 4,
+    });
+    await click("Remove folder");
+    await dialogClick("Confirm remove folder");
+    expect(m.removeFolder).toHaveBeenCalledWith({ id: FOLDER_ID, revision: 4 });
+    expect(m.filesRefetch).toHaveBeenCalledTimes(2);
+    expect(m.folderRefetch).toHaveBeenCalledTimes(2);
+    expect(m.filesQuery).toHaveBeenLastCalledWith({
+      mine: false,
+      query: undefined,
+    });
+  });
+  it("disables nonempty folder removal with guidance, and hides management without canManage", async () => {
+    m.folders = [folder({ documentCount: 2 })];
+    await render(<AvowCompanyWorkspace />);
+    await click("Shared contracts");
+    const button = Array.from(host.querySelectorAll("button")).find(
+      button => button.textContent === "Remove folder"
+    )!;
+    expect(button.disabled).toBe(true);
+    expect(host.textContent).toContain(
+      "Each sender must move their files first"
+    );
+    expect(m.removeFolder).not.toHaveBeenCalled();
+    m.folders = [folder({ documentCount: 2, canManage: false })];
+    await render(<AvowCompanyWorkspace />);
+    expect(host.textContent).not.toContain("Rename folder");
+    expect(host.textContent).not.toContain("Remove folder");
+  });
+  it("only shows moving controls for the sender, even if the viewer is an administrator", async () => {
+    m.access.owner = true;
+    m.files = [
+      file({
+        ownerUserId: 99,
+        folderId: FOLDER_ID,
+        folderName: "Shared contracts",
+      }),
+    ];
+    m.folders = [folder()];
+    await render(<AvowCompanyWorkspace />);
+    expect(host.textContent).toContain("Folder: Shared contracts");
+    expect(
+      host.querySelector(
+        'button[aria-label="Move file: Synthetic company file"]'
+      )
+    ).toBeNull();
+    expect(
+      host.querySelector(
+        'button[aria-label="Open file: Synthetic company file"]'
+      )
+    ).not.toBeNull();
+  });
+  it("moves a completed sender file with expected current folder without changing native revision or downloads", async () => {
+    m.folders = [
+      folder(),
+      folder({ id: SECOND_FOLDER_ID, name: "Completed records" }),
+    ];
+    m.files = [
+      file({
+        folderId: FOLDER_ID,
+        folderName: "Shared contracts",
+        status: "completed",
+        signing: {
+          awaitingSignatures: false,
+          latestCompleted: {
+            id: "request",
+            versionNumber: 1,
+            completedUrl: "/api/avowprint/requests/request/completed",
+            auditUrl: "/api/avowprint/requests/request/audit",
+          },
+        },
+      }),
+    ];
+    await render(<AvowCompanyWorkspace />);
+    await click("Move to folder");
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      "signed PDF and signing history stay unchanged"
+    );
+    await choose(
+      document.querySelector('select[aria-label="Destination folder"]')!,
+      SECOND_FOLDER_ID
+    );
+    await dialogClick("Confirm move");
+    expect(m.moveFile).toHaveBeenCalledWith({
+      documentId: ID,
+      folderId: SECOND_FOLDER_ID,
+      expectedFolderId: FOLDER_ID,
+    });
+    expect(m.filesRefetch).toHaveBeenCalledOnce();
+    expect(m.folderRefetch).toHaveBeenCalledOnce();
+    expect(m.files[0].revision).toBe(1);
+    expect(
+      host.querySelector('a[href="/api/avowprint/requests/request/completed"]')
+    ).not.toBeNull();
+    expect(
+      host.querySelector('a[href="/api/avowprint/requests/request/audit"]')
+    ).not.toBeNull();
+  });
+  it("moves a sender file back to Unfiled with a null destination", async () => {
+    m.folders = [folder()];
+    m.files = [file({ folderId: FOLDER_ID, folderName: "Shared contracts" })];
+    await render(<AvowCompanyWorkspace />);
+    await click("Move to folder");
+    await choose(
+      document.querySelector('select[aria-label="Destination folder"]')!,
+      ""
+    );
+    await dialogClick("Confirm move");
+    expect(m.moveFile).toHaveBeenCalledWith({
+      documentId: ID,
+      folderId: null,
+      expectedFolderId: FOLDER_ID,
+    });
+  });
+  it("singleflights an explicit move, then requires canonical refresh on an uncertain response without optimistic updates", async () => {
+    let reject!: (error: Error) => void;
+    m.moveFile.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, fail) => {
+          reject = fail;
+        })
+    );
+    m.folders = [folder()];
+    m.files = [file()];
+    await render(<AvowCompanyWorkspace />);
+    await click("Move to folder");
+    await choose(
+      document.querySelector('select[aria-label="Destination folder"]')!,
+      FOLDER_ID
+    );
+    const button = Array.from(
+      document.querySelectorAll('[role="dialog"] button')
+    ).find(
+      button => button.textContent === "Confirm move"
+    ) as HTMLButtonElement;
+    await act(async () => {
+      button.click();
+      button.click();
+    });
+    expect(m.moveFile).toHaveBeenCalledOnce();
+    expect(button.disabled).toBe(true);
+    expect(host.textContent).toContain("Folder: Unfiled");
+    await act(async () => reject(new Error("Synthetic lost response")));
+    expect(
+      document.querySelector('[role="dialog"] [role="alert"]')?.textContent
+    ).toContain("could not be confirmed");
+    expect(
+      document.querySelector('[role="dialog"] [role="alert"]')?.textContent
+    ).toContain("Refresh files and folders before trying another change");
+    expect(button.disabled).toBe(true);
+    expect(m.filesRefetch).not.toHaveBeenCalled();
+    await dialogClick("Refresh files and folders");
+    expect(m.filesRefetch).toHaveBeenCalledOnce();
+    expect(m.folderRefetch).toHaveBeenCalledOnce();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(m.moveFile).toHaveBeenCalledOnce();
+  });
+  it("does not announce mutation success when canonical refresh fails or retry the mutation silently", async () => {
+    m.folders = [folder()];
+    m.filesRefetch.mockResolvedValueOnce({
+      data: m.files,
+      error: new Error("Synthetic refresh failure"),
+    });
+    await render(<AvowCompanyWorkspace />);
+    await click("Shared contracts");
+    await click("Rename folder");
+    await fill(
+      document.querySelector<HTMLInputElement>('[role="dialog"] input')!,
+      "New contracts"
+    );
+    await dialogClick("Save folder name");
+    expect(
+      document.querySelector('[role="dialog"] [role="alert"]')?.textContent
+    ).toContain("change was saved");
+    expect(host.textContent).not.toContain("Shared folder renamed");
+    expect(m.renameFolder).toHaveBeenCalledOnce();
+    await dialogClick("Refresh files and folders");
+    expect(m.renameFolder).toHaveBeenCalledOnce();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+  it("does not render cached file controls while a new canonical result is pending", async () => {
+    m.files = [file()];
+    m.filesFetching = true;
+    await render(<AvowCompanyWorkspace />);
+    expect(host.textContent).toContain("Loading company files");
+    expect(
+      host.querySelector(
+        'button[aria-label="Open file: Synthetic company file"]'
+      )
+    ).toBeNull();
+    expect(
+      host.querySelector(
+        'button[aria-label="Move file: Synthetic company file"]'
+      )
+    ).toBeNull();
+  });
+  it("requires a fresh selected folder instead of creating into a stale deleted folder", async () => {
+    m.folders = [folder()];
+    await render(<AvowCompanyWorkspace />);
+    await click("Shared contracts");
+    m.folders = [];
+    await render(<AvowCompanyWorkspace />);
+    expect(host.textContent).toContain("This folder is no longer available");
+    const button = Array.from(host.querySelectorAll("button")).find(
+      button => button.textContent === "New document"
+    )!;
+    expect(button.disabled).toBe(true);
+    expect(m.create).not.toHaveBeenCalled();
   });
 });
 
@@ -406,7 +863,11 @@ describe("neutral application admission", () => {
   it("preserves native Claims Handler View without requesting strict workspace profile access", async () => {
     m.user!.role = "admin";
     m.access.claimsAccess = true;
-    await render(<CompanyApplicationAccess><ClaimsOnly /></CompanyApplicationAccess>);
+    await render(
+      <CompanyApplicationAccess>
+        <ClaimsOnly />
+      </CompanyApplicationAccess>
+    );
     expect(mounted).toHaveBeenCalledOnce();
     expect(m.workspaceMeQuery).not.toHaveBeenCalled();
   });
@@ -455,7 +916,11 @@ describe("explicit employee invitation acceptance", () => {
     m.search = `token=${token}`;
     m.access.googleAuthenticated = false;
     await render(<AvowWorkspaceJoin />);
-    expect(host.querySelector(`a[href="https://whipclaimsivr.com/api/avowprint/google/start?joinToken=${token}"]`)).not.toBeNull();
+    expect(
+      host.querySelector(
+        `a[href="https://whipclaimsivr.com/api/avowprint/google/start?joinToken=${token}"]`
+      )
+    ).not.toBeNull();
     expect(m.accept).not.toHaveBeenCalled();
   });
   it("accepts a valid invitation for a Google-authenticated nonmember only on click", async () => {
@@ -482,6 +947,10 @@ describe("inert exact invitation previews", () => {
       <CompanyAvowMembers owner={false} currentUserId={7} senderReady />
     );
     expect(m.invite).not.toHaveBeenCalled();
+    expect(host.textContent).toContain(
+      "admitted automatically, without an invitation or administrator approval"
+    );
+    expect(host.textContent).toContain("Optional sharing invitation");
     expect(m.previewQuery).toHaveBeenCalledWith(expect.anything(), {
       enabled: false,
       retry: false,
@@ -522,6 +991,43 @@ describe("inert exact invitation previews", () => {
     expect(host.textContent).not.toContain("Make administrator");
     await render(<CompanyAvowMembers owner currentUserId={7} senderReady />);
     expect(host.textContent).toContain("Make administrator");
+    expect(host.textContent).not.toContain("Remove access");
+    expect(host.textContent).not.toContain("Restore access");
+  });
+  it("keeps inactive member records from claiming blocked admission and limits admin toggles to the owner", async () => {
+    m.members = [
+      {
+        userId: 99,
+        name: "Example employee",
+        email: "employee@example.test",
+        role: "admin",
+        active: false,
+        revision: 3,
+        lastSignedIn: null,
+      },
+    ];
+    await render(
+      <CompanyAvowMembers owner={false} currentUserId={7} senderReady />
+    );
+    expect(host.textContent).toContain("Administrator role disabled");
+    expect(host.textContent).not.toContain("Access removed");
+    expect(host.textContent).not.toContain("Enable administrator role");
+    await render(<CompanyAvowMembers owner currentUserId={7} senderReady />);
+    await click("Enable administrator role");
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+      "Verified company Google sign-in remains open"
+    );
+    expect(
+      document.querySelector('[role="dialog"]')?.textContent
+    ).not.toContain("Future workspace access is denied");
+    await dialogClick("Confirm change");
+    expect(m.change).toHaveBeenCalledWith({
+      userId: 99,
+      role: "admin",
+      active: true,
+      revision: 3,
+    });
+    expect(host.textContent).toContain("Administrative role settings updated");
   });
 });
 
@@ -548,4 +1054,15 @@ describe("native company filter semantics", () => {
       nativeCopyUrl("id", "/api/avowprint/requests/id/completed", "completed")
     ).toBe("/api/avowprint/requests/id/completed");
   });
+});
+
+
+it("offers shared Templates to an ordinary company user and opens the copied document in the company shell", async () => {
+  await render(<AvowCompanyWorkspace />);
+  expect(m.templates).not.toHaveBeenCalled(); await click("Templates");
+  expect(host.querySelector('[aria-label="Shared company templates"]')).toBeTruthy();
+  expect(m.templates).toHaveBeenCalled(); expect(m.nativeEditor).not.toHaveBeenCalled();
+  await click("Open copied template document");
+  expect(m.navigate).toHaveBeenLastCalledWith(`/avowprint/workspace/${ID}`);
+  expect(m.create).not.toHaveBeenCalled(); expect(m.invite).not.toHaveBeenCalled();
 });

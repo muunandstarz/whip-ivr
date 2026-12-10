@@ -2062,3 +2062,63 @@ describe.each(["total_loss", "standalone"] as const)("%s protected library-to-ed
     expect(mocks.fetch).not.toHaveBeenCalled();
   });
 });
+
+
+describe("native scratch composition integration", () => {
+  async function write(body: string) {
+    const input = container.querySelector<HTMLTextAreaElement>('textarea[name="compositionBody"]')!;
+    expect(input).toBeTruthy();
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(input, body);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+  it("saves exact text through native generation and requires fresh review after another wording edit", async () => {
+    const original = structuredClone(mocks.data!);
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    await render(); await click(button("Write from scratch"));
+    expect(button("Generate & preview").disabled).toBe(true);
+    expect(container.querySelector('input[type="file"]')).toBeNull();
+    const body = "First paragraph.\n\n  Second paragraph with exact spaces.  ";
+    await write(body); expect(button("Generate & preview").disabled).toBe(false);
+    await click(button("Generate & preview"));
+    expect(mocks.save.mock.calls[0][0].draft).toMatchObject({ composition: { body }, attachments: { document: [] }, recipients: original.draft.recipients, fields: original.draft.fields });
+    expect(mocks.data!.draft.composition?.body).toBe(body);
+    expect(mocks.data!.versions).toContainEqual(original.currentVersion);
+    expect(mocks.data!.assets).toEqual(original.assets);
+    expect(button("3 · Review PDF").getAttribute("aria-selected")).toBe("true");
+    expect(review().disabled).toBe(true); await act(async () => mocks.pdf!.onFirstPageRendered());
+    await click(review()); expect(button("Send with AvowPrint").disabled).toBe(false);
+    await click(button("1 · Prepare")); await write(body + "Changed wording.");
+    expect(button("Send with AvowPrint").disabled).toBe(true);
+    await click(button("3 · Review PDF")); expect(review().checked).toBe(false); expect(review().disabled).toBe(true);
+    expect(mocks.send).not.toHaveBeenCalled(); expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+  it("requires explicit approval before replacing an uploaded source and leaves cancellation untouched", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    await render(); await click(button("Write from scratch"));
+    expect(container.querySelector('textarea[name="compositionBody"]')).toBeNull();
+    expect(container.querySelector('input[type="file"]')).toBeTruthy();
+    expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.generate).not.toHaveBeenCalled();
+    confirm.mockReturnValue(true); await click(button("Write from scratch"));
+    expect(container.querySelector('textarea[name="compositionBody"]')).toBeTruthy();
+    expect(mocks.data!.draft.composition).toBeUndefined();
+    expect(button("Save file").disabled).toBe(false);
+  });
+  it("removes composition only after confirmed Upload PDF selection and preserves native history", async () => {
+    mocks.data!.draft.composition = { body: "Independent template wording." };
+    mocks.data!.draft.attachments.document = [];
+    const original = structuredClone(mocks.data!);
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    await render(); await click(button("Upload PDF"));
+    expect(container.querySelector<HTMLTextAreaElement>('textarea[name="compositionBody"]')!.value).toBe(original.draft.composition!.body);
+    confirm.mockReturnValue(true); await click(button("Upload PDF"));
+    expect(container.querySelector('textarea[name="compositionBody"]')).toBeNull();
+    expect(button("Generate & preview").disabled).toBe(true); await click(button("Save file"));
+    const saved = mocks.save.mock.calls[0][0].draft;
+    expect(Object.prototype.hasOwnProperty.call(saved, "composition")).toBe(false);
+    expect(saved.recipients).toEqual(original.draft.recipients); expect(saved.fields).toEqual(original.draft.fields);
+    expect(mocks.data!.versions).toEqual(original.versions); expect(mocks.data!.assets).toEqual(original.assets);
+    expect(mocks.generate).not.toHaveBeenCalled(); expect(mocks.send).not.toHaveBeenCalled();
+  });
+});

@@ -61,9 +61,15 @@ describe("request access is proof-bound, while durable entitlement remains indep
     h.database.mockResolvedValue(database([[{ ownerUserId: 1 }], [member], [{ id: "company-document" }]]));
     await expect(checkAvowResourceAccess(reader, "company-document", "write")).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
-  it("revoked Google membership cannot read company files", async () => {
+  it("inactive Google metadata does not bar ordinary company reads", async () => {
     h.database.mockResolvedValue(database([[{ ownerUserId: 2 }], [{ ...member, active: false }], [{ id: "company-document" }]]));
-    await expect(checkAvowResourceAccess({ ...google, id: 2, openId: "reader" }, "company-document", "read")).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(checkAvowResourceAccess({ ...google, id: 2, openId: "reader" }, "company-document", "read")).resolves.toBeUndefined();
+  });
+  it.each([[], [{ ...member, role: "none" }], [{ ...member, active: false }]].map(rows => [rows]))("admits valid Google users without active membership but never restores admin rights: %j", async rows => {
+    const reader = { ...google, id: 2, openId: "reader", role: "user" };
+    const db = database([rows]); h.database.mockResolvedValue(db);
+    expect(await getApplicationAccess(reader)).toEqual({ claimsDesk: false, workspace: true, workspaceAdmin: false, companyOwner: false });
+    expect(db.select).toHaveBeenCalledTimes(1); expect(db.insert).not.toHaveBeenCalled(); expect(db.update).not.toHaveBeenCalled();
   });
 });
 describe("company bootstrap uses one fresh membership read and no SDK writes", () => {
@@ -77,6 +83,12 @@ describe("company bootstrap uses one fresh membership read and no SDK writes", (
     const result = await createAvowWorkspaceService({ database: async () => db, readiness }).me({ user: null, workspaceUser: google, resolveClaimsUser });
     expect(result).toMatchObject({ googleAuthenticated: true, authorized: true, claimsAccess: false, nativeAdmin: false, profile: { name: member.profileName, email: owner.email } });
     expect(db.select).toHaveBeenCalledTimes(1); expect(resolveClaimsUser).not.toHaveBeenCalled(); expect(readiness).not.toHaveBeenCalled(); expect(db.update).not.toHaveBeenCalled();
+  });
+  it.each([[], [{ ...member, role: "none" }], [{ ...member, active: false }]].map(rows => [rows]))("bootstraps ordinary Google access read-only with metadata %j", async rows => {
+    const db = database([rows]);
+    const result = await createAvowWorkspaceService({ database: async () => db }).me({ user: null, workspaceUser: { ...google, id: 2, openId: "reader", role: "user" } });
+    expect(result).toMatchObject({ authorized: true, role: "member", owner: false, claimsAccess: false, nativeAdmin: false });
+    expect(db.select).toHaveBeenCalledTimes(1); expect(db.insert).not.toHaveBeenCalled(); expect(db.update).not.toHaveBeenCalled();
   });
   it("only a same-ID independently verified Manus administrator exposes native administration", async () => {
     const service = createAvowWorkspaceService({ database: async () => database() });

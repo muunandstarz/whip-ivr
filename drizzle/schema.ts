@@ -22,6 +22,7 @@ export * from "./avowprintReminderSchema";
 export * from "./klutchSignoffSchema";
 export * from "./avowWorkspaceSchema";
 export * from "./avowGoogleSchema";
+export { avowWorkspaceFolders, avowWorkspaceFileFolders } from "./avowWorkspaceFolderSchema";
 
 export const users = mysqlTable("users", {
   id: int("id").autoincrement().primaryKey(),
@@ -1521,3 +1522,5 @@ export const totalReconPaymentReceipts = mysqlTable('total_recon_payment_receipt
   createdByName: varchar('created_by_name', { length: 255 }),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 }, t => ({ claimCreated: index('total_recon_receipts_claim_created_idx').on(t.claimNumber, t.createdAt) }));
+
+export { avowWorkspaceTemplates } from "./avowWorkspaceTemplateSchema";

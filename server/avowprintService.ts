@@ -22,7 +22,7 @@ export const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
 export const MAX_ARTIFACT_BYTES = 150 * 1024 * 1024;
 export const MAX_PAGES = 250;
 export type AvowActor = { id: number; openId?: string; name?: string | null; email?: string | null; role?: string; handlerProfileId?: number | null; impersonating?: boolean; isImpersonating?: boolean; isCron?: boolean; avowGoogleVerified?: true };
-export type AvowContext = { user: AvowActor | null; userClaims?: AvowActor | null; workspaceUser?: (AvowActor & { avowGoogleVerified?: true }) | null; resolveClaimsUser?: () => Promise<AvowActor | null>; readClaimsUser?: () => Promise<AvowActor | null>; req?: { headers?: Record<string, unknown> }; /** Trusted server create marker; never read from request input. */ workspace?: boolean };
+export type AvowContext = { user: AvowActor | null; userClaims?: AvowActor | null; workspaceUser?: (AvowActor & { avowGoogleVerified?: true }) | null; resolveClaimsUser?: () => Promise<AvowActor | null>; readClaimsUser?: () => Promise<AvowActor | null>; req?: { headers?: Record<string, unknown> }; /** Trusted server create marker; never read from request input. */ workspace?: boolean; /** Set only by authenticated company creation after strict input validation. */ workspaceFolderId?: string };
 
 export type AvowApplicationAccess = { claimsDesk: boolean; workspace: boolean; workspaceAdmin: boolean; companyOwner: boolean };
 /** Injectable only at service construction, never from a native request. */
@@ -175,7 +175,7 @@ export interface AvowRepository {
   /** Unrestricted lookup used ONLY after persisted resource read permission. */
   documentForRead?(id: string, lock?: boolean): Promise<AvowDocumentRow | undefined>;
   /** Bound to the caller's SQL transaction; no separate registry transaction. */
-  registerWorkspaceDocument?(documentId: string, ownerUserId: number): Promise<void>;
+  registerWorkspaceDocument?(documentId: string, ownerUserId: number, folderId?: string): Promise<void>;
   documents(actor: AvowActor, filter: { kind?: "total_loss" | "standalone"; query?: string }): Promise<AvowDocumentRow[]>;
   // Optional for legacy adapters; absence leaves signing metadata unknown.
   listSigningRequests?(ids: string[], actor: AvowActor): Promise<AvowListSigningRow[]>;
@@ -206,9 +206,9 @@ function mysqlRepository(db: any, inTransaction = false): AvowRepository {
       const q = db.select().from(avowDocuments).where(eq(avowDocuments.id, id)).limit(1);
       return (await (lock ? q.for("update") : q))[0];
     },
-    async registerWorkspaceDocument(id, ownerUserId) {
+    async registerWorkspaceDocument(id, ownerUserId, folderId) {
       const { registerWorkspaceDocument } = await import("./avowWorkspaceAccess");
-      await registerWorkspaceDocument(db, id, ownerUserId);
+      await registerWorkspaceDocument(db, id, ownerUserId, folderId);
     },
     async documents(actor, filter) {
       // List remains personal even for admins; direct native-admin access is audited.
@@ -366,6 +366,7 @@ function summary(d: AvowDocumentRow): AvowSummary & { status: AvowDocument["stat
 export function validateSelection(doc: AvowDocumentRow, draft: AvowDraft, assets: AvowAssetRow[]): AvowAssetRow[] {
   if ((doc.kind === "total_loss") !== (draft.tl !== null)) bad("Total-loss files require a TL draft; standalone documents must not contain one.");
   if (Buffer.byteLength(JSON.stringify(draft)) > 2 * 1024 * 1024) bad("Draft exceeds the 2 MB metadata limit.");
+  if (draft.composition && (doc.kind !== "standalone" || draft.attachments.document.length)) bad("Choose written document text or an uploaded PDF, not both. Total Loss uses its existing packet forms.");
   const selected: AvowAssetRow[] = []; const seen = new Set<string>();
   for (const [slot, ids] of Object.entries(draft.attachments)) {
     if (ids.length && ((doc.kind === "standalone" && slot !== "document") || (doc.kind === "total_loss" && slot === "document"))) bad("Attachment slot is not available for this document kind.");
@@ -537,20 +538,25 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
         };
       });
     },
-    async create(context: AvowContext, input: { kind: "total_loss" | "standalone"; title?: string; claimNumber?: string }) {
+    async create(context: AvowContext, input: { kind: "total_loss" | "standalone"; title?: string; claimNumber?: string; composition?: AvowDraft["composition"] }) {
       const actor = assertAvowActor(context);
       if (context.workspace && input.kind !== "standalone") bad("Company workspace creation supports standalone documents only.");
+      if (input.composition && input.kind !== "standalone") bad("Written document text is available for standalone files only.");
       await assertAvowApplicationAccess(permissions, actor, context.workspace ? "workspace" : "claims");
       const repo = await deps.repository(); const id = deps.id(); const now = deps.now();
       const tl = input.kind === "total_loss" ? initialTLDraft() : null; if (tl) tl.claimNumber = input.claimNumber?.trim() ?? "";
-      const doc: AvowDocumentRow = { id, avowId: `AVOW-${id.toUpperCase()}`, ownerUserId: actor.id, kind: input.kind, title: input.title?.trim() || (tl ? "Total Loss Settlement" : "Untitled document"), claimNumber: input.claimNumber?.trim() || null, revision: 1, draft: { tl, recipients: [], fields: [], routing: "sequential", attachments: emptyAttachments() }, currentVersionId: null, createdAt: now, updatedAt: now };
+      const initialDraft = workspaceDraftSchema.parse({ tl, recipients: [], fields: [], routing: "sequential", attachments: emptyAttachments(), ...(input.composition ? { composition: input.composition } : {}) });
+      const doc: AvowDocumentRow = { id, avowId: `AVOW-${id.toUpperCase()}`, ownerUserId: actor.id, kind: input.kind, title: input.title?.trim() || (tl ? "Total Loss Settlement" : "Untitled document"), claimNumber: input.claimNumber?.trim() || null, revision: 1, draft: initialDraft, currentVersionId: null, createdAt: now, updatedAt: now };
       await repo.transaction(async tx => {
         if (context.workspace && !tx.registerWorkspaceDocument) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Atomic company file registration is unavailable. No document was created." });
         // Revalidate active creation grant under the native transaction.
         await assertAvowApplicationAccess(permissions, actor, context.workspace ? "workspace" : "claims");
         await tx.insertDocument(doc);
-        if (context.workspace) await tx.registerWorkspaceDocument!(doc.id, actor.id);
-        await tx.event(event(doc, actor, "created", context.workspace ? "Company-wide workspace file created. All active workspace members may read; only the sender may modify it." : "Local user-owned file created. Claim references are metadata only; no claim lookup or signing occurred."));
+        if (context.workspace) {
+          if (context.workspaceFolderId) await tx.registerWorkspaceDocument!(doc.id, actor.id, context.workspaceFolderId);
+          else await tx.registerWorkspaceDocument!(doc.id, actor.id);
+        }
+        await tx.event(event(doc, actor, "created", context.workspace ? "Company-wide workspace file created. All verified company Google users may read; only the sender may modify it." : "Local user-owned file created. Claim references are metadata only; no claim lookup or signing occurred."));
       });
       return detail(repo, doc, actor);
     },
@@ -593,6 +599,7 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
       if (!input.files.length || input.files.length > 20 || input.files.reduce((n, f) => n + f.bytes.length, 0) > MAX_UPLOAD_BYTES) bad("Upload 1–20 files, no more than 100 MB combined.");
       if ((input.slot === "poa" || input.slot === "document") && input.files.length !== 1) bad("This slot accepts exactly one PDF.");
       if ((originalDoc.kind === "standalone" && input.slot !== "document") || (originalDoc.kind === "total_loss" && input.slot === "document")) bad("Attachment slot is not available for this document kind.");
+      if (originalDoc.draft.composition) bad("Switch this draft to Upload PDF and save the file before uploading. The written source is still saved.");
       // Validate the entire request before storing anything; retained originals are
       // normalized only for rendering so source provenance is preserved.
       const inspected = await Promise.all(input.files.map(async f => ({ file: f, info: await inspectUpload(f.bytes, input.slot) })));
@@ -615,8 +622,18 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
       const draft = parsed.data; const selected = validateSelection(source, draft, await repo.assets(source.id));
       let rendered: RenderedPacket;
       if (source.kind === "standalone") {
-        const asset = selected.find(a => a.slot === "document"); if (!asset || selected.length !== 1 || asset.mimeType !== "application/pdf") return bad("Upload one standalone PDF before freezing.");
-        rendered = { bytes: await readBytes(asset), pages: asset.pages, suggestedFields: [] };
+        if (draft.composition) {
+          const { renderWorkspaceComposition } = await import("./avowWorkspaceComposition");
+          try { rendered = await renderWorkspaceComposition(source.title, draft.composition); }
+          catch (error) {
+            if (error instanceof TRPCError) throw error;
+            const detail = error instanceof Error && /character|text|blank|exceeds|too large|unsupported|cannot fit/i.test(error.message) && !/https?:\/\//i.test(error.message) ? `${error.message.slice(0, 500)} ` : "";
+            return bad(`${detail}The written document could not be rendered. Review its text; no frozen version was replaced.`);
+          }
+        } else {
+          const asset = selected.find(a => a.slot === "document"); if (!asset || selected.length !== 1 || asset.mimeType !== "application/pdf") return bad("Write a document from scratch or upload one standalone PDF before freezing.");
+          rendered = { bytes: await readBytes(asset), pages: asset.pages, suggestedFields: [] };
+        }
       } else {
         const errors = validateTLDraft(draft.tl!); if (errors.length) bad(errors.join(" "));
         for (const slot of ["ccc", "license", "registration", "title"] as const) if (!draft.attachments[slot].length && !draft.tl!.unavailable[slot].trim()) bad(`Upload ${slot} files or enter a reviewed unavailable note.`);

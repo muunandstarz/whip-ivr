@@ -89,6 +89,30 @@ describe("AvowPrint positive native identity boundary", () => {
 });
 
 describe("AvowPrint optimistic lifecycle and immutable PDF identity", () => {
+  it("creates and freezes written text without uploads, then retains exact earlier bytes when wording changes", async () => {
+    const b = mockBackend();
+    const doc = await b.service.create(user(), { kind: "standalone", title: "Written agreement", composition: { body: "First paragraph.\n\nSecond paragraph." } });
+    expect(doc.assets).toEqual([]); expect(doc.draft.composition?.body).toBe("First paragraph.\n\nSecond paragraph.");
+    const frozen = await b.service.generate(user(), { id: doc.id, revision: doc.revision });
+    expect(frozen.currentVersion!.pages).toBeGreaterThan(0); expect(b.render).not.toHaveBeenCalled();
+    const earlier = copy(b.state.versions[0]); const bytes = (await b.service.artifact(user(), { id: frozen.currentVersion!.id })).bytes;
+    expect(sha256(bytes)).toBe(frozen.currentVersion!.sha256);
+    const saved = await b.service.save(user(), { id: doc.id, revision: frozen.revision, draft: { ...frozen.draft, composition: { body: "Changed wording for fresh review." } } });
+    expect(saved.currentVersion).toBeNull(); expect(b.state.versions[0]).toEqual(earlier);
+    const next = await b.service.generate(user(), { id: doc.id, revision: saved.revision });
+    expect(next.currentVersion!.number).toBe(2); expect(next.currentVersion!.sha256).not.toBe(frozen.currentVersion!.sha256);
+    expect((await b.service.artifact(user(), { id: frozen.currentVersion!.id })).bytes).toEqual(bytes);
+  });
+  it("rejects mixing written and uploaded sources or inserting composition into Total Loss before metadata or storage writes", async () => {
+    const b = await standalone(); const before = copy(b.state);
+    await expect(b.service.save(user(), { id: b.doc.id, revision: b.doc.revision, draft: { ...b.doc.draft, composition: { body: "Must not mix with the PDF." } } })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(b.state).toEqual(before);
+    await expect(b.service.create(user(), { kind: "total_loss", composition: { body: "Wrong kind." } })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(b.state).toEqual(before);
+    const written = await b.service.create(user(), { kind: "standalone", composition: { body: "Keep written text." } }); b.put.mockClear();
+    await expect(b.service.upload(user(), { id: written.id, revision: written.revision, slot: "document", files: [{ filename: "source.pdf", bytes: b.bytes }] })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(b.put).not.toHaveBeenCalled();
+  });
   it.each([{ name: "", email: "" }, { name: "  Synthetic partial  ", email: "synthetic@" }])("saves/reloads/freezes unfinished recipient rows unchanged: %j", async contact => {
     const b = await standalone();
     const draft = copy(b.doc.draft);

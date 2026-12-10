@@ -38,14 +38,17 @@ describe("Company AvowPrint public intro", () => {
     );
   });
 
-  it("shows both confirmed domains plainly and keeps invitation guidance tied to the CTA", () => {
+  it("shows both exact domains and automatic entry guidance tied to the CTA", () => {
     const host = markup();
     const account = host.querySelector(".company-avow-intro__account")!;
     const invitation = host.querySelector(".company-avow-intro__invitation")!;
     expect(account.textContent).toContain("drivewhip.com or drivewhip.page");
     expect(account.querySelectorAll("a, code, button")).toHaveLength(0);
-    expect(invitation.textContent).toContain("invite-only");
-    expect(invitation.textContent).toContain("workspace administrator");
+    expect(invitation.textContent).toContain("admitted automatically");
+    expect(invitation.textContent).toContain(
+      "No invitation or administrator approval is needed"
+    );
+    expect(host.textContent).not.toContain("invite-only");
     const ids = host
       .querySelector("a")!
       .getAttribute("aria-describedby")!

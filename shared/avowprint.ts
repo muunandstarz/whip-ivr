@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { compositionSchema } from "./avowWorkspaceTemplates";
 
 export const AVOWPRINT_BUILD = "2026-12-08-settlement-signing-fixes-v3";
 export const AVOWPRINT_PRODUCTION_ENABLED = false;
@@ -70,7 +71,7 @@ export type AvowField = z.infer<typeof fieldSchema>;
 export const attachmentSelectionSchema = z.object({ ccc: z.array(z.string()).max(20), license: z.array(z.string()).max(20), registration: z.array(z.string()).max(20), title: z.array(z.string()).max(20), poa: z.array(z.string()).max(1), document: z.array(z.string()).max(1) }).strict();
 export type AttachmentSelection = z.infer<typeof attachmentSelectionSchema>;
 export const emptyAttachments = (): AttachmentSelection => ({ ccc: [], license: [], registration: [], title: [], poa: [], document: [] });
-export const workspaceDraftSchema = z.object({ tl: tlDraftSchema.nullable(), recipients: z.array(recipientDraftSchema).max(30), fields: z.array(fieldSchema).max(200), routing: z.enum(["sequential", "parallel", "mixed"]), attachments: attachmentSelectionSchema }).strict();
+export const workspaceDraftSchema = z.object({ tl: tlDraftSchema.nullable(), recipients: z.array(recipientDraftSchema).max(30), fields: z.array(fieldSchema).max(200), routing: z.enum(["sequential", "parallel", "mixed"]), attachments: attachmentSelectionSchema, composition: compositionSchema.optional() }).strict();
 export type AvowDraft = z.infer<typeof workspaceDraftSchema>;
 export function avowDraftValidationMessage(error: z.ZodError): string {
   return Array.from(new Set(error.issues.map(issue => {

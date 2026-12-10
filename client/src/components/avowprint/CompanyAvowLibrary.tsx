@@ -9,9 +9,26 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { AvowSummary } from "@shared/avowprint";
+import {
+  CompanyAvowFolders,
+  type CompanyFolderActions,
+} from "./CompanyAvowFolders";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
 export const COMPANY_VISIBILITY =
-  "All authorized company workspace members can see every new file, including drafts, original uploads, previews and completed copies. Existing Claims and Total Loss files are not included.";
+  "Everyone signed in with a verified company Google account can see every company file, including drafts, original uploads, previews and completed copies. Existing Claims and Total Loss files are not included.";
+export type CompanyLibraryFile = AvowSummary & {
+  ownerUserId: number;
+  folderId: string | null;
+  folderName: string | null;
+};
 export type CompanyFileFilter = "All" | "Drafts" | "Pending" | "Completed";
 export function companyFileMatches(
   file: AvowSummary,
@@ -59,7 +76,13 @@ export function nativeCopyUrl(
 }
 
 type Props = {
-  files?: AvowSummary[];
+  files?: CompanyLibraryFile[];
+  currentUserId: number;
+  folderActions: CompanyFolderActions;
+  onMove: (
+    file: CompanyLibraryFile,
+    folderId: string | null
+  ) => Promise<boolean>;
   mine: boolean;
   onMine: (mine: boolean) => void;
   query: string;
@@ -67,13 +90,18 @@ type Props = {
   loading: boolean;
   refreshing: boolean;
   creating: boolean;
+  createDisabled: boolean;
   error: string | null;
+  notice: string | null;
   onCreate: () => void;
   onRefresh: () => void;
   onOpen: (id: string) => void;
 };
 export function CompanyAvowLibrary({
   files,
+  currentUserId,
+  folderActions,
+  onMove,
   mine,
   onMine,
   query,
@@ -81,12 +109,20 @@ export function CompanyAvowLibrary({
   loading,
   refreshing,
   creating,
+  createDisabled,
   error,
+  notice,
   onCreate,
   onRefresh,
   onOpen,
 }: Props) {
   const [filter, setFilter] = useState<CompanyFileFilter>("All");
+  const [moving, setMoving] = useState<CompanyLibraryFile | null>(null);
+  const [destination, setDestination] = useState("");
+  const moveBlocked =
+    folderActions.busy ||
+    folderActions.refreshRequired ||
+    !folderActions.folders;
   const visible = files?.filter(file => companyFileMatches(file, filter));
   return (
     <div className="space-y-6">
@@ -104,7 +140,7 @@ export function CompanyAvowLibrary({
           </div>
           <Button
             className="gap-2 bg-orange-600 text-white hover:bg-orange-700"
-            disabled={creating}
+            disabled={creating || createDisabled}
             onClick={onCreate}
           >
             <Plus className="h-4 w-4" />
@@ -115,6 +151,7 @@ export function CompanyAvowLibrary({
           {COMPANY_VISIBILITY}
         </p>
       </section>
+      <CompanyAvowFolders {...folderActions} />
       <section aria-label="Company file library" className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div
@@ -124,6 +161,7 @@ export function CompanyAvowLibrary({
             <Button
               variant={mine ? "ghost" : "secondary"}
               aria-pressed={!mine}
+              disabled={folderActions.busy}
               onClick={() => onMine(false)}
             >
               Company files
@@ -131,6 +169,7 @@ export function CompanyAvowLibrary({
             <Button
               variant={mine ? "secondary" : "ghost"}
               aria-pressed={mine}
+              disabled={folderActions.busy}
               onClick={() => onMine(true)}
             >
               My files
@@ -173,6 +212,7 @@ export function CompanyAvowLibrary({
             <Input
               value={query}
               maxLength={256}
+              disabled={folderActions.busy}
               onChange={event => onQuery(event.target.value)}
               placeholder="Search title or reference"
               className="pl-9"
@@ -184,6 +224,11 @@ export function CompanyAvowLibrary({
             ? "Files you created. You control preparation and sending; completed copies stay read-only."
             : "Every company workspace file. Only its sender can edit, send, correct recipients, void requests, set reminders or delete a never-sent draft."}
         </p>
+        {notice && (
+          <p role="status" className="text-sm text-teal-800 dark:text-teal-200">
+            {notice}
+          </p>
+        )}
         {error && (
           <div
             role="alert"
@@ -253,6 +298,24 @@ export function CompanyAvowLibrary({
                     <p className="mt-1 text-xs text-muted-foreground">
                       Updated {new Date(file.updatedAt).toLocaleString()}
                     </p>
+                    <p className="mt-2 break-words text-xs text-muted-foreground">
+                      Folder: {file.folderName || "Unfiled"}
+                    </p>
+                    {file.ownerUserId === currentUserId && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="mt-2"
+                        disabled={moveBlocked}
+                        aria-label={`Move file: ${file.title}`}
+                        onClick={() => {
+                          setMoving(file);
+                          setDestination(file.folderId || "");
+                        }}
+                      >
+                        Move to folder
+                      </Button>
+                    )}
                   </div>
                   <Button
                     variant="outline"
@@ -282,6 +345,106 @@ export function CompanyAvowLibrary({
             );
           })}
       </section>
+      <Dialog
+        open={!!moving}
+        onOpenChange={open => {
+          if (!open && !folderActions.busy) setMoving(null);
+        }}
+      >
+        <DialogContent
+          showCloseButton={!folderActions.busy}
+          onEscapeKeyDown={event => {
+            if (folderActions.busy) event.preventDefault();
+          }}
+          onPointerDownOutside={event => {
+            if (folderActions.busy) event.preventDefault();
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>Move file to a shared folder</DialogTitle>
+            <DialogDescription>
+              Organize “{moving?.title}”. Only the sender can move this file,
+              including after completion. The document, signed PDF and signing
+              history stay unchanged.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            className="space-y-4"
+            onSubmit={event => {
+              event.preventDefault();
+              if (
+                moving &&
+                !moveBlocked &&
+                destination !== (moving.folderId || "")
+              )
+                void onMove(moving, destination || null).then(success => {
+                  if (success) setMoving(null);
+                });
+            }}
+          >
+            <p className="break-words text-xs text-muted-foreground">
+              Current folder: {moving?.folderName || "Unfiled"}
+            </p>
+            <label className="block text-sm font-medium">
+              Destination folder
+              <select
+                aria-label="Destination folder"
+                value={destination}
+                disabled={moveBlocked}
+                onChange={event => setDestination(event.target.value)}
+                className="mt-1 h-10 w-full rounded-md border border-input bg-background px-3"
+              >
+                <option value="">Unfiled</option>
+                {folderActions.folders?.map(folder => (
+                  <option key={folder.id} value={folder.id}>
+                    {folder.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {folderActions.operationError && (
+              <p
+                role="alert"
+                className="text-sm text-red-700 dark:text-red-300"
+              >
+                {folderActions.operationError}
+              </p>
+            )}
+            {folderActions.refreshRequired && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={folderActions.busy}
+                onClick={() =>
+                  void folderActions.onRefresh().then(success => {
+                    if (success) setMoving(null);
+                  })
+                }
+              >
+                Refresh files and folders
+              </Button>
+            )}
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={folderActions.busy}
+                onClick={() => setMoving(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={
+                  moveBlocked || destination === (moving?.folderId || "")
+                }
+              >
+                {folderActions.busy ? "Moving…" : "Confirm move"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
