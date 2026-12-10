@@ -8,6 +8,8 @@ const h = vi.hoisted(() => ({
 
 vi.mock("./_core/env", () => ({ ENV: { ownerOpenId: "SYNTHETIC_OWNER_OPEN_ID" } }));
 vi.mock("./_core/sdk", () => ({ sdk: { authenticateRequest: async () => h.owner } }));
+// Access is outside this policy-schema contract; never consult application storage.
+vi.mock("./avowWorkspaceAccess", () => ({ assertClaimsAccess: vi.fn(async () => undefined) }));
 vi.mock("./klutchSignoff", () => ({
   assertCanonicalKlutchSignoff: () => undefined,
   getKlutchSignoff: async () => ({ name: "Morgan Ellis", title: "Liability Claims Specialist", revision: 0 }),
@@ -27,7 +29,7 @@ import { klutchPoliciesRouter } from "./routers/klutchPolicies";
 
 const request = { headers: { origin: "http://localhost:3000", "sec-fetch-site": "same-origin" }, get: () => "localhost:3000" } as any;
 const actor = { userId: h.owner.id, name: h.owner.name };
-const caller = () => klutchPoliciesRouter.createCaller({ user: h.owner as any, req: request, res: {} as any });
+const caller = () => klutchPoliciesRouter.createCaller({ user: h.owner as any, userClaims: h.owner as any, workspaceUser: null, resolveClaimsUser: async () => h.owner as any, req: request, res: {} as any });
 
 function vehicle(index = 0) {
   return {
@@ -88,6 +90,25 @@ describe("Klutch model policy router contract", () => {
     await caller().issue({ issueRequestKey: "SYNTHETIC-LEGACY-001", leaseId: legacy.leaseId, state: "FL", effectiveOn: legacy.effectiveOn, expiresOn: legacy.expiresOn, terms: legacy });
     expect(h.calls.issue.at(-1).input.terms).not.toHaveProperty("declarationModel");
     expect(h.calls.issue.at(-1).input.terms).not.toHaveProperty("vehicles");
+  });
+
+  it.each(["acv", "stated"])("forwards blank and omitted %s MSRP without replacing a positive MSRP", async valueBasis => {
+    const input: any = terms();
+    input.vehicles = [
+      { ...vehicle(), valueBasis, statedValue: 99999, baseMsrp: "" },
+      { ...vehicle(1), valueBasis, statedValue: 99999, baseMsrp: undefined },
+      { ...vehicle(2), valueBasis, statedValue: 99999, baseMsrp: 235800 },
+    ];
+    await caller().issue({ issueRequestKey: "SYNTHETIC-OPTIONAL-001", leaseId: input.leaseId, state: "FL", effectiveOn: input.effectiveOn, expiresOn: input.expiresOn, terms: input });
+    expect(h.calls.issue.at(-1).input.terms.vehicles.map((v: any) => v.baseMsrp)).toEqual([undefined, undefined, 235800]);
+    expect(h.calls.issue.at(-1).input.terms.vehicles.every((v: any) => v.valueBasis === valueBasis && v.statedValue === 99999)).toBe(true);
+  });
+
+  it.each([0, -1, Infinity, -Infinity, NaN, null, " ", "bad", "123", 100000001])("rejects supplied invalid MSRP %s at the schema boundary", async baseMsrp => {
+    const input: any = terms(); input.vehicles[0].baseMsrp = baseMsrp;
+    const before = h.calls.issue.length;
+    await expect(caller().issue({ issueRequestKey: "SYNTHETIC-INVALID-001", leaseId: input.leaseId, state: "FL", effectiveOn: input.effectiveOn, expiresOn: input.expiresOn, terms: input })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(h.calls.issue).toHaveLength(before);
   });
 
   it.each([

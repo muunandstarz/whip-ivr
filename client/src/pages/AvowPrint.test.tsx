@@ -34,6 +34,7 @@ const mocks = vi.hoisted(() => ({
     fields: AvowField[];
     recipients: AvowDraft["recipients"];
     onChange: (fields: AvowField[]) => void;
+    disabled: boolean;
   } | null,
   pdf: null as {
     src: string;
@@ -491,6 +492,68 @@ afterEach(async () => {
 });
 
 describe("AvowPrint frozen source review", () => {
+  it("takes Generate & preview to Place fields, never automatic Review or Send", async () => {
+    await render(); await click(button("Generate & preview"));
+    expect(mocks.generate).toHaveBeenCalledOnce();
+    expect(button("2 · Place fields").getAttribute("aria-selected")).toBe("true");
+    expect(button("3 · Review PDF").getAttribute("aria-selected")).toBe("false");
+    expect(mocks.field!.disabled).toBe(false); expect(mocks.pdf).toBeNull();
+    expect(container.textContent).toContain("Complete recipients and routing before placing fields");
+    expect(button("Send with AvowPrint").disabled).toBe(true); expect(mocks.send).not.toHaveBeenCalled();
+    await click(button("3 · Review PDF"));
+    expect(review().checked).toBe(false); expect(review().disabled).toBe(true);
+  });
+  it.each(["blank signer", "blank copy recipient", "no signer", "duplicate recipients", "invalid order", "invalid routing"])("keeps early preview generation but blocks field placement for %s", async kind => {
+    const file = sample();
+    if (kind === "blank signer") file.draft.recipients[0].email = "";
+    if (kind === "blank copy recipient") file.draft.recipients.push({ ...file.draft.recipients[0], id: "copy", role: "cc", name: "", email: "" });
+    if (kind === "no signer") file.draft.recipients = [];
+    if (kind === "duplicate recipients") file.draft.recipients.push({ ...file.draft.recipients[0] });
+    if (kind === "invalid order") file.draft.recipients[0].order = 0;
+    if (kind === "invalid routing") file.draft.routing = "unsupported" as any;
+    mocks.data = file;
+    await render(); await click(button("Generate & preview"));
+    expect(mocks.generate).toHaveBeenCalledOnce(); expect(button("2 · Place fields").getAttribute("aria-selected")).toBe("true");
+    expect(mocks.field!.disabled).toBe(true);
+    const before = JSON.stringify(mocks.field!.fields);
+    await act(async () => mocks.field!.onChange([])); expect(JSON.stringify(mocks.field!.fields)).toBe(before);
+    expect(button("Send with AvowPrint").disabled).toBe(true); expect(mocks.send).not.toHaveBeenCalled();
+    await click(button("Complete recipients & routing"));
+    expect(button("1 · Prepare").getAttribute("aria-selected")).toBe("true");
+  });
+  it("re-enables placement after the incomplete recipient is explicitly completed", async () => {
+    const file = sample(); file.draft.recipients[0].email = ""; mocks.data = file;
+    await render(); await click(button("Generate & preview")); expect(mocks.field!.disabled).toBe(true);
+    await change(container.querySelector<HTMLInputElement>('[aria-label="Recipient 1 email"]')!, "signer@example.invalid");
+    expect(mocks.field!.disabled).toBe(false);
+    expect(button("Send with AvowPrint").disabled).toBe(true);
+  });
+  it("allows placing the very first field without requiring an existing signature field", async () => {
+    const file = sample(); const firstField = file.draft.fields[0]; file.draft.fields = []; mocks.data = file;
+    await render(); await click(button("Generate & preview"));
+    expect(mocks.field!.disabled).toBe(false); expect(mocks.field!.fields).toEqual([]);
+    await act(async () => mocks.field!.onChange([firstField]));
+    expect(mocks.field!.fields).toEqual([firstField]);
+    expect(button("Send with AvowPrint").disabled).toBe(true);
+  });
+  it("blocks a retired field callback after a recipient becomes incomplete", async () => {
+    await render(); await click(button("Generate & preview"));
+    const previous = mocks.field!; expect(previous.disabled).toBe(false);
+    await change(container.querySelector<HTMLInputElement>('[aria-label="Recipient 1 email"]')!, "");
+    expect(mocks.field!.disabled).toBe(true);
+    await act(async () => previous.onChange([]));
+    expect(mocks.field!.fields).toEqual(previous.fields);
+    expect(button("Send with AvowPrint").disabled).toBe(true); expect(mocks.send).not.toHaveBeenCalled();
+  });
+  it.each([true, false])("keeps company standalone Generate field-first with recipient completion %s", async complete => {
+    if (!complete) mocks.data!.draft.recipients[0].email = "";
+    await act(async () => root.render(<AvowEditor id={ID} onBack={() => {}} nativeAdmin={false} claimsAccess={false} companyWorkspace />));
+    await click(button("Generate & preview")); expect(mocks.generate).toHaveBeenCalledOnce();
+    expect(button("2 · Place fields").getAttribute("aria-selected")).toBe("true");
+    expect(mocks.field!.disabled).toBe(!complete); expect(mocks.pdf).toBeNull();
+    expect(container.textContent).toContain("Required before Place fields.");
+    expect(button("Send with AvowPrint").disabled).toBe(true); expect(mocks.send).not.toHaveBeenCalled();
+  });
   it("disables Generate for incomplete standalone and total-loss drafts, including missing source slots", async () => {
     mocks.data!.draft.attachments.document = [];
     await render();
@@ -1756,8 +1819,9 @@ describe("Total Loss required field checkpoint", () => {
     expect(button("Generate & preview").disabled).toBe(false);
     await click(button("Generate & preview"));
     expect(mocks.generate).toHaveBeenCalledTimes(1);
-    expect(button("3 · Review PDF").getAttribute("aria-selected")).toBe("true");
-    expect(container.querySelector('[data-testid="pdf-preview"]')).not.toBeNull();
+    expect(button("2 · Place fields").getAttribute("aria-selected")).toBe("true");
+    expect(container.querySelector('[data-testid="field-editor"]')).not.toBeNull();
+    expect(mocks.field!.disabled).toBe(true);
     expect(mocks.generate).toHaveBeenCalledWith({ id: ID, revision: 4 });
     expect(mocks.data!.currentVersion!.tlFieldCheckpoint).toBeUndefined();
     expect(container.textContent).not.toContain("required field step unfinished");
@@ -2098,7 +2162,8 @@ describe("native scratch composition integration", () => {
     expect(mocks.data!.draft.composition?.body).toBe(body);
     expect(mocks.data!.versions).toContainEqual(original.currentVersion);
     expect(mocks.data!.assets).toEqual(original.assets);
-    expect(button("3 · Review PDF").getAttribute("aria-selected")).toBe("true");
+    expect(button("2 · Place fields").getAttribute("aria-selected")).toBe("true");
+    await click(button("3 · Review PDF"));
     expect(review().disabled).toBe(true); await act(async () => mocks.pdf!.onFirstPageRendered());
     await click(review()); expect(button("Send with AvowPrint").disabled).toBe(false);
     await click(button("1 · Prepare")); await write(body + "Changed wording.");
@@ -2151,6 +2216,8 @@ describe("native ordered sources and workflow generation readiness", () => {
     await click(button("Generate & preview"));
     expect(mocks.save.mock.calls[0][0].draft.workflow.steps[0].assetIds).toEqual(["original"]);
     expect(mocks.generate).toHaveBeenCalledOnce();
+    expect(button("2 · Place fields").getAttribute("aria-selected")).toBe("true");
+    await click(button("3 · Review PDF"));
     expect(review().disabled).toBe(true);
     await act(async () => mocks.pdf!.onFirstPageRendered()); await click(review());
     expect(button("Send with AvowPrint").disabled).toBe(false);

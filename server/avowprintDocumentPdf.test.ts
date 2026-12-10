@@ -23,7 +23,7 @@ async function firstAnnotation(doc: PDFDocument) {
   return doc.getPage(0).node.lookup(PDFName.of("Annots"), PDFArray).lookup(0, PDFDict);
 }
 
-describe("new unsigned preview borderless-link preparation", () => {
+describe("new unsigned preview internal PDF preparation", () => {
   it("keeps strict static originals byte-for-byte unchanged", async () => {
     const bytes = await save(await fixture(false));
     expect(await prepareAvowDocumentPdf(bytes)).toEqual({ bytes, pages: 2, removedLinks: 0 });
@@ -74,14 +74,14 @@ describe("new unsigned preview borderless-link preparation", () => {
     await expect(assembleWorkspacePacket([{ filename: "unsafe.pdf", bytes, pages: 2 }])).rejects.toThrow("unsafe.pdf");
     expect(bytes).toEqual(original);
   });
-  it.each(["border", "appearance", "hidden", "not a link", "form", "rotation", "bad rect", "unknown annotation key"])("requires reviewed originals for %s instead of broad normalization", async kind => {
+  it.each(["border", "appearance", "hidden", "not a link", "form", "rotation", "bad rect", "unknown annotation key"])("rejects unsupported or unrenderable %s without silently changing page appearance", async kind => {
     const doc = await fixture(), annot = await firstAnnotation(doc);
     if (kind === "border") annot.set(PDFName.of("Border"), doc.context.obj([0, 0, 1]));
     if (kind === "appearance") annot.set(PDFName.of("AP"), doc.context.obj({ N: doc.context.register(doc.context.contentStream([])) }));
     if (kind === "hidden") annot.set(PDFName.of("F"), doc.context.obj(2));
     if (kind === "not a link") annot.set(PDFName.of("Subtype"), PDFName.of("Text"));
-    if (kind === "form") doc.catalog.set(PDFName.of("AcroForm"), doc.context.obj({ Fields: [] }));
-    if (kind === "rotation") doc.getPage(0).setRotation(degrees(90));
+    if (kind === "form") doc.getForm().createTextField("orphan-without-page-appearance");
+    if (kind === "rotation") doc.getPage(0).node.set(PDFName.of("Rotate"), doc.context.obj(45));
     if (kind === "bad rect") annot.set(PDFName.of("Rect"), doc.context.obj([0, 0, 0, 0]));
     if (kind === "unknown annotation key") annot.set(PDFName.of("UntrustedAppearance"), doc.context.obj(1));
     await expect(prepareAvowDocumentPdf(await save(doc))).rejects.toThrow();

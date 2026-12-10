@@ -90,6 +90,26 @@ describe("AvowPrint positive native identity boundary", () => {
 });
 
 describe("AvowPrint optimistic lifecycle and immutable PDF identity", () => {
+  it("automatically prepares a filled outside-party PDF through native upload/generate and retains its original artifact", async () => {
+    const b = mockBackend(), source = await PDFDocument.create(), page = source.addPage([400, 600]);
+    page.drawText("Synthetic external agreement.", { x: 30, y: 500 });
+    const field = source.getForm().createTextField("external-reference");
+    field.addToPage(page, { x: 30, y: 300, width: 260, height: 30 }); field.setText("Filled by the outside sender");
+    const bytes = Buffer.from(await source.save()), retained = Buffer.from(bytes);
+    const created = await b.service.create(user(), { kind: "standalone", title: "External filled PDF" });
+    const uploaded = await b.service.upload(user(), { id: created.id, revision: created.revision, slot: "document", files: [{ filename: "external.pdf", bytes }] });
+    const asset = copy(b.state.assets[0]);
+    const generated = await b.service.generate(user(), { id: created.id, revision: uploaded.revision });
+    const preview = await b.service.artifact(user(), { id: generated.currentVersion!.id });
+    expect(await validateAvowSignablePdf(preview.bytes)).toEqual({ pages: 1 });
+    expect(preview.bytes).not.toEqual(retained);
+    expect((await PDFDocument.load(preview.bytes)).catalog.has(PDFName.of("AcroForm"))).toBe(false);
+    expect((await b.service.artifact(user(), { id: asset.id })).bytes).toEqual(retained);
+    expect(asset.sha256).toBe(sha256(retained)); expect(b.state.assets[0]).toEqual(asset);
+    expect(b.state.versions[0].manifest.attachments[0].sha256).toBe(sha256(retained));
+    expect(bytes).toEqual(retained); expect(b.render).not.toHaveBeenCalled();
+    expect(b.state.events.some(event => ["sent", "signed", "completed"].includes(event.type))).toBe(false);
+  });
   it.each([false, true])("prepares a link-bearing native preview while preserving encrypted original provenance; CAS failure=%s", async failure => {
     const b = mockBackend(), pdf = await PDFDocument.create(), page = pdf.addPage([612, 792]);
     page.drawText("Synthetic unsigned agreement wording.", { x: 30, y: 700 });

@@ -131,6 +131,50 @@ describe("multi-vehicle policy transactions with synthetic rollback", () => {
     expect(result.policy.terms.coverages.find(coverage => coverage.label === "Comprehensive")?.limit).toBe("Actual Cash Value");
   });
 
+  it.each(["acv", "stated"] as const)("issues and replays blank/omitted %s MSRP with the existing per-vehicle weekly allocation", async valueBasis => {
+    const terms = modelTerms();
+    terms.vehicles = terms.vehicles!.map((vehicle, index) => ({ ...vehicle, valueBasis, baseMsrp: index ? "" : undefined })) as KlutchPolicyTerms["vehicles"];
+    const input = issueInput(terms), before = JSON.stringify(input);
+    const issued = await issueKlutchPolicy(input, actor);
+    expect(issued.policy.terms.totalPremium).toBe(3640);
+    expect(issued.policy.terms.vehicles!.map(vehicle => vehicle.totalPremium)).toEqual([1820, 1820]);
+    expect(issued.policy.terms.vehicles!.every(vehicle => vehicle.baseMsrp === undefined && vehicle.valueBasis === valueBasis)).toBe(true);
+    expect(issued.policy.terms.vehicles!.map(vehicle => vehicle.statedValue)).toEqual([270300, 235800]);
+    expect(issued.declarationTerms[0].terms).toEqual(issued.policy.terms);
+    expect(termJSON(h.store.terms[0])).toEqual(issued.policy.terms);
+    expect(h.reads.filter(read => read.sql.includes("FROM klutch_vin_register")).map(read => read.args[0])).toEqual([secondaryVin, primaryVin]);
+    expect(h.store.register).toEqual({ [primaryVin]: issued.policy.id, [secondaryVin]: issued.policy.id });
+    const stored = JSON.stringify(h.store), writes = h.writes.length;
+    expect(JSON.stringify(input)).toBe(before);
+    terms.vehicles!.forEach(vehicle => { delete vehicle.baseMsrp; });
+    const replay = await issueKlutchPolicy(issueInput(terms), actor);
+    expect(replay.replayed).toBe(true);
+    expect(replay.policy).toEqual(issued.policy);
+    expect(JSON.stringify(h.store)).toBe(stored); expect(h.writes).toHaveLength(writes);
+  });
+
+  it.each(["renewal", "correction"] as const)("retains mixed optional and positive MSRP on %s without rewriting issued history", async type => {
+    const terms = modelTerms(); delete terms.vehicles![0].baseMsrp;
+    const issued = await issueKlutchPolicy(issueInput(terms), actor);
+    expect(issued.policy.terms.vehicles!.map(vehicle => vehicle.totalPremium)).toEqual([1820, 8979.11]);
+    expect(issued.policy.terms.vehicles![1].baseMsrp).toBe(235800);
+    const before = JSON.stringify(h.store.terms);
+    const update = { ...currentTerms(), transactionType: type };
+    delete update.vehicles; delete update.declarationModel;
+    if (type === "renewal") { update.effectiveOn = "2027-12-12"; update.expiresOn = "2028-12-12"; }
+    const result = type === "renewal" ? await renewKlutchPolicy(issued.policy.id, update.effectiveOn, update.expiresOn, update, actor) : await correctKlutchPolicy(issued.policy.id, update, actor);
+    expect(result.terms.totalPremium).toBe(10799.11);
+    expect(result.terms.vehicles!.map(vehicle => [vehicle.id, vehicle.baseMsrp])).toEqual([["synthetic-turbo", undefined], ["synthetic-gt3", 235800]]);
+    expect(JSON.stringify(h.store.terms.slice(0, 1))).toBe(before);
+    expect(h.store.register).toEqual({ [primaryVin]: issued.policy.id, [secondaryVin]: issued.policy.id });
+  });
+
+  it.each([0, -1, NaN, Infinity, -Infinity, "bad", " ", null, 100000001])("rejects actually supplied invalid MSRP %s before persistence", async baseMsrp => {
+    const terms = modelTerms(); (terms.vehicles![0] as any).baseMsrp = baseMsrp;
+    await expect(issueKlutchPolicy(issueInput(terms), actor)).rejects.toThrow(/base MSRP/);
+    expect(h.connections).toBe(0); expect(h.writes).toEqual([]);
+  });
+
   it("rejects a separate garaging address in a different policy state before persistence", async () => {
     const terms = modelTerms(); terms.garagingAddress!.state = "MD";
     await expect(issueKlutchPolicy(issueInput(terms), actor)).rejects.toThrow(/Garaging address state must match/);
