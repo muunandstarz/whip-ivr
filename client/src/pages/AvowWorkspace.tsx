@@ -1,10 +1,20 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useRoute, useSearch } from "wouter";
-import { FileSignature, LogOut, UserRound, UsersRound } from "lucide-react";
+import {
+  FileSignature,
+  Home,
+  Layers3,
+  ListChecks,
+  LogOut,
+  UserRound,
+  UsersRound,
+  type LucideIcon,
+} from "lucide-react";
 import { trpc } from "@/lib/trpc";
 import { getLoginUrl } from "@/const";
 import { companyGoogleError, getCompanyGoogleLoginUrl } from "@/lib/avowGoogle";
 import { CompanyAvowIntro } from "@/components/avowprint/CompanyAvowIntro";
+import { CompanyAvowBeta } from "@/components/avowprint/CompanyAvowBeta";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AvowBrand } from "@/components/avowprint/AvowBrand";
@@ -16,24 +26,47 @@ import { CompanyAvowReadOnly } from "@/components/avowprint/CompanyAvowReadOnly"
 import { CompanyAvowMembers } from "@/components/avowprint/CompanyAvowMembers";
 import { CompanyAvowTemplates } from "@/components/avowprint/CompanyAvowTemplates";
 import { CompanyAvowWorkflows } from "@/components/avowprint/CompanyAvowWorkflows";
+import { CompanyAvowHome } from "@/components/avowprint/CompanyAvowHome";
 import type { WorkspaceFolder } from "@shared/avowWorkspaceFolders";
 import type { CompanyFolderView } from "@/components/avowprint/CompanyAvowFolders";
 import { AvowEditor } from "./AvowPrint";
 import "./AvowPrint.css";
+import "@/components/avowprint/CompanyAvowWorkspace.css";
 
 const ROOT = "/avowprint/workspace";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type Profile = { userId: number; name: string; email: string; title: string };
+type CompanyArea =
+  | "home"
+  | "files"
+  | "templates"
+  | "workflows"
+  | "profile"
+  | "members";
+function areaFromSearch(search: string): CompanyArea {
+  const area = new URLSearchParams(search).get("area");
+  return area === "files" ||
+    area === "templates" ||
+    area === "workflows" ||
+    area === "profile" ||
+    area === "members"
+    ? area
+    : "home";
+}
 
 function CompanyShell({
   children,
   actions,
+  workspace = false,
 }: {
   children: React.ReactNode;
   actions?: React.ReactNode;
+  workspace?: boolean;
 }) {
   return (
-    <div className="avow-app min-h-screen">
+    <div
+      className={`avow-app min-h-screen${workspace ? " company-workspace" : ""}`}
+    >
       <meta name="referrer" content="no-referrer" />
       <a
         href="#company-workspace-main"
@@ -42,9 +75,12 @@ function CompanyShell({
         Skip to workspace
       </a>
       <header className="avow-masthead">
-        <Link href={ROOT} aria-label="AvowPrint company workspace">
-          <AvowBrand />
-        </Link>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <Link href={ROOT} aria-label="AvowPrint company workspace">
+            <AvowBrand />
+          </Link>
+          <CompanyAvowBeta />
+        </div>
         <div className="flex flex-wrap items-center gap-3">
           {actions}
           <img
@@ -98,7 +134,7 @@ function WorkspaceProfile({
     }
   }
   return (
-    <section className="max-w-2xl rounded-xl border border-border bg-card p-6 text-card-foreground">
+    <section className="company-workspace__profile max-w-2xl rounded-xl border border-border bg-card p-6 text-card-foreground">
       <h1 className="text-2xl font-semibold tracking-tight">
         Your AvowPrint profile
       </h1>
@@ -156,7 +192,148 @@ function WorkspaceProfile({
   );
 }
 
-function CompanyLibrary({ currentUserId }: { currentUserId: number }) {
+function CompanyHome({
+  profile,
+  onArea,
+}: {
+  profile: Profile;
+  onArea: (area: CompanyArea, pending?: boolean) => void;
+}) {
+  const [, navigate] = useLocation();
+  const dashboard = trpc.avowWorkspace.dashboard.useQuery(undefined, {
+    retry: false,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
+  });
+  const folders = trpc.avowWorkspace.folders.useQuery(undefined, {
+    retry: false,
+    refetchOnMount: "always",
+  });
+  const create = trpc.avowWorkspace.create.useMutation({ retry: false });
+  const utils = trpc.useUtils();
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [refreshRequired, setRefreshRequired] = useState(false);
+  const lock = useRef(false);
+  const live = useRef(true);
+  const createdFile = useRef<{ id: string; source: "upload" | "write" | "drive" } | null>(
+    null
+  );
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
+  const fetching = dashboard.isFetching || folders.isFetching;
+  const ready =
+    dashboard.isFetchedAfterMount &&
+    folders.isFetchedAfterMount &&
+    !!dashboard.data &&
+    !!folders.data &&
+    !dashboard.error &&
+    !folders.error;
+  const blocked = !ready || fetching || working || refreshRequired;
+  async function refreshCanonical() {
+    await utils.avowWorkspace.files.invalidate(undefined, {
+      refetchType: "none",
+    });
+    const results = await Promise.all([dashboard.refetch(), folders.refetch()]);
+    const failed = results.find(result => result.error);
+    if (failed?.error) throw failed.error;
+  }
+  function openCreated() {
+    const file = createdFile.current;
+    if (!file || !live.current) return;
+    navigate(
+      `${ROOT}/${file.id}${file.source === "upload" ? "" : `?source=${file.source}`}`
+    );
+  }
+  async function refresh() {
+    if (lock.current) return;
+    lock.current = true;
+    setWorking(true);
+    try {
+      await refreshCanonical();
+      if (live.current) {
+        setError(null);
+        setRefreshRequired(false);
+        openCreated();
+      }
+    } catch (failure) {
+      if (live.current) {
+        setRefreshRequired(true);
+        setError(
+          failure instanceof Error
+            ? failure.message
+            : "Could not refresh the company overview."
+        );
+      }
+    } finally {
+      lock.current = false;
+      if (live.current) setWorking(false);
+    }
+  }
+  async function createDocument(source: "upload" | "write" | "drive") {
+    if (lock.current || blocked || createdFile.current) return;
+    lock.current = true;
+    setWorking(true);
+    setError(null);
+    try {
+      const result = await create.mutateAsync(
+        source === "write" ? { composition: { body: "" } } : {}
+      );
+      createdFile.current = { id: result.id, source };
+      await refreshCanonical();
+      openCreated();
+    } catch (failure) {
+      if (live.current) {
+        setRefreshRequired(true);
+        setError(
+          `${createdFile.current ? "Your draft was created, but its current company records could not be loaded. Refresh to open that draft." : "The creation could not be confirmed. Refresh company records before trying another change."} ${failure instanceof Error ? failure.message : "Please check the current records."}`
+        );
+      }
+    } finally {
+      lock.current = false;
+      if (live.current) setWorking(false);
+    }
+  }
+  const overview =
+    dashboard.isFetchedAfterMount && !dashboard.error
+      ? dashboard.data
+      : undefined;
+  return (
+    <CompanyAvowHome
+      name={profile.name}
+      stats={overview?.stats}
+      recentFiles={overview?.recentDocuments}
+      loading={dashboard.isLoading || !dashboard.isFetchedAfterMount}
+      refreshing={fetching || working}
+      error={dashboard.error?.message || null}
+      creating={create.isPending}
+      createDisabled={blocked || !!createdFile.current}
+      createError={error || folders.error?.message || null}
+      refreshRequired={refreshRequired}
+      onRefresh={() => void refresh()}
+      onCreate={source => void createDocument(source)}
+      onDriveImport={() => void createDocument("drive")}
+      onDocuments={filter => onArea("files", filter === "Pending")}
+      onTemplates={() => onArea("templates")}
+      onWorkflows={() => onArea("workflows")}
+      onOpen={id => {
+        if (!lock.current && !fetching) navigate(`${ROOT}/${id}`);
+      }}
+    />
+  );
+}
+
+function CompanyLibrary({
+  currentUserId,
+  initialFilter,
+}: {
+  currentUserId: number;
+  initialFilter?: "Pending" | "All";
+}) {
   const [, navigate] = useLocation();
   const [mine, setMine] = useState(false);
   const [query, setQuery] = useState("");
@@ -175,7 +352,7 @@ function CompanyLibrary({ currentUserId }: { currentUserId: number }) {
     refetchOnMount: "always",
   });
   const utils = trpc.useUtils();
-  const create = trpc.avowWorkspace.create.useMutation();
+  const create = trpc.avowWorkspace.create.useMutation({ retry: false });
   const createFolder = trpc.avowWorkspace.createFolder.useMutation();
   const renameFolder = trpc.avowWorkspace.renameFolder.useMutation();
   const removeFolder = trpc.avowWorkspace.removeFolder.useMutation();
@@ -186,6 +363,8 @@ function CompanyLibrary({ currentUserId }: { currentUserId: number }) {
   const [refreshRequired, setRefreshRequired] = useState(false);
   const lock = useRef(false);
   const live = useRef(true);
+  // Retain a confirmed draft until navigation unmounts this Library instance.
+  const createdFile = useRef<string | null>(null);
   useEffect(() => {
     live.current = true;
     return () => {
@@ -201,6 +380,10 @@ function CompanyLibrary({ currentUserId }: { currentUserId: number }) {
     const failed = results.find(result => result.error);
     if (failed?.error) throw failed.error;
   }
+  function openCreated() {
+    if (createdFile.current && live.current)
+      navigate(`${ROOT}/${createdFile.current}`);
+  }
   async function refresh() {
     if (lock.current) return false;
     lock.current = true;
@@ -208,7 +391,10 @@ function CompanyLibrary({ currentUserId }: { currentUserId: number }) {
     setError(null);
     try {
       await refreshCanonical();
-      if (live.current) setRefreshRequired(false);
+      if (live.current) {
+        setRefreshRequired(false);
+        openCreated();
+      }
       return true;
     } catch (failure) {
       if (live.current) {
@@ -277,6 +463,7 @@ function CompanyLibrary({ currentUserId }: { currentUserId: number }) {
         files.isFetchedAfterMount && !files.isFetching ? files.data : undefined
       }
       currentUserId={currentUserId}
+      requestedFilter={initialFilter}
       folderActions={{
         folders: freshFolders,
         selectedFolder,
@@ -345,7 +532,11 @@ function CompanyLibrary({ currentUserId }: { currentUserId: number }) {
       refreshing={busy}
       creating={create.isPending}
       createDisabled={
-        busy || refreshRequired || !freshFolders || !selectedExists
+        busy ||
+        refreshRequired ||
+        !!createdFile.current ||
+        !freshFolders ||
+        !selectedExists
       }
       error={
         error ||
@@ -357,7 +548,7 @@ function CompanyLibrary({ currentUserId }: { currentUserId: number }) {
       }
       notice={notice}
       onCreate={() => {
-        let id: string;
+        if (createdFile.current) return;
         void change(
           async () => {
             const result = await create.mutateAsync(
@@ -365,10 +556,10 @@ function CompanyLibrary({ currentUserId }: { currentUserId: number }) {
                 ? { folderId: selectedFolder }
                 : {}
             );
-            id = result.id;
+            createdFile.current = result.id;
           },
           "Document created.",
-          () => navigate(`${ROOT}/${id}`)
+          openCreated
         );
       }}
       onRefresh={() => void refresh()}
@@ -397,7 +588,7 @@ function CompanyFile({
     { id },
     { enabled: uuid.test(id), retry: false, refetchOnMount: "always" }
   );
-  const back = () => navigate(ROOT);
+  const back = () => navigate(`${ROOT}?area=files`);
   if (!uuid.test(id))
     return (
       <div role="alert" className="space-y-3">
@@ -613,7 +804,25 @@ export default function AvowCompanyWorkspace() {
   });
   const logout = trpc.avowWorkspace.logout.useMutation();
   const utils = trpc.useUtils();
-  const [area, setArea] = useState<"files" | "templates" | "workflows" | "profile" | "members">("files");
+  const [area, setArea] = useState<CompanyArea>(() => areaFromSearch(search));
+  const [libraryVisited, setLibraryVisited] = useState(
+    () => areaFromSearch(search) === "files"
+  );
+  const [libraryFilter, setLibraryFilter] = useState<"Pending" | "All">(() =>
+    new URLSearchParams(search).get("filter") === "pending" ? "Pending" : "All"
+  );
+  useEffect(() => {
+    const next = areaFromSearch(search);
+    setArea(next);
+    if (next === "files") {
+      setLibraryVisited(true);
+      setLibraryFilter(
+        new URLSearchParams(search).get("filter") === "pending"
+          ? "Pending"
+          : "All"
+      );
+    }
+  }, [search]);
   const [logoutError, setLogoutError] = useState<string | null>(null);
   const senderReadiness = trpc.avowWorkspace.senderReadiness.useQuery(
     undefined,
@@ -717,99 +926,120 @@ export default function AvowCompanyWorkspace() {
     );
   const access = me.data;
   const admin = access.owner || access.role === "admin";
-  const openArea = (next: typeof area) => {
+  const openArea = (next: CompanyArea, pending = false) => {
     setArea(next);
-    if (params?.id) navigate(ROOT);
+    if (next === "files") {
+      setLibraryVisited(true);
+      setLibraryFilter(pending ? "Pending" : "All");
+    }
+    navigate(
+      next === "home"
+        ? ROOT
+        : `${ROOT}?area=${next}${pending ? "&filter=pending" : ""}`
+    );
   };
+  const navigation: { area: CompanyArea; label: string; icon: LucideIcon }[] = [
+    { area: "home", label: "Home", icon: Home },
+    { area: "files", label: "Documents", icon: FileSignature },
+    { area: "templates", label: "Templates", icon: Layers3 },
+    { area: "workflows", label: "Workflows", icon: ListChecks },
+    { area: "profile", label: "Profile", icon: UserRound },
+    ...(admin
+      ? [{ area: "members" as const, label: "Team settings", icon: UsersRound }]
+      : []),
+  ];
   return (
     <CompanyShell
+      workspace
       actions={
-        <>
-          <nav
-            aria-label="Company workspace navigation"
-            className="flex flex-wrap gap-1"
-          >
-            <Button
-              variant={area === "files" || params?.id ? "secondary" : "ghost"}
-              size="sm"
-              className="gap-2"
-              onClick={() => openArea("files")}
-            >
-              <FileSignature className="h-4 w-4" />
-              Files
-            </Button>
-            <Button variant={area === "workflows" && !params?.id ? "secondary" : "ghost"} size="sm" onClick={() => openArea("workflows")}>Workflows</Button>
-            <Button variant={area === "templates" && !params?.id ? "secondary" : "ghost"} size="sm" onClick={() => openArea("templates")}>Templates</Button>
-            <Button
-              variant={
-                area === "profile" && !params?.id ? "secondary" : "ghost"
-              }
-              size="sm"
-              className="gap-2"
-              onClick={() => openArea("profile")}
-            >
-              <UserRound className="h-4 w-4" />
-              Profile
-            </Button>
-            {admin && (
-              <Button
-                variant={
-                  area === "members" && !params?.id ? "secondary" : "ghost"
-                }
-                size="sm"
-                className="gap-2"
-                onClick={() => openArea("members")}
-              >
-                <UsersRound className="h-4 w-4" />
-                Team settings
-              </Button>
-            )}
-          </nav>
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-label="Sign out of AvowPrint"
-            disabled={logout.isPending}
-            onClick={() => void signOut()}
-          >
-            <LogOut className="h-4 w-4" />
-          </Button>
-        </>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="company-workspace__signout"
+          aria-label="Sign out of AvowPrint"
+          disabled={logout.isPending}
+          onClick={() => void signOut()}
+        >
+          <LogOut aria-hidden="true" className="h-4 w-4" />
+        </Button>
       }
     >
-      {logoutError && (
-        <p role="alert" className="mb-4 text-sm text-red-700 dark:text-red-300">
-          {logoutError}
-        </p>
-      )}
-      <div key={access.profile.userId}>
-        {params?.id ? (
-          <CompanyFile
-            key={params.id}
-            id={params.id}
-            currentUserId={access.profile.userId}
-            nativeAdmin={access.nativeAdmin}
-            claimsAccess={access.claimsAccess}
-          />
-        ) : area === "workflows" ? (
-          <CompanyAvowWorkflows onOpen={id => navigate(`${ROOT}/${id}`)} />
-        ) : area === "templates" ? (
-          <CompanyAvowTemplates onOpen={id => navigate(`${ROOT}/${id}`)} />
-        ) : area === "profile" ? (
-          <WorkspaceProfile
-            key={access.profile.userId}
-            profile={access.profile}
-            onSaved={() => me.refetch()}
-          />
-        ) : area === "members" && admin ? (
-          <CompanyAvowMembers
-            owner={access.owner}
-            currentUserId={access.profile.userId}
-            senderReady={senderReadiness.data?.ready === true}
-          />
-        ) : (
-          <CompanyLibrary currentUserId={access.profile.userId} />
-        )}
+      <div className="company-workspace__layout">
+        <aside className="company-workspace__sidebar">
+          <nav
+            aria-label="Company workspace navigation"
+            className="company-workspace__navigation"
+          >
+            {navigation.map(({ area: next, label, icon: Icon }) => (
+              <Button
+                key={next}
+                variant="ghost"
+                className="company-workspace__nav-item"
+                aria-current={
+                  (params?.id ? next === "files" : area === next)
+                    ? "page"
+                    : undefined
+                }
+                onClick={() => openArea(next)}
+              >
+                <Icon aria-hidden="true" />
+                {label}
+              </Button>
+            ))}
+          </nav>
+        </aside>
+        <div className="company-workspace__content">
+          {logoutError && (
+            <p
+              role="alert"
+              className="mb-4 text-sm text-red-700 dark:text-red-300"
+            >
+              {logoutError}
+            </p>
+          )}
+          <div key={access.profile.userId}>
+            {params?.id ? (
+              <CompanyFile
+                key={params.id}
+                id={params.id}
+                currentUserId={access.profile.userId}
+                nativeAdmin={access.nativeAdmin}
+                claimsAccess={access.claimsAccess}
+              />
+            ) : area === "home" ? (
+              <CompanyHome profile={access.profile} onArea={openArea} />
+            ) : area === "workflows" ? (
+              <CompanyAvowWorkflows onOpen={id => navigate(`${ROOT}/${id}`)} />
+            ) : area === "templates" ? (
+              <CompanyAvowTemplates onOpen={id => navigate(`${ROOT}/${id}`)} />
+            ) : area === "profile" ? (
+              <WorkspaceProfile
+                key={access.profile.userId}
+                profile={access.profile}
+                onSaved={() => me.refetch()}
+              />
+            ) : area === "members" && admin ? (
+              <CompanyAvowMembers
+                owner={access.owner}
+                currentUserId={access.profile.userId}
+                senderReady={senderReadiness.data?.ready === true}
+              />
+            ) : null}
+            {libraryVisited && !params?.id && (
+              <div hidden={area !== "files"}>
+                <CompanyLibrary
+                  currentUserId={access.profile.userId}
+                  initialFilter={libraryFilter}
+                />
+              </div>
+            )}
+            {area === "members" && !admin && !params?.id && (
+              <p role="alert">
+                Team settings are available to company administrators only.
+              </p>
+            )}
+          </div>
+        </div>
       </div>
     </CompanyShell>
   );

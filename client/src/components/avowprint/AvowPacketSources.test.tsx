@@ -152,7 +152,7 @@ describe("ordered native PDF packet", () => {
     await render({}, true);
     expect(onChange).not.toHaveBeenCalled();
     expect(onUpload).not.toHaveBeenCalled();
-    expect(input().labels?.[0].textContent).toBe("Choose PDF");
+    expect(input().labels?.[0].textContent).toBe("Drag and drop or browse");
     expect(input().multiple).toBe(true);
     expect(input().accept).toBe(".pdf,application/pdf");
     expect(packet().textContent).toContain("Packet order · 1 PDF · 2 pages");
@@ -545,5 +545,119 @@ describe("separate packet and multipart byte limits", () => {
       "selected PDFs exceed 150 MB combined"
     );
     expect(onUpload).not.toHaveBeenCalled();
+  });
+});
+
+describe("company-only supported image sources", () => {
+  it("explicitly advertises only PDF, PNG and JPEG and keeps defaults PDF-only", async () => {
+    await render({ allowImages: true });
+    expect(input().accept).toBe(".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg");
+    expect(input().labels?.[0].textContent).toBe("Drag and drop or browse");
+    expect(container.textContent).toContain("PDF, PNG and JPEG only");
+    expect(container.textContent).toContain("Each static image becomes one PDF page when you generate");
+    expect(container.textContent).toContain("Original images stay retained");
+    expect(container.textContent).not.toMatch(/DOCX|Drive|WebP|GIF|SVG/);
+    await render({ allowImages: false });
+    expect(input().accept).toBe(".pdf,application/pdf");
+    expect(container.textContent).not.toContain("Each static image");
+  });
+  it("uploads a mixed browser batch or drop exactly once without changing order or generating", async () => {
+    await render({ allowImages: true });
+    const files = [file("photo.JPG", 1, "image/jpeg"), file("scan.png", 1, "image/png"), file("static.pdf")];
+    await choose(files); expect(onUpload).toHaveBeenCalledWith(files); expect(onChange).not.toHaveBeenCalled();
+    onUpload.mockClear();
+    await drop([file("blank.JPEG", 1, ""), file("blank.PNG", 1, "")]);
+    expect(onUpload).toHaveBeenCalledOnce(); expect(onChange).not.toHaveBeenCalled();
+  });
+  it.each([
+    ["webp", file("image.webp", 1, "image/webp")],
+    ["gif", file("image.gif", 1, "image/gif")],
+    ["svg", file("image.svg", 1, "image/svg+xml")],
+    ["docx", file("source.docx", 1, "application/vnd.openxmlformats-officedocument.wordprocessingml.document")],
+    ["mislabeled", file("image.png", 1, "image/webp")],
+    ["pdf-mime disguised", file("image.webp", 1, "application/pdf")],
+    ["unknown", file("image", 1, "image/png")],
+  ])("rejects a complete mixed %s batch before upload", async (_format, invalid) => {
+    await render({ allowImages: true });
+    await drop([file("good.png", 1, "image/png"), invalid]);
+    expect(container.querySelector('[role="alert"]')!.textContent).toContain("not a supported PDF, PNG or JPEG file");
+    expect(container.textContent).toContain("nothing was uploaded"); expect(onUpload).not.toHaveBeenCalled(); expect(onChange).not.toHaveBeenCalled();
+  });
+  it("selects and reorders retained PNG/JPEG images by ID and preserves frozen workflow assignments", async () => {
+    const original = workflow(); original.steps[0].assetIds = ["scan"];
+    const ids = Object.freeze(["scan", "first"]) as unknown as string[];
+    await render({ allowImages: true, selectedIds: ids, workflow: freeze(original), assets: [asset("first"), asset("scan", { filename: "scan.png", mimeType: "image/png", pages: 1 }), asset("photo", { filename: "photo.jpg", mimeType: "image/jpeg", pages: 1 }), asset("other-slot", { slot: "license", mimeType: "image/png" }), asset("webp", { mimeType: "image/webp" })] });
+    expect(packet().textContent).toContain("2 files · 3 pages"); expect(packet().querySelector("li")!.textContent).toContain("1. scan.png");
+    expect(packet().textContent).toContain("Image original");
+    const retained = container.querySelector('[aria-label="Retained files"]')!;
+    expect(retained.textContent).toContain("photo.jpg"); expect(retained.textContent).not.toMatch(/other-slot|webp/);
+    await click("Move scan.png down"); expect(onChange).toHaveBeenLastCalledWith(["first", "scan"], original); expect(ids).toEqual(["scan", "first"]);
+    await click("Add photo.jpg to packet"); expect(onChange).toHaveBeenLastCalledWith(["scan", "first", "photo"], original);
+    await click("Remove scan.png from packet"); expect(onChange.mock.calls.at(-1)![1].steps[0].assetIds).toEqual([]); expect(original.steps[0].assetIds).toEqual(["scan"]);
+    expect(onUpload).not.toHaveBeenCalled(); expect(props.assets).toHaveLength(5);
+  });
+  it("keeps image originals hidden and rejects image uploads without company allowance", async () => {
+    await render({ assets: [asset("first"), asset("scan", { mimeType: "image/png", filename: "scan.png", pages: 1 })] });
+    expect(container.querySelector('[aria-label="Retained PDFs"]')!.textContent).not.toContain("scan.png");
+    await choose([file("scan.png", 1, "image/png")]); expect(onUpload).not.toHaveBeenCalled(); expect(container.textContent).toContain("not a PDF");
+  });
+  it("applies byte and count limits to image batches with format-neutral guidance", async () => {
+    await render({ allowImages: true });
+    await choose([file("large.png", 50 * MB + 1, "image/png")]); expect(container.textContent).toContain("1 byte and 50 MB");
+    await choose(Array.from({ length: 20 }, (_, i) => file(`${i}.jpg`, 1, "image/jpeg"))); expect(container.textContent).toContain("20 files");
+    expect(onUpload).not.toHaveBeenCalled(); expect(onChange).not.toHaveBeenCalled();
+  });
+  it("blocks company image drop and assignment changes when read-only", async () => {
+    await render({ allowImages: true, disabled: true, workflow: workflow(), assets: [asset("first"), asset("photo", { filename: "photo.jpg", mimeType: "image/jpeg", pages: 1 })] });
+    await drop([file("photo.jpg", 1, "image/jpeg")]); await click("Add photo.jpg to packet"); await assign(0, "evidence");
+    expect(onUpload).not.toHaveBeenCalled(); expect(onChange).not.toHaveBeenCalled(); expect(input().disabled).toBe(true);
+  });
+});
+
+const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+describe("explicit company DOCX sources", () => {
+  it("shows the implemented formats and DOCX conversion guidance only when allowed", async () => {
+    await render({ allowImages: true, allowDocx: true });
+    expect(input().accept).toContain(`.docx,${DOCX_MIME}`);
+    expect(container.textContent).toContain("PDF, DOCX, PNG and JPEG only");
+    expect(container.textContent).toContain("DOCX files must be at most 20 MB");
+    expect(container.textContent).toContain("Review the converted layout before sending");
+    expect(container.textContent).not.toContain("Import from Drive");
+    expect(onChange).not.toHaveBeenCalled(); expect(onUpload).not.toHaveBeenCalled();
+  });
+  it("appends a mixed PDF, DOCX and image batch exactly once without generating or replacing selections", async () => {
+    await render({ allowImages: true, allowDocx: true });
+    const files = [file("agreement.DOCX", 20 * MB, DOCX_MIME), file("image.png", 1, "image/png"), file("original.pdf")];
+    await drop(files);
+    expect(onUpload).toHaveBeenCalledOnce(); expect(onUpload).toHaveBeenCalledWith(files);
+    expect(onChange).not.toHaveBeenCalled(); expect(props.selectedIds).toEqual(["first"]);
+  });
+  it("rejects an oversized DOCX before uploading any file", async () => {
+    await render({ allowImages: true, allowDocx: true });
+    await choose([file("good.pdf"), file("large.docx", 20 * MB + 1, DOCX_MIME)]);
+    expect(container.textContent).toContain("20 MB DOCX limit");
+    expect(onUpload).not.toHaveBeenCalled(); expect(onChange).not.toHaveBeenCalled();
+  });
+  it.each([file("macro.docm", 1, DOCX_MIME), file("wrong.docx", 1, "application/zip"), file("archive.zip", 1, DOCX_MIME)])("rejects unsupported Word or disguised formats: %s", async invalid => {
+    await render({ allowImages: true, allowDocx: true });
+    await choose([file("good.pdf"), invalid]);
+    expect(container.textContent).toContain("nothing was uploaded");
+    expect(onUpload).not.toHaveBeenCalled(); expect(onChange).not.toHaveBeenCalled();
+  });
+  it("treats DOCX and image permissions separately and retains the original PDF-only default", async () => {
+    await render({ allowDocx: true, allowImages: false });
+    await choose([file("written.docx", 1, "")]); expect(onUpload).toHaveBeenCalledOnce();
+    onUpload.mockClear(); await choose([file("scan.png", 1, "image/png")]); expect(onUpload).not.toHaveBeenCalled();
+    await render({ allowDocx: false, allowImages: false });
+    expect(input().accept).toBe(".pdf,application/pdf");
+    await choose([file("written.docx", 1, DOCX_MIME)]); expect(onUpload).not.toHaveBeenCalled();
+  });
+  it("reorders a verified retained Word original by stable ID without changing its bytes or workflow", async () => {
+    await render({ allowDocx: true, selectedIds: ["first", "word"], assets: [asset("first"), asset("word", { filename: "agreement.docx", mimeType: DOCX_MIME, pages: 3 })] });
+    expect(packet().textContent).toContain("Word original");
+    expect(packet().textContent).toContain("2 files · 5 pages");
+    await click("Move agreement.docx up");
+    expect(onChange).toHaveBeenCalledWith(["word", "first"], undefined);
+    expect(props.selectedIds).toEqual(["first", "word"]); expect(onUpload).not.toHaveBeenCalled();
   });
 });

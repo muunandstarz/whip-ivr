@@ -8,11 +8,11 @@ import { avowGoogleIdentities, avowGoogleStates } from "../drizzle/avowGoogleSch
 import { getDb, getUserByOpenId } from "./db";
 import { ENV } from "./_core/env";
 import { getSessionCookieOptions } from "./_core/cookies";
+import { AVOW_GOOGLE_COMPANY_CALLBACK, AVOW_GOOGLE_LEGACY_CALLBACK, selectAvowGoogleConfiguration, type AvowGoogleEnvironment, type AvowGoogleRoute } from "./avowGoogleConfiguration";
 
 const AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
 const GOOGLE_JWKS = createRemoteJWKSet(new URL("https://www.googleapis.com/oauth2/v3/certs"), { timeoutDuration: 5000 });
-const CALLBACK = "https://whipclaimsivr.com/api/rental-handoff/gmail/callback";
 const WORKSPACE = "/avowprint/workspace";
 const STATE_COOKIE = "avow_google_oauth_state";
 export const AVOW_GOOGLE_SESSION_COOKIE = "avow_google_session";
@@ -25,7 +25,7 @@ const ISSUER = "drivewhip.com/avow-google";
 export type GoogleWorkspaceUser = User & { avowGoogleVerified: true };
 type Identity = { sub: string; userId: number; email: string; hd: string };
 type ManusProof = { userId: number; openId: string; email: string };
-type Intent = { state: string; verifier: string; nonce: string; expiresAt: number; joinToken?: string; proven?: ManusProof };
+type Intent = { state: string; verifier: string; nonce: string; expiresAt: number; callbackUrl: string; clientId: string; joinToken?: string; proven?: ManusProof };
 type SessionIdentity = Identity & { openId: string };
 type AuthRepoTx = {
   getIdentity(sub: string): Promise<Identity | undefined>;
@@ -45,12 +45,13 @@ type AuthRepo = {
 export type AvowGoogleAuthDeps = {
   repo?: AuthRepo;
   fetcher?: typeof fetch;
-  verifyJWT?: (token: string) => Promise<JWTPayload>;
+  verifyJWT?: (token: string, audience: string) => Promise<JWTPayload>;
   now?: () => number;
   clientId?: string;
   clientSecret?: string;
   cookieSecret?: string;
-  callbackUrl?: string;
+  route?: AvowGoogleRoute;
+  environment?: AvowGoogleEnvironment;
   appId?: string;
   manusProof?: (req: Request) => Promise<ManusProof | null>;
 };
@@ -96,6 +97,9 @@ function decryptIntent(raw: string | undefined, state: string, secret: string, n
     if (data.state !== state || !TOKEN_RE.test(data.verifier) || !TOKEN_RE.test(data.nonce) || !Number.isFinite(data.expiresAt) || data.expiresAt <= now || data.expiresAt > now + STATE_MS) return null;
     if (data.joinToken !== undefined && !TOKEN_RE.test(data.joinToken)) return null;
     if (data.proven && (!Number.isSafeInteger(data.proven.userId) || data.proven.userId <= 0 || typeof data.proven.openId !== "string" || typeof data.proven.email !== "string")) return null;
+    // Unbound pre-upgrade intents cannot prove which client initiated them.
+    // Reject without consuming state; the browser must start a fresh sign-in.
+    if (typeof data.callbackUrl !== "string" || typeof data.clientId !== "string") return null;
     return data;
   } catch { return null; }
 }
@@ -156,11 +160,20 @@ async function defaultManusProof(req: Request): Promise<ManusProof | null> {
 export function createAvowGoogleAuth(input: AvowGoogleAuthDeps = {}) {
   const deps = {
     repo: defaultRepo(), fetcher: fetch, now: Date.now,
-    clientId: process.env.GMAIL_CLIENT_ID ?? "", clientSecret: process.env.GMAIL_CLIENT_SECRET ?? "",
-    cookieSecret: ENV.cookieSecret, callbackUrl: CALLBACK, appId: ENV.appId, manusProof: defaultManusProof,
+    cookieSecret: ENV.cookieSecret, appId: ENV.appId, manusProof: defaultManusProof,
     ...input,
   };
-  const verifyGoogle = input.verifyJWT ?? (async (token: string) => (await jwtVerify(token, GOOGLE_JWKS, { algorithms: ["RS256"], issuer: ["accounts.google.com", "https://accounts.google.com"], audience: deps.clientId, currentDate: new Date(deps.now()) })).payload);
+  const route = input.route ?? "legacy";
+  const callbackUrl = route === "company" ? AVOW_GOOGLE_COMPANY_CALLBACK : AVOW_GOOGLE_LEGACY_CALLBACK;
+  function configuration() {
+    // Explicit atomic dependency injection is for synthetic tests, never requests.
+    if (input.clientId !== undefined || input.clientSecret !== undefined) {
+      if (typeof input.clientId !== "string" || !/^[A-Za-z0-9_.-]{1,4096}$/.test(input.clientId) || typeof input.clientSecret !== "string" || !/^[A-Za-z0-9_-]{1,4096}$/.test(input.clientSecret)) return null;
+      return { clientId: input.clientId, clientSecret: input.clientSecret, callbackUrl };
+    }
+    return selectAvowGoogleConfiguration(route, input.environment ?? process.env);
+  }
+  const verifyGoogle = input.verifyJWT ?? (async (token: string, audience: string) => (await jwtVerify(token, GOOGLE_JWKS, { algorithms: ["RS256"], issuer: ["accounts.google.com", "https://accounts.google.com"], audience, currentDate: new Date(deps.now()) })).payload);
   const clearCookie = (req: Request, res: Response) => setCookie(req, res, AVOW_GOOGLE_SESSION_COOKIE, "", 0);
   function reject(res: Response, reason: "invalid" | "denied" | "link_required") {
     res.redirect(302, `${WORKSPACE}?googleError=${reason}`);
@@ -169,18 +182,19 @@ export function createAvowGoogleAuth(input: AvowGoogleAuthDeps = {}) {
   async function begin(req: Request, res: Response) {
     res.setHeader?.("Cache-Control", "private, no-store");
     res.setHeader?.("Referrer-Policy", "no-referrer");
-    if (!deps.clientId || !deps.clientSecret || deps.cookieSecret.length < 16 || !deps.appId) {
+    const selected = configuration();
+    if (!selected || deps.cookieSecret.length < 16 || !deps.appId) {
       res.status(503).json({ error: "Google sign-in is not configured." });
       return;
     }
     try {
       const joinToken = typeof req.query.joinToken === "string" && TOKEN_RE.test(req.query.joinToken) ? req.query.joinToken : undefined;
-      const intent: Intent = { state: `avow1.${random()}`, verifier: random(), nonce: random(), expiresAt: deps.now() + STATE_MS, joinToken };
+      const intent: Intent = { state: `avow1.${random()}`, verifier: random(), nonce: random(), expiresAt: deps.now() + STATE_MS, callbackUrl: selected.callbackUrl, clientId: selected.clientId, joinToken };
       const proven = await deps.manusProof(req);
       if (proven) intent.proven = proven;
       await deps.repo.saveState(hash(intent.state), intent.expiresAt);
       setCookie(req, res, STATE_COOKIE, encryptIntent(intent, deps.cookieSecret), STATE_MS / 1000);
-      const params = new URLSearchParams({ client_id: deps.clientId, redirect_uri: deps.callbackUrl, response_type: "code", scope: "openid email profile", state: intent.state, nonce: intent.nonce, code_challenge: createHash("sha256").update(intent.verifier).digest("base64url"), code_challenge_method: "S256", access_type: "online", include_granted_scopes: "false", prompt: "select_account", hd: "*" });
+      const params = new URLSearchParams({ client_id: selected.clientId, redirect_uri: selected.callbackUrl, response_type: "code", scope: "openid email profile", state: intent.state, nonce: intent.nonce, code_challenge: createHash("sha256").update(intent.verifier).digest("base64url"), code_challenge_method: "S256", access_type: "online", include_granted_scopes: "false", prompt: "select_account", hd: "*" });
       res.redirect(302, `${AUTH_ENDPOINT}?${params}`);
     } catch { res.status(503).json({ error: "Google sign-in could not be started. Try again shortly." }); }
   }
@@ -194,21 +208,23 @@ export function createAvowGoogleAuth(input: AvowGoogleAuthDeps = {}) {
     if (!isAvowGoogleState(state) || deps.cookieSecret.length < 16 || !deps.appId) return reject(res, "invalid");
     try {
       const intent = decryptIntent(rawIntent, state, deps.cookieSecret, deps.now());
-      if (!intent || !(await deps.repo.consumeState(hash(state), deps.now()))) return reject(res, "invalid");
+      const selected = configuration();
+      if (!intent || !selected || intent.callbackUrl !== selected.callbackUrl || intent.clientId !== selected.clientId) return reject(res, "invalid");
+      if (!(await deps.repo.consumeState(hash(state), deps.now()))) return reject(res, "invalid");
       if (typeof req.query.error === "string") return reject(res, "denied");
       const code = typeof req.query.code === "string" && req.query.code.length <= 4096 ? req.query.code : "";
       if (!code) return reject(res, "invalid");
-      const response = await deps.fetcher(TOKEN_ENDPOINT, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ code, client_id: deps.clientId, client_secret: deps.clientSecret, redirect_uri: deps.callbackUrl, grant_type: "authorization_code", code_verifier: intent.verifier }), redirect: "error", signal: AbortSignal.timeout(15_000) });
+      const response = await deps.fetcher(TOKEN_ENDPOINT, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ code, client_id: selected.clientId, client_secret: selected.clientSecret, redirect_uri: selected.callbackUrl, grant_type: "authorization_code", code_verifier: intent.verifier }), redirect: "error", signal: AbortSignal.timeout(15_000) });
       if (!response.ok) return reject(res, "invalid");
       const rawBody = await response.text();
       if (rawBody.length > 64_000) return reject(res, "invalid");
       const body = JSON.parse(rawBody) as { id_token?: unknown };
       if (typeof body.id_token !== "string" || body.id_token.length > 16_384) return reject(res, "invalid");
-      const claims = await verifyGoogle(body.id_token);
+      const claims = await verifyGoogle(body.id_token, selected.clientId);
       const email = verifiedCompanyEmail(claims.email);
       const hd = typeof claims.hd === "string" ? claims.hd.toLowerCase() : "";
       const now = deps.now();
-      if (!["accounts.google.com", "https://accounts.google.com"].includes(String(claims.iss)) || claims.aud !== deps.clientId || (claims.azp !== undefined && claims.azp !== deps.clientId) || typeof claims.sub !== "string" || !/^[\x21-\x7e]{1,255}$/.test(claims.sub) || !email || claims.email_verified !== true || !DOMAINS.has(hd) || claims.nonce !== intent.nonce || !Number.isFinite(claims.exp) || !Number.isFinite(claims.iat) || Number(claims.exp) * 1000 <= now || Number(claims.iat) * 1000 > now + 60_000) return reject(res, "invalid");
+      if (!["accounts.google.com", "https://accounts.google.com"].includes(String(claims.iss)) || claims.aud !== selected.clientId || (claims.azp !== undefined && claims.azp !== selected.clientId) || typeof claims.sub !== "string" || !/^[\x21-\x7e]{1,255}$/.test(claims.sub) || !email || claims.email_verified !== true || !DOMAINS.has(hd) || claims.nonce !== intent.nonce || !Number.isFinite(claims.exp) || !Number.isFinite(claims.iat) || Number(claims.exp) * 1000 <= now || Number(claims.iat) * 1000 > now + 60_000) return reject(res, "invalid");
       const user = await deps.repo.transaction(async tx => {
         const identity = await tx.getIdentity(claims.sub!);
         if (identity) {
@@ -268,3 +284,6 @@ export const begin = defaultAuth.begin;
 export const finish = defaultAuth.finish;
 export const authenticateAvowGoogleRequest = defaultAuth.authenticateAvowGoogleRequest;
 export const clearAvowGoogleSessionCookie = defaultAuth.clearCookie;
+const companyAuth = createAvowGoogleAuth({ route: "company" });
+export const beginCompany = companyAuth.begin;
+export const finishCompany = companyAuth.finish;

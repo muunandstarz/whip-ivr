@@ -38,7 +38,7 @@ describe("AvowPrint private transport", () => {
     expect([401, 403]).toContain(response.status); expect(b.service.authorize).not.toHaveBeenCalled(); expect(b.service.upload).not.toHaveBeenCalled();
   });
   it("rejects cross-origin and missing-origin writes before authentication", async () => {
-    const b = await app(); for (const headers of [{ Origin: "https://attacker.invalid" }, {}]) { const response = await fetch(`${b.origin}/api/avowprint/documents/${randomUUID()}/assets`, { method: "POST", headers, body: form() }); expect(response.status).toBe(403); }
+    const b = await app(); const deniedHeaders: Record<string, string>[] = [{ Origin: "https://attacker.invalid" }, {}]; for (const headers of deniedHeaders) { const response = await fetch(`${b.origin}/api/avowprint/documents/${randomUUID()}/assets`, { method: "POST", headers, body: form() }); expect(response.status).toBe(403); }
     expect(b.authenticate).not.toHaveBeenCalled();
   });
   it("passes only files/slot/revision and returns full document JSON with no-store", async () => {
@@ -61,7 +61,7 @@ describe("AvowPrint private transport", () => {
   });
 });
 
-const registeredOrigins = ["https://whipclaimsivr.com", "https://www.whipclaimsivr.com", "https://whipivr-tyswfku7.manus.space", "https://whipclaimsdesk.manus.space"];
+const registeredOrigins = ["https://whipclaimsivr.com", "https://www.whipclaimsivr.com", "https://whipivr-tyswfku7.manus.space", "https://whipclaimsdesk.manus.space", "https://avowprint.drivewhip.com"];
 type OriginRequest = Pick<Request, "headers" | "protocol">;
 function originRequest(origin: unknown = registeredOrigins[0], headers: Record<string, unknown> = {}, protocol = "http"): OriginRequest {
   return { protocol, headers: { host: "internal-service:3000", origin, ...headers } as Request["headers"] };

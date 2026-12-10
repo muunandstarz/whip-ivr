@@ -7,6 +7,18 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-avowprint-company-v2-20261209', publishedAt: Date.parse('2026-12-10T05:44:00Z'), source: 'release',
+    title: 'A clearer company AvowPrint workspace',
+    message: 'The refreshed company home shows current file totals, recent documents and quick access to templates, folders and workflows. Write from scratch or upload PDF, DOCX, PNG or JPEG sources; Google Drive import is included and becomes available after its separate Google connection is configured.',
+    actionLabel: 'Open company AvowPrint', actionHref: '/avowprint/workspace',
+  },
+  {
+    id: 'release-avowprint-company-beta-20261209', publishedAt: Date.parse('2026-12-10T05:14:00Z'), source: 'release',
+    title: 'Company AvowPrint is in pilot testing',
+    message: 'A small Beta label now appears beside the company AvowPrint logo on the welcome page and workspace. Continue using the company workspace link while the new branded address is being connected.',
+    actionLabel: 'Open company AvowPrint', actionHref: '/avowprint/workspace',
+  },
+  {
     id: 'release-academy-fnol-reporting-20261209', publishedAt: Date.parse('2026-12-10T04:40:00Z'), source: 'release',
     title: 'Preview the upcoming FNOL reporting tool',
     message: 'Claims Academy now includes the supplied FNOL reporting walkthrough with captions, chapters and a transcript. Find it in Video walkthroughs to preview the upcoming accident and damage reporting tool.',

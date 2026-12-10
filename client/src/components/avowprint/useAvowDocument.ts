@@ -64,6 +64,10 @@ export function useAvowDocument(id: string) {
   function changeTitle(next: string) { if (lock.current) return; setTitle(next); state.current.title = next; setReviewedId(null); }
   function changeClaim(next: string) { if (lock.current) return; setClaimNumber(next); state.current.claimNumber = next; setReviewedId(null); }
   async function upload(slot: AttachmentSlot, files: File[], options?: { throwOnError?: boolean; append?: boolean }) {
+    if (lock.current || !live.current) {
+      if (options?.throwOnError) throw new Error("The document is busy or its view changed. Check saved files before importing again.");
+      return;
+    }
     let failure: unknown;
     await run(async () => {
       try {

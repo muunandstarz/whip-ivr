@@ -1,0 +1,230 @@
+// @vitest-environment happy-dom
+import React, { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { readFileSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CompanyAvowHome, type CompanyAvowHomeProps } from "./CompanyAvowHome";
+
+// Every identity, count and document below is synthetic and in memory.
+// This component does not use a database, provider, network or auth session.
+let host: HTMLDivElement;
+let root: Root;
+let props: CompanyAvowHomeProps;
+beforeEach(() => {
+  (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  props = {
+    name: "Synthetic member",
+    stats: {
+      totalDocuments: 15,
+      drafts: 9,
+      awaitingSignatures: 3,
+      completed: 2,
+      attention: 1,
+    },
+    recentFiles: [],
+    loading: false,
+    refreshing: false,
+    error: null,
+    creating: false,
+    createDisabled: false,
+    createError: null,
+    refreshRequired: false,
+    onRefresh: vi.fn(),
+    onCreate: vi.fn(),
+    onDocuments: vi.fn(),
+    onTemplates: vi.fn(),
+    onWorkflows: vi.fn(),
+    onOpen: vi.fn(),
+  };
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+});
+async function render() {
+  await act(async () => root.render(<CompanyAvowHome {...props} />));
+}
+async function click(label: string) {
+  const button = Array.from(
+    host.querySelectorAll<HTMLButtonElement>("button")
+  ).find(node => node.textContent?.includes(label));
+  expect(button).toBeDefined();
+  await act(async () => button!.click());
+}
+
+describe("typed company home", () => {
+  it("shows independent server statistics, no completion percentage, and no invented activity", async () => {
+    await render();
+    expect(
+      Array.from(host.querySelectorAll(".company-home__stat strong")).map(
+        node => node.textContent
+      )
+    ).toEqual(["15", "9", "3", "2", "1"]);
+    expect(host.textContent).toContain("No company files yet");
+    expect(host.textContent).not.toMatch(
+      /\d+%|Notifications|Upgrade|Billing|Directory|Sample company/
+    );
+    expect(props.onCreate).not.toHaveBeenCalled();
+    expect(props.onOpen).not.toHaveBeenCalled();
+  });
+  it("routes every primary shortcut through an explicit callback", async () => {
+    await render();
+    await click("New document");
+    await click("Write from scratch");
+    await click("Use template");
+    await click("Use workflow");
+    await click("View awaiting signatures");
+    await click("View all documents");
+    expect(props.onCreate).toHaveBeenNthCalledWith(1, "upload");
+    expect(props.onCreate).toHaveBeenNthCalledWith(2, "write");
+    expect(props.onTemplates).toHaveBeenCalledOnce();
+    expect(props.onWorkflows).toHaveBeenCalledOnce();
+    expect(props.onDocuments).toHaveBeenNthCalledWith(1, "Pending");
+    expect(props.onDocuments).toHaveBeenNthCalledWith(2);
+  });
+  it.each(["loading", "error", "missing"] as const)(
+    "keeps %s counts unknown rather than zero",
+    async state => {
+      if (state === "loading") props.loading = true;
+      if (state === "error") props.error = "Synthetic query failure";
+      if (state === "missing") props.stats = undefined;
+      await render();
+      expect(
+        Array.from(host.querySelectorAll(".company-home__stat strong")).map(
+          node => node.textContent
+        )
+      ).toEqual(["—", "—", "—", "—", "—"]);
+      expect(host.textContent).not.toContain("No company files yet");
+      expect(host.querySelectorAll(".company-home__file")).toHaveLength(0);
+      if (state === "error") {
+        expect(host.querySelector('[role="alert"]')?.textContent).toContain(
+          "Synthetic query failure"
+        );
+        await click("Retry overview");
+        expect(props.onRefresh).toHaveBeenCalledOnce();
+      }
+    }
+  );
+  it("shows true zeros for a loaded empty workspace", async () => {
+    props.stats = {
+      totalDocuments: 0,
+      drafts: 0,
+      awaitingSignatures: 0,
+      completed: 0,
+      attention: 0,
+    };
+    await render();
+    expect(
+      Array.from(host.querySelectorAll(".company-home__stat strong")).map(
+        node => node.textContent
+      )
+    ).toEqual(["0", "0", "0", "0", "0"]);
+    expect(host.textContent).toContain("No company files yet");
+  });
+  it("renders all exact dashboard statuses and opens only the chosen file", async () => {
+    const statuses = [
+      "draft",
+      "preview_ready",
+      "awaiting_signatures",
+      "completing",
+      "completed",
+      "declined",
+      "voided",
+      "expired",
+    ] as const;
+    props.recentFiles = statuses.map((status, index) => ({
+      id: `synthetic-${index}`,
+      title: `Synthetic file ${index}`,
+      status,
+      updatedAt: 1,
+      ownerName: "Synthetic sender",
+    }));
+    await render();
+    expect(
+      Array.from(host.querySelectorAll(".company-home__status")).map(
+        node => node.textContent
+      )
+    ).toEqual([
+      "Draft",
+      "Preview ready",
+      "Awaiting signatures",
+      "Finalizing signed PDF",
+      "Completed",
+      "Declined",
+      "Voided",
+      "Expired",
+    ]);
+    expect(host.querySelectorAll('a[href*="requests/"]')).toHaveLength(0);
+    expect(host.textContent).not.toContain("earlier version");
+    const open = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="Open file: Synthetic file 3"]'
+    )!;
+    await act(async () => open.click());
+    expect(props.onOpen).toHaveBeenCalledWith("synthetic-3");
+  });
+  it("disables create/open during freshness guards without disabling useful navigation", async () => {
+    props.createDisabled = true;
+    props.refreshing = true;
+    props.recentFiles = [
+      {
+        id: "synthetic-id",
+        title: "Synthetic pending file",
+        status: "awaiting_signatures",
+        updatedAt: 1,
+        ownerName: "Synthetic sender",
+      },
+    ];
+    await render();
+    await click("New document");
+    await click("Write from scratch");
+    await click("Open");
+    await click("Use template");
+    expect(props.onCreate).not.toHaveBeenCalled();
+    expect(props.onOpen).not.toHaveBeenCalled();
+    expect(props.onTemplates).toHaveBeenCalledOnce();
+  });
+  it("never offers Drive without a real integration callback", async () => {
+    await render();
+    expect(host.textContent).not.toContain("Import from Drive");
+    props.onDriveImport = vi.fn();
+    await render();
+    await click("Import from Drive");
+    expect(props.onDriveImport).toHaveBeenCalledOnce();
+    expect(props.onCreate).not.toHaveBeenCalled();
+  });
+});
+
+describe("scoped responsive company layout", () => {
+  const css = readFileSync(
+    `${process.cwd()}/client/src/components/avowprint/CompanyAvowWorkspace.css`,
+    "utf8"
+  ).replace(/\s+/g, " ");
+  it("provides a real left column on desktop and wrapping horizontal navigation on phones", () => {
+    expect(css).toContain("grid-template-columns: 216px minmax(0, 1fr)");
+    const mobile = css.slice(
+      css.indexOf("@media (max-width: 760px)"),
+      css.indexOf("@media (max-width: 360px)")
+    );
+    expect(mobile).toContain("grid-template-columns: minmax(0, 1fr)");
+    expect(mobile).toContain("flex-direction: row; flex-wrap: wrap");
+    expect(mobile).toContain("width: auto; min-height: 44px");
+    expect(mobile).toContain("flex-wrap: wrap; padding: 16px");
+    expect(css).not.toMatch(/min-width:\s*(?:900|1000|1200)px/);
+  });
+  it("keeps readable touch controls, visible keyboard focus, dark and forced-color contrast", () => {
+    expect(css).toContain(".company-home button { min-height: 44px; }");
+    expect(css).toContain(
+      ".company-workspace__signout { min-width: 44px; min-height: 44px; }"
+    );
+    expect(css).toContain("outline: 2px solid #2457dc");
+    expect(css).toContain(".dark .company-home__hero");
+    expect(css).toContain(".high-contrast .company-home__hero");
+    expect(css).toContain("@media (forced-colors: active)");
+    expect(css).not.toContain(".avow-editor");
+    expect(css).not.toContain(".company-avow-intro");
+    expect(css).not.toContain("@media print");
+  });
+});

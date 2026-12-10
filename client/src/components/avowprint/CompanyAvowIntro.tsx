@@ -1,6 +1,8 @@
 import React, { useId } from "react";
 import { ArrowUpRight, FileSignature } from "lucide-react";
+import { isAvowPrintCompanyHost } from "@/lib/avowCompanyHost";
 import { AvowBrand } from "./AvowBrand";
+import { CompanyAvowBeta } from "./CompanyAvowBeta";
 import "./CompanyAvowIntro.css";
 
 export type CompanyAvowIntroProps = {
@@ -84,6 +86,9 @@ export function CompanyAvowIntro({
   error = null,
   busy = false,
 }: CompanyAvowIntroProps) {
+  const companyLoginUrl = isAvowPrintCompanyHost()
+    ? "/api/avowprint/google/company-start"
+    : loginUrl;
   const id = useId();
   const headingId = `${id}-heading`;
   const accountId = `${id}-account`;
@@ -103,7 +108,10 @@ export function CompanyAvowIntro({
     <div className="company-avow-intro">
       <div className="company-avow-intro__shell">
         <header className="company-avow-intro__header">
-          <AvowBrand publicMode />
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <AvowBrand publicMode />
+            <CompanyAvowBeta publicMode />
+          </div>
           <span className="company-avow-intro__workspace-label">
             Company workspace
           </span>
@@ -128,7 +136,7 @@ export function CompanyAvowIntro({
             <div className="company-avow-intro__signin">
               <a
                 className="company-avow-intro__google-link"
-                href={busy ? undefined : loginUrl}
+                href={busy ? undefined : companyLoginUrl}
                 role={busy ? "link" : undefined}
                 tabIndex={busy ? -1 : undefined}
                 aria-disabled={busy || undefined}

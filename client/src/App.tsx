@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import React, { lazy, Suspense, useEffect } from "react";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/NotFound";
@@ -14,6 +14,7 @@ import MailFeaturePaused from "./components/MailFeaturePaused";
 import { trpc } from "@/lib/trpc";
 import RentalHandoffPwa from "./components/RentalHandoffPwa";
 import { CompanyApplicationAccess } from "./components/avowprint/CompanyApplicationAccess";
+import { isAvowPrintCompanyHost } from "./lib/avowCompanyHost";
 
 // Stable module-scope components defer unvisited pages without resetting state.
 const IntakeDetail = lazy(() => import("./pages/IntakeDetail"));
@@ -207,6 +208,14 @@ function AppInner() {
 
 function App() {
   const [location] = useLocation();
+  const companyHost = isAvowPrintCompanyHost();
+  const companyRoot = companyHost && location === "/";
+  useEffect(() => {
+    if (!companyHost) return;
+    const previousTitle = document.title;
+    document.title = "AvowPrint by Whip";
+    return () => { document.title = previousTitle; };
+  }, [companyHost]);
   // External recipients must not initialize the Aircall SDK, microphone,
   // internal directory, or handler-preview providers.
   if (location === "/avowprint/sign") return (
@@ -214,8 +223,9 @@ function App() {
   );
   // Company employees retain their neutral SSO session, without mounting Claims
   // handler, impersonation, softphone, callbacks or onboarding providers.
-  if (location === "/avowprint/join" || location === "/avowprint/workspace" || location.startsWith("/avowprint/workspace/")) return (
+  if (location === "/avowprint/join" || location === "/avowprint/workspace" || location.startsWith("/avowprint/workspace/") || companyRoot) return (
     <ErrorBoundary><ThemeProvider><TooltipProvider><Toaster /><Suspense fallback={<RouteLoading />}><Switch>
+      <Route path="/" component={AvowCompanyWorkspace} />
       <Route path="/avowprint/join" component={AvowWorkspaceJoin} />
       <Route path="/avowprint/workspace/:id" component={AvowCompanyWorkspace} />
       <Route path="/avowprint/workspace" component={AvowCompanyWorkspace} />

@@ -17,6 +17,9 @@ export type AvowPacketSourcesProps = {
   ) => void;
   onUpload: (files: File[]) => Promise<void> | void;
   disabled: boolean;
+  /** Company workspace UI only; the server independently verifies native scope. */
+  allowImages?: boolean;
+  allowDocx?: boolean;
 };
 
 const MB = 1024 * 1024;
@@ -25,10 +28,20 @@ const MAX_FILE_BYTES = 50 * MB;
 const MAX_UPLOAD_BYTES = 100 * MB;
 const MAX_PACKET_BYTES = 150 * MB;
 const MAX_PAGES = 250;
-const isPDF = (asset: AvowAsset) =>
-  asset.slot === "document" && asset.mimeType === "application/pdf";
-const fileIsPDF = (file: File) =>
-  file.type === "application/pdf" || (!file.type && /\.pdf$/i.test(file.name));
+const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const MAX_DOCX_BYTES = 20 * MB;
+const isSource = (asset: AvowAsset, allowImages: boolean, allowDocx: boolean) =>
+  asset.slot === "document" && (asset.mimeType === "application/pdf" ||
+    (allowImages && ["image/png", "image/jpeg"].includes(asset.mimeType)) ||
+    (allowDocx && asset.mimeType === DOCX_MIME));
+const fileIsSource = (file: File, allowImages: boolean, allowDocx: boolean) => {
+  if (/\.pdf$/i.test(file.name)) return !file.type || file.type === "application/pdf";
+  if (allowDocx && /\.docx$/i.test(file.name)) return !file.type || file.type === DOCX_MIME;
+  if (!allowImages) return false;
+  if (/\.png$/i.test(file.name)) return !file.type || file.type === "image/png";
+  if (/\.jpe?g$/i.test(file.name)) return !file.type || file.type === "image/jpeg";
+  return false;
+};
 const pageLabel = (pages: number) =>
   `${pages} ${pages === 1 ? "page" : "pages"}`;
 
@@ -40,6 +53,8 @@ export function AvowPacketSources({
   onChange,
   onUpload,
   disabled,
+  allowImages = false,
+  allowDocx = false,
 }: AvowPacketSourcesProps) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -56,7 +71,11 @@ export function AvowPacketSources({
     };
   }, []);
   const blocked = disabled || uploading || lock.current;
-  const pdfs = assets.filter(isPDF);
+  const mixedFormats = allowImages || allowDocx;
+  const formatLabel = allowDocx ? (allowImages ? "PDF, DOCX, PNG and JPEG" : "PDF and DOCX") : allowImages ? "PDF, PNG and JPEG" : "PDF";
+  const pdfs = assets.filter(asset => isSource(asset, allowImages, allowDocx));
+  const singular = mixedFormats ? "file" : "PDF";
+  const plural = mixedFormats ? "files" : "PDFs";
   const byId = new Map(pdfs.map(asset => [asset.id, asset]));
   const selected = selectedIds.map(assetId => byId.get(assetId));
   const retained = pdfs.filter(asset => !selectedIds.includes(asset.id));
@@ -74,23 +93,23 @@ export function AvowPacketSources({
   const limits: string[] = [];
   if (selectedIds.length > MAX_FILES)
     limits.push(
-      "Select no more than 20 PDFs. Remove a PDF from the packet; its original stays retained."
+      `Select no more than 20 ${plural}. Remove a ${singular} from the packet; its original stays retained.`
     );
   if (bytes > MAX_PACKET_BYTES)
     limits.push(
-      "Selected PDFs exceed 150 MB combined. Remove a PDF from the packet or use smaller files."
+      `Selected ${plural} exceed 150 MB combined. Remove a ${singular} from the packet or use smaller files.`
     );
   if (selected.some(asset => asset && asset.size > MAX_FILE_BYTES))
     limits.push(
-      "A selected PDF exceeds 50 MB. Remove it from the packet and add a smaller PDF."
+      `A selected ${singular} exceeds 50 MB. Remove it from the packet and add a smaller ${singular}.`
     );
   if (pages > MAX_PAGES)
     limits.push(
-      "Selected PDFs exceed 250 total pages. Remove pages or PDFs before generating."
+      `Selected ${plural} exceed 250 total pages. Remove pages or ${plural} before generating.`
     );
   if (new Set(selectedIds).size !== selectedIds.length)
     limits.push(
-      "A PDF is selected more than once. Remove the duplicate selection."
+      `A ${singular} is selected more than once. Remove the duplicate selection.`
     );
   const missingSteps = workflow
     ? validateWorkflowAttachments(workflow, selectedIds)
@@ -131,26 +150,26 @@ export function AvowPacketSources({
     change(next);
   }
   function add(asset: AvowAsset) {
-    if (blocked || !isPDF(asset) || selectedIds.includes(asset.id)) return;
+    if (blocked || !isSource(asset, allowImages, allowDocx) || selectedIds.includes(asset.id)) return;
     let message: string | null = null;
     if (selectedIds.length >= MAX_FILES)
       message =
-        "The packet already has 20 PDFs. Remove a selection before adding another.";
+        `The packet already has 20 ${plural}. Remove a selection before adding another.`;
     else if (
       !Number.isFinite(asset.size) ||
       asset.size < 1 ||
       asset.size > MAX_FILE_BYTES
     )
-      message = `“${asset.filename}” must be between 1 byte and 50 MB. Choose a smaller PDF.`;
+      message = `“${asset.filename}” must be between 1 byte and 50 MB. Choose a smaller ${singular}.`;
     else if (bytes + asset.size > MAX_PACKET_BYTES)
       message =
-        "Adding this PDF would exceed 150 MB combined. Remove a selection or choose a smaller PDF.";
+        `Adding this ${singular} would exceed 150 MB combined. Remove a selection or choose a smaller ${singular}.`;
     else if (!Number.isInteger(asset.pages) || asset.pages < 1)
       message =
-        "This PDF has no verified page count. Refresh the document before adding it.";
+        `This ${singular} has no verified page count. Refresh the document before adding it.`;
     else if (pages + asset.pages > MAX_PAGES)
       message =
-        "Adding this PDF would exceed 250 total pages. Remove a selection or choose a shorter PDF.";
+        `Adding this ${singular} would exceed 250 total pages. Remove a selection or choose a shorter ${singular}.`;
     if (message) {
       setError(message);
       return;
@@ -161,17 +180,22 @@ export function AvowPacketSources({
     if (disabled || lock.current || uploading || !files.length) return;
     setNotice(null);
     let message: string | null = null;
-    const invalid = files.find(file => !fileIsPDF(file));
+    const invalid = files.find(file => !fileIsSource(file, allowImages, allowDocx));
+    const oversizedDocx = allowDocx && files.find(file => /\.docx$/i.test(file.name) && file.size > MAX_DOCX_BYTES);
     const oversized = files.find(
       file => file.size < 1 || file.size > MAX_FILE_BYTES
     );
     if (invalid)
-      message = `“${invalid.name}” is not a PDF. Choose PDF files only; nothing was uploaded.`;
+      message = mixedFormats
+        ? `“${invalid.name}” is not a supported ${formatLabel.replace(" and ", " or ")} file. Choose those formats only; nothing was uploaded.`
+        : `“${invalid.name}” is not a PDF. Choose PDF files only; nothing was uploaded.`;
+    else if (oversizedDocx)
+      message = `“${oversizedDocx.name}” exceeds the 20 MB DOCX limit. Nothing was uploaded.`;
     else if (oversized)
       message = `“${oversized.name}” must be between 1 byte and 50 MB. Nothing was uploaded.`;
     else if (selectedIds.length + files.length > MAX_FILES)
       message =
-        "Keep the packet to 20 PDFs, including the files being added. Remove a selection or choose fewer files; nothing was uploaded.";
+        `Keep the packet to 20 ${plural}, including the files being added. Remove a selection or choose fewer files; nothing was uploaded.`;
     else if (
       files.reduce((total, file) => total + file.size, 0) > MAX_UPLOAD_BYTES
     )
@@ -182,10 +206,10 @@ export function AvowPacketSources({
       MAX_PACKET_BYTES
     )
       message =
-        "These files and the selected PDFs exceed 150 MB combined. Choose smaller files or remove a selection; nothing was uploaded.";
+        `These files and the selected ${plural} exceed 150 MB combined. Choose smaller files or remove a selection; nothing was uploaded.`;
     else if (pages >= MAX_PAGES)
       message =
-        "The packet has reached 250 pages. Remove a selection before adding PDFs; nothing was uploaded.";
+        `The packet has reached 250 pages. Remove a selection before adding ${plural}; nothing was uploaded.`;
     if (message) {
       setError(message);
       return;
@@ -197,12 +221,12 @@ export function AvowPacketSources({
       await onUpload([...files]);
       if (live.current)
         setNotice(
-          "PDF upload finished. Existing selections were not replaced. Review the packet order and assign attachment steps."
+          `${mixedFormats ? "File" : "PDF"} upload finished. Existing selections were not replaced. Review the packet order and assign attachment steps.`
         );
     } catch (failure) {
       if (live.current)
         setError(
-          `PDF upload could not be confirmed.${failure instanceof Error ? ` ${failure.message}` : ""} Check the retained PDFs and refresh the document before uploading again. No upload is retried automatically.`
+          `${mixedFormats ? "File" : "PDF"} upload could not be confirmed.${failure instanceof Error ? ` ${failure.message}` : ""} Check the retained ${plural} and refresh the document before uploading again. No upload is retried automatically.`
         );
     } finally {
       lock.current = false;
@@ -212,14 +236,14 @@ export function AvowPacketSources({
 
   return (
     <section
-      aria-label="PDF packet sources"
+      aria-label={mixedFormats ? "Document packet sources" : "PDF packet sources"}
       aria-busy={uploading}
       className="space-y-4 rounded-xl border border-blue-100 bg-white p-4 text-slate-900"
     >
       <div>
-        <h2 className="text-sm font-semibold">PDF attachments</h2>
-        <p className="mt-1 text-xs leading-5 text-slate-600">
-          Combine these PDFs into one document in the order below. An optional
+        <h2 className="text-base font-semibold">{mixedFormats ? "Document attachments" : "PDF attachments"}</h2>
+        <p className="mt-1 text-sm leading-6 text-slate-600">
+          Combine these {plural} into one document in the order below. An optional
           cover comes first, before the attachments. Changing the selection
           never deletes retained originals or signing history.
         </p>
@@ -245,24 +269,26 @@ export function AvowPacketSources({
         }}
       >
         <label htmlFor={`${id}-files`} className="block text-sm font-medium">
-          Choose PDF
+          Drag and drop or browse
         </label>
-        <p id={`${id}-help`} className="mt-1 text-xs leading-5 text-slate-600">
-          Add PDFs or drop multiple files here. Uploads append to the packet,
-          never replace it. Up to 20 selected PDFs, 50 MB per file, 150 MB
+        <p id={`${id}-help`} className="mt-1 text-sm leading-6 text-slate-600">
+          {`${formatLabel} only.`} Add {plural} or drop multiple files here. Uploads append to the packet,
+          never replace it. Up to 20 selected {plural}, 50 MB per file, 150 MB
           combined in the packet and 250 total pages including the cover. Each
           upload request can contain up to 100 MB of incoming files. The server
           verifies file contents, page counts and final document limits.
+          {allowImages && " Each static image becomes one PDF page when you generate. Original images stay retained. Images must be at most 16 megapixels; animation and other formats are not supported."}
+          {allowDocx && " DOCX files must be at most 20 MB. Word files are converted to PDF with the original retained. Review the converted layout before sending; macros, external content and embedded objects are not supported."}
         </p>
         <input
           ref={input}
           id={`${id}-files`}
           type="file"
-          accept=".pdf,application/pdf"
+          accept={(allowImages ? ".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" : ".pdf,application/pdf") + (allowDocx ? `,.docx,${DOCX_MIME}` : "")}
           multiple
           disabled={blocked}
           aria-describedby={`${id}-help${error ? ` ${id}-error` : ""}`}
-          className="mt-3 block w-full min-w-0 text-xs text-slate-700 file:mr-2 file:rounded-md file:border file:border-blue-200 file:bg-white file:px-3 file:py-2 file:font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed"
+          className="mt-3 block w-full min-w-0 text-sm text-slate-700 file:mr-2 file:rounded-md file:border file:border-blue-200 file:bg-white file:px-3 file:py-3 file:font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed"
           onChange={event => {
             const files = Array.from(event.target.files || []);
             event.target.value = "";
@@ -272,7 +298,7 @@ export function AvowPacketSources({
       </div>
       {uploading && (
         <p role="status" className="text-sm text-blue-700">
-          Appending PDFs… Existing selections are kept.
+          Appending {plural}… Existing selections are kept.
         </p>
       )}
       {notice && (
@@ -297,7 +323,7 @@ export function AvowPacketSources({
       <div aria-label="Packet order">
         <h3 className="text-sm font-semibold">
           Packet order · {selectedIds.length}{" "}
-          {selectedIds.length === 1 ? "PDF" : "PDFs"} · {pageLabel(pages)}
+          {selectedIds.length === 1 ? singular : plural} · {pageLabel(pages)}
           {unknown ? " + unverified pages" : ""}
         </h3>
         <p className="mt-1 text-xs text-slate-600">
@@ -306,13 +332,13 @@ export function AvowPacketSources({
         </p>
         {!selectedIds.length && (
           <p className="mt-2 text-sm text-slate-600">
-            No PDFs selected. Add PDFs below or choose retained originals.
+            No {plural} selected. Add {plural} below or choose retained originals.
           </p>
         )}
         <ol className="mt-3 space-y-3">
           {selectedIds.map((assetId, index) => {
             const asset = selected[index];
-            const filename = asset?.filename || `Unavailable PDF (${assetId})`;
+            const filename = asset?.filename || `Unavailable ${singular} (${assetId})`;
             const assignment = workflow?.steps.find(step =>
               step.assetIds.includes(assetId)
             );
@@ -326,8 +352,8 @@ export function AvowPacketSources({
                 </p>
                 <p className="text-xs text-slate-600">
                   {asset
-                    ? `${pageLabel(asset.pages)} · ${(asset.size / MB).toFixed(2)} MB`
-                    : "This selected PDF is unavailable. Remove this selection or refresh the document; its ID has not been silently dropped."}
+                    ? `${pageLabel(asset.pages)} · ${(asset.size / MB).toFixed(2)} MB${asset.mimeType.startsWith("image/") ? " · Image original" : asset.mimeType === DOCX_MIME ? " · Word original" : ""}`
+                    : `This selected ${singular} is unavailable. Remove this selection or refresh the document; its ID has not been silently dropped.`}
                 </p>
                 {workflow && asset && (
                   <label
@@ -405,8 +431,8 @@ export function AvowPacketSources({
             Attachment steps · {workflow.name}
           </h3>
           <p className="text-xs text-slate-600">
-            Assign PDFs to the named steps above. Required steps must have a
-            selected PDF before generation; unassigned PDFs can remain in the
+            Assign {plural} to the named steps above. Required steps must have a
+            selected {singular} before generation; unassigned {plural} can remain in the
             packet.
           </p>
           {missingSteps.length ? (
@@ -417,19 +443,19 @@ export function AvowPacketSources({
             ))
           ) : (
             <p role="status" className="text-sm text-teal-800">
-              Required attachment steps have selected PDFs.
+              Required attachment steps have selected {plural}.
             </p>
           )}
         </div>
       )}
       <div
-        aria-label="Retained PDFs"
+        aria-label={mixedFormats ? "Retained files" : "Retained PDFs"}
         className="space-y-2 border-t border-blue-100 pt-3"
       >
-        <h3 className="text-sm font-semibold">Add retained PDFs</h3>
+        <h3 className="text-sm font-semibold">Add retained {plural}</h3>
         {!retained.length && (
           <p className="text-xs text-slate-600">
-            No other retained PDFs are available.
+            No other retained {plural} are available.
           </p>
         )}
         <ul className="space-y-2">

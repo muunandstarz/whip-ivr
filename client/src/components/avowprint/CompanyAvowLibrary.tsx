@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   ArrowRight,
   FileSignature,
@@ -64,7 +64,11 @@ export function companyFileStatus(file: AvowSummary) {
     declined: "Declined",
     voided: "Voided",
   };
-  return `${labels[request.status]}${request.isCurrentVersion ? "" : " · earlier version"}`;
+  const label =
+    request.status === "active" && request.expiresAt <= Date.now()
+      ? "Expired"
+      : labels[request.status];
+  return `${label}${request.isCurrentVersion ? "" : " · earlier version"}`;
 }
 export function nativeCopyUrl(
   id: string,
@@ -78,6 +82,7 @@ export function nativeCopyUrl(
 type Props = {
   files?: CompanyLibraryFile[];
   currentUserId: number;
+  requestedFilter?: CompanyFileFilter;
   folderActions: CompanyFolderActions;
   onMove: (
     file: CompanyLibraryFile,
@@ -100,6 +105,7 @@ type Props = {
 export function CompanyAvowLibrary({
   files,
   currentUserId,
+  requestedFilter,
   folderActions,
   onMove,
   mine,
@@ -116,7 +122,12 @@ export function CompanyAvowLibrary({
   onRefresh,
   onOpen,
 }: Props) {
-  const [filter, setFilter] = useState<CompanyFileFilter>("All");
+  const [filter, setFilter] = useState<CompanyFileFilter>(
+    requestedFilter || "All"
+  );
+  useEffect(() => {
+    if (requestedFilter) setFilter(requestedFilter);
+  }, [requestedFilter]);
   const [moving, setMoving] = useState<CompanyLibraryFile | null>(null);
   const [destination, setDestination] = useState("");
   const moveBlocked =
@@ -125,7 +136,7 @@ export function CompanyAvowLibrary({
     !folderActions.folders;
   const visible = files?.filter(file => companyFileMatches(file, filter));
   return (
-    <div className="space-y-6">
+    <div className="company-library space-y-6">
       <section className="rounded-2xl border border-border bg-card p-6 text-card-foreground sm:p-8">
         <p className="avow-eyebrow">COMPANY DOCUMENT WORKSPACE</p>
         <div className="mt-3 flex flex-wrap items-start justify-between gap-5">
@@ -139,7 +150,7 @@ export function CompanyAvowLibrary({
             </p>
           </div>
           <Button
-            className="gap-2 bg-orange-600 text-white hover:bg-orange-700"
+            className="company-home__primary gap-2"
             disabled={creating || createDisabled}
             onClick={onCreate}
           >
@@ -294,7 +305,11 @@ export function CompanyAvowLibrary({
                       {file.avowId}
                       {file.ownerName ? ` · ${file.ownerName}` : ""}
                     </p>
-                    <p className="mt-2 text-sm">{companyFileStatus(file)}</p>
+                    <p
+                      className={`company-library__status mt-2 text-xs${companyFileStatus(file).startsWith("Completed") ? " company-library__status--completed" : companyFileMatches(file, "Pending") ? " company-library__status--pending" : ""}`}
+                    >
+                      {companyFileStatus(file)}
+                    </p>
                     <p className="mt-1 text-xs text-muted-foreground">
                       Updated {new Date(file.updatedAt).toLocaleString()}
                     </p>

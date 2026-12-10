@@ -20,6 +20,7 @@ import { addSuggestedTLOwnerFields, hasTLCoOwner, hasTLPoaRepresentative, syncTL
 import { AvowBrand } from "@/components/avowprint/AvowBrand";
 import { AvowCompositionEditor } from "@/components/avowprint/AvowCompositionEditor";
 import { AvowPacketSources } from "@/components/avowprint/AvowPacketSources";
+import { CompanyAvowDriveImport } from "@/components/avowprint/CompanyAvowDriveImport";
 import { validateWorkflowAttachments } from "@shared/avowWorkspaceWorkflows";
 import { avowSourceKey } from "@shared/avowprintSourceKey";
 import { AvowLibrary, type DeleteDraftTarget } from "@/components/avowprint/AvowLibrary";
@@ -84,6 +85,18 @@ function AvowList({ kind, onOpen }: { kind: Kind; onOpen: (id: string) => void }
 export function AvowEditor({ id, onBack, nativeAdmin, claimsAccess = true, companyWorkspace = false }: { id: string; onBack: () => void; nativeAdmin: boolean; claimsAccess?: boolean; companyWorkspace?: boolean }) {
   const state = useAvowDocument(id);
   const { document: file, draft, busy, dirty } = state;
+  const search = useSearch();
+  const driveFocusDone = useRef(false);
+  const documentState = useRef(state);
+  documentState.current = state;
+  const uploadDriveFiles = useCallback(async (files: File[]) => {
+    await documentState.current.upload("document", files, { append: true, throwOnError: true });
+  }, [id]);
+  const reloadDriveFile = useCallback(async () => {
+    const current = documentState.current;
+    if (current.dirty && !window.confirm("Reload the saved file and discard these unsaved changes?")) throw new Error("Reload cancelled. Check saved files before importing again.");
+    await current.reload();
+  }, [id]);
   const [tab, setTab] = useState<"prepare" | "fields" | "preview">("prepare");
   const [renderedId, setRenderedId] = useState<string | null>(null);
   const renderedGate = useRef<string | null>(null);
@@ -114,6 +127,11 @@ export function AvowEditor({ id, onBack, nativeAdmin, claimsAccess = true, compa
   const utils = trpc.useUtils();
   const live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  useEffect(() => {
+    if (!companyWorkspace || busy || tab !== "prepare" || !file || driveFocusDone.current || new URLSearchParams(search).get("source") !== "drive") return;
+    const source = editorRef.current?.querySelector<HTMLElement>("[data-avow-drive-source]");
+    if (source) { source.focus(); source.scrollIntoView?.({ block: "center", behavior: "instant" }); driveFocusDone.current = true; }
+  }, [companyWorkspace, busy, tab, file?.id, search]);
   useEffect(() => {
     if (!sourceFocus || tab !== "prepare") return;
     const source = editorRef.current?.querySelector<HTMLInputElement>('[data-upload-slot="ccc"] input[type="file"]');
@@ -269,8 +287,9 @@ export function AvowEditor({ id, onBack, nativeAdmin, claimsAccess = true, compa
         <div className="avow-stepper flex flex-wrap gap-2" role="tablist" aria-label="Document steps">{([['prepare', '1 · Prepare'], ['fields', '2 · Place fields'], ['preview', '3 · Review PDF']] as const).map(([value, label]) => <button key={value} role="tab" aria-selected={tab === value} onClick={() => setTab(value)} className={`rounded-lg px-4 py-2 text-sm font-semibold focus-visible:ring-2 ${tab === value ? "bg-blue-100 text-blue-950 dark:bg-blue-950/50 dark:text-blue-200" : "border border-border bg-card text-card-foreground"}`}>{isTL && value === "fields" ? "2 · Place fields · Required" : label}</button>)}</div>
         {tab === "prepare" && <div className="space-y-4">{isTL && draft.tl ? <AvowFileTitle title={state.title} tl={draft.tl} onTitleChange={changeTitle} onTLChange={changeTL} disabled={busy} /> : <section className="rounded-xl border border-border bg-card p-4 text-card-foreground grid gap-3 sm:grid-cols-2"><label className="text-xs font-semibold">File title<Input value={state.title} disabled={busy} onChange={e => changeTitle(e.target.value)} /></label>{!isTL && !companyWorkspace && <label className="text-xs font-semibold">Claim reference (optional)<Input value={state.claimNumber} disabled={busy} onChange={e => state.changeClaim(e.target.value)} placeholder="Leave blank to send independently" /></label>}{!companyWorkspace && <p className="text-xs text-muted-foreground sm:col-span-2">Claim references organize this local file; they do not change Snapsheet exposure assignments.</p>}{companyWorkspace && <p className="text-xs text-muted-foreground sm:col-span-2">This file and every upload, draft, preview and completed copy are visible to all authorized company workspace members.</p>}</section>}
           {!isTL && <section aria-label="Document source" className="rounded-xl border border-blue-200 bg-blue-50/40 p-4 dark:border-blue-800 dark:bg-blue-950/20"><h2 className="text-sm font-semibold">Create your document</h2><div className="mt-3 flex flex-wrap gap-2"><Button variant={draft.composition ? "secondary" : "outline"} disabled={busy} onClick={() => { if (!draft.composition) changeDraft(previous => ({ ...previous, composition: { body: "" } })); }}>Write from scratch</Button>{draft.composition && <Button variant="outline" disabled={busy} onClick={() => { if (draft.composition?.body.trim() && !window.confirm("Remove this draft's written cover? Selected PDFs and earlier versions stay retained.")) return; changeDraft(previous => { const { composition, ...rest } = previous; return rest; }); }}>Remove written cover</Button>}</div><p className="mt-3 text-xs text-muted-foreground">Your written cover comes first, followed by PDFs in the order below. Generate one signing document, place fields and review the exact PDF before sending.</p></section>}
-          {draft.tl ? <TLPacketForm value={draft.tl} onChange={changeTL} assets={file.assets} attachments={draft.attachments} onAttachmentsChange={attachments => changeDraft(previous => ({ ...previous, attachments }))} onUpload={(slot, files) => { invalidateFieldReview(); return state.upload(slot, files, { throwOnError: true }); }} disabled={busy} prefill={<AvowCccPrefill document={file} draft={draft} change={changeDraft} disabled={busy} />} /> : <>{draft.composition && <AvowCompositionEditor body={draft.composition.body} onChange={body => changeDraft(previous => ({ ...previous, composition: { body } }))} disabled={busy} />}<AvowPacketSources assets={file.assets} selectedIds={draft.attachments.document} workflow={draft.workflow} disabled={busy} onChange={(ids, workflow) => changeDraft(previous => ({ ...previous, attachments: { ...previous.attachments, document: ids }, ...(workflow ? { workflow } : {}) }))} onUpload={files => { invalidateFieldReview(); return state.upload("document", files, { append: true, throwOnError: true }); }} /></>}
+          {draft.tl ? <TLPacketForm value={draft.tl} onChange={changeTL} assets={file.assets} attachments={draft.attachments} onAttachmentsChange={attachments => changeDraft(previous => ({ ...previous, attachments }))} onUpload={(slot, files) => { invalidateFieldReview(); return state.upload(slot, files, { throwOnError: true }); }} disabled={busy} prefill={<AvowCccPrefill document={file} draft={draft} change={changeDraft} disabled={busy} />} /> : <>{draft.composition && <AvowCompositionEditor body={draft.composition.body} onChange={body => changeDraft(previous => ({ ...previous, composition: { body } }))} disabled={busy} />}<AvowPacketSources allowImages={companyWorkspace} allowDocx={companyWorkspace} assets={file.assets} selectedIds={draft.attachments.document} workflow={draft.workflow} disabled={busy} onChange={(ids, workflow) => changeDraft(previous => ({ ...previous, attachments: { ...previous.attachments, document: ids }, ...(workflow ? { workflow } : {}) }))} onUpload={files => { invalidateFieldReview(); return state.upload("document", files, { append: true, throwOnError: true }); }} /></>}
         </div>}
+        {companyWorkspace && !isTL && <div data-avow-drive-source hidden={tab !== "prepare"} tabIndex={-1} className="rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"><CompanyAvowDriveImport disabled={busy || tab !== "prepare"} onUpload={uploadDriveFiles} onReload={reloadDriveFile} /></div>}
         {tab === "fields" && <div className="space-y-3">
           {isTL && <section aria-label="Required field checkpoint" className="rounded-xl border-2 border-blue-300 bg-blue-50 p-4 text-blue-950 dark:border-blue-700 dark:bg-blue-950/40 dark:text-blue-100 space-y-3">
             <h2 className="text-lg font-semibold">Place fields — required before final review</h2>

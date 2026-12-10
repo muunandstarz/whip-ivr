@@ -24,4 +24,11 @@ describe("company Google release note", () => {
     expect(notes[0].publishedAt).toBe(Date.parse("2026-12-10T04:12:00Z"));
     for (const phrase of ["reusable document workflows", "attachment requirements", "signer roles", "optional written cover", "multiple PDFs", "one reviewed signing document", "completed copies locked", "Total Loss stays in Claims Desk"]) expect(notes[0].message).toContain(phrase);
   });
+  it("announces v2 source formats and actual company overview without claiming pending Google setup is live", () => {
+    const notes = TEAM_RELEASE_NOTES.filter(note => note.id === "release-avowprint-company-v2-20261209");
+    expect(notes).toHaveLength(1); expect(notes[0].actionHref).toBe("/avowprint/workspace");
+    expect(notes[0].publishedAt).toBe(Date.parse("2026-12-10T05:44:00Z"));
+    for (const phrase of ["current file totals", "recent documents", "PDF, DOCX, PNG or JPEG", "Google Drive import is included", "after its separate Google connection is configured"]) expect(notes[0].message).toContain(phrase);
+    expect(notes[0].message).not.toContain("avowprint.drivewhip.com");
+  });
 });

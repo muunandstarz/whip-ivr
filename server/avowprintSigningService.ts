@@ -348,6 +348,7 @@ export function assertAvowNativeOrigin(
   if (!process.env.AVOWPRINT_PUBLIC_ORIGIN && !process.env.PUBLIC_APP_URL) {
     allowed.add("https://whipclaimsivr.com");
     allowed.add("https://www.whipclaimsivr.com");
+    allowed.add("https://avowprint.drivewhip.com");
     allowed.add("https://whipivr-tyswfku7.manus.space");
     allowed.add("https://whipclaimsdesk.manus.space");
   }

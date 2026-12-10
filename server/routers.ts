@@ -19,6 +19,7 @@ import { claimsDeskRouter } from "./routers/claimsDesk";
 import { avowprintRouter } from "./routers/avowprint";
 import { avowprintSigningRouter } from "./routers/avowprintSigning";
 import { avowWorkspaceRouter } from "./routers/avowWorkspace";
+import { avowWorkspaceDashboardProcedure } from "./avowWorkspaceDashboard";
 import { getApplicationAccess } from "./avowWorkspaceAccess";
 import { trainingRouter } from "./routers/training";
 import { academyPresenterRouter } from "./academyPresenter";
@@ -142,7 +143,7 @@ export const appRouter = router({
   claimsQa: claimsQaRouter,
   avowprint: avowprintRouter,
   avowprintSigning: avowprintSigningRouter,
-  avowWorkspace: avowWorkspaceRouter,
+  avowWorkspace: router({ ...avowWorkspaceRouter._def.record, dashboard: avowWorkspaceDashboardProcedure }),
   tickets: ticketsRouter,
   klutchPolicies: klutchPoliciesRouter,
   rentalHandoff: rentalHandoffRouter,

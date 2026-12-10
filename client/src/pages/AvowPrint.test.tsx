@@ -62,6 +62,10 @@ const mocks = vi.hoisted(() => ({
   fetch: vi.fn(),
   open: vi.fn(),
   createPending: false,
+  driveReadiness: vi.fn(),
+  drivePickerToken: vi.fn(),
+  driveChoose: vi.fn(),
+  driveDownload: vi.fn(),
 }));
 vi.mock("@/_core/hooks/useAuth", () => ({
   useAuth: () => ({ user: mocks.user, loading: mocks.loading }),
@@ -109,6 +113,10 @@ vi.mock("@/components/avowprint/AvowFieldEditor", () => ({
     return <div data-testid="field-editor" />;
   },
 }));
+vi.mock("@/lib/avowDrivePicker", async importOriginal => {
+  const actual = await importOriginal<typeof import("@/lib/avowDrivePicker")>();
+  return { ...actual, getDriveReadiness: mocks.driveReadiness, getDrivePickerToken: mocks.drivePickerToken, chooseDriveFile: mocks.driveChoose, downloadDriveFile: mocks.driveDownload };
+});
 vi.mock("@/lib/trpc", () => {
   const query = (
     key: keyof typeof mocks.queries,
@@ -173,7 +181,7 @@ vi.mock("@/lib/trpc", () => {
     },
   };
 });
-import { AvowWorkspace } from "./AvowPrint";
+import { AvowEditor, AvowWorkspace } from "./AvowPrint";
 
 const ID = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
@@ -466,6 +474,10 @@ beforeEach(() => {
   });
   mocks.send.mockResolvedValue({ avowId: "AVOW-SYNTHETIC-REQUEST" });
   mocks.fetch.mockRejectedValue(new Error("Unexpected synthetic network call"));
+  mocks.driveReadiness.mockResolvedValue({ configured: true, connected: true });
+  mocks.drivePickerToken.mockResolvedValue({ accessToken: "synthetic-memory-only", apiKey: "synthetic-public-key", appId: "123", expiresAt: Date.now() + 60000 });
+  mocks.driveChoose.mockResolvedValue("selected_file");
+  mocks.driveDownload.mockResolvedValue(new File(["synthetic-original"], "drive-original.pdf", { type: "application/pdf" }));
   selected = ID;
   container = document.createElement("div");
   document.body.appendChild(container);
@@ -2181,5 +2193,77 @@ describe("native ordered sources and workflow generation readiness", () => {
     expect(Array.from(container.querySelectorAll("textarea")).map(textarea => textarea.value)).toContain("Written cover stays first.");
     expect(mocks.data!.versions).toEqual(original.versions); expect(button("Send with AvowPrint").disabled).toBe(true);
     expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.generate).not.toHaveBeenCalled(); expect(mocks.send).not.toHaveBeenCalled();
+  });
+});
+
+
+describe("company-only native Drive integration", () => {
+  async function companyEditor() {
+    await act(async () => root.render(<AvowEditor id={ID} onBack={() => {}} nativeAdmin={false} claimsAccess={false} companyWorkspace />));
+  }
+  async function prepareSelection() {
+    await click(button("Import from Drive"));
+    expect(container.querySelector('[aria-label="Selected file review"]')).toBeTruthy();
+  }
+  it("mounts genuine Drive preparation only for the company sender editor and admits DOCX/image choices", async () => {
+    await render();
+    expect(container.textContent).not.toContain("Import from Google Drive");
+    expect(mocks.driveReadiness).not.toHaveBeenCalled();
+    await companyEditor();
+    expect(container.textContent).toContain("Import from Google Drive");
+    expect(mocks.driveReadiness).toHaveBeenCalledOnce();
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    expect(input.accept).toContain(".docx"); expect(input.accept).toContain("image/png");
+    expect(mocks.create).not.toHaveBeenCalled(); expect(mocks.fetch).not.toHaveBeenCalled(); expect(mocks.send).not.toHaveBeenCalled();
+  });
+  it("requires selected-file acceptance then appends once, retains cover/history, and confirms import across native busy transitions", async () => {
+    mocks.data!.draft.composition = { body: "Retained written cover." };
+    const original = structuredClone(mocks.data!);
+    const addition = { ...original.assets[0], id: "drive-source", filename: "drive-original.pdf" };
+    const uploaded = { ...original, revision: 5, currentVersion: null, status: "draft", assets: [...original.assets, addition], draft: { ...original.draft, attachments: { ...original.draft.attachments, document: ["original", "drive-source"] } } };
+    mocks.fetch.mockResolvedValueOnce({ ok: true, json: async () => uploaded });
+    await companyEditor(); await prepareSelection();
+    expect(mocks.fetch).not.toHaveBeenCalled();
+    await click(button("Import selected file"));
+    expect(mocks.fetch).toHaveBeenCalledOnce();
+    const [url, options] = mocks.fetch.mock.calls[0];
+    expect(url).toBe(`/api/avowprint/documents/${ID}/assets`);
+    expect(options.credentials).toBe("same-origin"); expect(options.body.get("slot")).toBe("document");
+    expect(options.body.get("append")).toBe("true"); expect(options.body.get("revision")).toBe("4");
+    expect(options.body.getAll("files").map((file: File) => file.name)).toEqual(["drive-original.pdf"]);
+    expect(container.textContent).toContain("File imported. Review it in the editor before continuing.");
+    expect(container.textContent).not.toContain("Import could not be confirmed");
+    expect(Array.from(container.querySelectorAll("textarea")).map(node => node.value)).toContain("Retained written cover.");
+    expect(container.textContent).toContain("drive-original.pdf");
+    expect(mocks.data!.versions).toEqual(original.versions); expect(button("Send with AvowPrint").disabled).toBe(true);
+    expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.generate).not.toHaveBeenCalled(); expect(mocks.send).not.toHaveBeenCalled();
+  });
+  it("blocks another import after uncertain native upload and does not unlock on a void saved-file reload", async () => {
+    await companyEditor(); await prepareSelection(); await click(button("Import selected file"));
+    expect(mocks.fetch).toHaveBeenCalledOnce();
+    expect(container.textContent).toContain("Import could not be confirmed");
+    expect(button("Import from Drive").disabled).toBe(true);
+    const driveSource = container.querySelector<HTMLElement>("[data-avow-drive-source]")!;
+    await click(button("2 · Place fields")); expect(driveSource.hidden).toBe(true);
+    await click(button("1 · Prepare"));
+    expect(container.querySelector("[data-avow-drive-source]")).toBe(driveSource);
+    expect(driveSource.hidden).toBe(false); expect(button("Import from Drive").disabled).toBe(true);
+    await click(button("Reload saved files"));
+    expect(mocks.refetch).toHaveBeenCalledOnce();
+    expect(button("Import from Drive").disabled).toBe(true);
+    expect(mocks.fetch).toHaveBeenCalledOnce(); expect(mocks.send).not.toHaveBeenCalled();
+  });
+  it("shows unavailable Google setup without advertising an enabled connection or importing", async () => {
+    mocks.driveReadiness.mockResolvedValue({ configured: false, connected: false });
+    await companyEditor();
+    expect(container.textContent).toContain("Setup required"); expect(button("Connect Google Drive").disabled).toBe(true);
+    expect(mocks.driveChoose).not.toHaveBeenCalled(); expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+  it("keeps company sent status and completed copies free of source import controls", async () => {
+    mocks.history = [request()];
+    await companyEditor();
+    expect(container.querySelector('[aria-label="Sent file signing status"]')).toBeTruthy();
+    expect(container.textContent).not.toContain("Import from Google Drive");
+    expect(mocks.driveReadiness).not.toHaveBeenCalled(); expect(mocks.fetch).not.toHaveBeenCalled();
   });
 });

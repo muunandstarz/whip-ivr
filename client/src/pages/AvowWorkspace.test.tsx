@@ -2,7 +2,7 @@
 import React, { act, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
-import type { AvowSummary } from "@shared/avowprint";
+import type { AvowSummary, AvowSummaryRequest } from "@shared/avowprint";
 import type { WorkspaceFolder } from "@shared/avowWorkspaceFolders";
 
 // All identities and transport results here are synthetic in-memory fixtures.
@@ -38,6 +38,22 @@ const m = vi.hoisted(() => ({
     folderName: string | null;
   })[],
   folders: [] as WorkspaceFolder[],
+  dashboard: {
+    asOf: 1,
+    stats: {
+      totalDocuments: 0,
+      drafts: 0,
+      awaitingSignatures: 0,
+      completed: 0,
+      attention: 0,
+    },
+    recentDocuments: [],
+  } as import("@shared/avowWorkspaceDashboard").CompanyAvowDashboard,
+  dashboardError: null as Error | null,
+  dashboardFetched: true,
+  dashboardFetching: false,
+  dashboardQuery: vi.fn(),
+  dashboardRefetch: vi.fn(),
   filesFetching: false,
   filesFetched: true,
   requests: [] as any[],
@@ -53,6 +69,7 @@ const m = vi.hoisted(() => ({
   invite: vi.fn(),
   accept: vi.fn(),
   create: vi.fn(),
+  createMutationOptions: vi.fn(),
   profile: vi.fn(),
   change: vi.fn(),
   revoke: vi.fn(),
@@ -107,11 +124,27 @@ vi.mock("@/components/avowprint/CompanyAvowReadOnly", () => ({
 vi.mock("@/components/avowprint/CompanyAvowTemplates", () => ({
   CompanyAvowTemplates: (props: { onOpen: (id: string) => void }) => {
     m.templates(props);
-    return <section aria-label="Shared company templates"><button onClick={() => props.onOpen("10000000-0000-4000-8000-000000000001")}>Open copied template document</button></section>;
+    return (
+      <section aria-label="Shared company templates">
+        <button
+          onClick={() => props.onOpen("10000000-0000-4000-8000-000000000001")}
+        >
+          Open copied template document
+        </button>
+      </section>
+    );
   },
 }));
 vi.mock("@/components/avowprint/CompanyAvowWorkflows", () => ({
-  CompanyAvowWorkflows: (props: { onOpen: (id: string) => void }) => <section aria-label="Company document workflows"><button onClick={() => props.onOpen("10000000-0000-4000-8000-000000000002")}>Open workflow document</button></section>,
+  CompanyAvowWorkflows: (props: { onOpen: (id: string) => void }) => (
+    <section aria-label="Company document workflows">
+      <button
+        onClick={() => props.onOpen("10000000-0000-4000-8000-000000000002")}
+      >
+        Open workflow document
+      </button>
+    </section>
+  ),
 }));
 vi.mock("@/lib/trpc", () => {
   const query = (data: () => any, fetched = () => true) => ({
@@ -145,6 +178,19 @@ vi.mock("@/lib/trpc", () => {
       rentalHandoff: { session: query(() => ({ actor: null })) },
       avowprintSigning: { requests: query(() => m.requests) },
       avowWorkspace: {
+        dashboard: {
+          useQuery: (_input: any, options: any) => {
+            m.dashboardQuery(options);
+            return {
+              data: m.dashboard,
+              isFetchedAfterMount: m.dashboardFetched,
+              isLoading: false,
+              isFetching: m.dashboardFetching,
+              error: m.dashboardError,
+              refetch: m.dashboardRefetch,
+            };
+          },
+        },
         document: query(() => {
           const file = m.files.find(file => file.id === m.fileId);
           return (
@@ -195,7 +241,12 @@ vi.mock("@/lib/trpc", () => {
             refetch: m.folderRefetch,
           }),
         },
-        create: mutation(m.create),
+        create: {
+          useMutation: (options: any) => {
+            m.createMutationOptions(options);
+            return mutation(m.create).useMutation();
+          },
+        },
         createFolder: mutation(m.createFolder),
         renameFolder: mutation(m.renameFolder),
         removeFolder: mutation(m.removeFolder),
@@ -288,7 +339,7 @@ beforeEach(() => {
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
   m.path = "/avowprint/workspace";
   m.fileId = null;
-  m.search = "";
+  m.search = "area=files";
   m.user = { id: 7, role: "user", email: "member@example.test" };
   m.access = {
     googleAuthenticated: true,
@@ -308,6 +359,24 @@ beforeEach(() => {
   m.accessFetched = true;
   m.files = [];
   m.folders = [];
+  m.dashboard = {
+    asOf: 1,
+    stats: {
+      totalDocuments: 0,
+      drafts: 0,
+      awaitingSignatures: 0,
+      completed: 0,
+      attention: 0,
+    },
+    recentDocuments: [],
+  };
+  m.dashboardError = null;
+  m.dashboardFetched = true;
+  m.dashboardFetching = false;
+  m.dashboardRefetch.mockImplementation(async () => ({
+    data: m.dashboard,
+    error: null,
+  }));
   m.filesFetching = false;
   m.filesFetched = true;
   m.requests = [];
@@ -373,6 +442,33 @@ async function choose(select: HTMLSelectElement, value: string) {
 }
 
 describe("company workspace access and sender controls", () => {
+  it("keeps an accessible Beta pill beside the unchanged company brand link on library and document pages", async () => {
+    m.files = [file()];
+    for (const fileId of [null, ID]) {
+      m.fileId = fileId;
+      await render(<AvowCompanyWorkspace />);
+      const badges = host.querySelectorAll('[role="note"]');
+      expect(badges).toHaveLength(1);
+      const badge = badges[0];
+      expect(badge.textContent).toBe("Beta");
+      expect(badge.getAttribute("aria-label")).toBe("Beta — pilot testing");
+      expect(badge.getAttribute("title")).toBe("Beta — pilot testing");
+      expect(badge.closest(".avow-masthead")).not.toBeNull();
+      const brandLink = badge.previousElementSibling;
+      expect(brandLink?.getAttribute("href")).toBe("/avowprint/workspace");
+      expect(brandLink?.getAttribute("aria-label")).toBe(
+        "AvowPrint company workspace"
+      );
+      expect(
+        brandLink?.querySelector('.avow-brand img[alt="AvowPrint"]')
+      ).not.toBeNull();
+      expect(badge.closest("a")).toBeNull();
+      expect(badge.hasAttribute("hidden")).toBe(false);
+      expect(badge.hasAttribute("aria-hidden")).toBe(false);
+      expect(badge.className).toContain("dark:text-blue-200");
+      expect(badge.className).not.toMatch(/animate-|transition/);
+    }
+  });
   it("offers the current provider login when logged out", async () => {
     m.user = null;
     m.access.googleAuthenticated = false;
@@ -573,6 +669,110 @@ describe("shared company folder organization", () => {
     expect(m.invalidate).toHaveBeenCalledWith(undefined, {
       refetchType: "none",
     });
+    expect(m.navigate).toHaveBeenCalledWith(`/avowprint/workspace/${ID}`);
+  });
+  it.each(["files", "folders"] as const)(
+    "retains one confirmed Library draft through a %s read failure and opens its original ID only after explicit canonical refresh",
+    async failedRead => {
+      m.folders = [folder()];
+      m.create.mockResolvedValue({ id: SECOND_FOLDER_ID });
+      m.create.mockResolvedValueOnce({ id: ID });
+      const failedRefetch =
+        failedRead === "files" ? m.filesRefetch : m.folderRefetch;
+      failedRefetch.mockResolvedValueOnce({
+        error: new Error(`Synthetic ${failedRead} read failure`),
+      });
+      await render(<AvowCompanyWorkspace />);
+      await click("Shared contracts");
+      await click("My files");
+      await fill(
+        host.querySelector('input[placeholder="Search title or reference"]')!,
+        "  retained contract  "
+      );
+      const createButton = Array.from(
+        host.querySelectorAll<HTMLButtonElement>("button")
+      ).find(button => button.textContent === "New document")!;
+      await act(async () => {
+        createButton.click();
+        createButton.click();
+      });
+      expect(m.createMutationOptions).toHaveBeenCalledWith({ retry: false });
+      expect(m.create).toHaveBeenCalledOnce();
+      expect(m.create).toHaveBeenCalledWith({ folderId: FOLDER_ID });
+      expect(m.navigate).not.toHaveBeenCalled();
+      expect(host.textContent).toContain("The change was saved");
+      expect(host.textContent).not.toContain("Document created.");
+      expect(createButton.disabled).toBe(true);
+      await act(async () => {
+        createButton.click();
+        createButton.click();
+      });
+      expect(m.create).toHaveBeenCalledOnce();
+      // The Library stays mounted across area navigation, including its recovery ID.
+      await click("Home");
+      await click("Documents");
+      expect(
+        host.querySelector<HTMLInputElement>(
+          'input[placeholder="Search title or reference"]'
+        )?.value
+      ).toBe("  retained contract  ");
+      expect(m.filesQuery).toHaveBeenLastCalledWith({
+        mine: true,
+        query: "retained contract",
+        folderId: FOLDER_ID,
+      });
+      m.navigate.mockClear();
+      let resolveFiles!: (result: any) => void;
+      let resolveFolders!: (result: any) => void;
+      m.filesRefetch.mockImplementationOnce(
+        () => new Promise(resolve => { resolveFiles = resolve; })
+      );
+      m.folderRefetch.mockImplementationOnce(
+        () => new Promise(resolve => { resolveFolders = resolve; })
+      );
+      await click("Refresh files");
+      expect(m.create).toHaveBeenCalledOnce();
+      expect(m.navigate).not.toHaveBeenCalled();
+      await act(async () => resolveFiles({ data: m.files, error: null }));
+      expect(m.navigate).not.toHaveBeenCalled();
+      await act(async () => resolveFolders({ data: m.folders, error: null }));
+      expect(m.filesRefetch).toHaveBeenCalledTimes(2);
+      expect(m.folderRefetch).toHaveBeenCalledTimes(2);
+      expect(m.invalidate).toHaveBeenCalledWith(undefined, {
+        refetchType: "none",
+      });
+      expect(m.navigate).toHaveBeenCalledOnce();
+      expect(m.navigate).toHaveBeenCalledWith(`/avowprint/workspace/${ID}`);
+      // Do not release the retained ID before real route navigation unmounts Library.
+      expect(createButton.disabled).toBe(true);
+      await click("New document");
+      expect(m.create).toHaveBeenCalledOnce();
+      expect(m.navigate).toHaveBeenCalledOnce();
+    }
+  );
+  it("keeps an unconfirmed Library create blocked until explicit refresh without creating or opening automatically", async () => {
+    m.create.mockRejectedValueOnce(new Error("Synthetic lost create response"));
+    await render(<AvowCompanyWorkspace />);
+    await click("New document");
+    expect(m.create).toHaveBeenCalledOnce();
+    expect(host.textContent).toContain("The change could not be confirmed");
+    expect(m.filesRefetch).not.toHaveBeenCalled();
+    expect(m.folderRefetch).not.toHaveBeenCalled();
+    expect(m.navigate).not.toHaveBeenCalled();
+    await click("New document");
+    expect(m.create).toHaveBeenCalledOnce();
+    await click("Refresh files");
+    expect(m.filesRefetch).toHaveBeenCalledOnce();
+    expect(m.folderRefetch).toHaveBeenCalledOnce();
+    expect(m.create).toHaveBeenCalledOnce();
+    expect(m.navigate).not.toHaveBeenCalled();
+    const createButton = Array.from(
+      host.querySelectorAll<HTMLButtonElement>("button")
+    ).find(button => button.textContent === "New document")!;
+    expect(createButton.disabled).toBe(false);
+    await click("New document");
+    expect(m.create).toHaveBeenCalledTimes(2);
+    expect(m.navigate).toHaveBeenCalledOnce();
     expect(m.navigate).toHaveBeenCalledWith(`/avowprint/workspace/${ID}`);
   });
   it.each(["All files", "Unfiled"])(
@@ -1048,6 +1248,62 @@ describe("native company filter semantics", () => {
     expect(companyFileMatches(completed, "Completed")).toBe(true);
     expect(companyFileMatches(completed, "Drafts")).toBe(true);
     expect(companyFileStatus(file())).toBe("Draft");
+    const now = 1_800_000_000_000;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    const request: AvowSummaryRequest = {
+      id: "request",
+      versionNumber: 2,
+      status: "active",
+      createdAt: 1,
+      expiresAt: now - 1,
+      isCurrentVersion: true,
+    };
+    const withRequest = (
+      overrides: Partial<AvowSummaryRequest> = {}
+    ) => file({
+      signing: {
+        awaitingSignatures: true,
+        latestRequest: { ...request, ...overrides },
+        latestCompleted: {
+          id: "older",
+          versionNumber: 1,
+          completedUrl: "/api/avowprint/requests/older/completed",
+          auditUrl: "/api/avowprint/requests/older/audit",
+        },
+      },
+    });
+    try {
+      expect(companyFileStatus(withRequest())).toBe("Expired");
+      expect(companyFileStatus(withRequest({ isCurrentVersion: false }))).toBe(
+        "Expired · earlier version"
+      );
+      expect(companyFileStatus(withRequest({ expiresAt: now }))).toBe("Expired");
+      expect(companyFileStatus(withRequest({ expiresAt: now + 1 }))).toBe(
+        "Awaiting signatures"
+      );
+      expect(companyFileStatus(withRequest({
+        expiresAt: now + 1, isCurrentVersion: false,
+      }))).toBe("Awaiting signatures · earlier version");
+      expect(companyFileStatus(withRequest({ status: "completing" }))).toBe(
+        "Finalizing signed PDF"
+      );
+      expect(companyFileStatus(withRequest({ status: "completed" }))).toBe(
+        "Completed"
+      );
+      expect(companyFileStatus(withRequest({
+        status: "completed", isCurrentVersion: false,
+      }))).toBe("Completed · earlier version");
+      expect(companyFileMatches(withRequest(), "Pending")).toBe(true);
+      expect(companyFileMatches(withRequest(), "Completed")).toBe(true);
+      expect(nativeCopyUrl(
+        "older", withRequest().signing?.latestCompleted?.completedUrl, "completed"
+      )).toBe("/api/avowprint/requests/older/completed");
+      expect(nativeCopyUrl(
+        "older", withRequest().signing?.latestCompleted?.auditUrl, "audit"
+      )).toBe("/api/avowprint/requests/older/audit");
+    } finally {
+      clock.mockRestore();
+    }
   });
   it("rejects invented or external completed download links", () => {
     expect(
@@ -1059,25 +1315,199 @@ describe("native company filter semantics", () => {
   });
 });
 
-
 it("offers shared Templates to an ordinary company user and opens the copied document in the company shell", async () => {
   await render(<AvowCompanyWorkspace />);
-  expect(m.templates).not.toHaveBeenCalled(); await click("Templates");
-  expect(host.querySelector('[aria-label="Shared company templates"]')).toBeTruthy();
-  expect(m.templates).toHaveBeenCalled(); expect(m.nativeEditor).not.toHaveBeenCalled();
+  expect(m.templates).not.toHaveBeenCalled();
+  await click("Templates");
+  expect(
+    host.querySelector('[aria-label="Shared company templates"]')
+  ).toBeTruthy();
+  expect(m.templates).toHaveBeenCalled();
+  expect(m.nativeEditor).not.toHaveBeenCalled();
   await click("Open copied template document");
   expect(m.navigate).toHaveBeenLastCalledWith(`/avowprint/workspace/${ID}`);
-  expect(m.create).not.toHaveBeenCalled(); expect(m.invite).not.toHaveBeenCalled();
+  expect(m.create).not.toHaveBeenCalled();
+  expect(m.invite).not.toHaveBeenCalled();
 });
 
 it("opens the company workflow builder without Claims/Total Loss navigation and opens its independent draft", async () => {
   await render(<AvowCompanyWorkspace />);
-  const workflows = Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find(node => node.textContent === "Workflows")!;
+  const workflows = Array.from(
+    host.querySelectorAll<HTMLButtonElement>("button")
+  ).find(node => node.textContent === "Workflows")!;
   await act(async () => workflows.click());
-  expect(host.querySelector('[aria-label="Company document workflows"]')).not.toBeNull();
+  expect(
+    host.querySelector('[aria-label="Company document workflows"]')
+  ).not.toBeNull();
   expect(host.textContent).not.toContain("Total Loss Settlement");
-  const open = Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find(node => node.textContent === "Open workflow document")!;
+  const open = Array.from(
+    host.querySelectorAll<HTMLButtonElement>("button")
+  ).find(node => node.textContent === "Open workflow document")!;
   await act(async () => open.click());
-  expect(m.navigate).toHaveBeenCalledWith("/avowprint/workspace/10000000-0000-4000-8000-000000000002");
-  expect(m.create).not.toHaveBeenCalled(); expect(m.invite).not.toHaveBeenCalled();
+  expect(m.navigate).toHaveBeenCalledWith(
+    "/avowprint/workspace/10000000-0000-4000-8000-000000000002"
+  );
+  expect(m.create).not.toHaveBeenCalled();
+  expect(m.invite).not.toHaveBeenCalled();
+});
+
+describe("company v2 home and navigation", () => {
+  beforeEach(() => {
+    m.search = "";
+  });
+  it("defaults to actionable Home without mutations or invented company controls", async () => {
+    await render(<AvowCompanyWorkspace />);
+    expect(host.querySelector('button[aria-current="page"]')?.textContent).toBe(
+      "Home"
+    );
+    expect(host.textContent).toContain("Welcome, Example member.");
+    expect(host.textContent).toContain("No company files yet");
+    expect(host.textContent).toContain("Write from scratch");
+    expect(m.create).not.toHaveBeenCalled();
+    expect(m.invite).not.toHaveBeenCalled();
+    expect(m.filesQuery).not.toHaveBeenCalled();
+    expect(host.textContent).not.toMatch(
+      /Upgrade|Billing|Notifications|Switch company|Signers directory/
+    );
+    expect(m.dashboardQuery).toHaveBeenCalledWith(
+      expect.objectContaining({ refetchOnMount: "always", retry: false })
+    );
+  });
+  it("uses server totals rather than counting the bounded recent list", async () => {
+    m.dashboard.stats = {
+      totalDocuments: 123,
+      drafts: 100,
+      awaitingSignatures: 12,
+      completed: 8,
+      attention: 3,
+    };
+    m.dashboard.recentDocuments = [
+      {
+        id: ID,
+        title: "Recent synthetic file",
+        status: "completing",
+        ownerName: "Synthetic owner",
+        updatedAt: 1,
+      },
+    ];
+    await render(<AvowCompanyWorkspace />);
+    expect(
+      Array.from(host.querySelectorAll(".company-home__stat strong")).map(
+        node => node.textContent
+      )
+    ).toEqual(["123", "100", "12", "8", "3"]);
+    expect(host.textContent).toContain("Finalizing signed PDF");
+    const open = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="Open file: Recent synthetic file"]'
+    )!;
+    await act(async () => open.click());
+    expect(m.navigate).toHaveBeenLastCalledWith(`/avowprint/workspace/${ID}`);
+  });
+  it("keeps cached counts unknown until the fresh dashboard check finishes", async () => {
+    m.dashboardFetched = false;
+    m.dashboard.stats.totalDocuments = 999;
+    await render(<AvowCompanyWorkspace />);
+    expect(host.textContent).toContain("Loading company overview");
+    expect(host.textContent).not.toContain("999");
+    expect(
+      host.querySelectorAll(".company-home__stat strong")[0].textContent
+    ).toBe("—");
+    await click("New document");
+    expect(m.create).not.toHaveBeenCalled();
+  });
+  it("shows honest overview errors and retries without creating a document", async () => {
+    m.dashboardError = new Error("Synthetic overview failure");
+    await render(<AvowCompanyWorkspace />);
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain(
+      "Synthetic overview failure"
+    );
+    expect(host.textContent).not.toContain("No company files yet");
+    await click("Retry overview");
+    expect(m.dashboardRefetch).toHaveBeenCalledOnce();
+    expect(m.create).not.toHaveBeenCalled();
+  });
+  it("opens a real Pending Documents view and preserves search when switching areas", async () => {
+    m.files = [file({ signing: { awaitingSignatures: true } })];
+    await render(<AvowCompanyWorkspace />);
+    await click("View awaiting signatures");
+    expect(m.navigate).toHaveBeenLastCalledWith(
+      "/avowprint/workspace?area=files&filter=pending"
+    );
+    expect(
+      host.querySelector(
+        '[aria-label="File status filters"] button[aria-pressed="true"]'
+      )?.textContent
+    ).toBe("Pending");
+    await fill(
+      host.querySelector('input[placeholder="Search title or reference"]')!,
+      "retained search"
+    );
+    await click("Home");
+    await click("Documents");
+    expect(
+      host.querySelector<HTMLInputElement>(
+        'input[placeholder="Search title or reference"]'
+      )?.value
+    ).toBe("retained search");
+    expect(m.filesQuery).toHaveBeenLastCalledWith({
+      mine: false,
+      query: "retained search",
+    });
+  });
+  it("creates an explicit sender-owned blank native composition and requests composer entry", async () => {
+    await render(<AvowCompanyWorkspace />);
+    const write = Array.from(
+      host.querySelectorAll<HTMLButtonElement>("button")
+    ).find(node => node.textContent?.includes("Write from scratch"))!;
+    await act(async () => {
+      write.click();
+      write.click();
+    });
+    expect(m.create).toHaveBeenCalledOnce();
+    expect(m.create).toHaveBeenCalledWith({ composition: { body: "" } });
+    expect(m.dashboardRefetch).toHaveBeenCalledOnce();
+    expect(m.folderRefetch).toHaveBeenCalledOnce();
+    expect(m.navigate).toHaveBeenLastCalledWith(
+      `/avowprint/workspace/${ID}?source=write`
+    );
+    expect(m.invite).not.toHaveBeenCalled();
+  });
+  it("opens one native company draft for an explicit Drive action without importing automatically", async () => {
+    await render(<AvowCompanyWorkspace />);
+    const drive = Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find(node => node.textContent?.trim() === "Import from Drive")!;
+    await act(async () => { drive.click(); drive.click(); });
+    expect(m.create).toHaveBeenCalledOnce(); expect(m.create).toHaveBeenCalledWith({});
+    expect(m.dashboardRefetch).toHaveBeenCalledOnce(); expect(m.folderRefetch).toHaveBeenCalledOnce();
+    expect(m.navigate).toHaveBeenLastCalledWith(`/avowprint/workspace/${ID}?source=drive`);
+    expect(m.invite).not.toHaveBeenCalled();
+  });
+  it("requires canonical refresh after a saved draft response instead of creating again", async () => {
+    m.dashboardRefetch.mockResolvedValueOnce({
+      data: m.dashboard,
+      error: new Error("Synthetic read failure"),
+    });
+    await render(<AvowCompanyWorkspace />);
+    await click("New document");
+    expect(m.create).toHaveBeenCalledWith({});
+    expect(m.navigate).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("Your draft was created");
+    await click("Refresh before another change");
+    expect(m.create).toHaveBeenCalledOnce();
+    expect(m.navigate).toHaveBeenLastCalledWith(`/avowprint/workspace/${ID}`);
+  });
+  it("shows only administrator Team settings and preserves typed query-area navigation", async () => {
+    m.search = "area=files&filter=pending";
+    await render(<AvowCompanyWorkspace />);
+    const nav = host.querySelector(
+      '[aria-label="Company workspace navigation"]'
+    )!;
+    expect(nav.textContent).toBe("HomeDocumentsTemplatesWorkflowsProfile");
+    expect(nav.querySelector('[aria-current="page"]')?.textContent).toBe(
+      "Documents"
+    );
+    expect(m.dashboardQuery).not.toHaveBeenCalled();
+    m.access.owner = true;
+    await render(<AvowCompanyWorkspace />);
+    expect(nav.textContent).toContain("Team settings");
+  });
 });

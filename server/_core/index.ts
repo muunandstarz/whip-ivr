@@ -37,6 +37,7 @@ import { registerKlutchPolicyApi } from "../klutchPolicyApi";
 import { registerRentalRemindersApi } from "../rentalRemindersApi";
 import { registerAvowPrintApi } from "../avowprintApi";
 import { registerAvowPrintSigningApi } from "../avowprintSigningApi";
+import { registerAvowWorkspaceDriveApi } from "../avowWorkspaceDrive";
 import { avowprintSigningReminderHandler } from "../avowprintRemindersApi";
 import { registerRentalHandoffApi } from "../rentalHandoffApi";
 import { registerTrainingAcademyApi } from "../trainingAcademyApi";
@@ -63,7 +64,7 @@ import {
 } from "../claimsTrackerCorroboration";
 import mysql from "mysql2/promise";
 import { assertClaimsAccess, getApplicationAccess } from "../avowWorkspaceAccess";
-import { begin as beginAvowGoogle, finish as finishAvowGoogle, isAvowGoogleState } from "../avowGoogleAuth";
+import { begin as beginAvowGoogle, finish as finishAvowGoogle, beginCompany as beginAvowCompanyGoogle, finishCompany as finishAvowCompanyGoogle, isAvowGoogleState } from "../avowGoogleAuth";
 
 export type HttpApplicationPolicy = "public" | "procedure" | "avow" | "claims" | "scheduled" | "aircallProvider" | "independent" | "static";
 const SCHEDULED_CALLBACKS = new Set([
@@ -97,6 +98,9 @@ export function classifyHttpApplicationAccess(method: string, rawPath: string): 
   const verb = method.toUpperCase();
   const read = verb === "GET" || verb === "HEAD";
   if (path === "/api/trpc" || path.startsWith("/api/trpc/")) return "procedure";
+  if (read && ["/api/avowprint/google/company-start", "/api/avowprint/google/callback"].includes(path)) return "independent";
+  if (read && ["/api/avowprint/drive/readiness", "/api/avowprint/drive/callback"].includes(path)) return "independent";
+  if (verb === "POST" && ["/api/avowprint/drive/start", "/api/avowprint/drive/picker-token", "/api/avowprint/drive/download", "/api/avowprint/drive/disconnect"].includes(path)) return "independent";
   if (read && path === "/api/avowprint/google/start") return "public";
   if (read && path === "/api/oauth/callback") return "public";
   if (read && isPublicStorageAssetPath(rawPath)) return "public";
@@ -298,6 +302,10 @@ async function startServer() {
   // This gate must precede every general parser, upload, and registered API.
   app.use(createHttpApplicationGate());
 
+  // Drive checks the actual company identity and exact origin before its own
+  // 2 KiB JSON parser, rather than consuming a general-purpose upload body.
+  registerAvowWorkspaceDriveApi(app);
+
   // Configure body parser with larger size limit for file uploads
   app.use(express.json({ limit: "50mb" }));
   app.use(express.urlencoded({ limit: "50mb", extended: true }));
@@ -308,6 +316,11 @@ async function startServer() {
   registerAvowPrintApi(app);
   registerAvowPrintSigningApi(app);
   app.get("/api/avowprint/google/start", (req, res) => { void beginAvowGoogle(req, res); });
+  app.get("/api/avowprint/google/company-start", (req, res) => { void beginAvowCompanyGoogle(req, res); });
+  app.get("/api/avowprint/google/callback", async (req, res) => {
+    if (!isAvowGoogleState(req.query.state)) { res.status(400).send("Invalid Google login state."); return; }
+    await finishAvowCompanyGoogle(req, res);
+  });
   app.post("/api/scheduled/avowprintSigningReminder", avowprintSigningReminderHandler);
   registerInsuranceDirectDvApi(app);
   // This exact canonical callback is shared with legacy Rental Gmail. Dispatch

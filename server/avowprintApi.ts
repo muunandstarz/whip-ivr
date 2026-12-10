@@ -20,6 +20,7 @@ function apiError(res: Response, error: unknown) {
 const productionUploadOrigins = new Set([
   "https://whipclaimsivr.com",
   "https://www.whipclaimsivr.com",
+  "https://avowprint.drivewhip.com",
   "https://whipivr-tyswfku7.manus.space",
   "https://whipclaimsdesk.manus.space",
 ]);

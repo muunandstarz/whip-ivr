@@ -3,11 +3,14 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { companyGoogleError, getCompanyGoogleLoginUrl } from "@/lib/avowGoogle";
 import { AVOWPRINT_LOGO } from "./AvowBrand";
 import { CompanyAvowIntro } from "./CompanyAvowIntro";
 
 const loginUrl = "/api/company/google/login?returnTo=%2Favowprint%2Fcompany";
+
+afterEach(() => vi.restoreAllMocks());
 
 function markup(
   props: Partial<React.ComponentProps<typeof CompanyAvowIntro>> = {}
@@ -37,6 +40,47 @@ describe("Company AvowPrint public intro", () => {
       host.querySelector("h1")?.id
     );
   });
+
+  it("uses the separate fixed Google start link only on the exact branded host", () => {
+    vi.spyOn(window.location, "hostname", "get").mockReturnValue(
+      "avowprint.drivewhip.com"
+    );
+    const host = markup({ loginUrl: getCompanyGoogleLoginUrl() });
+    expect(host.querySelectorAll("a")).toHaveLength(1);
+    expect(host.querySelector("a")?.getAttribute("href")).toBe(
+      "/api/avowprint/google/company-start"
+    );
+    expect(markup({ busy: true }).querySelector("a")?.hasAttribute("href")).toBe(false);
+  });
+
+  it.each([
+    "whipclaimsivr.com",
+    "unknown.example.test",
+    "avowprint.drivewhip.com.",
+    "avowprint.drivewhip.com.evil.test",
+    "notavowprint.drivewhip.com",
+  ])("preserves the existing Google start URL on %s", hostname => {
+    vi.spyOn(window.location, "hostname", "get").mockReturnValue(hostname);
+    expect(
+      markup({ loginUrl: getCompanyGoogleLoginUrl() }).querySelector("a")?.getAttribute("href")
+    ).toBe("https://whipclaimsivr.com/api/avowprint/google/start");
+  });
+
+  it.each(["denied", "invalid", "link_required"])(
+    "preserves the mapped %s query error with branded Google sign-in",
+    code => {
+      vi.spyOn(window.location, "hostname", "get").mockReturnValue(
+        "avowprint.drivewhip.com"
+      );
+      const error = companyGoogleError(`?googleError=${code}&other=synthetic`);
+      const host = markup({ loginUrl: getCompanyGoogleLoginUrl(), error });
+      expect(error).not.toBeNull();
+      expect(host.querySelector('[role="alert"]')?.textContent).toBe(error);
+      expect(host.querySelector("a")?.getAttribute("href")).toBe(
+        "/api/avowprint/google/company-start"
+      );
+    }
+  );
 
   it("shows both exact domains and automatic entry guidance tied to the CTA", () => {
     const host = markup();
@@ -78,6 +122,23 @@ describe("Company AvowPrint public intro", () => {
         path.getAttribute("fill")
       )
     ).toEqual(["#EA4335", "#4285F4", "#FBBC05", "#34A853"]);
+  });
+
+  it("shows a small accessible Beta pill beside the public company logo", () => {
+    const host = markup();
+    const badges = host.querySelectorAll('[role="note"]');
+    expect(badges).toHaveLength(1);
+    const badge = badges[0];
+    expect(badge.textContent).toBe("Beta");
+    expect(badge.getAttribute("aria-label")).toBe("Beta — pilot testing");
+    expect(badge.getAttribute("title")).toBe("Beta — pilot testing");
+    expect(badge.closest("header")).not.toBeNull();
+    expect(badge.previousElementSibling?.classList.contains("avow-brand")).toBe(true);
+    expect(badge.closest("a")).toBeNull();
+    expect(badge.hasAttribute("hidden")).toBe(false);
+    expect(badge.hasAttribute("aria-hidden")).toBe(false);
+    expect(badge.className).toContain("rounded-full");
+    expect(badge.className).not.toMatch(/dark:|animate-|transition/);
   });
 
   it("keeps stationery decorative rather than presenting fabricated company records", () => {

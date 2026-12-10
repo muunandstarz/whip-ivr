@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 const googleAuth = vi.hoisted(() => vi.fn());
-vi.mock("../avowGoogleAuth", () => ({ authenticateAvowGoogleRequest: googleAuth, begin: vi.fn(), finish: vi.fn(), isAvowGoogleState: vi.fn() }));
+vi.mock("../avowGoogleAuth", () => ({ authenticateAvowGoogleRequest: googleAuth, begin: vi.fn(), finish: vi.fn(), beginCompany: vi.fn(), finishCompany: vi.fn(), isAvowGoogleState: vi.fn() }));
 // Import must never initialize the server; vitest sets NODE_ENV=test.
 import { classifyHttpApplicationAccess, createHttpApplicationGate, fetchAircallRecording, isAllowedAircallRecordingUrl } from "./index";
 const noAccess = { claimsDesk: false, workspace: false, workspaceAdmin: false, companyOwner: false };
@@ -72,6 +72,62 @@ describe("HTTP authorization precedes parsing and business handlers", () => {
     expect(result.next).toHaveBeenCalledOnce(); expect(authenticate).not.toHaveBeenCalled();
     expect(classifyHttpApplicationAccess(method, "/api/avowprint/google/start/extra")).toBe("claims");
     expect(classifyHttpApplicationAccess("POST", "/api/avowprint/google/start")).toBe("claims");
+  });
+  it.each(["/api/avowprint/google/company-start", "/api/avowprint/google/callback"])("treats exact %s as independently authenticated only for GET/HEAD", async path => {
+    for (const method of ["GET", "HEAD"]) {
+      expect(classifyHttpApplicationAccess(method, path)).toBe("independent");
+      const result = await request(path, method);
+      expect(result.next).toHaveBeenCalledOnce(); expect(authenticate).not.toHaveBeenCalled();
+      expect(classifyHttpApplicationAccess(method, `${path.toUpperCase()}/`)).toBe("independent");
+      for (const suffix of ["/extra", "%2fextra", "/../start", "%2f"]) expect(classifyHttpApplicationAccess(method, `${path}${suffix}`)).toBe("claims");
+    }
+    for (const method of ["POST", "PUT", "DELETE", "OPTIONS"]) expect(classifyHttpApplicationAccess(method, path)).toBe("claims");
+    expect(googleAuth).not.toHaveBeenCalled(); expect(access).not.toHaveBeenCalled();
+  });
+  it.each([
+    ["GET", "/api/avowprint/drive/readiness"], ["HEAD", "/api/avowprint/drive/readiness"],
+    ["GET", "/api/avowprint/drive/callback"], ["HEAD", "/api/avowprint/drive/callback"],
+    ["POST", "/api/avowprint/drive/start"], ["POST", "/api/avowprint/drive/picker-token"],
+    ["POST", "/api/avowprint/drive/download"], ["POST", "/api/avowprint/drive/disconnect"],
+  ])("uses independent company authentication for exact Drive %s %s only", async (method, path) => {
+    expect(classifyHttpApplicationAccess(method, path)).toBe("independent");
+    expect(classifyHttpApplicationAccess(method, `${path.toUpperCase()}/`)).toBe("independent");
+    const result = await request(path, method);
+    expect(result.next).toHaveBeenCalledOnce();
+    expect(authenticate).not.toHaveBeenCalled(); expect(googleAuth).not.toHaveBeenCalled();
+    for (const suffix of ["/extra", "%2fextra", "/../start", "%2f", "%252f"]) {
+      expect(classifyHttpApplicationAccess(method, `${path}${suffix}`)).toBe("claims");
+    }
+  });
+  it("does not expose Drive actions through read methods or unrelated API exceptions", () => {
+    for (const action of ["start", "picker-token", "download", "disconnect"]) {
+      for (const method of ["GET", "HEAD", "PUT", "DELETE", "OPTIONS"]) expect(classifyHttpApplicationAccess(method, `/api/avowprint/drive/${action}`)).toBe("claims");
+    }
+    for (const action of ["readiness", "callback"]) expect(classifyHttpApplicationAccess("POST", `/api/avowprint/drive/${action}`)).toBe("claims");
+    expect(classifyHttpApplicationAccess("POST", "/api/avowprint/drive/unknown")).toBe("claims");
+    expect(classifyHttpApplicationAccess("GET", "/api/avowprint/drive")).toBe("claims");
+  });
+  it("mounts Drive after the app gate and before general large-body parsing", () => {
+    const source = readFileSync(new URL("./index.ts", import.meta.url), "utf8");
+    expect(source).toContain('import { registerAvowWorkspaceDriveApi } from "../avowWorkspaceDrive";');
+    const gate = source.indexOf("app.use(createHttpApplicationGate());");
+    const drive = source.indexOf("registerAvowWorkspaceDriveApi(app);");
+    const parser = source.indexOf('app.use(express.json({ limit: "50mb" }));');
+    expect(gate).toBeGreaterThan(0); expect(drive).toBeGreaterThan(gate); expect(parser).toBeGreaterThan(drive);
+  });
+  it("registers the two fixed company OAuth handlers and preserves reserved-state rental dispatch", () => {
+    const source = readFileSync(new URL("./index.ts", import.meta.url), "utf8");
+    expect(source).toContain('app.get("/api/avowprint/google/start", (req, res) => { void beginAvowGoogle(req, res); });');
+    expect(source).toContain('app.get("/api/avowprint/google/company-start", (req, res) => { void beginAvowCompanyGoogle(req, res); });');
+    const company = source.slice(source.indexOf('app.get("/api/avowprint/google/callback"'), source.indexOf('app.post("/api/scheduled/avowprintSigningReminder"'));
+    expect(company).toContain('if (!isAvowGoogleState(req.query.state))');
+    expect(company).toContain('await finishAvowCompanyGoogle(req, res);');
+    expect(company).not.toContain("next()"); expect(company).not.toContain("finishAvowGoogle(");
+    const rental = source.slice(source.indexOf('app.get("/api/rental-handoff/gmail/callback"'), source.indexOf("registerRentalHandoffApi(app)"));
+    expect(rental).toContain('if (state.startsWith("avow1."))');
+    expect(rental).toContain('if (!isAvowGoogleState(state))');
+    expect(rental).toContain('await finishAvowGoogle(req, res); return;');
+    expect(rental).toContain("next();"); expect(rental).not.toContain("finishAvowCompanyGoogle(");
   });
   it("requires verified cron identity for exact callbacks, including the formerly anonymous digest", async () => {
     const path = "/api/scheduled/dailyDigest";
