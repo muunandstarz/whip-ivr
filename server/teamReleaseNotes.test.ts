@@ -8,6 +8,18 @@ const app = readFileSync(new URL('../client/src/App.tsx', import.meta.url), 'utf
 const docgen = readFileSync(new URL('../client/src/pages/DocGenerator.tsx', import.meta.url), 'utf8');
 
 describe('team-facing published release catalogue', () => {
+  it.each([
+    ['release-avowprint-static-links-20261210', '2026-12-10T16:55:00Z', '/avowprint', 'retaining the original upload', 'signed, encrypted or active'],
+    ['release-claims-opening-20261210', '2026-12-10T16:58:00Z', '/', 'Private content still waits for verified access', 'without changing your files or permissions'],
+  ])('dates and links the scoped Claims fix %s with normal expiry', (id, time, href, benefit, boundary) => {
+    const note = TEAM_RELEASE_NOTES.find(note => note.id === id)!;
+    expect(note.publishedAt).toBe(Date.parse(time)); expect(note.actionHref).toBe(href);
+    expect(note.message).toContain(benefit); expect(note.message).toContain(boundary);
+    expect(note.message).not.toMatch(/instant|production timing|checkpoint|vitest/i);
+    const cutoff = companyBusinessDaysAfter(new Date(note.publishedAt), 2).getTime();
+    expect(buildTeamUpdates([note], [], new Date(cutoff)).items).toEqual([note]);
+    expect(buildTeamUpdates([note], [], new Date(cutoff + 1)).items).toEqual([]);
+  });
   it('dates and links the native email, Total Loss subject and in-document signing updates', () => {
     const ids = ['release-avowprint-inline-signing-20261208', 'release-tl-file-subject-20261208', 'release-avowprint-branded-emails-20261208'];
     const notes = ids.map(id => TEAM_RELEASE_NOTES.find(note => note.id === id)!);

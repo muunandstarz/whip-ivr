@@ -1,0 +1,127 @@
+// @vitest-environment happy-dom
+import React, { act, useEffect } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const state = vi.hoisted(() => ({ admitted: false, company: false, imported: [] as string[], mounted: [] as string[] }));
+// These factories execute only when the corresponding actual dynamic import is
+// requested. Mounted pages/providers are recorded separately from code downloads.
+vi.mock("@/pages/AvowPrint", () => {
+  state.imported.push("AvowPrint");
+  return { default: () => { useEffect(() => { state.mounted.push("AvowPrint"); }, []); return <div>Real route fixture: AvowPrint</div>; } };
+});
+vi.mock("@/pages/ClaimsDeskHome", () => {
+  state.imported.push("ClaimsDeskHome");
+  return { default: () => <div>Claims home fixture</div> };
+});
+vi.mock("@/pages/DocGenerator", () => {
+  state.imported.push("DocGenerator");
+  return { default: () => <div>Document generator fixture</div> };
+});
+vi.mock("@/pages/IntakeWorkspace", () => {
+  state.imported.push("IntakeWorkspace");
+  const Page = () => <div>Intake fixture</div>;
+  return { default: Page, HandlerQueueWorkspaceRoute: Page, CallbackHistoryWorkspaceRoute: Page };
+});
+vi.mock("@/pages/ClaimsWorkspace", () => {
+  state.imported.push("ClaimsWorkspace");
+  return { default: () => <div>Claims workspace fixture</div> };
+});
+vi.mock("@/pages/AvowSign", () => ({ default: () => <div>Public signer fixture</div> }));
+vi.mock("@/pages/AvowWorkspace", () => ({ default: () => <div>Company workspace fixture</div>, AvowWorkspaceJoin: () => <div>Company join fixture</div> }));
+vi.mock("@/lib/avowCompanyHost", () => ({ isAvowPrintCompanyHost: () => state.company }));
+vi.mock("@/pages/NotFound", () => ({ default: () => <div>Not found fixture</div> }));
+vi.mock("@/components/ui/sonner", () => ({ Toaster: () => null }));
+vi.mock("@/components/ui/tooltip", () => ({ TooltipProvider: ({ children }: { children: React.ReactNode }) => children }));
+vi.mock("@/components/ErrorBoundary", () => ({ default: ({ children }: { children: React.ReactNode }) => children }));
+vi.mock("@/contexts/ThemeContext", () => ({ ThemeProvider: ({ children }: { children: React.ReactNode }) => children }));
+vi.mock("@/components/avowprint/CompanyApplicationAccess", () => ({
+  CompanyApplicationAccess: ({ children }: { children: React.ReactNode }) => state.admitted ? children : <p role="status">Checking application access…</p>,
+}));
+vi.mock("@/contexts/ImpersonationContext", () => ({ ImpersonationProvider: ({ children }: { children: React.ReactNode }) => {
+  useEffect(() => { state.mounted.push("ImpersonationProvider"); }, []); return children;
+} }));
+vi.mock("@/contexts/SoftphoneContext", () => ({ SoftphoneProvider: ({ children }: { children: React.ReactNode }) => {
+  useEffect(() => { state.mounted.push("SoftphoneProvider"); }, []); return children;
+} }));
+vi.mock("@/components/FloatingSoftphone", () => ({ default: () => null }));
+vi.mock("@/components/PolicyLookupTooltip", () => ({ PolicyLookupTooltip: () => null }));
+vi.mock("@/hooks/useErrorReporter", () => ({ useErrorReporter: () => {} }));
+vi.mock("@/components/MailFeaturePaused", () => ({ default: () => <div>Mail paused fixture</div> }));
+vi.mock("@/components/RentalHandoffPwa", () => ({ default: ({ children }: { children: React.ReactNode }) => children }));
+vi.mock("@/lib/trpc", () => ({ trpc: { settings: { getMailFeatureControls: { useQuery: () => ({ data: null }) } } } }));
+
+let root: Root; let host: HTMLDivElement;
+beforeEach(() => {
+  vi.resetModules(); state.admitted = false; state.company = false; state.imported = []; state.mounted = [];
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  host = document.createElement("div"); document.body.append(host); root = createRoot(host);
+});
+afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+async function render(path: string) {
+  window.history.replaceState(null, "", path);
+  const routeModule = await import("@/lib/claimsDeskRoutePreload");
+  const preload = vi.spyOn(routeModule, "preloadClaimsDeskRoute");
+  const { default: App } = await import("./App");
+  await act(async () => { root.render(<App />); });
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+  return { App, preload };
+}
+
+describe("code-only Claims route preload", () => {
+  it("downloads the actual AvowPrint route during admission without mounting Claims providers or the page", async () => {
+    const { App, preload } = await render("/avowprint");
+    expect(preload).toHaveBeenCalledOnce();
+    expect(state.imported).toEqual(["AvowPrint"]);
+    expect(state.mounted).toEqual([]);
+    expect(host.textContent).toContain("Checking application access");
+    state.admitted = true;
+    await act(async () => root.render(<App />));
+    expect(host.textContent).toContain("Real route fixture: AvowPrint");
+    expect(host.textContent).not.toContain("Opening page");
+    expect(state.imported).toEqual(["AvowPrint"]);
+    expect(state.mounted).toEqual(expect.arrayContaining(["AvowPrint", "ImpersonationProvider", "SoftphoneProvider"]));
+  });
+  it.each([
+    ["/", "ClaimsDeskHome"], ["/my-dashboard", "ClaimsDeskHome"],
+    ["/doc-generator?tab=tl-settlement", "DocGenerator"], ["/medical-bill-review", "DocGenerator"], ["/pip-bill-review", "DocGenerator"],
+    ["/intake", "IntakeWorkspace"], ["/handler-queue", "IntakeWorkspace"], ["/callback-log", "IntakeWorkspace"],
+    ["/claims-workspace", "ClaimsWorkspace"], ["/avowprint/11111111-1111-4111-8111-111111111111", "AvowPrint"],
+  ])("preloads only the existing matching chunk for %s", async (path, chunk) => {
+    const { preload } = await render(path);
+    expect(preload).toHaveBeenCalledOnce();
+    const code = await preload.mock.results[0].value as { default: unknown };
+    const chunks: Record<string, () => Promise<{ default: unknown }>> = {
+      ClaimsDeskHome: () => import("@/pages/ClaimsDeskHome"),
+      DocGenerator: () => import("@/pages/DocGenerator"),
+      IntakeWorkspace: () => import("@/pages/IntakeWorkspace"),
+      ClaimsWorkspace: () => import("@/pages/ClaimsWorkspace"),
+      AvowPrint: () => import("@/pages/AvowPrint"),
+    };
+    const expected = await chunks[chunk]();
+    expect(code.default).toBe(expected.default);
+    expect(state.mounted).toEqual([]);
+  });
+  it.each(["/avowprint/sign", "/avowprint/join", "/avowprint/workspace", "/avowprint/workspace/11111111-1111-4111-8111-111111111111"])("does not preload Claims or mount internal providers on %s", async path => {
+    const { preload } = await render(path); expect(preload).not.toHaveBeenCalled(); expect(state.imported).toEqual([]); expect(state.mounted).toEqual([]);
+  });
+  it("does not preload Claims home on a company hostname root", async () => {
+    state.company = true; const { preload } = await render("/"); expect(preload).not.toHaveBeenCalled(); expect(state.imported).toEqual([]); expect(state.mounted).toEqual([]);
+    expect(host.textContent).toContain("Company workspace fixture");
+  });
+  it.each(["/avowprint/workspace/extra/nested", "/intake/new", "/mailroom", "/training/presenter"])("does not guess a chunk or eagerly load unrelated pages for %s", async path => {
+    const { preload } = await render(path); expect(preload.mock.results.every(result => result.value === undefined)).toBe(true); expect(state.imported).toEqual([]); expect(state.mounted).toEqual([]);
+  });
+  it("handles a speculative code-download failure without mounting a page or bypassing admission", async () => {
+    const { preloadClaimsDeskRoute } = await import("@/lib/claimsDeskRoutePreload");
+    const routeModule = await import("@/lib/claimsDeskRoutePreload");
+    vi.spyOn(routeModule, "preloadClaimsDeskRoute").mockImplementation(() => Promise.reject(new Error("Synthetic chunk download failure")));
+    window.history.replaceState(null, "", "/avowprint");
+    const { default: App } = await import("./App");
+    await act(async () => root.render(<App />));
+    expect(host.textContent).toContain("Checking application access");
+    expect(state.mounted).toEqual([]);
+    expect(state.imported).toEqual([]);
+    expect(preloadClaimsDeskRoute).toBeTypeOf("function");
+  });
+});

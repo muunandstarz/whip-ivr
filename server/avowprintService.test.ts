@@ -8,12 +8,13 @@ vi.mock("./avowWorkspaceAccess", () => ({
   checkAvowResourceAccess: async () => undefined,
 }));
 import { randomUUID } from "node:crypto";
-import { PDFDocument } from "pdf-lib";
+import { PDFDocument, PDFName, PDFString } from "pdf-lib";
 import sharp from "sharp";
 import { AVOWPRINT_PRODUCTION_ENABLED, addSuggestedTLOwnerFields, initialTLDraft, type AvowField } from "../shared/avowprint";
 import type { AvowAssetRow, AvowDocumentRow, AvowEventRow, AvowVersionRow } from "../drizzle/avowprintSchema";
 import { assertAvowActor, avowPrintService, createAvowPrintService, decryptAvowBytes, encryptAvowBytes, inspectUpload, normalizeAttachment, readBoundedResponse, sha256, type AvowActor, type AvowContext, type AvowRepository, type RenderedPacket } from "./avowprintService";
 import { isAvowPrivateStorageKey } from "./_core/storageProxy";
+import { validateAvowSignablePdf } from "./avowprintSeal";
 
 beforeAll(() => { process.env.DATABASE_URL = ""; });
 const user = (id = 1): AvowContext => ({ user: { id, name: `Test user ${id}`, role: "user", handlerProfileId: null }, req: { headers: {} } });
@@ -89,6 +90,35 @@ describe("AvowPrint positive native identity boundary", () => {
 });
 
 describe("AvowPrint optimistic lifecycle and immutable PDF identity", () => {
+  it.each([false, true])("prepares a link-bearing native preview while preserving encrypted original provenance; CAS failure=%s", async failure => {
+    const b = mockBackend(), pdf = await PDFDocument.create(), page = pdf.addPage([612, 792]);
+    page.drawText("Synthetic unsigned agreement wording.", { x: 30, y: 700 });
+    const action = pdf.context.register(pdf.context.obj({ Type: "Action", S: "URI", URI: PDFString.of("https://example.invalid/opaque") }));
+    page.node.set(PDFName.of("Annots"), pdf.context.obj([pdf.context.register(pdf.context.obj({ Type: "Annot", Subtype: "Link", A: action, Border: [0, 0, 0], Rect: [30, 690, 200, 715] }))]));
+    const bytes = Buffer.from(await pdf.save()), original = Buffer.from(bytes);
+    const created = await b.service.create(user(), { kind: "standalone", title: "Synthetic link source" });
+    const uploaded = await b.service.upload(user(), { id: created.id, revision: created.revision, slot: "document", files: [{ filename: "agreement.pdf", bytes }] });
+    const asset = copy(b.state.assets[0]);
+    expect(asset.sha256).toBe(sha256(original));
+    expect(b.objects.get(asset.storageKey)).not.toEqual(bytes);
+    await expect(validateAvowSignablePdf(bytes)).rejects.toThrow("active");
+    const before = copy(b.state);
+    if (failure) {
+      b.failCAS();
+      await expect(b.service.generate(user(), { id: created.id, revision: uploaded.revision })).rejects.toMatchObject({ code: "CONFLICT" });
+      expect(b.state).toEqual(before); // An unreferenced encrypted object may remain, as before.
+    } else {
+      const generated = await b.service.generate(user(), { id: created.id, revision: uploaded.revision });
+      const result = await b.service.artifact(user(), { id: generated.currentVersion!.id });
+      expect(await validateAvowSignablePdf(result.bytes)).toEqual({ pages: 1 });
+      expect(result.bytes).not.toEqual(original); expect(b.state.versions[0].manifest.attachments[0].sha256).toBe(sha256(original));
+      expect(b.state.events.filter(e => e.type === "version_frozen")).toHaveLength(1);
+      expect(b.state.events.some(e => ["sent", "signed", "completed"].includes(e.type))).toBe(false);
+    }
+    expect(b.state.assets[0]).toEqual(asset);
+    expect((await b.service.artifact(user(), { id: asset.id })).bytes).toEqual(original);
+    expect(bytes).toEqual(original); expect(b.render).not.toHaveBeenCalled();
+  });
   it("creates and freezes written text without uploads, then retains exact earlier bytes when wording changes", async () => {
     const b = mockBackend();
     const doc = await b.service.create(user(), { kind: "standalone", title: "Written agreement", composition: { body: "First paragraph.\n\nSecond paragraph." } });

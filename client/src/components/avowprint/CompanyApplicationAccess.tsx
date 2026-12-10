@@ -35,8 +35,11 @@ export function CompanyApplicationAccess({
     refetchOnMount: "always",
     refetchOnWindowFocus: true,
   });
+  // auth.access independently resolves the current server session. Starting it
+  // alongside auth.me removes a client round trip without trusting cached roles.
+  // Children still require both fresh mount results and successful verification.
   const access = trpc.auth.access.useQuery(undefined, {
-    enabled: auth.isFetchedAfterMount && !!auth.data,
+    enabled: true,
     retry: false,
     refetchOnMount: "always",
     refetchOnWindowFocus: true,
@@ -80,7 +83,7 @@ export function CompanyApplicationAccess({
         <p role="status">Checking application access…</p>
       </NeutralAccess>
     );
-  if (!auth.data)
+  if (!auth.data || auth.error)
     return (
       <NeutralAccess>
         <h1 className="text-xl font-semibold">Sign in to continue</h1>

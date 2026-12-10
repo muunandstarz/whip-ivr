@@ -1,6 +1,7 @@
 import { TRPCError } from "@trpc/server";
 import { PDFDocument } from "pdf-lib";
 import { validateAvowSignablePdf } from "./avowprintSeal";
+import { inspectAvowDocumentPdf, type AvowDocumentPdfPlan } from "./avowprintDocumentPdf";
 
 type Part = { filename: string; bytes: Uint8Array; pages: number };
 const bad = (message: string): never => { throw new TRPCError({ code: "BAD_REQUEST", message }); };
@@ -10,22 +11,35 @@ export async function assembleWorkspacePacket(parts: Part[], cover?: { bytes: Ui
   const all = [...(cover ? [{ ...cover, filename: "Written cover" }] : []), ...parts];
   let totalPages = 0, totalBytes = 0;
   // ALL original object graphs are admitted before any copyPages call can drop catalog objects.
+  const plans: { part: Part; plan: AvowDocumentPdfPlan }[] = [];
   for (const part of all) {
     if (!part.bytes.length || part.bytes.length > 150 * 1024 * 1024) bad("A document source exceeds the 150 MB packet limit.");
     totalBytes += part.bytes.length;
     if (totalBytes > 150 * 1024 * 1024) bad("Combined document sources exceed 150 MB. Reduce attachment sizes.");
     try {
-      const admitted = await validateAvowSignablePdf(part.bytes);
+      const admitted = await inspectAvowDocumentPdf(part.bytes);
       if (admitted.pages !== part.pages) throw new Error("Page metadata does not match the PDF.");
       totalPages += admitted.pages;
+      plans.push({ part, plan: admitted });
     } catch { bad(`Source “${part.filename.slice(0, 160)}” is not a supported static unsigned PDF. Replace encrypted, active, signed, malformed or rotated sources with reviewed originals. No frozen version was replaced.`); }
     if (totalPages > 250) bad("The combined document exceeds 250 pages. Remove or shorten source documents; no pages were truncated.");
   }
-  if (all.length === 1) return { bytes: Buffer.from(all[0].bytes), pages: totalPages, suggestedFields: [] };
+  const preparedParts: Part[] = [];
+  let preparedBytes = 0;
+  for (const { part, plan } of plans) {
+    try {
+      const bytes = await plan.prepare();
+      preparedBytes += bytes.length;
+      if (!bytes.length || bytes.length > 150 * 1024 * 1024 || preparedBytes > 150 * 1024 * 1024)
+        bad("Prepared document sources exceed 150 MB. No frozen version was replaced.");
+      preparedParts.push({ ...part, bytes });
+    } catch { bad(`Source “${part.filename.slice(0, 160)}” could not be prepared as a static unsigned PDF. No frozen version was replaced.`); }
+  }
+  if (preparedParts.length === 1) return { bytes: Buffer.from(preparedParts[0].bytes), pages: totalPages, suggestedFields: [] };
   try {
     const output = await PDFDocument.create();
     output.setCreationDate(new Date(0)); output.setModificationDate(new Date(0));
-    for (const part of all) {
+    for (const part of preparedParts) {
       const source = await PDFDocument.load(part.bytes, { updateMetadata: false, throwOnInvalidObject: true });
       for (const page of await output.copyPages(source, source.getPageIndices())) output.addPage(page);
     }

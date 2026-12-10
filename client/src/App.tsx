@@ -15,6 +15,7 @@ import { trpc } from "@/lib/trpc";
 import RentalHandoffPwa from "./components/RentalHandoffPwa";
 import { CompanyApplicationAccess } from "./components/avowprint/CompanyApplicationAccess";
 import { isAvowPrintCompanyHost } from "./lib/avowCompanyHost";
+import { preloadClaimsDeskRoute } from "./lib/claimsDeskRoutePreload";
 
 // Stable module-scope components defer unvisited pages without resetting state.
 const IntakeDetail = lazy(() => import("./pages/IntakeDetail"));
@@ -216,6 +217,13 @@ function App() {
     document.title = "AvowPrint by Whip";
     return () => { document.title = previousTitle; };
   }, [companyHost]);
+  useEffect(() => {
+    if (companyRoot || location === "/avowprint/sign" || location === "/avowprint/join" || location === "/avowprint/workspace" || location.startsWith("/avowprint/workspace/")) return;
+    // Download only this route's code while fresh auth/admission checks run.
+    // Do not mount the route or prefetch any application data before admission.
+    // A failed speculative download is handled by the normal lazy boundary.
+    void preloadClaimsDeskRoute(location)?.catch(() => {});
+  }, [companyRoot, location]);
   // External recipients must not initialize the Aircall SDK, microphone,
   // internal directory, or handler-preview providers.
   if (location === "/avowprint/sign") return (

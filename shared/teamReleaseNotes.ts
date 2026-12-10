@@ -7,6 +7,18 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-claims-opening-20261210', publishedAt: Date.parse('2026-12-10T16:58:00Z'), source: 'release',
+    title: 'Fewer waits when opening Claims Desk tools',
+    message: 'Claims Desk now starts independent access checks together and downloads the requested AvowPrint, intake, document or Claims page while those checks run. Private content still waits for verified access; this removes avoidable opening delays without changing your files or permissions.',
+    actionLabel: 'Open Claims Desk', actionHref: '/',
+  },
+  {
+    id: 'release-avowprint-static-links-20261210', publishedAt: Date.parse('2026-12-10T16:55:00Z'), source: 'release',
+    title: 'Ordinary PDF links no longer block a signing preview',
+    message: 'AvowPrint can prepare unsigned PDFs with ordinary invisible link controls as a static signing preview while retaining the original upload. Review the final PDF before sending; signed, encrypted or active documents still require an unsigned static original.',
+    actionLabel: 'Open AvowPrint', actionHref: '/avowprint',
+  },
+  {
     id: 'release-avowprint-company-v2-20261209', publishedAt: Date.parse('2026-12-10T05:44:00Z'), source: 'release',
     title: 'A clearer company AvowPrint workspace',
     message: 'The refreshed company home shows current file totals, recent documents and quick access to templates, folders and workflows. Write from scratch or upload PDF, DOCX, PNG or JPEG sources; Google Drive import is included and becomes available after its separate Google connection is configured.',
