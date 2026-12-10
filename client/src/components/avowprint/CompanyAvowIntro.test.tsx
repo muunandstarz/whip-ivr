@@ -82,9 +82,9 @@ describe("Company AvowPrint public intro", () => {
     }
   );
 
-  it("keeps sign-in concise without domain instructions or decorative slogans", () => {
+  it("keeps the approved headline without tiny domain instructions or extra slogans", () => {
     const host = markup();
-    expect(host.querySelector("h1")?.textContent).toBe("Documents.Signatures.");
+    expect(host.querySelector("h1")?.textContent).toBe("Big plans.Neat paperwork.");
     expect(host.querySelector(".company-avow-intro__description")?.textContent).toBe(
       "Create, sign, and manage company documents."
     );

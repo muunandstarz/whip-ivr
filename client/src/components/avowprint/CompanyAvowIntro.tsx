@@ -113,9 +113,9 @@ export function CompanyAvowIntro({
         <main className="company-avow-intro__hero" aria-labelledby={headingId}>
           <section className="company-avow-intro__copy">
             <h1 id={headingId} className="company-avow-intro__heading">
-              Documents.
+              Big plans.
               <br />
-              <span>Signatures.</span>
+              <span>Neat paperwork.</span>
             </h1>
             <p className="company-avow-intro__description">
               Create, sign, and manage company documents.

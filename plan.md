@@ -103,3 +103,5 @@ Drive import is an explicit separate connection/permission step using the least-
 ## December 10, 2026 — Company AvowPrint copy polish, unpublished
 
 Remove the owner's quoted domain and automatic-admission explanation from the company sign-in page. Trim similar repeated access explanations and decorative slogans from company entry, Home, Documents and team settings so headings and actions read like a finished product. Preserve the bright layout, official logos and Beta badge. Keep actionable sign-in errors, company-file visibility and sender-only restrictions, Drive consent/setup errors, source-format limits and final-review guidance. Authentication, signing, shared Claims/IVR pages and data remain unchanged. Save this copy-only update for Preview with automatic publishing OFF; no Publish or walkthrough.
+
+December 10, 2026 owner approval: restore only the original main headline, “Big plans. Neat paperwork.” Keep the removed tiny domain/admission paragraphs and extra slogans absent. No other copy, layout or behavior changes; keep this update unpublished.
