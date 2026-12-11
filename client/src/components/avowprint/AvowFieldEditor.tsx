@@ -5,6 +5,8 @@ import { createDocgenPdfTaskDisposer } from "@/lib/disposeDocgenPdfTask";
 import type { AvowField, AvowRecipient } from "@shared/avowprint";
 import { clamp, moveField, resizeField, type FieldCorner, type FieldGeometry } from "./avowFieldGeometry";
 import { MAX_SUGGESTED_FIELDS, overlapsSuggestedField, scanPdfFieldSuggestions, type SuggestedField } from "./avowFieldSuggestions";
+import AvowPacketPage, { type PacketPageSnapshot } from "./AvowPacketPage";
+import AvowFieldPageOverlay from "./AvowFieldPageOverlay";
 
 export type AvowFieldEditorProps = {
   src: string;
@@ -30,6 +32,8 @@ type Interaction = {
   src: string;
   page: number;
   attempt: number;
+  pdf: PDFDocumentProxy | null;
+  recipientKey: string;
   field: AvowField;
   corner?: FieldCorner;
   moved: boolean;
@@ -40,13 +44,6 @@ const FIELD_TYPES: AvowField["type"][] = ["signature", "initials", "name", "date
 const DEFAULT_SIZE: Record<AvowField["type"], { width: number; height: number }> = {
   signature: { width: 28, height: 7 }, initials: { width: 12, height: 7 }, name: { width: 24, height: 6 }, date: { width: 18, height: 6 }, text: { width: 28, height: 8 }, checkbox: { width: 7, height: 7 },
 };
-const CORNERS: { corner: FieldCorner; label: string; left: string; top: string; cursor: string }[] = [
-  { corner: "nw", label: "top left", left: "0%", top: "0%", cursor: "nwse-resize" },
-  { corner: "ne", label: "top right", left: "100%", top: "0%", cursor: "nesw-resize" },
-  { corner: "sw", label: "bottom left", left: "0%", top: "100%", cursor: "nesw-resize" },
-  { corner: "se", label: "bottom right", left: "100%", top: "100%", cursor: "nwse-resize" },
-];
-const COLORS = ["#2563eb", "#7c3aed", "#0891b2", "#c2410c", "#15803d", "#be123c", "#9333ea"];
 const focusRing = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400";
 const control = `rounded border border-slate-600 bg-slate-950 px-2 py-1.5 text-slate-100 disabled:opacity-50 ${focusRing}`;
 const typeLabel = (type: AvowField["type"]) => type[0].toUpperCase() + type.slice(1);
@@ -76,29 +73,86 @@ export default function AvowFieldEditor({ src, fields, recipients, onChange, dis
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const pageHostRef = useRef<HTMLDivElement>(null);
   const pageScrollerRef = useRef<HTMLDivElement>(null);
+  const packetHosts = useRef(new Map<number, HTMLDivElement>());
+  const loadedSource = useRef<{ pdf: PDFDocumentProxy; src: string; attempt: number } | null>(null);
+  const [packetRendered, setPacketRendered] = useState<Record<number, PacketPageSnapshot>>({});
   const companyToolPress = useRef<{ src: string; page: number; attempt: number; recipientKey: string; recipientId: string; pdf: PDFDocumentProxy | null; cancelled: boolean } | null>(null);
   const loadGeneration = useRef(0);
   const renderTask = useRef<RenderTask | undefined>(undefined);
   const scanGeneration = useRef(0);
+  const suggestionResultRef = useRef<HTMLDivElement>(null);
   const [suggestions, setSuggestions] = useState<Suggestions>({ status: "idle", choices: [] });
+  useEffect(() => {
+    if (!companyWorkspace || !["review", "done", "manual"].includes(suggestions.status)) return;
+    const result = suggestionResultRef.current;
+    const panel = result?.closest("aside");
+    if (!result || !panel) return;
+    // Reveal the decision in this panel only; never scroll the document or PDF.
+    panel.scrollTop += result.getBoundingClientRect().top - panel.getBoundingClientRect().top - 12;
+    result.focus({ preventScroll: true });
+  }, [companyWorkspace, suggestions.status]);
   // Include identities, not just IDs: changing an email/name/role invalidates approval.
   const recipientKey = JSON.stringify(recipients);
   const signers = useMemo(() => recipients.filter(recipient => recipient.role === "signer"), [recipients]);
   // A removed signer (or one changed to CC) must never remain the palette assignee.
   const paletteRecipientId = signers.find(recipient => recipient.id === selectedRecipientId)?.id ?? signers[0]?.id ?? "";
   const pageCount = pdf?.numPages ?? 0;
-  const ready = !disabled && !loading && !error && rendered?.pdf === pdf && rendered?.src === src && rendered?.page === pageNumber && rendered?.attempt === attempt;
-  const latest = useRef({ fields, onChange, ready, src, pageNumber, attempt, signers, paletteRecipientId, pdf, recipientKey, suggestFields, disabled, error });
-  latest.current = { fields, onChange, ready, src, pageNumber, attempt, signers, paletteRecipientId, pdf, recipientKey, suggestFields, disabled, error };
+  const activeRender = companyWorkspace ? packetRendered[pageNumber] : rendered;
+  const ready = !disabled && !loading && !error && activeRender?.pdf === pdf && activeRender?.src === src && activeRender?.page === pageNumber && activeRender?.attempt === attempt;
+  const latest = useRef({ fields, onChange, ready, src, pageNumber, attempt, signers, paletteRecipientId, pdf, recipientKey, suggestFields, disabled, error, loading, companyWorkspace, packetRendered });
+  latest.current = { fields, onChange, ready, src, pageNumber, attempt, signers, paletteRecipientId, pdf, recipientKey, suggestFields, disabled, error, loading, companyWorkspace, packetRendered };
+  const pageReady = useCallback((page: number) => {
+    const current = latest.current;
+    if (!current.companyWorkspace) return current.ready && page === current.pageNumber;
+    const snapshot = current.packetRendered[page];
+    return !current.disabled && !current.loading && !current.error && snapshot?.pdf === current.pdf && snapshot?.src === current.src && snapshot?.attempt === current.attempt;
+  }, []);
+  const registerPacketHost = useCallback((page: number, host: HTMLDivElement | null) => {
+    if (host) packetHosts.current.set(page, host); else packetHosts.current.delete(page);
+  }, []);
+  const freshPacket = useCallback((snapshot: PacketPageSnapshot) => {
+    const current = latest.current;
+    const loaded = loadedSource.current;
+    return current.companyWorkspace && current.pdf === snapshot.pdf && current.src === snapshot.src && current.attempt === snapshot.attempt &&
+      loaded?.pdf === snapshot.pdf && loaded.src === snapshot.src && loaded.attempt === snapshot.attempt;
+  }, []);
+  const packetPageReady = useCallback((snapshot: PacketPageSnapshot, isReady: boolean) => {
+    if (!freshPacket(snapshot)) return;
+    setPacketRendered(previous => {
+      if (isReady) return { ...previous, [snapshot.page]: snapshot };
+      if (!previous[snapshot.page]) return previous;
+      const next = { ...previous }; delete next[snapshot.page]; return next;
+    });
+  }, [freshPacket]);
+  const packetPageError = useCallback((snapshot: PacketPageSnapshot) => { if (freshPacket(snapshot)) setError(true); }, [freshPacket]);
+  const visiblePacketPage = () => {
+    const scroller = pageScrollerRef.current?.getBoundingClientRect();
+    if (!scroller || scroller.width <= 0 || scroller.height <= 0) return latest.current.pageNumber;
+    let best = 0; let area = 0;
+    for (const [page, host] of Array.from(packetHosts.current)) {
+      const rect = host.getBoundingClientRect();
+      const visible = Math.max(0, Math.min(rect.right, scroller.right) - Math.max(rect.left, scroller.left)) * Math.max(0, Math.min(rect.bottom, scroller.bottom) - Math.max(rect.top, scroller.top));
+      if (page === latest.current.pageNumber && selectedId && visible > 0) return page;
+      if (visible > area) { best = page; area = visible; }
+    }
+    return best || latest.current.pageNumber;
+  };
+  const viewPage = (page: number) => {
+    setPageNumber(page);
+    if (companyWorkspace) packetHosts.current.get(page)?.scrollIntoView?.({ block: "start", behavior: "auto" });
+  };
 
   const updateFields = useCallback((next: AvowField[]) => {
-    if (!latest.current.ready) return;
+    const current = latest.current;
+    if (current.companyWorkspace ? current.disabled || current.loading || current.error || loadedSource.current?.pdf !== current.pdf || loadedSource.current?.src !== current.src || loadedSource.current?.attempt !== current.attempt : !current.ready) return;
     latest.current.fields = next;
     latest.current.onChange(next);
   }, []);
   const updateField = useCallback((id: string, patch: Partial<AvowField>) => {
+    const field = latest.current.fields.find(item => item.id === id);
+    if (!field || !pageReady(field.page)) return;
     updateFields(latest.current.fields.map(field => field.id === id ? { ...field, ...patch } : field));
-  }, [updateFields]);
+  }, [updateFields, pageReady]);
   const cancelInteraction = useCallback(() => {
     const active = interactionRef.current;
     interactionRef.current = null;
@@ -169,6 +223,7 @@ export default function AvowFieldEditor({ src, fields, recipients, onChange, dis
     let disposed = false;
     let disposeTask: (() => void) | undefined;
     const abort = new AbortController();
+    loadedSource.current = null; setPacketRendered({});
     setPdf(null); setRendered(null); setError(false); setLoading(true); setPageNumber(1); setPageSize({ width: 612, height: 792 }); setSelectedId(null); setArmedType(null);
     renderTask.current?.cancel(); renderTask.current = undefined;
     void (async () => {
@@ -185,13 +240,14 @@ export default function AvowFieldEditor({ src, fields, recipients, onChange, dis
       const document = await task.promise;
       if (disposed || generation !== loadGeneration.current) { disposeTask(); return; }
       if (document.numPages < 1 || document.numPages > MAX_PAGES) { disposeTask(); throw new Error("PDF must contain between 1 and 250 pages"); }
+      loadedSource.current = { pdf: document, src, attempt };
       setPdf(document); setLoading(false);
     })().catch(() => { if (!disposed && generation === loadGeneration.current) { setPdf(null); setLoading(false); setError(true); } });
     return () => { disposed = true; abort.abort(); renderTask.current?.cancel(); renderTask.current = undefined; disposeTask?.(); };
   }, [src, attempt]);
 
   useEffect(() => {
-    if (!pdf || !canvasRef.current || !pageHostRef.current) return;
+    if (companyWorkspace || !pdf || !canvasRef.current || !pageHostRef.current) return;
     let disposed = false;
     const canvas = canvasRef.current;
     setRendered(null);
@@ -217,36 +273,38 @@ export default function AvowFieldEditor({ src, fields, recipients, onChange, dis
       if (!disposed) setRendered({ pdf, page: pageNumber, src, attempt });
     })().catch(() => { if (!disposed) setError(true); });
     return () => { disposed = true; renderTask.current?.cancel(); renderTask.current = undefined; };
-  }, [pdf, pageNumber, src, attempt]);
+  }, [pdf, pageNumber, src, attempt, companyWorkspace]);
 
   const validInteraction = useCallback((active: Interaction) => {
     const current = latest.current;
-    return current.ready && current.src === active.src && current.pageNumber === active.page && current.attempt === active.attempt &&
+    return pageReady(active.page) && current.src === active.src && (current.companyWorkspace || current.pageNumber === active.page) && current.attempt === active.attempt &&
+      current.pdf === active.pdf && current.recipientKey === active.recipientKey &&
       (active.kind === "place" ? current.signers.some(signer => signer.id === active.field.recipientId) : current.fields.some(field => field.id === active.field.id && field.page === active.page));
-  }, []);
+  }, [pageReady]);
   useEffect(() => {
     const active = interactionRef.current;
     if (active && !validInteraction(active)) cancelInteraction();
-    if (selectedId && !fields.some(field => field.id === selectedId && field.page === pageNumber)) setSelectedId(null);
+    if (selectedId && !fields.some(field => field.id === selectedId && (companyWorkspace || field.page === pageNumber))) setSelectedId(null);
     if (!ready) setArmedType(null);
-  }, [fields, pageNumber, ready, src, attempt, signers, selectedId, validInteraction, cancelInteraction]);
+  }, [fields, pageNumber, ready, src, attempt, signers, selectedId, validInteraction, cancelInteraction, companyWorkspace, packetRendered]);
   useEffect(() => () => {
     const active = interactionRef.current;
     interactionRef.current = null;
     if (active) release(active);
   }, []);
 
-  const newField = (type: AvowField["type"]): AvowField => ({
-    id: makeId(), recipientId: latest.current.paletteRecipientId, type, page: latest.current.pageNumber,
+  const newField = (type: AvowField["type"], page = latest.current.pageNumber): AvowField => ({
+    id: makeId(), recipientId: latest.current.paletteRecipientId, type, page,
     x: 0, y: 0, ...DEFAULT_SIZE[type], required: true, label: `${typeLabel(type)} field`,
   });
   const createCompanyField = (type: AvowField["type"]) => {
     const current = latest.current;
+    const page = visiblePacketPage();
     const press = companyToolPress.current;
     companyToolPress.current = null;
-    if (press && (press.cancelled || press.src !== current.src || press.page !== current.pageNumber || press.attempt !== current.attempt || press.pdf !== current.pdf || press.recipientKey !== current.recipientKey || press.recipientId !== current.paletteRecipientId)) return;
-    if (!current.ready || !current.signers.some(signer => signer.id === current.paletteRecipientId) || interactionRef.current || current.fields.length >= MAX_SUGGESTED_FIELDS) return;
-    const rect = pageHostRef.current?.getBoundingClientRect();
+    if (press && (press.cancelled || press.src !== current.src || press.page !== page || press.attempt !== current.attempt || press.pdf !== current.pdf || press.recipientKey !== current.recipientKey || press.recipientId !== current.paletteRecipientId)) return;
+    if (!pageReady(page) || !current.signers.some(signer => signer.id === current.paletteRecipientId) || interactionRef.current || current.fields.length >= MAX_SUGGESTED_FIELDS) return;
+    const rect = packetHosts.current.get(page)?.getBoundingClientRect();
     const scrollRect = pageScrollerRef.current?.getBoundingClientRect();
     if (!rect || rect.width <= 0 || rect.height <= 0) return;
     const left = Math.max(rect.left, scrollRect?.width ? scrollRect.left : 0);
@@ -254,11 +312,11 @@ export default function AvowFieldEditor({ src, fields, recipients, onChange, dis
     const top = Math.max(rect.top, scrollRect?.height ? scrollRect.top : 0);
     const bottom = Math.min(rect.bottom, scrollRect?.height ? scrollRect.bottom : window.innerHeight);
     if (right <= left || bottom <= top) return;
-    const field = newField(type);
+    const field = newField(type, page);
     field.x = clamp(((left + right) / 2 - rect.left) / rect.width * 100 - field.width / 2, 0, 100 - field.width);
     field.y = clamp(((top + bottom) / 2 - rect.top) / rect.height * 100 - field.height / 2, 0, 100 - field.height);
     updateFields([...current.fields, field]);
-    setSelectedType(type); setSelectedId(field.id); setArmedType(null);
+    setPageNumber(page); setSelectedType(type); setSelectedId(field.id); setArmedType(null);
   };
   const placedField = (field: AvowField, rect: DOMRect, clientX: number, clientY: number): AvowField | null => {
     if (rect.width <= 0 || rect.height <= 0 || clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) return null;
@@ -271,13 +329,14 @@ export default function AvowFieldEditor({ src, fields, recipients, onChange, dis
     return { ...active.field, ...(active.kind === "resize" ? resizeField(active.field, active.corner!, dx, dy) : moveField(active.field, dx, dy)) };
   };
   const beginInteraction = (event: React.PointerEvent<HTMLButtonElement>, kind: Interaction["kind"], field: AvowField, corner?: FieldCorner) => {
-    if (!latest.current.ready || interactionRef.current || event.button !== 0 || event.isPrimary === false || (kind === "place" && !latest.current.paletteRecipientId)) return;
-    const rect = pageHostRef.current?.getBoundingClientRect();
+    if (!pageReady(field.page) || interactionRef.current || event.button !== 0 || event.isPrimary === false || (kind === "place" && !latest.current.paletteRecipientId)) return;
+    const rect = (companyWorkspace ? packetHosts.current.get(field.page) : pageHostRef.current)?.getBoundingClientRect();
     if (!rect || rect.width <= 0 || rect.height <= 0) return;
     event.preventDefault(); event.stopPropagation();
     event.currentTarget.focus({ preventScroll: true });
-    const active: Interaction = { kind, field: { ...field }, corner, pointerId: event.pointerId, target: event.currentTarget, startX: event.clientX, startY: event.clientY, rect, src, page: pageNumber, attempt, moved: false };
+    const active: Interaction = { kind, field: { ...field }, corner, pointerId: event.pointerId, target: event.currentTarget, startX: event.clientX, startY: event.clientY, rect, src, page: field.page, attempt, pdf, recipientKey, moved: false };
     interactionRef.current = active;
+    if (companyWorkspace) setPageNumber(field.page);
     setInteracting(true); setArmedType(null);
     if (kind === "place") { setSelectedType(field.type); setSelectedId(null); } else setSelectedId(field.id);
     setPreview(geometryAt(active, event.clientX, event.clientY));
@@ -320,10 +379,10 @@ export default function AvowFieldEditor({ src, fields, recipients, onChange, dis
     if (event.key === "Escape") { cancelInteraction(); setArmedType(null); return; }
     const directions: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
     const direction = directions[event.key];
-    if (!direction || !latest.current.ready || interactionRef.current) return;
-    event.preventDefault(); event.stopPropagation(); setSelectedId(id);
     const field = latest.current.fields.find(item => item.id === id);
-    if (!field) return;
+    if (!direction || !field || !pageReady(field.page) || interactionRef.current) return;
+    event.preventDefault(); event.stopPropagation(); setSelectedId(id);
+    if (companyWorkspace) setPageNumber(field.page);
     const step = event.shiftKey ? 5 : 1;
     const geometry = corner ? resizeField(field, corner, direction[0] * step, direction[1] * step) : moveField(field, direction[0] * step, direction[1] * step);
     if (!sameGeometry(field, geometry)) updateField(id, geometry);
@@ -336,12 +395,12 @@ export default function AvowFieldEditor({ src, fields, recipients, onChange, dis
     else updateField(field.id, { [key]: clamp(value, 1, 100 - (key === "width" ? field.x : field.y)) });
   };
   const currentFields = fields.filter(field => field.page === pageNumber).map(field => preview?.id === field.id ? preview : field);
-  const selectedField = currentFields.find(field => field.id === selectedId) ?? null;
+  const selectedField = (companyWorkspace ? fields.map(field => preview?.id === field.id ? preview : field) : currentFields).find(field => field.id === selectedId) ?? null;
   const selectedRecipient = signers.find(recipient => recipient.id === selectedField?.recipientId);
-  const inspectorDisabled = !ready || interacting;
+  const inspectorDisabled = (selectedField ? !pageReady(selectedField.page) : !ready) || interacting;
 
   const fieldPalette = <div role="group" aria-label="Field palette" aria-describedby="avow-placement-help" className="flex flex-wrap gap-2">{FIELD_TYPES.map(type => <button key={type} type="button" aria-label={`Place ${typeLabel(type)} field`} aria-pressed={armedType === type} disabled={!ready || !signers.length || (companyWorkspace && fields.length >= MAX_SUGGESTED_FIELDS)}
-    onPointerDown={event => { if (!companyWorkspace) beginInteraction(event, "place", newField(type)); else { const current = latest.current; companyToolPress.current = { src: current.src, page: current.pageNumber, attempt: current.attempt, recipientKey: current.recipientKey, recipientId: current.paletteRecipientId, pdf: current.pdf, cancelled: !current.ready || event.button !== 0 || event.isPrimary === false }; } }}
+    onPointerDown={event => { if (!companyWorkspace) beginInteraction(event, "place", newField(type)); else { const current = latest.current; const page = visiblePacketPage(); companyToolPress.current = { src: current.src, page, attempt: current.attempt, recipientKey: current.recipientKey, recipientId: current.paletteRecipientId, pdf: current.pdf, cancelled: !pageReady(page) || event.button !== 0 || event.isPrimary === false }; } }}
     onPointerCancel={() => { if (companyToolPress.current) companyToolPress.current.cancelled = true; }}
     onKeyDown={() => { if (companyWorkspace) companyToolPress.current = null; }}
     onClick={() => { if (companyWorkspace) createCompanyField(type); else if (latest.current.ready && latest.current.paletteRecipientId) { setSelectedType(type); setArmedType(type); setSelectedId(null); } }}
@@ -353,21 +412,30 @@ export default function AvowFieldEditor({ src, fields, recipients, onChange, dis
     includedSuggestions.every(choice => signers.some(signer => signer.id === choice.recipientId));
   const suggestionPanel = suggestFields && <div aria-label="Document field suggestions" className="min-w-0 rounded-lg border border-violet-400/50 bg-violet-950/60 p-3">
     <h3 className="text-sm font-semibold">Suggest fields from this document?</h3>
-    <p className="mt-1 text-xs text-slate-300">Find signature, initials, name and date lines. Review locations and choose each signer before applying.</p>
-    <details className="mt-2 text-xs text-slate-300"><summary className={`cursor-pointer ${focusRing}`}>How suggestions work</summary><p className="mt-1">Only explicit labels with blank underscore lines in selectable PDF text are supported. Scanned, image-only, rotated or unclear areas need manual placement. Nothing is added until you approve; approximate positions are not guaranteed.</p></details>
-    <div className="mt-2 flex flex-wrap gap-2"><button type="button" onClick={() => void analyzeFields()} disabled={!ready || interacting || !signers.length || suggestions.status === "scanning" || fields.length >= MAX_SUGGESTED_FIELDS} className={control}>{suggestions.status === "scanning" ? "Analyzing…" : "Analyze document"}</button><button type="button" onClick={useManualFields} disabled={disabled} className={control}>{suggestions.status === "scanning" ? "Cancel analysis — use manual fields" : "Place fields manually"}</button></div>
-    {suggestions.status === "scanning" && <p role="status" className="mt-2 text-xs">Analyzing native text only. You can cancel; manual fields stay unchanged.</p>}
-    {suggestions.message && <p role="status" className="mt-2 text-xs text-slate-300">{suggestions.message}</p>}
-    {suggestions.status === "review" && reviewCurrent && <div className="mt-3 space-y-2">
+    <p className="mt-1 text-xs text-slate-300">Analyze all {pageCount || "PDF"} pages, then review the suggested fields.</p>
+    <details className="mt-2 text-xs text-slate-300"><summary className={`cursor-pointer ${focusRing}`}>How suggestions work</summary><p className="mt-1">Suggestions use selectable PDF text, not external AI. Scanned, image-only, rotated or unclear areas may need manual placement. Nothing is added until you approve; positions are approximate.</p></details>
+    <div className="mt-2 flex flex-wrap gap-2"><button type="button" onClick={() => void analyzeFields()} disabled={!ready || interacting || !signers.length || suggestions.status === "scanning" || fields.length >= MAX_SUGGESTED_FIELDS} className={control}>{suggestions.status === "scanning" ? "Analyzing…" : "Analyze document"}</button>{suggestions.status !== "review" && <button type="button" onClick={useManualFields} disabled={disabled} className={control}>Add manually</button>}</div>
+    {suggestions.status === "scanning" && <p role="status" className="mt-2 text-xs">Analyzing native text only across the packet. Add manually cancels analysis; your fields stay unchanged.</p>}
+    {(suggestions.status === "review" && reviewCurrent || suggestions.message) && <div ref={suggestionResultRef} tabIndex={-1} role="region" aria-label="Analysis result" className={`mt-3 space-y-2 rounded-lg border-2 border-violet-300 bg-violet-900 p-3 ${focusRing}`}>
+      <h4 className="text-sm font-semibold">{suggestions.status === "review" ? "Apply suggested fields?" : suggestions.status === "manual" ? "Add fields manually" : "Analysis result"}</h4>
+      {suggestions.message && <p role="status" className="text-xs text-slate-200">{suggestions.message}</p>}
+    {suggestions.status === "review" && reviewCurrent && <>
+      <p className="text-xs">{suggestions.choices.length} suggested fields. Nothing has been added yet.</p>
       <p className="text-xs font-medium">Review each candidate; choose its signer or uncheck it to skip. Copy-only recipients are never offered.</p>
       <div className="max-h-64 space-y-2 overflow-y-auto">{suggestions.choices.map((choice, index) => <div key={index} className="rounded border border-violet-400/30 p-2 text-xs">
         <label className="flex items-start gap-2"><input type="checkbox" aria-label={`Include suggestion ${index + 1}`} checked={choice.included} disabled={!ready || interacting} onChange={event => { const included = event.target.checked; setSuggestions(previous => ({ ...previous, choices: previous.choices.map((item, i) => i === index ? { ...item, included } : item) })); }} /><span>{typeLabel(choice.type)} · Page {choice.page}<br />X {choice.x.toFixed(1)}%, Y {choice.y.toFixed(1)}% (approximate)</span></label>
         <label className="mt-2 block">Assign suggestion {index + 1} to<select aria-label={`Signer for suggestion ${index + 1}`} value={choice.recipientId} disabled={!ready || interacting || !choice.included} onChange={event => { const id = event.target.value; if (!id || latest.current.signers.some(signer => signer.id === id)) setSuggestions(previous => ({ ...previous, choices: previous.choices.map((item, i) => i === index ? { ...item, recipientId: id } : item) })); }} className={`mt-1 w-full ${control}`}><option value="">Choose signer explicitly</option>{signers.map(signer => <option key={signer.id} value={signer.id}>{signer.name} ({signer.email})</option>)}</select></label>
-        <button type="button" onClick={() => setPageNumber(choice.page)} disabled={disabled} className={`mt-2 ${control}`}>View page {choice.page}</button>
+        <button type="button" onClick={() => viewPage(choice.page)} disabled={disabled} className={`mt-2 ${control}`}>View page {choice.page}</button>
       </div>)}</div>
-      <button type="button" onClick={applySuggestions} disabled={!canApplySuggestions} className={`w-full ${control}`}>Apply approved suggestions</button>
+      {!canApplySuggestions && includedSuggestions.length > 0 && signers.length > 1 && <p className="text-xs text-amber-100">Choose a signer for every included field before applying.</p>}
+      <button type="button" onClick={applySuggestions} disabled={!canApplySuggestions} className={`w-full border-violet-300 bg-violet-700 ${control}`}>Apply suggested fields</button>
+      <button type="button" onClick={useManualFields} disabled={disabled} className={`w-full ${control}`}>Add manually</button>
+    </>}
     </div>}
   </div>;
+  const pageContents = (page: number) => <AvowFieldPageOverlay page={page} fields={fields} recipients={recipients} suggestions={suggestions.status === "review" && reviewCurrent ? suggestions.choices : []}
+    selectedId={selectedId} ready={pageReady(page)} interacting={interacting} preview={preview} placing={interactionRef.current?.kind === "place"}
+    onSelect={field => { setSelectedId(field.id); setArmedType(null); if (companyWorkspace) setPageNumber(field.page); }} onBegin={beginInteraction} onKeyboard={keyboardGeometry} />;
 
   return <section aria-label="AvowPrint field tagging editor" data-company-workspace={companyWorkspace || undefined} className={`flex min-w-0 flex-col gap-3 rounded-xl border p-3 text-slate-100 shadow-sm ${companyWorkspace ? "h-[min(48rem,calc(100dvh-10rem))] min-h-[24rem] overflow-hidden border-violet-500 bg-violet-950" : "border-slate-700 bg-slate-950"}`}
     onPointerMove={moveInteraction} onPointerUp={endInteraction} onPointerCancel={cancelPointer} onLostPointerCapture={cancelPointer}
@@ -379,27 +447,12 @@ export default function AvowFieldEditor({ src, fields, recipients, onChange, dis
     </header>
     {!companyWorkspace && <>{fieldPalette}{suggestionPanel}</>}
     {!companyWorkspace && <p role="status" className="text-xs text-slate-300">{interacting ? "Release on the PDF to finish. Press Escape to cancel." : armedType ? `Tap the PDF to place ${typeLabel(armedType).toLowerCase()}.` : `${typeLabel(selectedType)} and other fields are ready to drag when the preview is loaded.`}</p>}
-    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-xs text-slate-300"><div className="flex items-center gap-2"><button type="button" aria-label="Previous page" onClick={() => setPageNumber(value => Math.max(1, value - 1))} disabled={disabled || !pdf || pageNumber <= 1} className={control}>Previous</button><label htmlFor="avow-page" className="sr-only">PDF page</label><select id="avow-page" value={pageNumber} onChange={event => setPageNumber(Number(event.target.value))} disabled={disabled || !pdf} className={control}>{Array.from({ length: pageCount }, (_, index) => <option key={index + 1} value={index + 1}>Page {index + 1}</option>)}</select><button type="button" aria-label="Next page" onClick={() => setPageNumber(value => Math.min(pageCount, value + 1))} disabled={disabled || !pdf || pageNumber >= pageCount} className={control}>Next</button></div><span aria-live="polite">{pdf ? `${pageNumber} of ${pageCount} pages` : "PDF preview"}</span></div>
+    {companyWorkspace ? <p className="text-xs text-slate-300" aria-live="polite">{pdf ? `${pageCount} pages · Scroll to review the full packet` : "PDF preview"}</p> : <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-xs text-slate-300"><div className="flex items-center gap-2"><button type="button" aria-label="Previous page" onClick={() => setPageNumber(value => Math.max(1, value - 1))} disabled={disabled || !pdf || pageNumber <= 1} className={control}>Previous</button><label htmlFor="avow-page" className="sr-only">PDF page</label><select id="avow-page" value={pageNumber} onChange={event => setPageNumber(Number(event.target.value))} disabled={disabled || !pdf} className={control}>{Array.from({ length: pageCount }, (_, index) => <option key={index + 1} value={index + 1}>Page {index + 1}</option>)}</select><button type="button" aria-label="Next page" onClick={() => setPageNumber(value => Math.min(pageCount, value + 1))} disabled={disabled || !pdf || pageNumber >= pageCount} className={control}>Next</button></div><span aria-live="polite">{pdf ? `${pageNumber} of ${pageCount} pages` : "PDF preview"}</span></div>}
     {error ? <div role="alert" className="rounded-lg border border-rose-400/50 bg-rose-950/40 p-4 text-sm"><p>The PDF could not be displayed. Your draft fields are unchanged.</p><button type="button" onClick={() => setAttempt(value => value + 1)} disabled={disabled} className={`mt-3 ${control}`}>Retry preview</button></div> : <div className={`grid min-w-0 gap-3 ${companyWorkspace ? "min-h-0 flex-1 grid-rows-[minmax(0,1fr)_minmax(0,0.7fr)] md:grid-cols-[minmax(0,1fr)_18rem] md:grid-rows-1" : "lg:grid-cols-[minmax(0,1fr)_18rem]"}`}>
-      <div ref={pageScrollerRef} aria-label="Document scroll area" className={`min-w-0 overflow-auto rounded-lg bg-slate-800 p-2 ${companyWorkspace ? "min-h-0 overscroll-contain" : ""}`}><div ref={pageHostRef} className="relative mx-auto w-full max-w-[1400px] bg-white shadow-lg" style={{ aspectRatio: `${pageSize.width} / ${pageSize.height}`, cursor: armedType && ready ? "crosshair" : "auto" }} onClick={onPageClick} aria-label={`PDF page ${pageNumber}`} role="application" aria-describedby="avow-placement-help"><canvas ref={canvasRef} className="pointer-events-none block h-full w-full" aria-label={`Source PDF page ${pageNumber}`} role="img" />
-        {suggestions.status === "review" && reviewCurrent && suggestions.choices.map((choice, index) => choice.included && choice.page === pageNumber && <div key={`suggestion-${index}`} aria-label={`Suggested ${choice.type} ${index + 1}, not yet applied`} data-suggested-field={index + 1} className="pointer-events-none absolute z-[3] overflow-hidden rounded border-2 border-dashed border-violet-600 bg-violet-200/50 px-1 text-[10px] text-violet-950" style={{ left: `${choice.x}%`, top: `${choice.y}%`, width: `${choice.width}%`, height: `${choice.height}%` }}>Suggestion {index + 1}: {typeLabel(choice.type)}</div>)}
-        {currentFields.map(field => {
-          const recipient = recipients.find(item => item.id === field.recipientId);
-          const color = COLORS[Math.max(0, recipients.findIndex(item => item.id === field.recipientId)) % COLORS.length];
-          const selected = field.id === selectedId;
-          return <div key={field.id} data-field-id={field.id} className="pointer-events-none absolute" style={{ left: `${field.x}%`, top: `${field.y}%`, width: `${field.width}%`, height: `${field.height}%`, zIndex: selected ? 2 : 1 }}>
-            <button type="button" aria-label={`${field.label || field.type}, ${recipient?.name || "unknown signer"}`} aria-pressed={selected} disabled={!ready}
-              onClick={event => { event.stopPropagation(); setSelectedId(field.id); setArmedType(null); }} onFocus={() => setSelectedId(field.id)}
-              onPointerDown={event => beginInteraction(event, "move", field)} onKeyDown={event => keyboardGeometry(event, field.id)}
-              className={`pointer-events-auto absolute inset-0 flex h-full w-full items-center justify-center overflow-hidden rounded border-2 px-1 text-left text-[10px] font-semibold shadow-sm ${focusRing}`}
-              style={{ touchAction: "none", cursor: interacting ? "grabbing" : "grab", borderColor: color, backgroundColor: `${color}28`, color, outline: selected ? `2px solid ${color}` : undefined, outlineOffset: 2 }} title={`${recipient?.name || "Signer"}: ${field.type}. Arrow keys move; Shift moves faster.`}><span className="truncate">{field.label || field.type}</span></button>
-            {selected && CORNERS.map(({ corner, label, left, top, cursor }) => <button key={corner} type="button" aria-label={`Resize ${field.label || field.type} ${label}`} disabled={!ready}
-              onPointerDown={event => beginInteraction(event, "resize", field, corner)} onClick={event => event.stopPropagation()} onKeyDown={event => keyboardGeometry(event, field.id, corner)}
-              title={`Resize ${label}. Arrow keys resize; Shift resizes faster.`} className={`pointer-events-auto absolute flex size-8 items-center justify-center rounded-full ${focusRing}`} style={{ left, top, transform: "translate(-50%, -50%)", touchAction: "none", cursor }}><span className="size-3 rounded-sm border-2 border-white shadow" style={{ backgroundColor: color }} /></button>)}
-          </div>;
-        })}
-        {preview && interactionRef.current?.kind === "place" && <div aria-hidden="true" data-placement-preview className="pointer-events-none absolute rounded border-2 border-dashed border-violet-700 bg-violet-200/70 px-1 text-xs text-violet-950" style={{ left: `${preview.x}%`, top: `${preview.y}%`, width: `${preview.width}%`, height: `${preview.height}%` }}>{typeLabel(preview.type)}</div>}
-      </div></div>
+      <div ref={pageScrollerRef} aria-label="Document scroll area" onScroll={() => { if (companyWorkspace) setPageNumber(visiblePacketPage()); }} className={`min-w-0 overflow-auto rounded-lg bg-slate-800 p-2 ${companyWorkspace ? "min-h-0 overscroll-contain" : ""}`}>
+        {companyWorkspace ? pdf && Array.from({ length: pageCount }, (_, index) => <AvowPacketPage key={`${src}:${attempt}:${index + 1}`} pdf={pdf} page={index + 1} src={src} attempt={attempt} scroller={pageScrollerRef}
+          registerHost={registerPacketHost} onReady={packetPageReady} onError={packetPageError} onSelect={setPageNumber}>{pageContents(index + 1)}</AvowPacketPage>) : <div ref={pageHostRef} className="relative mx-auto w-full max-w-[1400px] bg-white shadow-lg" style={{ aspectRatio: `${pageSize.width} / ${pageSize.height}`, cursor: armedType && ready ? "crosshair" : "auto" }} onClick={onPageClick} aria-label={`PDF page ${pageNumber}`} role="application" aria-describedby="avow-placement-help"><canvas ref={canvasRef} className="pointer-events-none block h-full w-full" aria-label={`Source PDF page ${pageNumber}`} role="img" />{pageContents(pageNumber)}</div>}
+      </div>
       <aside className={`min-w-0 rounded-lg border border-slate-700 bg-slate-900 p-3 ${companyWorkspace ? "min-h-0 space-y-3 overflow-y-auto overscroll-contain" : ""}`} aria-label="Field inspector">{companyWorkspace && <><h3 className="text-sm font-semibold">Field tools</h3>{fieldPalette}{fields.length >= MAX_SUGGESTED_FIELDS && <p className="text-xs text-amber-200">200-field limit reached. Remove a field before adding another.</p>}{suggestionPanel}</>}{selectedField ? <><h3 className="text-sm font-semibold">Field inspector</h3><p className="mt-1 text-xs text-slate-300">{selectedRecipient?.name || "Choose a signer"} · {selectedField.type}</p><p className="mt-2 text-xs text-slate-400">Drag to move. Pull any corner to resize. Arrow keys adjust the focused field or corner; hold Shift for larger steps.</p>
         <label htmlFor="avow-inspector-label" className="mt-3 block text-xs text-slate-300">Label<input id="avow-inspector-label" value={selectedField.label} disabled={inspectorDisabled} onChange={event => updateField(selectedField.id, { label: event.target.value.slice(0, 256) })} className={`mt-1 w-full ${control}`} /></label>
         <label htmlFor="avow-inspector-type" className="mt-3 block text-xs text-slate-300">Field type<select id="avow-inspector-type" value={selectedField.type} disabled={inspectorDisabled} onChange={event => updateField(selectedField.id, { type: event.target.value as AvowField["type"] })} className={`mt-1 w-full ${control}`}>{FIELD_TYPES.map(type => <option key={type} value={type}>{typeLabel(type)}</option>)}</select></label>
@@ -409,7 +462,7 @@ export default function AvowFieldEditor({ src, fields, recipients, onChange, dis
         <button type="button" onClick={() => { updateFields(latest.current.fields.filter(field => field.id !== selectedField.id)); setSelectedId(null); }} disabled={inspectorDisabled} className={`mt-4 w-full rounded border border-rose-400/70 px-3 py-1.5 text-rose-200 disabled:opacity-50 ${focusRing}`}>Remove field</button>
       </> : <p className="text-sm text-slate-300">{companyWorkspace ? "Click a field tool to add it. Select a field to move, resize, or remove it." : "Drag a field from the palette onto the PDF, or tap a field type and then its position. Select an existing field to move it or resize its corners. Optional numeric controls appear under Precise position."}</p>}</aside>
     </div>}
-    {(!rendered || loading) && !error && <p role="status" className="text-sm text-slate-300">Loading source PDF…</p>}
+    {(!companyWorkspace && !rendered || loading) && !error && <p role="status" className="text-sm text-slate-300">Loading source PDF…</p>}
     {!loading && !error && !signers.length && <p role="alert" className="text-sm text-amber-200">Add a signing recipient before placing fields. Copy-only recipients cannot receive fields.</p>}
   </section>;
 }
