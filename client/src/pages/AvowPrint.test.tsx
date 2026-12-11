@@ -186,6 +186,35 @@ import { AvowEditor, AvowWorkspace } from "./AvowPrint";
 
 const ID = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
+describe("automatic requester completion copies in every editor", () => {
+  it.each(["company", "claims standalone", "claims total loss"] as const)(
+    "shows the requester account email in %s without adding a self-copy recipient",
+    async variant => {
+      mocks.data = sample(variant === "claims total loss");
+      mocks.readiness = { ...mocks.readiness!, senderEmail: "shared-from@example.test", completionCopyEmail: "requester@example.test", completionCopyReady: true };
+      const recipients = structuredClone(mocks.data.draft.recipients);
+      await act(async () => root.render(<AvowEditor id={ID} onBack={() => {}} nativeAdmin claimsAccess={variant !== "company"} companyWorkspace={variant === "company"} />));
+      const notice = container.querySelector('[aria-label="Automatic completion copy"]');
+      expect(notice?.textContent).toContain("requester@example.test");
+      expect(notice?.textContent).not.toContain("shared-from@example.test");
+      expect(notice?.textContent).toContain("No need to add yourself as a copy recipient.");
+      expect(notice?.querySelector("input,textarea,button")).toBeNull();
+      expect(mocks.data.draft.recipients).toEqual(recipients);
+      expect(mocks.save).not.toHaveBeenCalled();
+      expect(mocks.send).not.toHaveBeenCalled();
+    }
+  );
+  it("blocks a newly reviewed send when the requesting account has no completion email", async () => {
+    mocks.readiness = { ...mocks.readiness!, completionCopyReady: false, completionCopyEmail: null };
+    await render(ID);
+    await click(button("3 · Review PDF"));
+    await act(async () => mocks.pdf!.onFirstPageRendered());
+    await click(review());
+    expect(container.querySelector('[aria-label="Automatic completion copy"] [role="alert"]')?.textContent).toContain("valid account email");
+    expect(button("Send with AvowPrint").disabled).toBe(true);
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+});
 function sample(tl = false): AvowDocument {
   const draft: AvowDraft = {
     tl: tl

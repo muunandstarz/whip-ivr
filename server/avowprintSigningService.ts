@@ -314,6 +314,7 @@ const invalidToken = (): never =>
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
 const SEAL_KEY_ID = "00000000-0000-4000-8000-000000000001";
 export const AVOW_CONSENT_VERSION = "2026-12-07-v1";
+const COMPLETION_COPY_ACCOUNT_REASON = "The requesting account needs a valid email address for automatic completion notifications.";
 export function avowPublicOrigin(): string {
   const value =
     process.env.AVOWPRINT_PUBLIC_ORIGIN ||
@@ -666,8 +667,9 @@ export function createAvowPrintSigningService(
     const reasons: string[] = [];
     let key: KeyRow | undefined;
     let sealReady = false;
+    let repo: AvowSigningRepository | undefined;
     try {
-      const repo = await deps.repository();
+      repo = await deps.repository();
       key = await repo.key();
       if (!key)
         reasons.push(
@@ -684,6 +686,18 @@ export function createAvowPrintSigningService(
         "Native signing persistence or encrypted seal material is unavailable."
       );
     }
+    let completionCopyEmail: string | null = null;
+    try {
+      // Match Send's server-account lookup, never client identity fields, the
+      // shared notification From mailbox, or a document-owner fallback.
+      const email = await repo?.ownerEmail(actor.id);
+      if (email && z.string().email().safeParse(email).success)
+        completionCopyEmail = email;
+    } catch {
+      /* account lookup failures expose no provider details or credentials */
+    }
+    const completionCopyReady = completionCopyEmail !== null;
+    if (!completionCopyReady) reasons.push(COMPLETION_COPY_ACCOUNT_REASON);
     let sender = {
       ready: false,
       email: null as string | null,
@@ -712,6 +726,9 @@ export function createAvowPrintSigningService(
       );
     }
     return {
+      // Keep infrastructure readiness compatible with existing requests and
+      // delivery recovery. New Send separately validates and freezes the account
+      // email inside its transaction; this notice never replaces that check.
       enabled: sealReady && sender.ready,
       sealReady,
       senderReady: sender.ready,
@@ -719,6 +736,8 @@ export function createAvowPrintSigningService(
       trust: key?.trust ?? null,
       certificateFingerprint: key?.fingerprint ?? null,
       senderEmail: sender.email,
+      completionCopyEmail,
+      completionCopyReady,
       ...(key ? { certificateUrl: "/api/avowprint/seal/certificate" } : {}),
     };
   }
@@ -1583,7 +1602,7 @@ export function createAvowPrintSigningService(
         if (!senderEmail || !z.string().email().safeParse(senderEmail).success)
           return fail(
             "PRECONDITION_FAILED",
-            "The requesting handler needs a valid account email for completion notifications."
+            COMPLETION_COPY_ACCOUNT_REASON
           );
         const requestId = deps.id();
         if (!z.string().uuid().safeParse(requestId).success)

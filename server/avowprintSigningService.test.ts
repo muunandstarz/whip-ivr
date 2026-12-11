@@ -418,9 +418,11 @@ describe("native authorization and readiness", () => {
     { id: 9, role: "admin", handlerProfileId: 2 },
   ])("denies non-native actor %j", async user => {
     const f = await fixture();
+    const lookup = vi.spyOn(f.repo, "ownerEmail");
     await expect(f.service.readiness({ user })).rejects.toMatchObject({
       code: user ? "FORBIDDEN" : "UNAUTHORIZED",
     });
+    expect(lookup).not.toHaveBeenCalled();
   });
   it("denies preview header and deny-only browser cookie", async () => {
     const f = await fixture();
@@ -478,6 +480,78 @@ describe("native authorization and readiness", () => {
     expect((await f.service.readiness(owner)).enabled).toBe(false);
     f.state().keys[0].encrypted = "corrupt";
     expect((await f.service.readiness(owner)).sealReady).toBe(false);
+  });
+  it.each([owner, admin])("reports account $user.id completion email separately from the shared From mailbox without writes", async requester => {
+    const f = await fixture();
+    const email = `requester${requester.user.id}@example.test`;
+    const lookup = vi.spyOn(f.repo, "ownerEmail").mockImplementation(async id => id === requester.user.id ? email : "document.owner@example.test");
+    const before = copy(f.state());
+    const ready = await f.service.readiness({
+      ...requester,
+      user: { ...requester.user, email: "untrusted.context@example.test" },
+      workspaceUser: { id: 91, email: "other.workspace@example.test", avowGoogleVerified: true },
+    });
+    expect(ready).toMatchObject({ enabled: true, sealReady: true, senderReady: true, senderEmail: "sender@example.test", completionCopyEmail: email, completionCopyReady: true, reasons: [] });
+    expect(lookup.mock.calls).toEqual([[requester.user.id]]);
+    expect(f.state()).toEqual(before);
+    expect(f.notify).not.toHaveBeenCalled();
+    expect(f.assemble).not.toHaveBeenCalled();
+  });
+  it.each([null, "", "not-an-email", " account@example.test ", "account@example.test\r\n"])("exposes missing/invalid account email %j early but keeps infrastructure readiness and strict Send", async email => {
+    const f = await fixture();
+    const lookup = vi.spyOn(f.repo, "ownerEmail").mockImplementation(async id => id === admin.user.id ? email : "owner@example.test");
+    const requester = { ...admin, user: { ...admin.user, email: "context.fallback@example.test" } };
+    const before = copy(f.state());
+    const ready = await f.service.readiness(requester);
+    expect(ready).toMatchObject({ enabled: true, sealReady: true, senderReady: true, senderEmail: "sender@example.test", completionCopyEmail: null, completionCopyReady: false });
+    expect(ready.reasons).toEqual(["The requesting account needs a valid email address for automatic completion notifications."]);
+    await expect(f.service.send(requester, f.sendInput)).rejects.toMatchObject({ code: "PRECONDITION_FAILED", message: ready.reasons[0] });
+    expect(lookup.mock.calls.every(([id]) => id === admin.user.id)).toBe(true);
+    expect(f.state()).toEqual(before);
+    expect(f.notify).not.toHaveBeenCalled();
+  });
+  it("keeps account lookup errors private and independent of seal and From readiness", async () => {
+    const f = await fixture();
+    vi.spyOn(f.repo, "ownerEmail").mockRejectedValue(new Error("synthetic private lookup detail"));
+    const before = copy(f.state());
+    const ready = await f.service.readiness(owner);
+    expect(ready).toMatchObject({ enabled: true, sealReady: true, senderReady: true, completionCopyReady: false, completionCopyEmail: null });
+    expect(ready.reasons).toHaveLength(1);
+    expect(JSON.stringify(ready)).not.toContain("synthetic private lookup detail");
+    expect(f.state()).toEqual(before);
+  });
+  it("keeps account copy readiness independent of notification sender availability", async () => {
+    const f = await fixture();
+    f.notificationReadiness.mockResolvedValueOnce({ ready: false, email: null as any });
+    expect(await f.service.readiness(owner)).toMatchObject({ enabled: false, senderReady: false, senderEmail: null, completionCopyEmail: "owner@example.test", completionCopyReady: true });
+  });
+  it.each(["completionCopyEmail", "completionCopyReady", "senderEmail"])("rejects client %s instead of accepting a completion-copy override", async field => {
+    const f = await fixture();
+    const lookup = vi.spyOn(f.repo, "ownerEmail");
+    const before = copy(f.state());
+    await expect(f.service.send(owner, { ...f.sendInput, [field]: field === "completionCopyReady" ? true : "client@example.test" } as any)).rejects.toBeDefined();
+    expect(lookup).not.toHaveBeenCalled();
+    expect(f.state()).toEqual(before);
+    expect(f.notify).not.toHaveBeenCalled();
+  });
+  it("does not look up completion account email when application admission is denied", async () => {
+    const f = await fixture({ dependencies: { permissions: {
+      applications: async () => ({ claimsDesk: false, workspace: false, workspaceAdmin: false, companyOwner: false }),
+      scope: async () => false,
+      resource: async () => {},
+    } } });
+    const lookup = vi.spyOn(f.repo, "ownerEmail");
+    await expect(f.service.readiness(owner)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(lookup).not.toHaveBeenCalled();
+  });
+  it("revalidates account email inside Send even after readiness found a valid address", async () => {
+    const f = await fixture();
+    const lookup = vi.spyOn(f.repo, "ownerEmail").mockResolvedValueOnce("account@example.test").mockResolvedValueOnce(null);
+    const before = copy(f.state());
+    await expect(f.service.send(owner, f.sendInput)).rejects.toMatchObject({ code: "PRECONDITION_FAILED", message: "The requesting account needs a valid email address for automatic completion notifications." });
+    expect(lookup.mock.calls).toEqual([[owner.user.id], [owner.user.id]]);
+    expect(f.state()).toEqual(before);
+    expect(f.notify).not.toHaveBeenCalled();
   });
 });
 describe("frozen send and private token lifecycle", () => {
@@ -915,6 +989,92 @@ describe("guarded submission receipt fast path", () => {
 });
 
 describe("completed packet email attachments", () => {
+  it.each([
+    { flow: "company", company: true, requester: owner },
+    { flow: "Claims standalone", company: false, requester: owner },
+    { flow: "Claims admin requester", company: false, requester: admin },
+  ])("automatically emails the $flow requesting account one exact sealed copy with no self-CC", async ({ company, requester }) => {
+    const crypto = await import("./avowprintSeal");
+    const scopes = new Set<string>();
+    const permissions = {
+      scope: vi.fn(async (id: string) => scopes.has(id)),
+      applications: vi.fn(async () => ({ claimsDesk: !company, workspace: company, workspaceAdmin: false, companyOwner: false })),
+      resource: vi.fn(async () => {}),
+    };
+    const f = await fixture({ noKey: true, orders: [1, 2], dependencies: { permissions, makeCertificate: crypto.makeSelfIssuedAvowCertificate, validatePdf: crypto.validateAvowSignablePdf, assemble: crypto.assembleAvowCompletion } });
+    if (company) permissions.applications.mockResolvedValueOnce({ claimsDesk: true, workspace: true, workspaceAdmin: false, companyOwner: false });
+    await f.service.initializeSeal(admin, { confirm: true });
+    if (company) scopes.add(f.doc.id);
+    const context = { ...requester, user: { ...requester.user, email: "untrusted.context@example.test", ...(company ? { avowGoogleVerified: true as const } : {}) } };
+    let accountEmail = `requester${requester.user.id}@example.test`;
+    const frozenEmail = accountEmail;
+    const lookup = vi.spyOn(f.repo, "ownerEmail").mockImplementation(async id => id === requester.user.id ? accountEmail : "document.owner@example.test");
+    expect(await f.service.readiness(context)).toMatchObject({ enabled: true, completionCopyEmail: frozenEmail, completionCopyReady: true, senderEmail: "sender@example.test" });
+    const sent = await f.service.send(context, f.sendInput);
+    const snapshot = copy(f.state().requests[0].snapshot), version = copy(f.state().versions[0]);
+    expect(snapshot.senderEmail).toBe(frozenEmail);
+    expect(snapshot.recipients.every(r => r.role === "signer" && r.email !== frozenEmail)).toBe(true);
+    expect(f.state().requests[0].ownerUserId).toBe(owner.user.id);
+    expect(f.notify.mock.calls.every(([message]) => !message.pdfAttachment)).toBe(true);
+    accountEmail = "changed.profile@example.test";
+    expect((await f.service.readiness(context)).completionCopyEmail).toBe(accountEmail);
+    lookup.mockClear();
+    expect((await f.service.submit(access, f.submit("r0"))).status).toBe("active");
+    expect(f.notify.mock.calls.every(([message]) => !message.pdfAttachment)).toBe(true);
+    expect((await f.service.submit(access, f.submit("r1"))).status).toBe("completed");
+    const artifact = await f.service.ownerArtifact(context, { id: sent.id, kind: "completed" });
+    expect(artifact.bytes.toString("latin1").match(/\/ByteRange\b/g)).toHaveLength(1);
+    expect(artifact.sha256).toBe(sha256(artifact.bytes));
+    const copies = f.notify.mock.calls.filter(([message]) => message.pdfAttachment);
+    expect(copies.map(([message]) => message.to).sort()).toEqual([frozenEmail, "signer0@example.test", "signer1@example.test"].sort());
+    expect(copies.every(([message]) => message.pdfAttachment!.bytes.equals(artifact.bytes))).toBe(true);
+    const senderCopy = copies.find(([message]) => message.to === frozenEmail)![0];
+    expect(senderCopy.text).toContain(company ? `https://avowprint.drivewhip.com/avowprint/workspace/${f.doc.id}` : `https://synthetic.test/avowprint/${f.doc.id}`);
+    expect(f.state().deliveries.filter(d => d.kind === "sender_completion")).toMatchObject([{ recipientId: "sender", status: "accepted", attempts: 1 }]);
+    const attempts = f.notify.mock.calls.length;
+    await Promise.all([f.service.send(context, f.sendInput), f.service.retryDelivery(context, { id: sent.id }), f.service.submit(access, f.submit("r1"))]);
+    expect(f.notify).toHaveBeenCalledTimes(attempts);
+    expect(lookup).not.toHaveBeenCalled();
+    expect(f.state().requests[0].snapshot).toEqual(snapshot);
+    expect(f.state().versions[0]).toEqual(version);
+    expect(f.state().events.filter(e => e.type === "completed")).toHaveLength(1);
+  }, 30000);
+
+  it.each(["accepted", "failed", "uncertain"] as const)("preserves automatic sender %s semantics through concurrent retry/replay after account email disappears", async initialStatus => {
+    const f = await fixture();
+    const frozenEmail = "requesting.admin@example.test";
+    const lookup = vi.spyOn(f.repo, "ownerEmail").mockResolvedValue(frozenEmail);
+    const row = await f.service.send(admin, f.sendInput);
+    let rejectSender = initialStatus !== "accepted";
+    f.notify.mockImplementation(async message => {
+      if (message.to === frozenEmail && rejectSender)
+        throw Object.assign(new Error("synthetic sender copy rejection"), { deliveryUncertain: initialStatus === "uncertain" });
+      return { messageId: randomUUID() };
+    });
+    await f.service.submit(access, f.submit("r0"));
+    expect(f.state().deliveries.find(d => d.kind === "sender_completion")).toMatchObject({ status: initialStatus, attempts: 1 });
+    expect(f.state().deliveries.find(d => d.kind === "completion")).toMatchObject({ status: "accepted", attempts: 1 });
+    const retained = copy(f.state().requests[0]), evidence = copy(f.state().submissions), version = copy(f.state().versions[0]);
+    const storage = [...f.storage].map(([key, bytes]) => [key, Buffer.from(bytes)]);
+    lookup.mockResolvedValue(null);
+    expect(await f.service.readiness(admin)).toMatchObject({ enabled: true, completionCopyReady: false, completionCopyEmail: null });
+    lookup.mockClear();
+    rejectSender = false;
+    await Promise.all([f.service.retryDelivery(admin, { id: row.id }), f.service.retryDelivery(admin, { id: row.id }), f.service.send(admin, f.sendInput), f.service.submit(access, f.submit("r0"))]);
+    const copies = f.notify.mock.calls.filter(([message]) => message.pdfAttachment);
+    expect(copies.filter(([message]) => message.to === frozenEmail)).toHaveLength(initialStatus === "failed" ? 2 : 1);
+    expect(copies.filter(([message]) => message.to === "signer0@example.test")).toHaveLength(1);
+    expect(copies.every(([message]) => message.pdfAttachment!.bytes.equals(f.sealed))).toBe(true);
+    expect(f.state().deliveries.filter(d => d.kind === "sender_completion")).toMatchObject([{ status: initialStatus === "uncertain" ? "uncertain" : "accepted", attempts: initialStatus === "failed" ? 2 : 1 }]);
+    expect(lookup).not.toHaveBeenCalled();
+    expect(f.state().requests[0]).toEqual(retained);
+    expect(f.state().submissions).toEqual(evidence);
+    expect(f.state().versions[0]).toEqual(version);
+    expect([...f.storage]).toEqual(storage);
+    expect(f.assemble).toHaveBeenCalledTimes(1);
+    expect(f.state().events.filter(e => e.type === "completed")).toHaveLength(1);
+  });
+
   it("emails an admin requester using the server-resolved account without moving document ownership", async () => {
     const f = await fixture();
     const lookup = vi.spyOn(f.repo, "ownerEmail").mockImplementation(async id => id === admin.user.id ? "requesting.admin@example.test" : "owner@example.test");
@@ -1736,8 +1896,17 @@ describe("mandatory native Total Loss co-owner signing", () => {
 describe("native Maryland POA representative completion on synthetic pages", () => {
   it("requires all three signers and preserves both owners before one real no-change seal", async () => {
     const f = await coOwnerFixture("sequential", false, true);
+    const lookup = vi.spyOn(f.repo, "ownerEmail").mockResolvedValue("owner@example.test");
     await f.service.initializeSeal(admin, { confirm: true });
+    expect(await f.service.readiness(owner)).toMatchObject({ enabled: true, completionCopyEmail: "owner@example.test", completionCopyReady: true, senderEmail: "sender@example.test" });
     const sent = await f.service.send(owner, f.sendInput);
+    const frozen = copy(f.state().requests[0].snapshot), version = copy(f.state().versions[0]);
+    expect(frozen.source.manifest.kind).toBe("total_loss");
+    expect(frozen.senderEmail).toBe("owner@example.test");
+    expect(frozen.recipients.every(r => r.role === "signer" && r.email !== frozen.senderEmail)).toBe(true);
+    lookup.mockResolvedValue(null);
+    expect(await f.service.readiness(owner)).toMatchObject({ enabled: true, completionCopyEmail: null, completionCopyReady: false });
+    lookup.mockClear();
     expect(f.draft.fields).toHaveLength(19);
     expect(sent.recipients.filter(r => r.role === "signer")).toHaveLength(3);
     expect((await f.service.open(access, { token: f.token("poa-representative") })).canSign).toBe(false);
@@ -1762,6 +1931,14 @@ describe("native Maryland POA representative completion on synthetic pages", () 
     const copies = f.notify.mock.calls.filter(([message]) => message.pdfAttachment);
     expect(copies.map(([message]) => message.to).sort()).toEqual(["casey@example.test", "owner@example.test", "representative@example.test", "taylor@example.test"]);
     expect(copies.every(([message]) => message.pdfAttachment!.bytes.equals(completed.bytes))).toBe(true);
+    expect(f.state().deliveries.filter(d => d.kind === "sender_completion")).toMatchObject([{ recipientId: "sender", status: "accepted", attempts: 1 }]);
+    const attempts = f.notify.mock.calls.length;
+    await Promise.all([f.service.send(owner, f.sendInput), f.service.retryDelivery(owner, { id: sent.id }), f.service.submit(access, input)]);
+    expect(f.notify).toHaveBeenCalledTimes(attempts);
+    expect(lookup).not.toHaveBeenCalled();
+    expect(f.state().requests[0].snapshot).toEqual(frozen);
+    expect(f.state().versions[0]).toEqual(version);
+    expect(f.state().events.filter(e => e.type === "completed")).toHaveLength(1);
     const { execFileSync } = await import("node:child_process"), { mkdtempSync, writeFileSync, rmSync } = await import("node:fs"), { tmpdir } = await import("node:os"), { join } = await import("node:path");
     const temp = mkdtempSync(join(tmpdir(), "avow-synthetic-representative-"));
     try {
