@@ -30,6 +30,7 @@ import {
   AVOW_DOCUMENT_RESPONSE_MS,
   withAvowSigningDeadline,
 } from "@/lib/avowSigningDeadline";
+import { avowOpeningFailure, recoverAvowOpening, type AvowOpeningFailure } from "@/lib/avowSigningAvailability";
 import {
   AvowSigningOverlay,
   avowFieldLabel,
@@ -359,6 +360,10 @@ function SignerSession({
     retry: false,
     gcTime: 0,
   });
+  const { mutateAsync: check } = trpc.avowprintSigning.check.useMutation({
+    retry: false,
+    gcTime: 0,
+  });
   const { mutateAsync: submit } = trpc.avowprintSigning.submit.useMutation({
     retry: false,
     gcTime: 0,
@@ -371,6 +376,7 @@ function SignerSession({
   const [loading, setLoading] = useState(true);
   const [openAttempt, setOpenAttempt] = useState(0);
   const [openError, setOpenError] = useState(false);
+  const [openingFailure, setOpeningFailure] = useState<AvowOpeningFailure>("temporary");
   const latestRequest = useRef<AvowPublicRequest | null>(null);
   const requestIdentity = useRef<string | null>(null);
   const acceptedIdentity = useRef<string | null>(null);
@@ -439,9 +445,13 @@ function SignerSession({
     const controller = new AbortController();
     controllers.current.add(controller);
     void withAvowSigningDeadline(
-      () => open({ token: capability.token }),
+      () => latestRequest.current ? open({ token: capability.token }) : recoverAvowOpening(
+        () => open({ token: capability.token }),
+        () => check({ token: capability.token }),
+        controller.signal
+      ),
       AVOW_STATUS_RESPONSE_MS,
-      { signal: controller.signal }
+      { signal: controller.signal, onTimeout: () => controller.abort() }
     )
       .then(result => {
         if (!retired && live()) {
@@ -479,8 +489,9 @@ function SignerSession({
           setLoading(false);
         }
       })
-      .catch(() => {
+      .catch(error => {
         if (!retired && live()) {
+          setOpeningFailure(avowOpeningFailure(error));
           setOpenError(true);
           loadingRef.current = false;
           setLoading(false);
@@ -492,7 +503,7 @@ function SignerSession({
       controller.abort();
       controllers.current.delete(controller);
     };
-  }, [open, capability.token, openAttempt, live]);
+  }, [open, check, capability.token, openAttempt, live]);
   useEffect(() => {
     if (!request) return;
     setNow(Date.now());
@@ -1055,12 +1066,15 @@ function SignerSession({
     return (
       <main className="mx-auto w-full max-w-3xl flex-1 px-5 py-14 sm:py-20">
         <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-          Invitation unavailable
+          {openingFailure === "invitation" ? "Invitation unavailable" : "Could not open your invitation"}
         </h1>
         {openError && (
           <p role="alert" className="my-5 leading-relaxed text-slate-600">
-            This signing link could not be opened. It may be invalid, expired,
-            or no longer available. Ask the sender for help if it continues.
+            {openingFailure === "invitation"
+              ? "This private invitation is invalid, expired or revoked. Reopen the original email invitation; ask the sender for help if it continues."
+              : openingFailure === "rate_limited"
+                ? "AvowPrint has received too many status checks. Wait a minute, then try opening again. This does not mean your document was deleted."
+                : "AvowPrint could not finish opening your document. The connection or service may have been interrupted; this does not mean the invitation expired or the document was deleted. Try opening again, or reopen the original email invitation."}
           </p>
         )}
         <button

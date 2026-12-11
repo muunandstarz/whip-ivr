@@ -117,7 +117,7 @@ export type AvowSummarySigning = {
   latestCompleted?: AvowSummaryCompletion;
   awaitingSignatures: boolean;
 };
-export type AvowLibraryScope = "my_files" | "team_completed";
+export type AvowLibraryScope = "my_files" | "team_completed" | "team_files";
 export type AvowSummary = Pick<
   AvowDocument,
   | "id"

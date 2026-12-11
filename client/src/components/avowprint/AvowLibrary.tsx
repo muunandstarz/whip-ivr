@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link } from "wouter";
 import {
   ArrowRight,
@@ -12,6 +12,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { AvowSummary, AvowLibraryScope } from "@shared/avowprint";
+import { AvowTeamSigningView } from "./AvowTeamSigningView";
 
 type LibraryFile = Pick<
   AvowSummary,
@@ -48,6 +49,7 @@ const requestLabels = {
 };
 function isDraft(file: LibraryFile) {
   const request = file.signing?.latestRequest;
+  if (file.viewOnly) return false;
   return file.status === "draft" || !request?.isCurrentVersion;
 }
 function matchesStatus(file: LibraryFile, filter: StatusFilter) {
@@ -87,8 +89,12 @@ export function AvowLibrary({
 }: Props) {
   const standalone = kind === "standalone";
   const team = scope === "team_completed";
+  const teamFiles = scope === "team_files";
   const [filter, setFilter] = useState<StatusFilter>("All");
-  const visibleFiles = files?.filter(file => team ? file.viewOnly === true : matchesStatus(file, filter));
+  const [teamRequestId, setTeamRequestId] = useState<string | null>(null);
+  const teamTrigger = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => { setTeamRequestId(null); setFilter("All"); }, [scope, kind]);
+  const visibleFiles = files?.filter(file => (team || teamFiles ? file.viewOnly === true : true) && (team || matchesStatus(file, filter)));
   const showEmpty = !loading && !error && visibleFiles?.length === 0;
   const emptyFilterLabel =
     filter === "Drafts"
@@ -96,6 +102,14 @@ export function AvowLibrary({
       : filter === "Awaiting signatures"
         ? "No files awaiting signatures"
         : "No completed files";
+  if (teamRequestId) return <AvowTeamSigningView key={teamRequestId} id={teamRequestId} onBack={() => {
+    setTeamRequestId(null);
+    requestAnimationFrame(() => {
+      const label = teamTrigger.current?.getAttribute("aria-label");
+      const button = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-avow-team-open]')).find(node => node.getAttribute("aria-label") === label);
+      button?.focus();
+    });
+  }} />;
   return (
     <div className="space-y-7">
       <section
@@ -200,24 +214,24 @@ export function AvowLibrary({
       <section className="avow-library rounded-2xl border border-border bg-card text-card-foreground">
         <div className="space-y-3 border-b border-border bg-blue-50/60 p-5 dark:bg-blue-950/20">
           <div role="group" aria-label="File library scope" className="flex flex-wrap gap-2">
-            {([['my_files', 'My files'], ['team_completed', 'Team completed']] as const).map(([value, label]) => (
+            {([['my_files', 'My files'], ['team_files', 'Team files'], ['team_completed', 'Team completed']] as const).map(([value, label]) => (
               <Button key={value} type="button" disabled={busy} variant={scope === value ? "default" : "outline"} aria-pressed={scope === value} onClick={() => { setFilter("All"); onScope?.(value); }}>{label}</Button>
             ))}
           </div>
-          <p className="text-xs leading-5 text-muted-foreground">Completed signed PDFs and audit records are available to all native AvowPrint handlers and admins. Drafts stay in My files.</p>
+          <p className="text-xs leading-5 text-muted-foreground">Completed signed PDFs and audit records are available to all native AvowPrint handlers and admins. Drafts stay in My files. {teamFiles && "Team files also shows read-only pending status; private drafts and company workspace files stay excluded."}</p>
         </div>
         <div className="avow-library__toolbar">
           <div>
-            <h2 data-avow-library-heading tabIndex={-1} className="text-base font-semibold">{team ? "Team completed files" : "Your saved files"}</h2>
+            <h2 data-avow-library-heading tabIndex={-1} className="text-base font-semibold">{team ? "Team completed files" : teamFiles ? "Team files" : "Your saved files"}</h2>
             <p className="mt-1 text-xs text-muted-foreground">
-              {team ? "View-only signed copies across all handlers. Every completed version stays available; drafts and source files are not shared." : "Reopen a file to review every signing request and completed version."}
+              {team ? "View-only signed copies across all handlers. Every completed version stays available; drafts and source files are not shared." : teamFiles ? "Open sent requests across all handlers to see read-only signing status and the exact sent PDF. Private drafts and company workspace files are excluded." : "Reopen your files to review signing history. Requests addressed to your signed-in email also appear as read-only sent files."}
             </p>
-            {!team && <p className="mt-2 text-xs text-muted-foreground">Use Delete draft for any file you have never sent, including generated previews. Files with signing requests stay protected, even when a newer draft appears here.</p>}
+            {!team && !teamFiles && <p className="mt-2 text-xs text-muted-foreground">Use Delete draft for any file you have never sent, including generated previews. Files with signing requests stay protected, even when a newer draft appears here.</p>}
           </div>
           <Button data-avow-library-refresh type="button" variant="outline" size="sm" disabled={busy || loading} onClick={onRetry}>Refresh files</Button>
           <Input
-            aria-label={team ? "Search team completed files" : "Search saved files"}
-            placeholder={team ? "Search title, claim, ID or owner" : "Search title, claim or AvowPrint ID"}
+            aria-label={team ? "Search team completed files" : teamFiles ? "Search team files" : "Search saved files"}
+            placeholder={team || teamFiles ? "Search title, claim, ID or owner" : "Search title, claim or AvowPrint ID"}
             className="w-full sm:max-w-xs"
             disabled={busy}
             value={query}
@@ -229,7 +243,7 @@ export function AvowLibrary({
           aria-label="Filter files by status"
           className="flex flex-wrap gap-2 border-b border-border px-5 pb-4"
         >
-          {filters.map(value => (
+          {filters.filter(value => !teamFiles || value !== "Drafts").map(value => (
             <Button
               key={value}
               type="button"
@@ -256,7 +270,7 @@ export function AvowLibrary({
         )}
         {loading && (
           <p role="status" className="px-5 py-6 text-sm text-muted-foreground">
-            {team ? "Loading team completed files…" : "Loading your files…"}
+            {team ? "Loading team completed files…" : teamFiles ? "Loading team files…" : "Loading your files…"}
           </p>
         )}
         {showEmpty && (
@@ -265,14 +279,14 @@ export function AvowLibrary({
               <FolderOpen className="h-7 w-7" aria-hidden="true" />
             </div>
             <p className="mt-5 text-base font-semibold">
-              {team ? (query.trim() ? "No team completed files match your search." : "No team completed files yet.") : filter !== "All"
+              {team ? (query.trim() ? "No team completed files match your search." : "No team completed files yet.") : teamFiles && filter === "All" ? (query.trim() ? "No team files match your search." : "No team files yet.") : filter !== "All"
                 ? `${emptyFilterLabel}${query.trim() ? " match your search" : ""}.`
                 : query.trim()
                   ? "No matching files."
                   : "Your next signature starts here."}
             </p>
             <p className="mt-2 max-w-sm text-sm leading-6 text-muted-foreground">
-              {team ? "Completed signed PDFs and audit records appear here for all native handlers and admins, including earlier versions. Drafts and pending requests stay in My files." : filter !== "All"
+              {team ? "Completed signed PDFs and audit records appear here for all native handlers and admins, including earlier versions. Drafts and pending requests stay in My files." : teamFiles ? "Pending status and completed signed PDFs appear here for all native handlers and admins. Private drafts and company workspace files are not shared." : filter !== "All"
                 ? filter === "Completed"
                   ? "Completed versions appear here, even when a file has a newer draft. Try All to see your other saved files."
                   : filter === "Awaiting signatures"
@@ -289,8 +303,9 @@ export function AvowLibrary({
             const signing = file.signing;
             const request = signing?.latestRequest;
             const completed = signing?.latestCompleted;
-            const viewOnly = team || file.viewOnly === true;
-            const RowHeader = viewOnly ? "div" : "button";
+            const viewOnly = team || teamFiles || file.viewOnly === true;
+            const readOnlyRequestId = viewOnly && !team ? request?.id : undefined;
+            const RowHeader = !viewOnly || readOnlyRequestId ? "button" : "div";
             const hasSentHistory = !!request || !!completed || signing?.awaitingSignatures === true || file.status === "completed";
             const canDeleteDraft = !hasSentHistory && file.canDeleteDraft === true && Number.isInteger(file.revision);
             const completedUrl =
@@ -307,7 +322,7 @@ export function AvowLibrary({
             return (
               <div key={file.id} className="avow-file-row flex-wrap">
                 <RowHeader
-                  {...(!viewOnly ? { type: "button" as const, disabled: busy, onClick: () => onOpen(file.id), "aria-label": `Open file: ${file.title}` } : {})}
+                  {...(readOnlyRequestId ? { type: "button" as const, disabled: busy, "data-avow-team-open": true, onClick: (event: React.MouseEvent<HTMLElement>) => { teamTrigger.current = event.currentTarget as HTMLButtonElement; setTeamRequestId(readOnlyRequestId); }, "aria-label": `View signing status: ${file.title}` } : !viewOnly ? { type: "button" as const, disabled: busy, onClick: () => onOpen(file.id), "aria-label": `Open file: ${file.title}` } : {})}
                   className="flex min-w-0 flex-1 items-center gap-3 rounded-md text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
                 >
                   <span className="avow-file-row__icon">
@@ -318,7 +333,7 @@ export function AvowLibrary({
                       {file.title}
                     </span>
                     <span className="mt-1 block text-xs leading-5 text-muted-foreground">
-                      {file.claimNumber || "Independent document"} · {viewOnly ? "Completed" : "Updated"}{" "}
+                      {file.claimNumber || "Independent document"} · {viewOnly ? completed ? "Completed" : "Sent" : "Updated"}{" "}
                       {new Date(file.updatedAt).toLocaleString()}
                     </span>
                     {viewOnly && <span className="mt-1 block text-xs text-muted-foreground">Owner: {file.ownerName || "Handler"}</span>}
@@ -330,7 +345,7 @@ export function AvowLibrary({
                     {file.status === "preview_ready" && (
                       <Check className="h-3 w-3" aria-hidden="true" />
                     )}
-                    {viewOnly ? "View only" : request?.isCurrentVersion &&
+                    {viewOnly && request ? requestStatus : viewOnly ? "View only" : request?.isCurrentVersion &&
                     file.status === "preview_ready"
                       ? requestStatus
                       : file.status === "preview_ready"
@@ -361,6 +376,7 @@ export function AvowLibrary({
                         {requestStatus}
                       </p>
                     )}
+                    {readOnlyRequestId && <p className="rounded-md border border-blue-200 bg-blue-50/60 p-2 text-foreground dark:border-blue-800 dark:bg-blue-950/20">View signing status and exact sent PDF · read only. Recipient controls and private signing links are unavailable here.</p>}
                     {signing.awaitingSignatures &&
                       request?.status !== "active" && (
                         <p>

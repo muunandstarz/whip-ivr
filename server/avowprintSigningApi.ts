@@ -138,6 +138,21 @@ export function registerAvowPrintSigningApi(
       safeError(res, error);
     }
   });
+  app.get("/api/avowprint/requests/:id/source", async (req, res) => {
+    privacy(res);
+    try {
+      assertAvowNativeOrigin(req.headers);
+      if (Object.keys(req.query).length)
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Use the authenticated source endpoint without URL parameters." });
+      const id = z.string().uuid().parse(req.params.id);
+      const ctx = await context(req, id);
+      if (ctx.user?.avowGoogleVerified === true || !ctx.userClaims)
+        throw new TRPCError({ code: "FORBIDDEN", message: "Native Claims sign-in is required for Team files." });
+      sendArtifact(res, await deps.service.teamSource(ctx, { id }));
+    } catch (error) {
+      safeError(res, error);
+    }
+  });
   for (const kind of ["completed", "audit"] as const)
     app.get(`/api/avowprint/requests/:id/${kind}`, async (req, res) => {
       privacy(res);

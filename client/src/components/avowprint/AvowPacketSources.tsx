@@ -29,15 +29,19 @@ const MAX_FILE_BYTES = 50 * MB;
 const MAX_UPLOAD_BYTES = 100 * MB;
 const MAX_PACKET_BYTES = 150 * MB;
 const MAX_PAGES = 250;
+const DOC_MIME = "application/msword";
 const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const MAX_DOCX_BYTES = 20 * MB;
 const isSource = (asset: AvowAsset, allowImages: boolean, allowDocx: boolean) =>
   asset.slot === "document" && (asset.mimeType === "application/pdf" ||
     (allowImages && ["image/png", "image/jpeg"].includes(asset.mimeType)) ||
-    (allowDocx && asset.mimeType === DOCX_MIME));
+    (allowDocx && [DOC_MIME, DOCX_MIME].includes(asset.mimeType)));
 const fileIsSource = (file: File, allowImages: boolean, allowDocx: boolean) => {
   if (/\.pdf$/i.test(file.name)) return !file.type || file.type === "application/pdf";
   if (allowDocx && /\.docx$/i.test(file.name)) return !file.type || file.type === DOCX_MIME;
+  // Legacy Word can have a generic browser MIME; native byte admission still
+  // verifies the binary Word container before any original is retained.
+  if (allowDocx && /\.doc$/i.test(file.name)) return !file.type || [DOC_MIME, "application/octet-stream"].includes(file.type);
   if (!allowImages) return false;
   if (/\.png$/i.test(file.name)) return !file.type || file.type === "image/png";
   if (/\.jpe?g$/i.test(file.name)) return !file.type || file.type === "image/jpeg";
@@ -73,7 +77,7 @@ export function AvowPacketSources({
   }, []);
   const blocked = disabled || uploading || lock.current;
   const mixedFormats = allowImages || allowDocx;
-  const formatLabel = allowDocx ? (allowImages ? "PDF, DOCX, PNG and JPEG" : "PDF and DOCX") : allowImages ? "PDF, PNG and JPEG" : "PDF";
+  const formatLabel = allowDocx ? (allowImages ? "PDF, DOC, DOCX, PNG and JPEG" : "PDF, DOC and DOCX") : allowImages ? "PDF, PNG and JPEG" : "PDF";
   const pdfs = assets.filter(asset => isSource(asset, allowImages, allowDocx));
   const singular = mixedFormats ? "file" : "PDF";
   const plural = mixedFormats ? "files" : "PDFs";
@@ -182,7 +186,7 @@ export function AvowPacketSources({
     setNotice(null);
     let message: string | null = null;
     const invalid = files.find(file => !fileIsSource(file, allowImages, allowDocx));
-    const oversizedDocx = allowDocx && files.find(file => /\.docx$/i.test(file.name) && file.size > MAX_DOCX_BYTES);
+    const oversizedDocx = allowDocx && files.find(file => /\.docx?$/i.test(file.name) && file.size > MAX_DOCX_BYTES);
     const oversized = files.find(
       file => file.size < 1 || file.size > MAX_FILE_BYTES
     );
@@ -191,7 +195,7 @@ export function AvowPacketSources({
         ? `“${invalid.name}” is not a supported ${formatLabel.replace(" and ", " or ")} file. Choose those formats only; nothing was uploaded.`
         : `“${invalid.name}” is not a PDF. Choose PDF files only; nothing was uploaded.`;
     else if (oversizedDocx)
-      message = `“${oversizedDocx.name}” exceeds the 20 MB DOCX limit. Nothing was uploaded.`;
+      message = `“${oversizedDocx.name}” exceeds the 20 MB Word limit. Nothing was uploaded.`;
     else if (oversized)
       message = `“${oversized.name}” must be between 1 byte and 50 MB. Nothing was uploaded.`;
     else if (selectedIds.length + files.length > MAX_FILES)
@@ -279,13 +283,13 @@ export function AvowPacketSources({
           upload request can contain up to 100 MB of incoming files. The server
           verifies file contents, page counts and final document limits.
           {allowImages && " Each static image becomes one PDF page when you generate. Original images stay retained. Images must be at most 16 megapixels; animation and other formats are not supported."}
-          {allowDocx && " DOCX files must be at most 20 MB. Word files are converted to PDF with the original retained. Review the converted layout before sending; macros, external content and embedded objects are not supported."}
+          {allowDocx && " Word DOC and DOCX files must be at most 20 MB. Word files are converted to PDF with the original retained. Review the converted layout before sending; encrypted files, macros, external content and embedded objects are not supported."}
         </p>
         <input
           ref={input}
           id={`${id}-files`}
           type="file"
-          accept={(allowImages ? ".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" : ".pdf,application/pdf") + (allowDocx ? `,.docx,${DOCX_MIME}` : "")}
+          accept={(allowImages ? ".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" : ".pdf,application/pdf") + (allowDocx ? `,.docx,${DOCX_MIME},.doc,${DOC_MIME}` : "")}
           multiple
           disabled={blocked}
           aria-describedby={`${id}-help${error ? ` ${id}-error` : ""}`}
@@ -353,7 +357,7 @@ export function AvowPacketSources({
                 </p>
                 <p className="text-xs text-slate-600">
                   {asset
-                    ? `${pageLabel(asset.pages)} · ${(asset.size / MB).toFixed(2)} MB${asset.mimeType.startsWith("image/") ? " · Image original" : asset.mimeType === DOCX_MIME ? " · Word original" : ""}`
+                    ? `${pageLabel(asset.pages)} · ${(asset.size / MB).toFixed(2)} MB${asset.mimeType.startsWith("image/") ? " · Image original" : [DOC_MIME, DOCX_MIME].includes(asset.mimeType) ? " · Word original" : ""}`
                     : `This selected ${singular} is unavailable. Remove this selection or refresh the document; its ID has not been silently dropped.`}
                 </p>
                 {workflow && asset && (

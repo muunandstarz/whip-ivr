@@ -7,9 +7,15 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
-    id: 'release-avowprint-claims-word-20261210', publishedAt: Date.parse('2026-12-10T20:18:00Z'), source: 'release',
-    title: 'Upload Word releases directly to AvowPrint',
-    message: 'Standalone AvowPrint now accepts Word .docx releases and converts them internally to PDF while retaining the original Word file. Complete recipients and routing, place fields and review the converted PDF before sending; older .doc files and documents with macros or unsupported external content are not accepted.',
+    id: 'release-avowprint-team-files-20261210', publishedAt: Date.parse('2026-12-10T23:52:00Z'), source: 'release',
+    title: 'Find pending and completed AvowPrint files across the team',
+    message: 'Team files makes sent requests searchable across Claims, with read-only signing status, the sent PDF and completed copies; incoming signing requests also appear in My files. An interrupted invitation opening now gets a read-only recovery check and clearer retry guidance, without changing the document or recorded signatures.',
+    actionLabel: 'Open AvowPrint', actionHref: '/avowprint',
+  },
+  {
+    id: 'release-avowprint-claims-word-20261210', publishedAt: Date.parse('2026-12-10T23:31:00Z'), source: 'release',
+    title: 'Upload DOC or DOCX releases to AvowPrint',
+    message: 'Standalone AvowPrint now accepts older Word .doc files as well as .docx and converts them internally to PDF while retaining the original Word file. Complete recipients and routing, place fields and review the converted PDF before sending; encrypted files, macros and unsupported embedded or external content are not accepted.',
     actionLabel: 'Open AvowPrint', actionHref: '/avowprint',
   },
   {

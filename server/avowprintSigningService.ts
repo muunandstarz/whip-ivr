@@ -71,6 +71,7 @@ import { avowSigningReminders, type AvowSigningReminderRow } from "../drizzle/av
 import { avowReminderDeploymentReady, avowReminderSession, createAvowReminderService, type AvowReminderDependencies } from "./avowprintReminders";
 import { createHeartbeatJob, updateHeartbeatJob, deleteHeartbeatJob } from "./_core/heartbeat";
 import { isAvowDrawnSignature, parseAvowDrawnSignature } from "../shared/avowprintSignature";
+import type { AvowTeamRequest, AvowTeamSigner } from "../shared/avowprintTeam";
 
 type LifecyclePatch = Partial<
   Pick<
@@ -543,6 +544,26 @@ export function createAvowPrintSigningService(
   const deps: AvowSigningDependencies = { ...defaults, ...overrides };
   const permissions = overrides.permissions ?? (overrides.repository ? undefined : nativeAvowPermissionPolicy);
   const rateLimit = createAvowPublicLimiter(deps.now);
+  async function teamActor(context: AvowContext) {
+    const actor = assertNativeAvowActor(context);
+    if (actor.avowGoogleVerified === true)
+      return fail("FORBIDDEN", "Native Claims sign-in is required for Team files.");
+    // This new cross-owner read path must fail closed even for injected adapters.
+    if (!permissions) return fail("PRECONDITION_FAILED", "Team file access policy is unavailable.");
+    await assertAvowApplicationAccess(permissions, actor, "claims");
+    return actor;
+  }
+  async function teamRequestAccess(actor: AvowActor, row: RequestRow) {
+    if (!permissions) return fail("PRECONDITION_FAILED", "Team file access policy is unavailable.");
+    await assertAvowApplicationAccess(permissions, actor, "claims");
+    // A persisted company registry entry excludes the resource, even for Claims
+    // admins/owners and even when a company Google principal could read it.
+    if (await permissions.scope(row.documentId))
+      return fail("NOT_FOUND", "Team signing request not found.");
+    await permissions.resource(actor, row.documentId, "read");
+    if (await permissions.scope(row.documentId))
+      return fail("NOT_FOUND", "Team signing request not found.");
+  }
   async function documentAccess(actor: AvowActor, doc: AvowDocumentRow | undefined, mode: "read" | "write") {
     if (!doc) return fail("NOT_FOUND", "AvowPrint document not found.");
     await permissions?.resource(actor, doc.id, mode);
@@ -1673,6 +1694,22 @@ export function createAvowPrintSigningService(
       await flushDeliveries(id, undefined, undefined, actor);
       return requestDto(repo, await owned(repo, id, actor), actor);
     },
+    // A failed opening response may follow a committed view. Recovery must not
+    // replay that mutation or create authentication/view/signature evidence.
+    async check(
+      context: AvowPublicContext,
+      raw: { token: string }
+    ): Promise<AvowPublicRequest> {
+      assertAvowNativeOrigin(context.req?.headers ?? {}, deps.origin());
+      rateLimit(context, raw.token);
+      const parsed = nativeTokenSchema.safeParse(raw);
+      if (!parsed.success) return invalidToken();
+      const repo = await deps.repository();
+      return repo.transaction(async tx => {
+        const { row, recipient } = await resolveToken(tx, parsed.data.token, false);
+        return publicDto(tx, row, recipient);
+      });
+    },
     async open(
       context: AvowPublicContext,
       raw: { token: string }
@@ -2095,6 +2132,62 @@ export function createAvowPrintSigningService(
           sha256: row.snapshot.source.sha256,
         };
       });
+    },
+    async teamRequest(context: AvowContext, input: { id: string }): Promise<AvowTeamRequest> {
+      z.object({ id: z.string().uuid() }).strict().parse(input);
+      const actor = await teamActor(context);
+      const repo = await deps.repository();
+      const row = await repo.request(input.id);
+      if (!row) return fail("NOT_FOUND", "Team signing request not found.");
+      await teamRequestAccess(actor, row);
+      const rr = await repo.recipients(row.id);
+      // Explicit whitelist only. No requestDto(), keys, events, submission
+      // values, delivery errors, private invitations or correction controls.
+      const signers: AvowTeamSigner[] = row.snapshot.recipients.map(frozen => {
+        const current = rr.find(r => r.recipientId === frozen.id);
+        if (!current) return fail("INTERNAL_SERVER_ERROR", "Retained signer status is unavailable. No signing record was changed.");
+        const signer = current.signer;
+        return {
+          id: frozen.id, name: signer.name, email: signer.email,
+          role: frozen.role, order: frozen.order, status: signer.status,
+          ...(signer.invitedAt != null ? { invitedAt: signer.invitedAt } : {}),
+          ...(signer.viewedAt != null ? { viewedAt: signer.viewedAt } : {}),
+          ...(signer.signedAt != null ? { signedAt: signer.signedAt } : {}),
+          ...(signer.declinedAt != null ? { declinedAt: signer.declinedAt } : {}),
+          ...(signer.delivery ? { delivery: signer.delivery } : {}),
+          revoked: current?.revokedAt != null,
+        };
+      });
+      const next = row.expiresAt > deps.now() ? eligible(row, rr).filter(id => {
+        const signer = signers.find(s => s.id === id);
+        return signer && !signer.revoked && signer.declinedAt == null;
+      }) : [];
+      await teamRequestAccess(actor, row);
+      return {
+        id: row.id, avowId: row.snapshot.avowId, title: row.snapshot.title,
+        claimNumber: row.snapshot.claimNumber, versionNumber: row.snapshot.source.number,
+        sourceSha256: row.snapshot.source.sha256, status: row.status,
+        routing: row.snapshot.routing, recipients: signers, nextRecipientIds: next,
+        createdAt: row.createdAt, expiresAt: row.expiresAt,
+        ...(row.completedAt != null ? { completedAt: row.completedAt } : {}),
+        sourceUrl: `/api/avowprint/requests/${encodeURIComponent(row.id)}/source`,
+        ...(row.status === "completed" && row.completed ? { completedUrl: `/api/avowprint/requests/${encodeURIComponent(row.id)}/completed` } : {}),
+        ...(row.status === "completed" && row.audit ? { auditUrl: `/api/avowprint/requests/${encodeURIComponent(row.id)}/audit` } : {}),
+        readOnly: true, canWrite: false,
+      };
+    },
+    async teamSource(context: AvowContext, input: { id: string }) {
+      z.object({ id: z.string().uuid() }).strict().parse(input);
+      const actor = await teamActor(context);
+      const repo = await deps.repository();
+      const row = await repo.request(input.id);
+      if (!row) return fail("NOT_FOUND", "Team signing request not found.");
+      await teamRequestAccess(actor, row);
+      // Exact immutable request snapshot, not repo.document/version or current
+      // draft. Existing bounded authenticated encryption + SHA verifier only.
+      const bytes = await readSource(row);
+      await teamRequestAccess(actor, row);
+      return { bytes, filename: row.snapshot.source.filename, mimeType: "application/pdf", sha256: row.snapshot.source.sha256 };
     },
     async ownerArtifact(
       context: AvowContext,

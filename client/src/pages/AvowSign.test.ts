@@ -12,6 +12,7 @@ import {
 
 const mocks = vi.hoisted(() => ({
   open: vi.fn(),
+  check: vi.fn(),
   submit: vi.fn(),
   decline: vi.fn(),
   fetch: vi.fn(),
@@ -28,6 +29,12 @@ vi.mock("@/lib/trpc", () => ({
         useMutation: (options: unknown) => {
           mocks.options(options);
           return { mutateAsync: mocks.open };
+        },
+      },
+      check: {
+        useMutation: (options: unknown) => {
+          mocks.options(options);
+          return { mutateAsync: mocks.check };
         },
       },
       submit: {
@@ -265,6 +272,7 @@ async function rotate(token = TOKEN_B) {
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   mocks.open.mockReset().mockImplementation(async () => request());
+  mocks.check.mockReset().mockImplementation(async () => request());
   mocks.submit.mockReset().mockImplementation(async () =>
     request({
       recipient: {
@@ -395,11 +403,34 @@ describe("native public invitation privacy", () => {
   });
   it("keeps raw server errors out of the page and permits an explicit open retry", async () => {
     mocks.open.mockRejectedValueOnce(new Error(`sensitive ${TOKEN_A}`));
+    mocks.check.mockRejectedValueOnce(new Error(`sensitive ${TOKEN_A}`));
     await mount();
-    expect(host.textContent).toContain("Invitation unavailable");
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 800)); });
+    expect(host.textContent).toContain("Could not open your invitation");
+    expect(host.textContent).toContain("does not mean the invitation expired");
     expect(host.textContent).not.toContain(TOKEN_A);
     await click(button("Try opening again"));
     expect(host.textContent).toContain("Synthetic agreement");
+  });
+  it("recovers a lost opening response with one read-only check and no repeated open or submit", async () => {
+    mocks.open.mockRejectedValueOnce(new Error("synthetic interrupted connection"));
+    await mount();
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 800)); });
+    expect(host.textContent).toContain("Synthetic agreement");
+    expect(mocks.open).toHaveBeenCalledOnce();
+    expect(mocks.check).toHaveBeenCalledOnce();
+    expect(mocks.check).toHaveBeenCalledWith({ token: TOKEN_A });
+    expect(mocks.submit).not.toHaveBeenCalled();
+    expect(mocks.decline).not.toHaveBeenCalled();
+    expect(host.innerHTML).not.toContain(TOKEN_A);
+  });
+  it.each(["FORBIDDEN", "TOO_MANY_REQUESTS"])("does not automatically recheck %s or mislabel rate limits", async code => {
+    mocks.open.mockRejectedValueOnce({ data: { code }, message: "This private invitation is invalid, expired or revoked." });
+    await mount();
+    expect(host.textContent).toContain(code === "FORBIDDEN" ? "Invitation unavailable" : "Wait a minute");
+    expect(mocks.open).toHaveBeenCalledOnce();
+    expect(mocks.check).not.toHaveBeenCalled();
+    expect(mocks.submit).not.toHaveBeenCalled();
   });
 });
 

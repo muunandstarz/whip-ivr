@@ -12,7 +12,7 @@ const avowProcedure = protectedProcedure.use(({ ctx, next }) => { assertAvowActo
 
 export const avowprintRouter = router({
   readiness: avowProcedure.query(({ ctx }) => avowPrintService.readiness(ctx)),
-  list: avowProcedure.input(z.object({ kind: z.enum(["total_loss", "standalone"]).optional(), query: z.string().trim().max(256).optional(), scope: z.enum(["my_files", "team_completed"]).optional() }).strict()).query(({ ctx, input }) => avowPrintService.list(ctx, input)),
+  list: avowProcedure.input(z.object({ kind: z.enum(["total_loss", "standalone"]).optional(), query: z.string().trim().max(256).optional(), scope: z.enum(["my_files", "team_completed", "team_files"]).optional() }).strict()).query(({ ctx, input }) => avowPrintService.list(ctx, input)),
   create: avowProcedure.input(z.object({ kind: z.enum(["total_loss", "standalone"]), title: title.optional(), claimNumber: claimNumber.optional() }).strict()).mutation(({ ctx, input }) => avowPrintService.create(ctx, input)),
   get: avowProcedure.input(z.object({ id }).strict()).query(({ ctx, input }) => avowPrintService.get(ctx, input)),
   readCccValuation: avowProcedure.input(avowCccInput).mutation(({ ctx, input }) => readAvowCcc(ctx, input)),

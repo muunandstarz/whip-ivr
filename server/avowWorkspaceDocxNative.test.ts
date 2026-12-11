@@ -1,13 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { TRPCError } from "@trpc/server";
 import { PDFDocument, PDFName } from "pdf-lib";
 import sharp from "sharp";
 import { WORKSPACE_DOCX_MIME } from "./avowWorkspaceDocx";
+import { WORKSPACE_DOC_MIME, isLegacyWord, validateWorkspaceDoc } from "./avowWorkspaceDoc";
 import { validateAvowSignablePdf } from "./avowprintSeal";
 import { createAvowPrintService, decryptAvowBytes, sha256, type AvowContext, type AvowPermissionPolicy, type AvowRepository } from "./avowprintService";
 import type { AvowAssetRow, AvowDocumentRow, AvowEventRow, AvowVersionRow } from "../drizzle/avowprintSchema";
@@ -129,6 +131,100 @@ async function text(bytes: Buffer) {
     await fs.writeFile(file, bytes);
     return execFileSync("/usr/bin/pdftotext", ["-layout", file, "-"], { encoding: "utf8" });
   } finally { await fs.rm(root, { recursive: true, force: true }); }
+}
+
+const legacyText = "Synthetic binary Word Claims release. No customer content.";
+let legacyFixture: Promise<Buffer> | undefined;
+function genuineLegacyWord() {
+  // Only the known synthetic docx() package is supplied to this fixture maker.
+  // Never process external/customer files. A private macro-disabled profile,
+  // real isolation guard, one 30-second deadline and owned-root cleanup apply.
+  legacyFixture ??= (async () => {
+    const root = await fs.mkdtemp(path.join(tmpdir(), "avow-docx-fixture-"));
+    try {
+      await fs.chmod(root, 0o700);
+      const profile = path.join(root, "profile"), user = path.join(profile, "user"), output = path.join(root, "output"), input = path.join(root, "synthetic.docx");
+      await fs.mkdir(user, { recursive: true, mode: 0o700 }); await fs.chmod(profile, 0o700); await fs.mkdir(output, { mode: 0o700 });
+      const registry = path.join(user, "registrymodifications.xcu");
+      await fs.writeFile(registry, `<?xml version="1.0"?><oor:items xmlns:oor="http://openoffice.org/2001/registry"><item oor:path="/org.openoffice.Office.Common/Security/Scripting"><prop oor:name="MacroSecurityLevel" oor:op="fuse"><value>3</value></prop><prop oor:name="DisableMacrosExecution" oor:op="fuse"><value>true</value></prop></item><item oor:path="/org.openoffice.Office.Writer/Content/Update"><prop oor:name="Link" oor:op="fuse"><value>0</value></prop><prop oor:name="Field" oor:op="fuse"><value>false</value></prop></item></oor:items>`, { mode: 0o600, flag: "wx" });
+      const source = docx(legacyText); await fs.writeFile(input, source, { mode: 0o400, flag: "wx" });
+      if (process.getuid?.() === 0) for (const file of [root, profile, user, output, registry, input]) await fs.chown(file, 65534, 65534);
+      const deadline = Date.now() + 30_000;
+      const convert = () => new Promise<number | null>((resolve, reject) => {
+        const child = spawn("/usr/local/bin/avow-docx-guard", [root, "/usr/lib/libreoffice/program/soffice.bin", `-env:UserInstallation=${pathToFileURL(profile).href}`, "--headless", "--invisible", "--nodefault", "--nologo", "--nolockcheck", "--norestore", "--convert-to", "doc:MS Word 97", "--outdir", output, input], {
+          cwd: root, detached: true, shell: false, ...(process.getuid?.() === 0 ? { uid: 65534, gid: 65534 } : {}),
+          env: { HOME: root, TMPDIR: root, OSL_SOCKET_PATH: root, PATH: "/usr/bin:/bin", LANG: "C.UTF-8", LC_ALL: "C.UTF-8", SAL_USE_VCLPLUGIN: "svp", SAL_DISABLE_OPENCL: "1", SAL_DISABLE_JAVA: "1" }, stdio: ["ignore", "pipe", "pipe"],
+        });
+        let timedOut = false, log = "";
+        const kill = () => { if (child.pid) try { process.kill(-child.pid, "SIGKILL"); } catch { /* already exited */ } };
+        const timer = setTimeout(() => { timedOut = true; kill(); }, Math.max(1, deadline - Date.now()));
+        const consume = (data: Buffer) => { log += data.toString(); if (Buffer.byteLength(log) > 64 * 1024) { timedOut = true; kill(); } };
+        child.stdout.on("data", consume); child.stderr.on("data", consume);
+        child.once("error", error => { clearTimeout(timer); kill(); reject(error); });
+        child.once("close", code => { clearTimeout(timer); kill(); timedOut ? reject(new Error("Synthetic Word 97 fixture conversion exceeded its bounds")) : code === 0 || code === 81 ? resolve(code) : reject(new Error(`Synthetic Word 97 fixture failed (${code}): ${log}`)); });
+      });
+      if (await convert() === 81) expect(await convert()).toBe(0);
+      const file = path.join(output, "synthetic.doc"), stat = await fs.lstat(file);
+      expect(stat.isFile() && !stat.isSymbolicLink()).toBe(true); expect(stat.size).toBeLessThan(20 * 1024 * 1024);
+      const bytes = await fs.readFile(file); expect(isLegacyWord(bytes)).toBe(true);
+      expect(() => validateWorkspaceDoc(bytes)).not.toThrow();
+      const evidence = process.env.AVOW_LEGACY_WORD_TEST_EVIDENCE_DIR;
+      if (evidence) {
+        const directory = path.join(evidence, `fixture-${sha256(bytes)}`); await fs.mkdir(directory, { recursive: true });
+        const persist = async (name: string, data: Buffer | string) => {
+          const destination = path.join(directory, name);
+          try { await fs.writeFile(destination, data, { mode: 0o400, flag: "wx" }); }
+          catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; expect(await fs.readFile(destination)).toEqual(Buffer.from(data)); }
+        };
+        await persist("synthetic-claims-source.docx", source); await persist("synthetic-claims-source.doc", bytes);
+        await persist("synthetic-claims-source.json", JSON.stringify({ synthetic: true, text: legacyText, sourceSha256: sha256(source), sha256: sha256(bytes), bytes: bytes.length, producer: "/usr/lib/libreoffice/program/soffice.bin", filter: "doc:MS Word 97", guard: "/usr/local/bin/avow-docx-guard", deadlineMs: 30_000, validateWorkspaceDoc: "passed" }, null, 2) + "\n");
+      }
+      return bytes;
+    } finally { await fs.rm(root, { recursive: true, force: true, maxRetries: 2 }); }
+  })();
+  return legacyFixture.then(bytes => Buffer.from(bytes));
+}
+
+// Layout reader used exclusively for the known fixture generated above. It
+// maps logical stream offsets through real FAT/miniFAT instead of guessing a
+// fixed offset or mistaking FAT-sector IDs for FAT ordinals.
+function legacyLayout(bytes: Buffer) {
+  const u32 = (p: number) => bytes.readUInt32LE(p), at = (sid: number) => 512 + sid * 512, END = 0xfffffffe;
+  const fat: number[] = [];
+  for (let i = 0; i < u32(0x2c); i++) { const sid = u32(0x4c + i * 4); for (let j = 0; j < 128; j++) fat.push(u32(at(sid) + j * 4)); }
+  const chain = (start: number, table = fat) => { const ids: number[] = [], seen = new Set<number>(); for (let sid = start; sid !== END; sid = table[sid]) { if (!Number.isInteger(sid) || sid >= table.length || seen.has(sid)) throw new Error("Unexpected synthetic fixture chain"); seen.add(sid); ids.push(sid); } return ids; };
+  const directory = chain(u32(0x30)).flatMap(sid => Array.from({ length: 4 }, (_, i) => at(sid) + i * 128));
+  const entries = directory.filter(p => bytes[p + 66]).map(p => ({ p, name: bytes.subarray(p, p + bytes.readUInt16LE(p + 64) - 2).toString("utf16le"), start: u32(p + 116), size: Number(bytes.readBigUInt64LE(p + 120)) }));
+  const root = entries.find(e => bytes[e.p + 66] === 5)!, rootSectors = root.size ? chain(root.start) : [];
+  const miniFat = chain(u32(0x3c)).flatMap(sid => Array.from({ length: 128 }, (_, i) => u32(at(sid) + i * 4)));
+  const offsets = (entry: typeof root) => {
+    if (entry.size < 4096) return chain(entry.start, miniFat).flatMap(sid => Array.from({ length: 64 }, (_, i) => { const logical = sid * 64 + i; return at(rootSectors[Math.floor(logical / 512)]) + logical % 512; })).slice(0, entry.size);
+    return chain(entry.start).flatMap(sid => Array.from({ length: 512 }, (_, i) => at(sid) + i)).slice(0, entry.size);
+  };
+  const word = entries.find(e => e.name.toLowerCase() === "worddocument")!, wordOffsets = offsets(word);
+  return { entries, directory, wordOffsets, word: Buffer.from(wordOffsets.map(p => bytes[p])) };
+}
+function legacyUnsafe(bytes: Buffer, kind: "encrypted" | "macro" | "field") {
+  const out = Buffer.from(bytes), layout = legacyLayout(out);
+  if (kind === "encrypted") {
+    const flags = layout.word.readUInt16LE(0x0a) | 0x0100;
+    out[layout.wordOffsets[0x0a]] = flags & 255; out[layout.wordOffsets[0x0b]] = flags >>> 8;
+  } else if (kind === "macro") {
+    const p = layout.directory.find(p => out[p + 66] === 0), parent = layout.entries.find(e => out[e.p + 66] === 2 && out.readUInt32LE(e.p + 72) === 0xffffffff);
+    if (p === undefined || !parent) throw new Error("Expected unused synthetic directory entry");
+    const name = Buffer.from("VBA\0", "utf16le"); out.fill(0, p, p + 128); name.copy(out, p); out.writeUInt16LE(name.length, p + 64); out[p + 66] = 2; out[p + 67] = 1;
+    for (const offset of [68, 72, 76]) out.writeUInt32LE(0xffffffff, p + offset);
+    out.writeUInt32LE(0xfffffffe, p + 116); out.writeUInt32LE(layout.directory.indexOf(p), parent.p + 72);
+  } else {
+    let offset = -1, encoded: Buffer | undefined;
+    for (const encoding of ["utf16le", "latin1"] as const) {
+      offset = layout.word.indexOf(Buffer.from(legacyText, encoding));
+      if (offset >= 0) { encoded = Buffer.from("\x13 INCLUDETEXT synthetic.invalid \x14inert\x15".padEnd(legacyText.length, " "), encoding); break; }
+    }
+    if (!encoded || offset < 0) throw new Error("Expected known synthetic Word text not found");
+    encoded.forEach((byte, i) => { out[layout.wordOffsets[offset + i]] = byte; });
+  }
+  return out;
 }
 
 // A missing guard/converter is an explicit test failure, not a skipped test or
@@ -456,5 +552,98 @@ describe("native company and Claims standalone DOCX source integration", () => {
     expect(b.put).toHaveBeenCalledTimes(1); expect(b.objects.size).toBe(objectCount + 1); expect(b.repo.cas).toHaveBeenCalledTimes(1);
     expect(b.repo.insertAssets).not.toHaveBeenCalled(); expect(b.repo.insertVersion).not.toHaveBeenCalled(); expect(b.repo.event).not.toHaveBeenCalled(); expect(b.state).toEqual(before);
     expect(b.state.versions[0]).toEqual(history); expect(original(b, history)).toEqual(historyBytes); expect(b.state.docs[0].currentVersionId).toBe(history.id);
+  }, 300_000);
+});
+
+describe("native legacy Word company and Claims standalone source integration", () => {
+  it("admits genuine binary Word for Claims, retains exact encrypted originals and freezes a strict 504x720 PDF", async () => {
+    const b = backend(false), ctx = context(1, false), bytes = await genuineLegacyWord(), before = Buffer.from(bytes);
+    const created = await b.service.create(ctx, { kind: "standalone", title: "Synthetic Claims legacy Word" });
+    expect(b.companyDocuments.size).toBe(0);
+    const files = [{ filename: "actually-word.pdf", mimeType: "application/pdf", bytes }];
+    const uploaded = await b.service.upload(ctx, { id: created.id, revision: 1, slot: "document", files });
+    const asset = copy(b.state.assets[0]);
+    expect(asset).toMatchObject({ documentId: created.id, slot: "document", filename: "actually-word.pdf", mimeType: WORKSPACE_DOC_MIME, size: bytes.length, pages: 1, sha256: sha256(bytes), createdByUserId: 1 });
+    expect(b.permissions.resource).toHaveBeenCalledWith(ctx.user, created.id, "write"); expect(b.permissions.applications).toHaveBeenCalledWith(ctx.user);
+    expect(b.objects.get(asset.storageKey)).not.toEqual(bytes); expect(original(b, asset)).toEqual(before);
+    const retained = await b.service.artifact(ctx, { id: asset.id });
+    expect(retained).toMatchObject({ mimeType: "application/msword", filename: asset.filename, sha256: sha256(bytes) }); expect(retained.bytes).toEqual(before);
+    const frozen = await b.service.generate(ctx, { id: created.id, revision: uploaded.revision });
+    const generated = await b.service.artifact(ctx, { id: frozen.currentVersion!.id });
+    expect(generated.mimeType).toBe("application/pdf"); expect(generated.bytes).not.toEqual(before);
+    expect(await validateAvowSignablePdf(generated.bytes)).toEqual({ pages: 1 }); expect(await dimensions(generated.bytes)).toEqual([[504, 720]]);
+    expect(await text(generated.bytes)).toContain(legacyText);
+    expect(generated.sha256).toBe(sha256(generated.bytes)); expect(original(b, b.state.versions[0])).toEqual(generated.bytes);
+    expect(b.objects.get(b.state.versions[0].storageKey)).not.toEqual(generated.bytes);
+    expect(b.state.versions[0]).toMatchObject({ number: 1, pages: 1, revision: frozen.revision, manifest: { kind: "standalone", sourceRevision: uploaded.revision, attachments: [{ id: asset.id, slot: "document", filename: asset.filename, sha256: asset.sha256, mimeType: WORKSPACE_DOC_MIME, pages: 1 }] } });
+    expect(b.state.assets[0]).toEqual(asset); expect(original(b, asset)).toEqual(before); expect(bytes).toEqual(before);
+    expect(b.render).not.toHaveBeenCalled(); expect(b.state.events.filter(e => e.type === "version_frozen")).toHaveLength(1);
+    expect(b.state.events.some(e => ["sent", "completed", "signed"].includes(e.type))).toBe(false);
+  }, 300_000);
+
+  it("preserves legacy Word, DOCX and PDF order after a cover and immutable earlier Claims history through regeneration", async () => {
+    const b = backend(false), ctx = context(1, false), word = await genuineLegacyWord(), modern = docx("Synthetic ordered modern Word source."), sourcePdf = await pdf();
+    const recipients = [{ id: "legacy-claims-signer", name: "Synthetic signer", email: "signer@example.invalid", role: "signer" as const, order: 1, authentication: "email" as const }];
+    const created = await b.service.create(ctx, { kind: "standalone", title: "Synthetic mixed Word Claims", composition: { body: "Synthetic legacy Word cover first." }, recipients });
+    const sources = [word, modern, sourcePdf], uploaded = await b.service.upload(ctx, { id: created.id, revision: 1, slot: "document", files: [
+      { filename: "legacy.doc", bytes: word }, { filename: "modern.docx", bytes: modern }, { filename: "static.pdf", bytes: sourcePdf },
+    ] });
+    expect(uploaded.assets.map(a => a.mimeType)).toEqual([WORKSPACE_DOC_MIME, WORKSPACE_DOCX_MIME, "application/pdf"]);
+    const ids = uploaded.assets.map(a => a.id), assets = copy(b.state.assets), draft = copy(uploaded.draft);
+    expect(draft.attachments.document).toEqual(ids);
+    draft.fields = [{ id: "legacy-claims-field", recipientId: recipients[0].id, type: "signature", page: 2, x: 10, y: 20, width: 30, height: 10, required: true, label: "Synthetic signature" }];
+    const saved = await b.service.save(ctx, { id: created.id, revision: uploaded.revision, draft });
+    const first = await b.service.generate(ctx, { id: created.id, revision: saved.revision });
+    const history = copy(b.state.versions[0]), historyBytes = original(b, history), historyContainer = Buffer.from(b.objects.get(history.storageKey)!);
+    expect(await validateAvowSignablePdf(historyBytes)).toEqual({ pages: 4 }); expect(await dimensions(historyBytes)).toEqual([[612, 792], [504, 720], [504, 720], [333, 444]]);
+    const firstPages = (await text(historyBytes)).split("\f");
+    expect(firstPages[0]).toContain("Synthetic legacy Word cover first."); expect(firstPages[1]).toContain(legacyText); expect(firstPages[2]).toContain("Synthetic ordered modern Word source.");
+    expect(history.manifest.attachments.map(a => a.id)).toEqual(ids); expect(history.manifest.draft.fields).toEqual(draft.fields);
+    const reordered = copy(first.draft), order = [ids[2], ids[1], ids[0]];
+    reordered.attachments.document = order; reordered.fields[0].page = 4;
+    const selected = await b.service.save(ctx, { id: created.id, revision: first.revision, draft: reordered }); expect(selected.currentVersion).toBeNull();
+    const next = await b.service.generate(ctx, { id: created.id, revision: selected.revision }), nextBytes = original(b, b.state.versions[1]);
+    expect(next.versions.map(v => v.number).sort()).toEqual([1, 2]); expect(await validateAvowSignablePdf(nextBytes)).toEqual({ pages: 4 });
+    expect(await dimensions(nextBytes)).toEqual([[612, 792], [333, 444], [504, 720], [504, 720]]);
+    const nextPages = (await text(nextBytes)).split("\f"); expect(nextPages[2]).toContain("Synthetic ordered modern Word source."); expect(nextPages[3]).toContain(legacyText);
+    expect(b.state.versions[1].manifest.attachments.map(a => a.id)).toEqual(order); expect(b.state.versions[1].manifest.draft).toEqual(reordered);
+    expect(b.state.versions[0]).toEqual(history); expect(b.objects.get(history.storageKey)).toEqual(historyContainer);
+    expect((await b.service.artifact(ctx, { id: history.id })).bytes).toEqual(historyBytes); expect(history.sha256).toBe(sha256(historyBytes));
+    expect(b.state.assets).toEqual(assets); b.state.assets.forEach((asset, index) => { expect(asset.sha256).toBe(sha256(sources[index])); expect(original(b, asset)).toEqual(sources[index]); });
+    expect(b.render).not.toHaveBeenCalled(); expect(b.companyDocuments.size).toBe(0);
+  }, 300_000);
+
+  it("rejects malformed, non-Word, encrypted, macro and unsafe-field legacy Word originals with zero storage or upload writes", async () => {
+    const valid = await genuineLegacyWord(), b = backend(false), ctx = context(1, false), created = await b.service.create(ctx, { kind: "standalone" });
+    const samples = [valid.subarray(0, 512), Buffer.from("Synthetic non-Word bytes"), legacyUnsafe(valid, "encrypted"), legacyUnsafe(valid, "macro"), legacyUnsafe(valid, "field")];
+    for (const bytes of samples) {
+      const before = copy(b.state), originalBytes = Buffer.from(bytes); clearEffects(b);
+      expect(() => validateWorkspaceDoc(bytes)).toThrow();
+      const files = [{ filename: "safe.pdf", bytes: await pdf() }, { filename: "claimed.doc", mimeType: WORKSPACE_DOC_MIME, bytes }];
+      await expect(b.service.upload(ctx, { id: created.id, revision: 1, slot: "document", append: true, files })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      expectNoWrites(b, before); expect(b.read).not.toHaveBeenCalled(); expect(b.objects.size).toBe(0); expect(bytes).toEqual(originalBytes);
+    }
+  }, 300_000);
+
+  it.each(["company unverified", "company missing policy", "Claims missing policy", "Claims application denied", "Google non-company"] as const)("rejects genuine binary Word through %s with zero writes despite a workspace flag", async mode => {
+    const bytes = await genuineLegacyWord(), company = mode.startsWith("company"), b = backend(company), ctx = context(1, mode === "company missing policy" || mode === "Google non-company");
+    const created = await b.service.create(company ? { ...ctx, workspace: true } : ctx, { kind: "standalone" });
+    if (mode === "Claims application denied") vi.mocked(b.permissions.applications).mockResolvedValue({ claimsDesk: false, workspace: true, workspaceAdmin: false, companyOwner: false });
+    const service = mode.endsWith("missing policy") ? b.serviceFor(false) : b.service, before = copy(b.state); clearEffects(b);
+    await expect(service.upload({ ...ctx, workspace: true }, { id: created.id, revision: 1, slot: "document", files: [{ filename: "synthetic.doc", bytes }] })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expectNoWrites(b, before); expect(b.read).not.toHaveBeenCalled(); expect(b.objects.size).toBe(0);
+  }, 300_000);
+
+  it("does not broaden Total Loss slots for genuine binary Word or permit Claims images", async () => {
+    const word = await genuineLegacyWord(), b = backend(), created = await b.service.create(context(), { kind: "total_loss" });
+    b.companyDocuments.add(created.id); const before = copy(b.state); clearEffects(b);
+    for (const slot of ["ccc", "poa", "license", "registration", "title", "document"] as const) {
+      await expect(b.service.upload({ ...context(), workspace: true }, { id: created.id, revision: 1, slot, files: [{ filename: "synthetic.doc", bytes: word }] })).rejects.toMatchObject({ code: "BAD_REQUEST" }); expectNoWrites(b, before);
+    }
+    expect(b.objects.size).toBe(0); expect(b.read).not.toHaveBeenCalled();
+    const claims = backend(false), ctx = context(1, false), standalone = await claims.service.create(ctx, { kind: "standalone" }), claimsBefore = copy(claims.state); clearEffects(claims);
+    const files = [{ filename: "claimed.doc", mimeType: WORKSPACE_DOC_MIME, bytes: await png() }];
+    await expect(claims.service.upload({ ...ctx, workspace: true }, { id: standalone.id, revision: 1, slot: "document", files })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expectNoWrites(claims, claimsBefore); expect(claims.objects.size).toBe(0); expect(claims.read).not.toHaveBeenCalled();
   }, 300_000);
 });

@@ -50,6 +50,9 @@ export const avowprintSigningRouter = router({
   requests: native
     .input(z.object({ documentId: id }).strict())
     .query(({ ctx, input }) => avowPrintSigningService.requests(ctx, input)),
+  teamRequest: native
+    .input(z.object({ id }).strict())
+    .query(({ ctx, input }) => avowPrintSigningService.teamRequest(ctx, input)),
   send: native
     .input(nativeSendSchema)
     .mutation(({ ctx, input }) => avowPrintSigningService.send(ctx, input)),
@@ -79,6 +82,10 @@ export const avowprintSigningRouter = router({
   open: privacy
     .input(nativeTokenSchema)
     .mutation(({ ctx, input }) => avowPrintSigningService.open(ctx, input)),
+  // POST keeps the private capability out of URLs; service check is read-only.
+  check: privacy
+    .input(nativeTokenSchema)
+    .mutation(({ ctx, input }) => avowPrintSigningService.check(ctx, input)),
   submit: privacy
     .input(nativeSubmitSchema)
     .mutation(({ ctx, input }) => avowPrintSigningService.submit(ctx, input)),

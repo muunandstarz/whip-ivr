@@ -13,7 +13,7 @@ export type ProcedureApplicationPolicy = "public" | "identity" | "workspace" | "
 const PUBLIC_OPERATIONS = new Set([
   "auth.me", "auth.logout", "auth.access", "avowWorkspace.me", "avowWorkspace.logout", // Neutral identity/access projections, including anonymous sessions.
   "system.health", "errors.report", // Bounded health/ingest only; never private reads.
-  "avowprintSigning.open", "avowprintSigning.submit", "avowprintSigning.decline",
+  "avowprintSigning.open", "avowprintSigning.check", "avowprintSigning.submit", "avowprintSigning.decline",
 ]);
 // Existing handlers enforce shop credentials, native Claims conversion, or
 // owner/session-bound presenter capabilities. New methods inherit no exception.

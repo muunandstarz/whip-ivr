@@ -2,6 +2,7 @@ import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes, ra
 import { TRPCError } from "@trpc/server";
 import { and, asc, desc, eq, inArray, like, or, sql, type SQL } from "drizzle-orm";
 import { PDFDocument } from "pdf-lib";
+import { z } from "zod";
 import sharp from "sharp";
 import { prepareAvowTLStaticPdf } from "./avowprintSeal";
 import {
@@ -12,13 +13,14 @@ import {
   avowDocuments, avowAssets, avowVersions, avowEvents,
   type AvowDocumentRow, type AvowAssetRow, type AvowVersionRow, type AvowEventRow, type AvowManifest,
 } from "../drizzle/avowprintSchema";
-import { avowSigningRequests } from "../drizzle/avowprintSigningSchema";
+import { avowSigningRequests, avowSigningRecipients } from "../drizzle/avowprintSigningSchema";
 import { avowWorkspaceDocuments } from "../drizzle/avowWorkspaceSchema";
 import type { AvowRequestStatus } from "../shared/avowprintNative";
 import { validateWorkflowAttachments } from "../shared/avowWorkspaceWorkflows";
 import { assembleWorkspacePacket } from "./avowWorkspacePacket";
 import { inspectWorkspaceImage, workspaceImagePdf } from "./avowWorkspaceImage";
 import { inspectWorkspaceDocx, workspaceDocxPdf, WORKSPACE_DOCX_MIME } from "./avowWorkspaceDocx";
+import { inspectWorkspaceWord, workspaceWordPdf, WORKSPACE_DOC_MIME, isLegacyWord } from "./avowWorkspaceDoc";
 
 export const AVOW_PRIVATE_PREFIX = "avowprint-private/";
 export const MAX_FILE_BYTES = 50 * 1024 * 1024;
@@ -174,6 +176,7 @@ export type AvowCompletedListRow = Pick<AvowListSigningRow, "id" | "documentId" 
   claimNumber: string | null;
   ownerName: string | null;
 };
+export type AvowTeamListRow = AvowCompletedListRow & { status: AvowRequestStatus; expiresAt: number };
 export interface AvowRepository {
   document(id: string, actor: AvowActor, lock?: boolean): Promise<AvowDocumentRow | undefined>;
   /** Unrestricted lookup used ONLY after persisted resource read permission. */
@@ -187,6 +190,8 @@ export interface AvowRepository {
   listDraftDeletionEligibility?(ids: string[], actor: AvowActor): Promise<{ documentId: string; canDeleteDraft: boolean }[]>;
   hasSigningRequests?(id: string): Promise<boolean>;
   listCompletedRequests?(filter: { kind?: "total_loss" | "standalone"; query?: string }): Promise<AvowCompletedListRow[]>;
+  /** Incoming selector is server-only, never accepted from RPC input. */
+  listTeamRequests?(filter: { kind?: "total_loss" | "standalone"; query?: string; incoming?: { email: string; actorId: number } }): Promise<AvowTeamListRow[]>;
   assets(id: string): Promise<AvowAssetRow[]>;
   versions(id: string): Promise<AvowVersionRow[]>;
   events(id: string): Promise<AvowEventRow[]>;
@@ -305,6 +310,40 @@ function mysqlRepository(db: any, inTransaction = false): AvowRepository {
         .where(and(...conditions))
         .orderBy(desc(avowSigningRequests.completedAt), desc(avowSigningRequests.createdAt), desc(avowSigningRequests.id));
     },
+    async listTeamRequests(filter) {
+      const { users } = await import("../drizzle/schema");
+      const avowId = sql<string>`json_unquote(json_extract(${avowSigningRequests.snapshot}, '$.avowId'))`;
+      const title = sql<string>`json_unquote(json_extract(${avowSigningRequests.snapshot}, '$.title'))`;
+      const claimNumber = sql<string | null>`nullif(json_unquote(json_extract(${avowSigningRequests.snapshot}, '$.claimNumber')), 'null')`;
+      const conditions: (SQL | undefined)[] = [sql`not exists (select 1 from ${avowWorkspaceDocuments} where ${avowWorkspaceDocuments.documentId} = ${avowSigningRequests.documentId})`];
+      if (filter.incoming) {
+        // Current corrected signer email, not stale frozen recipient identity.
+        // EXISTS avoids duplicate rows when the account is addressed twice.
+        conditions.push(sql`${avowSigningRequests.ownerUserId} <> ${filter.incoming.actorId}`,
+          sql`exists (select 1 from ${avowSigningRecipients}
+            where ${avowSigningRecipients.requestId} = ${avowSigningRequests.id}
+            and json_unquote(json_extract(${avowSigningRecipients.signer}, '$.role')) = 'signer'
+            and lower(trim(json_unquote(json_extract(${avowSigningRecipients.signer}, '$.email')))) = ${filter.incoming.email})`);
+      }
+      if (filter.kind) conditions.push(eq(avowDocuments.kind, filter.kind));
+      if (filter.query) {
+        const term = `%${filter.query.replace(/[\\%_]/g, "\\$&")}%`;
+        conditions.push(or(like(title, term), like(claimNumber, term), like(avowId, term), like(users.name, term)));
+      }
+      return db.select({
+        id: avowSigningRequests.id, documentId: avowSigningRequests.documentId, avowId, title, claimNumber,
+        kind: avowDocuments.kind, ownerName: users.name, status: avowSigningRequests.status,
+        versionNumber: sql<number>`cast(json_unquote(json_extract(${avowSigningRequests.snapshot}, '$.source.number')) as unsigned)`.mapWith(Number),
+        createdAt: avowSigningRequests.createdAt, expiresAt: avowSigningRequests.expiresAt,
+        completedAt: avowSigningRequests.completedAt,
+        hasCompleted: sql<boolean>`${avowSigningRequests.completed} is not null`.mapWith(Boolean),
+        hasAudit: sql<boolean>`${avowSigningRequests.audit} is not null`.mapWith(Boolean),
+      }).from(avowSigningRequests)
+        .innerJoin(avowDocuments, and(eq(avowSigningRequests.documentId, avowDocuments.id), eq(avowSigningRequests.ownerUserId, avowDocuments.ownerUserId)))
+        .leftJoin(users, eq(users.id, avowSigningRequests.ownerUserId))
+        .where(and(...conditions))
+        .orderBy(desc(avowSigningRequests.createdAt), desc(avowSigningRequests.id));
+    },
     async hasSigningRequests(id) { return (await fresh(db.select({ id: avowSigningRequests.id }).from(avowSigningRequests).where(eq(avowSigningRequests.documentId, id)).limit(1))).length > 0; },
     assets: id => db.select().from(avowAssets).where(eq(avowAssets.documentId, id)).orderBy(asc(avowAssets.createdAt)),
     versions: id => fresh(db.select().from(avowVersions).where(eq(avowVersions.documentId, id)).orderBy(desc(avowVersions.number))),
@@ -411,17 +450,17 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
   async function standaloneSourceFormats(doc: AvowDocumentRow, actor: AvowActor) {
     // Called only after native resource/owner/revision checks. Missing policy
     // cannot establish non-company scope; caller workspace flags grant nothing.
-    if (!permissions || doc.kind !== "standalone") return { docx: false, images: false };
+    if (!permissions || doc.kind !== "standalone") return { docx: false, word: false, images: false };
     const company = await permissions.scope(doc.id);
     if (company) {
       const verified = actor.avowGoogleVerified === true;
-      return { docx: verified, images: verified };
+      return { docx: verified, word: verified, images: verified };
     }
     // Never fall back to Claims for a persisted company document or a Google
     // workspace principal. Native Claims admission and resource policy are both
     // required, even for injected repositories with permissive resource hooks.
     const claims = actor.avowGoogleVerified !== true && (await permissions.applications(actor)).claimsDesk;
-    return { docx: claims, images: false };
+    return { docx: claims, word: claims, images: false };
   }
   async function deletable(repo: AvowRepository, doc: AvowDocumentRow, actor: AvowActor) {
     if (doc.ownerUserId !== actor.id || !repo.hasSigningRequests) return false;
@@ -462,6 +501,29 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
       const actor = assertAvowActor(context);
       await assertAvowApplicationAccess(permissions, actor, "claims");
       const repo = await deps.repository();
+      const sentSummary = (row: AvowTeamListRow): AvowSummary => ({
+        id: row.id, avowId: row.avowId, kind: row.kind, title: row.title,
+        claimNumber: row.claimNumber, revision: 0,
+        status: row.status === "completed" ? "completed" : "preview_ready",
+        viewOnly: true, ownerName: row.ownerName?.trim() || "Handler",
+        createdAt: row.createdAt, updatedAt: row.completedAt ?? row.createdAt,
+        signing: {
+          awaitingSignatures: row.status === "active" && row.expiresAt > deps.now(),
+          latestRequest: { id: row.id, versionNumber: row.versionNumber, status: row.status, createdAt: row.createdAt, expiresAt: row.expiresAt, isCurrentVersion: false },
+          ...(row.status === "completed" ? { latestCompleted: {
+            id: row.id, versionNumber: row.versionNumber,
+            ...(row.completedAt != null ? { completedAt: row.completedAt } : {}),
+            ...(row.hasCompleted ? { completedUrl: `/api/avowprint/requests/${encodeURIComponent(row.id)}/completed` } : {}),
+            ...(row.hasAudit ? { auditUrl: `/api/avowprint/requests/${encodeURIComponent(row.id)}/audit` } : {}),
+          } } : {}),
+        },
+      });
+      if (filter.scope === "team_files") {
+        if (!repo.listTeamRequests) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Team files are unavailable. Retry when the library connection is ready." });
+        const rows = await repo.listTeamRequests({ kind: filter.kind, query: filter.query });
+        await assertAvowApplicationAccess(permissions, actor, "claims");
+        return rows.map(sentSummary);
+      }
       if (filter.scope === "team_completed") {
         if (!repo.listCompletedRequests) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Team completed files are unavailable. Retry when the library connection is ready." });
         const rows = await repo.listCompletedRequests({ kind: filter.kind, query: filter.query });
@@ -483,7 +545,21 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
       }
       const docs = await repo.documents(actor, filter);
       await assertAvowApplicationAccess(permissions, actor, "claims");
-      if (!docs.length) return [];
+      const email = actor.email?.trim().toLowerCase();
+      const canReadIncoming = !!permissions && actor.avowGoogleVerified !== true &&
+        z.string().email().max(320).safeParse(email).success;
+      const incoming = canReadIncoming && repo.listTeamRequests
+        ? await repo.listTeamRequests({ kind: filter.kind, query: filter.query, incoming: { email: email!, actorId: actor.id } }) : [];
+      await assertAvowApplicationAccess(permissions, actor, "claims");
+      // Deduplicate incoming request rows and any owned-document overlap; incoming
+      // requests are never fed to document detail or draft deletion eligibility.
+      const ownedIds = new Set(docs.map(doc => doc.id));
+      const seenIncoming = new Set<string>();
+      const incomingSummaries = incoming.filter(row => {
+        if (ownedIds.has(row.documentId) || seenIncoming.has(row.id)) return false;
+        seenIncoming.add(row.id); return true;
+      }).map(sentSummary);
+      if (!docs.length) return incomingSummaries;
       const ids = docs.map(d => d.id);
       const [eligibility, rows] = await Promise.all([
         repo.listDraftDeletionEligibility && repo.hasSigningRequests
@@ -495,7 +571,7 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
         ...summary(doc),
         canDeleteDraft: doc.ownerUserId === actor.id && canDelete.get(doc.id) === true,
       });
-      if (!repo.listSigningRequests) return docs.map(personalSummary);
+      if (!repo.listSigningRequests) return [...docs.map(personalSummary), ...incomingSummaries];
       const byDocument = new Map<string, AvowListSigningRow[]>();
       for (const row of rows) {
         const group = byDocument.get(row.documentId) ?? [];
@@ -503,7 +579,7 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
         byDocument.set(row.documentId, group);
       }
       const now = deps.now();
-      return docs.map(doc => {
+      const personal = docs.map(doc => {
         const history = (byDocument.get(doc.id) ?? []).sort(
           (a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id)
         );
@@ -560,6 +636,9 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
           },
         };
       });
+      return incomingSummaries.length
+        ? [...personal, ...incomingSummaries].sort((a, b) => b.updatedAt - a.updatedAt || b.id.localeCompare(a.id))
+        : personal;
     },
     async create(context: AvowContext, input: { kind: "total_loss" | "standalone"; title?: string; claimNumber?: string; composition?: AvowDraft["composition"]; workflow?: AvowDraft["workflow"]; recipients?: AvowDraft["recipients"]; routing?: AvowDraft["routing"] }) {
       const actor = assertAvowActor(context);
@@ -624,7 +703,7 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
       if (input.append !== undefined && input.slot !== "document") bad("Appending is available for document sources only.");
       if (input.slot === "poa" && input.files.length !== 1) bad("This slot accepts exactly one PDF.");
       if ((originalDoc.kind === "standalone" && input.slot !== "document") || (originalDoc.kind === "total_loss" && input.slot === "document")) bad("Attachment slot is not available for this document kind.");
-      const formats = input.slot === "document" ? await standaloneSourceFormats(originalDoc, actor) : { docx: false, images: false };
+      const formats = input.slot === "document" ? await standaloneSourceFormats(originalDoc, actor) : { docx: false, word: false, images: false };
       const selectedCount = input.append === true ? originalDoc.draft.attachments.document.length : 0;
       if (input.slot === "document" && selectedCount + input.files.length > 20) bad(`A signing document can contain at most 20 selected ${formats.docx || formats.images ? "source files" : "PDFs"}. Remove a source before adding more.`);
       // Validate the entire request before storing anything; retained originals are
@@ -637,6 +716,7 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
         let info: UploadInfo;
         if (f.bytes.subarray(0, 5).toString("ascii") === "%PDF-") info = await inspectUpload(f.bytes, input.slot);
         else if (formats.docx && f.bytes.subarray(0, 4).equals(Buffer.from([80, 75, 3, 4]))) info = await inspectWorkspaceDocx(f.bytes);
+        else if (formats.word && isLegacyWord(f.bytes)) info = await inspectWorkspaceWord(f.bytes);
         else if (formats.images) info = await inspectWorkspaceImage(f.bytes);
         else info = await inspectUpload(f.bytes, input.slot);
         inspected.push({ file: f, info });
@@ -672,8 +752,9 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
           if (asset.slot !== "document") bad("Document sources must belong to this document.");
           if (asset.mimeType !== "application/pdf" &&
               !(formats.docx && asset.mimeType === WORKSPACE_DOCX_MIME) &&
+              !(formats.word && asset.mimeType === WORKSPACE_DOC_MIME) &&
               !(formats.images && ["image/png", "image/jpeg"].includes(asset.mimeType) && asset.pages === 1))
-            bad("Document sources must be PDFs, authorized Claims or verified company DOCX originals, or verified company PNG/JPEG originals.");
+            bad("Document sources must be PDFs, authorized Claims or verified company Word originals, or verified company PNG/JPEG originals.");
         }
         let cover: RenderedPacket | undefined;
         if (draft.composition) {
@@ -696,6 +777,10 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
             parts.push({ filename: asset.filename, ...normalized });
           } else if (formats.docx && asset.mimeType === WORKSPACE_DOCX_MIME) {
             const normalized = await workspaceDocxPdf(await readBytes(asset), asset.mimeType);
+            if (normalized.pages !== asset.pages) bad("The Word conversion page count changed. Upload the original again and review a fresh PDF; no frozen version was replaced.");
+            parts.push({ filename: asset.filename, ...normalized });
+          } else if (formats.word && asset.mimeType === WORKSPACE_DOC_MIME) {
+            const normalized = await workspaceWordPdf(await readBytes(asset), asset.mimeType);
             if (normalized.pages !== asset.pages) bad("The Word conversion page count changed. Upload the original again and review a fresh PDF; no frozen version was replaced.");
             parts.push({ filename: asset.filename, ...normalized });
           } else bad("Document sources are not authorized for conversion.");

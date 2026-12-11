@@ -9,7 +9,7 @@ vi.mock("./avowWorkspaceAccess", () => ({
 }));
 import { MySqlDialect } from "drizzle-orm/mysql-core";
 import { avowSigningRequests } from "../drizzle/avowprintSigningSchema";
-import { createAvowPrintService, type AvowCompletedListRow, type AvowContext, type AvowRepository } from "./avowprintService";
+import { createAvowPrintService, type AvowCompletedListRow, type AvowContext, type AvowRepository, type AvowTeamListRow } from "./avowprintService";
 
 const mocks = vi.hoisted(() => ({ getDb: vi.fn() }));
 vi.mock("./db", () => ({ getDb: mocks.getDb }));
@@ -19,11 +19,15 @@ const NOW = 1_800_000_000_000;
 function completed(id = "signed-one", overrides: Partial<AvowCompletedListRow> = {}): AvowCompletedListRow {
   return { id, documentId: "foreign-document", avowId: "AVOW-SYNTHETIC", kind: "standalone", title: "Frozen title", claimNumber: "LOCAL-123", ownerName: "Jasmine", versionNumber: 1, createdAt: NOW - 200, completedAt: NOW - 100, hasCompleted: true, hasAudit: true, ...overrides };
 }
+function teamRequest(id = "pending-one", overrides: Partial<AvowTeamListRow> = {}): AvowTeamListRow {
+  return { ...completed(id), status: "active", expiresAt: NOW + 1000, hasCompleted: false, hasAudit: false, completedAt: null, ...overrides };
+}
 function backend(rows: AvowCompletedListRow[] = [completed()]) {
   const repo = {
     documents: vi.fn(async () => []),
     listSigningRequests: vi.fn(async () => []),
     listCompletedRequests: vi.fn(async () => rows),
+    listTeamRequests: vi.fn(async () => rows as AvowTeamListRow[]),
   };
   const repository = vi.fn(async () => repo as unknown as AvowRepository);
   return { repo, repository, service: createAvowPrintService({ repository }) };
@@ -89,6 +93,17 @@ describe("AvowPrint read-only team completed scope", () => {
     ];
     for (const context of contexts) await expect(b.service.list(context, { scope: "team_completed" })).rejects.toBeDefined();
     expect(b.repository).not.toHaveBeenCalled();
+  });
+});
+
+describe("AvowPrint read-only team files scope", () => {
+  it.each([handler, admin])("projects pending and completed status without opening document details %#", async context => {
+    const b = backend([teamRequest(), teamRequest("done", { status: "completed", completedAt: NOW - 10, hasCompleted: true, hasAudit: true })]);
+    const rows = await b.service.list(context, { scope: "team_files", query: "Jasmine" });
+    expect(b.repo.listTeamRequests).toHaveBeenCalledWith({ kind: undefined, query: "Jasmine" });
+    expect(rows[0]).toMatchObject({ viewOnly: true, status: "preview_ready", ownerName: "Jasmine", signing: { awaitingSignatures: true, latestRequest: { id: "pending-one", status: "active" } } });
+    expect(rows[1]).toMatchObject({ viewOnly: true, status: "completed", signing: { latestCompleted: { completedUrl: "/api/avowprint/requests/done/completed", auditUrl: "/api/avowprint/requests/done/audit" } } });
+    for (const row of rows) for (const forbidden of ["documentId", "ownerUserId", "snapshot", "storageKey", "recipients", "token"]) expect(JSON.stringify(row)).not.toContain(forbidden);
   });
 });
 

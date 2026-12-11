@@ -619,26 +619,27 @@ describe("explicit company DOCX sources", () => {
   it("shows the implemented formats and DOCX conversion guidance only when allowed", async () => {
     await render({ allowImages: true, allowDocx: true });
     expect(input().accept).toContain(`.docx,${DOCX_MIME}`);
-    expect(container.textContent).toContain("PDF, DOCX, PNG and JPEG only");
-    expect(container.textContent).toContain("DOCX files must be at most 20 MB");
+    expect(input().accept).toContain(".doc,application/msword");
+    expect(container.textContent).toContain("PDF, DOC, DOCX, PNG and JPEG only");
+    expect(container.textContent).toContain("Word DOC and DOCX files must be at most 20 MB");
     expect(container.textContent).toContain("Review the converted layout before sending");
     expect(container.textContent).not.toContain("Import from Drive");
     expect(onChange).not.toHaveBeenCalled(); expect(onUpload).not.toHaveBeenCalled();
   });
   it("appends a mixed PDF, DOCX and image batch exactly once without generating or replacing selections", async () => {
     await render({ allowImages: true, allowDocx: true });
-    const files = [file("agreement.DOCX", 20 * MB, DOCX_MIME), file("image.png", 1, "image/png"), file("original.pdf")];
+    const files = [file("agreement.DOCX", 20 * MB, DOCX_MIME), file("legacy.doc", 1, "application/msword"), file("image.png", 1, "image/png"), file("original.pdf")];
     await drop(files);
     expect(onUpload).toHaveBeenCalledOnce(); expect(onUpload).toHaveBeenCalledWith(files);
     expect(onChange).not.toHaveBeenCalled(); expect(props.selectedIds).toEqual(["first"]);
   });
-  it("rejects an oversized DOCX before uploading any file", async () => {
+  it.each([["docx", DOCX_MIME], ["doc", "application/msword"]])("rejects an oversized %s before uploading any file", async (extension, mime) => {
     await render({ allowImages: true, allowDocx: true });
-    await choose([file("good.pdf"), file("large.docx", 20 * MB + 1, DOCX_MIME)]);
-    expect(container.textContent).toContain("20 MB DOCX limit");
+    await choose([file("good.pdf"), file(`large.${extension}`, 20 * MB + 1, mime)]);
+    expect(container.textContent).toContain("20 MB Word limit");
     expect(onUpload).not.toHaveBeenCalled(); expect(onChange).not.toHaveBeenCalled();
   });
-  it.each([file("macro.docm", 1, DOCX_MIME), file("wrong.docx", 1, "application/zip"), file("archive.zip", 1, DOCX_MIME)])("rejects unsupported Word or disguised formats: %s", async invalid => {
+  it.each([file("macro.docm", 1, DOCX_MIME), file("wrong.docx", 1, "application/zip"), file("wrong.doc", 1, "application/zip"), file("archive.zip", 1, DOCX_MIME)])("rejects unsupported Word or disguised formats: %s", async invalid => {
     await render({ allowImages: true, allowDocx: true });
     await choose([file("good.pdf"), invalid]);
     expect(container.textContent).toContain("nothing was uploaded");
@@ -652,12 +653,19 @@ describe("explicit company DOCX sources", () => {
     expect(input().accept).toBe(".pdf,application/pdf");
     await choose([file("written.docx", 1, DOCX_MIME)]); expect(onUpload).not.toHaveBeenCalled();
   });
-  it("reorders a verified retained Word original by stable ID without changing its bytes or workflow", async () => {
-    await render({ allowDocx: true, selectedIds: ["first", "word"], assets: [asset("first"), asset("word", { filename: "agreement.docx", mimeType: DOCX_MIME, pages: 3 })] });
+  it.each([["docx", DOCX_MIME], ["doc", "application/msword"]])("reorders a verified retained %s original by stable ID without changing its bytes or workflow", async (extension, mimeType) => {
+    await render({ allowDocx: true, selectedIds: ["first", "word"], assets: [asset("first"), asset("word", { filename: `agreement.${extension}`, mimeType, pages: 3 })] });
     expect(packet().textContent).toContain("Word original");
     expect(packet().textContent).toContain("2 files · 5 pages");
-    await click("Move agreement.docx up");
+    await click(`Move agreement.${extension} up`);
     expect(onChange).toHaveBeenCalledWith(["word", "first"], undefined);
     expect(props.selectedIds).toEqual(["first", "word"]); expect(onUpload).not.toHaveBeenCalled();
+  });
+  it.each(["application/msword", "", "application/octet-stream"])("accepts uppercase DOC with browser MIME %s only when Word sources are enabled", async mime => {
+    await render({ allowDocx: true, allowImages: false });
+    const original = file("RELEASE.DOC", 20 * MB, mime); await choose([original]);
+    expect(onUpload).toHaveBeenCalledOnce(); expect(onUpload).toHaveBeenCalledWith([original]); expect(onChange).not.toHaveBeenCalled();
+    onUpload.mockClear(); await render({ allowDocx: false, allowImages: false });
+    await choose([original]); expect(onUpload).not.toHaveBeenCalled(); expect(input().accept).not.toContain(".doc");
   });
 });

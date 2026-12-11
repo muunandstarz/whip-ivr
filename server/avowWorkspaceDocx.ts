@@ -836,7 +836,7 @@ async function staticGeneratedPdf(bytes: Buffer) {
   }
   return bytes;
 }
-async function convert(bytes: Buffer) {
+async function convert(bytes: Buffer, suffix: "docx" | "doc" = "docx") {
   // Test size before copying, then snapshot caller memory across asynchronous work.
   if (
     !Buffer.isBuffer(bytes) ||
@@ -849,7 +849,12 @@ async function convert(bytes: Buffer) {
   try {
     const original = Buffer.from(bytes);
     try {
-      validatePackage(original);
+      if (suffix === "doc") {
+        // Load only during queued conversion, not module initialization: the
+        // DOC APIs use this wrapper. Always validate the actual written snapshot.
+        const { validateWorkspaceDoc } = await import("./avowWorkspaceDoc");
+        validateWorkspaceDoc(original);
+      } else validatePackage(original);
     } catch {
       return invalid();
     }
@@ -859,7 +864,7 @@ async function convert(bytes: Buffer) {
     const profile = path.join(root, "profile"),
       user = path.join(profile, "user"),
       output = path.join(root, "output"),
-      input = path.join(root, "original.docx");
+      input = path.join(root, `original.${suffix}`);
     await fs.chmod(root, 0o700);
     await fs.mkdir(user, { recursive: true, mode: 0o700 });
     await fs.chmod(profile, 0o700);
@@ -909,6 +914,20 @@ export async function inspectWorkspaceDocx(
 ): Promise<{ mimeType: typeof WORKSPACE_DOCX_MIME; pages: number }> {
   const result = await convert(bytes);
   return { mimeType: WORKSPACE_DOCX_MIME, pages: result.pages };
+}
+
+/** Shared isolated native conversion; queued legacy originals are revalidated. */
+export async function workspaceNativePdf(
+  bytes: Buffer,
+  expectedMime: string
+): Promise<{ bytes: Buffer; pages: number }> {
+  if (expectedMime !== "application/msword")
+    throw new TRPCError({
+      code: "BAD_REQUEST",
+      message:
+        "The retained Word format does not match its verified original. No frozen version was replaced.",
+    });
+  return convert(bytes, "doc");
 }
 
 /** Generation only: original DOCX bytes stay untouched; never rewrite an

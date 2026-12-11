@@ -375,6 +375,41 @@ async function fixture(
   };
 }
 
+describe("read-only private invitation recovery", () => {
+  it("checks an active capability without recording authentication, viewing, signing or delivery", async () => {
+    const f = await fixture();
+    await f.service.send(owner, f.sendInput);
+    const before = copy(f.state());
+    const result = await f.service.check(access, { token: f.token("r0") });
+    expect(result.canSign).toBe(true);
+    expect(result.recipient.status).toBe("invited");
+    expect(f.state()).toEqual(before);
+    expect(JSON.stringify(result)).not.toMatch(/tokenHash|tokenEncrypted|storageKey|snapshot|p12|passphrase/);
+  });
+  it("returns the remaining signer after an earlier signature without changing frozen state", async () => {
+    const f = await fixture({ routing: "parallel", orders: [1, 1] });
+    await f.service.send(owner, f.sendInput);
+    await f.service.submit(access, f.submit("r0"));
+    const before = copy(f.state());
+    const result = await f.service.check(access, { token: f.token("r1") });
+    expect(result.canSign).toBe(true);
+    expect(result.status).toBe("active");
+    expect(f.state()).toEqual(before);
+    expect(f.state().submissions).toHaveLength(1);
+  });
+  it.each(["revoked", "expired", "voided", "wrong"])("denies %s capabilities without writing evidence", async mode => {
+    const f = await fixture();
+    await f.service.send(owner, f.sendInput);
+    const token = f.token("r0");
+    if (mode === "revoked") f.state().recipients[0].revokedAt = f.now();
+    if (mode === "expired") f.clock(f.state().requests[0].expiresAt);
+    if (mode === "voided") f.state().requests[0].status = "voided";
+    const before = copy(f.state());
+    await expect(f.service.check(access, { token: mode === "wrong" ? "z".repeat(43) : token })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(f.state()).toEqual(before);
+  });
+});
+
 describe("native authorization and readiness", () => {
   it.each([
     null,
