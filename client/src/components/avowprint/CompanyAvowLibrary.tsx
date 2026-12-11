@@ -218,7 +218,6 @@ export function CompanyAvowLibrary({
             <Input
               value={query}
               maxLength={256}
-              disabled={folderActions.busy}
               onChange={event => onQuery(event.target.value)}
               placeholder="Search title or reference"
               className="pl-9"

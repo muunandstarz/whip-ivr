@@ -542,9 +542,9 @@ function CompanyLibrary({
         }
       }}
       query={query}
-      onQuery={value => {
-        if (!lock.current) setQuery(value);
-      }}
+      // Search is local view state, not a sender mutation. A pending read or
+      // canonical refresh must never discard the next character the user types.
+      onQuery={setQuery}
       loading={
         files.isLoading || !files.isFetchedAfterMount || files.isFetching
       }

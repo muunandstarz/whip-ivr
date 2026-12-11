@@ -605,6 +605,26 @@ describe("AvowFieldEditor final suggestion safety boundaries", () => {
 });
 
 describe("AvowFieldEditor continuous company packet", () => {
+  it("prioritizes manual tools and keeps explicitly experimental analysis collapsed without changing fields", async () => {
+    await mount({ companyWorkspace: true, suggestFields: true, fields: [baseField()] });
+    const inspector = host.querySelector("aside")!;
+    expect(inspector.textContent).toContain("Add fields manually");
+    const panel = inspector.querySelector('[aria-label="Document field suggestions"]')!;
+    const disclosure = panel.parentElement!.closest("details") as HTMLDetailsElement;
+    expect(disclosure.open).toBe(false);
+    expect(disclosure.querySelector("summary")?.textContent).toBe("Analyze document (experimental)");
+    expect(panel.textContent).toContain("May miss fields or place them off the line. Manual placement is recommended.");
+    expect(button("Place Signature field").disabled).toBe(false);
+    expect(props.fields).toEqual([baseField()]); expect(changes).toHaveLength(0);
+  });
+  it("leaves optional legacy suggestions uncollapsed and does not label native tools experimental", async () => {
+    await mount({ suggestFields: true });
+    expect(host.textContent).toContain("Suggest fields from this document?");
+    expect(host.textContent).not.toContain("Analyze document (experimental)");
+    expect(host.textContent).not.toContain("Manual placement is recommended.");
+    expect(host.querySelector('[aria-label="Document field suggestions"]')?.closest("details")).toBeNull();
+    expect(changes).toHaveLength(0);
+  });
   function viewport() {
     const scroller = host.querySelector<HTMLDivElement>('[aria-label="Document scroll area"]')!;
     vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue({ ...rect, top: 200, bottom: 600, height: 400 });

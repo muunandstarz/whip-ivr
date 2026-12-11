@@ -661,6 +661,181 @@ describe("shared company folder organization", () => {
       "All files"
     );
   });
+  it("keeps multi-character search editable on the same focused input through query loading and response refreshes", async () => {
+    m.files = [file()];
+    await render(<AvowCompanyWorkspace />);
+    const search = () =>
+      host.querySelector<HTMLInputElement>(
+        'input[placeholder="Search title or reference"]'
+      )!;
+    const input = search();
+    input.focus();
+    await fill(input, "a");
+    expect(m.filesQuery).toHaveBeenLastCalledWith({ mine: false, query: "a" });
+
+    // A changed query has no fresh result yet. Keep its toolbar mounted and
+    // editable, but never adopt the old query's cached file controls.
+    m.filesFetched = false;
+    m.filesFetching = true;
+    await render(<AvowCompanyWorkspace />);
+    expect(host.textContent).toContain("Loading company files…");
+    expect(
+      host.querySelector('[aria-label="Open file: Synthetic company file"]')
+    ).toBeNull();
+    expect(search()).toBe(input);
+    expect(input.disabled).toBe(false);
+    expect(document.activeElement).toBe(input);
+    expect(input.value).toBe("a");
+    expect(input.selectionStart).toBe(1);
+    expect(input.selectionEnd).toBe(1);
+
+    // Type the rest before any response finishes, not as one whole-value fill.
+    for (const query of ["aa", "aaj", "aaja", "aajay"]) {
+      await fill(input, query);
+      expect(m.filesQuery).toHaveBeenLastCalledWith({ mine: false, query });
+      expect(search()).toBe(input);
+      expect(input.disabled).toBe(false);
+      expect(document.activeElement).toBe(input);
+      expect(input.value).toBe(query);
+      expect(input.selectionStart).toBe(query.length);
+      expect(input.selectionEnd).toBe(query.length);
+    }
+
+    m.filesFetched = true;
+    m.filesFetching = false;
+    m.files = [file({ title: "Aajay agreement" })];
+    await render(<AvowCompanyWorkspace />);
+    expect(host.textContent).toContain("Aajay agreement");
+    input.setSelectionRange(1, 3);
+    for (const fetching of [true, false]) {
+      m.filesFetching = fetching;
+      await render(<AvowCompanyWorkspace />);
+      expect(search()).toBe(input);
+      expect(input.disabled).toBe(false);
+      expect(input.value).toBe("aajay");
+      expect(document.activeElement).toBe(input);
+      expect(input.selectionStart).toBe(1);
+      expect(input.selectionEnd).toBe(3);
+    }
+    expect(m.nativeEditor).not.toHaveBeenCalled();
+    expect(m.create).not.toHaveBeenCalled();
+    expect(m.moveFile).not.toHaveBeenCalled();
+  });
+  it("accepts search edits during explicit canonical refresh without unlocking sender mutations", async () => {
+    let resolveFiles!: (result: any) => void;
+    let resolveFolders!: (result: any) => void;
+    m.filesRefetch.mockImplementationOnce(
+      () => new Promise(resolve => { resolveFiles = resolve; })
+    );
+    m.folderRefetch.mockImplementationOnce(
+      () => new Promise(resolve => { resolveFolders = resolve; })
+    );
+    await render(<AvowCompanyWorkspace />);
+    const input = host.querySelector<HTMLInputElement>(
+      'input[placeholder="Search title or reference"]'
+    )!;
+    input.focus();
+    await fill(input, "aa");
+    await click("Refresh files");
+    expect(host.textContent).toContain("Refreshing…");
+    expect(input.disabled).toBe(false);
+    await fill(input, "aaj");
+    await fill(input, "aaja");
+    await fill(input, "aajay");
+    expect(m.filesQuery).toHaveBeenLastCalledWith({
+      mine: false,
+      query: "aajay",
+    });
+    await click("New document");
+    await click("New folder");
+    expect(m.create).not.toHaveBeenCalled();
+    expect(m.createFolder).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    input.setSelectionRange(2, 2);
+    for (const resolve of [resolveFiles, resolveFolders]) {
+      await act(async () => resolve({ data: [], error: null }));
+      expect(
+        host.querySelector('input[placeholder="Search title or reference"]')
+      ).toBe(input);
+      expect(input.value).toBe("aajay");
+      expect(document.activeElement).toBe(input);
+      expect(input.selectionStart).toBe(2);
+      expect(input.selectionEnd).toBe(2);
+    }
+    expect(m.filesRefetch).toHaveBeenCalledOnce();
+    expect(m.folderRefetch).toHaveBeenCalledOnce();
+    expect(m.navigate).not.toHaveBeenCalled();
+  });
+  it("keeps search independent of a pending sender mutation without admitting a duplicate create", async () => {
+    let resolveCreate!: (result: { id: string }) => void;
+    m.create.mockImplementationOnce(
+      () => new Promise(resolve => { resolveCreate = resolve; })
+    );
+    await render(<AvowCompanyWorkspace />);
+    const input = host.querySelector<HTMLInputElement>(
+      'input[placeholder="Search title or reference"]'
+    )!;
+    input.focus();
+    await fill(input, "J");
+    await click("New document");
+    for (const query of ["Ja", "Jas", "Jasm", "Jasmi", "Jasmin", "Jasmine"]) {
+      await fill(input, query);
+      expect(input.disabled).toBe(false);
+      expect(input.value).toBe(query);
+      expect(document.activeElement).toBe(input);
+      await click("New document");
+      expect(m.create).toHaveBeenCalledOnce();
+    }
+    expect(m.filesQuery).toHaveBeenLastCalledWith({
+      mine: false,
+      query: "Jasmine",
+    });
+    expect(m.navigate).not.toHaveBeenCalled();
+    await act(async () => resolveCreate({ id: ID }));
+    expect(m.create).toHaveBeenCalledOnce();
+    expect(m.filesRefetch).toHaveBeenCalledOnce();
+    expect(m.folderRefetch).toHaveBeenCalledOnce();
+    expect(
+      host.querySelector('input[placeholder="Search title or reference"]')
+    ).toBe(input);
+    expect(input.value).toBe("Jasmine");
+    expect(m.navigate).toHaveBeenCalledOnce();
+    expect(m.navigate).toHaveBeenCalledWith(`/avowprint/workspace/${ID}`);
+  });
+  it("retains the document tab and search input identity across area switches and fresh access responses", async () => {
+    await render(<AvowCompanyWorkspace />);
+    const input = host.querySelector<HTMLInputElement>(
+      'input[placeholder="Search title or reference"]'
+    )!;
+    await fill(input, "aajay");
+    await click("Pending");
+    for (const area of ["Home", "Templates", "Workflows", "Profile"]) {
+      await click(area);
+      expect(
+        host.querySelector('input[placeholder="Search title or reference"]')
+      ).toBe(input);
+      expect(input.closest("[hidden]")).not.toBeNull();
+      m.access = { ...m.access, profile: { ...m.access.profile } };
+      await render(<AvowCompanyWorkspace />);
+      await click("Documents");
+      expect(
+        host.querySelector('input[placeholder="Search title or reference"]')
+      ).toBe(input);
+      expect(input.closest("[hidden]")).toBeNull();
+      expect(input.value).toBe("aajay");
+      expect(
+        host.querySelector(
+          '[aria-label="File status filters"] button[aria-pressed="true"]'
+        )?.textContent
+      ).toBe("Pending");
+      expect(m.filesQuery).toHaveBeenLastCalledWith({
+        mine: false,
+        query: "aajay",
+      });
+    }
+    expect(m.create).not.toHaveBeenCalled();
+    expect(m.nativeEditor).not.toHaveBeenCalled();
+  });
   it("uses the selected shared folder on a new document and refreshes both canonical lists", async () => {
     m.folders = [folder()];
     await render(<AvowCompanyWorkspace />);
