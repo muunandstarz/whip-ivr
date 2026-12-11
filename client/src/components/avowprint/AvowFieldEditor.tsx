@@ -186,9 +186,13 @@ export default function AvowFieldEditor({ src, fields, recipients, onChange, dis
       if (cancelled()) return;
       const choices = result.fields.filter(field => !latest.current.fields.some(other => overlapsSuggestedField(field, other)))
         .map(field => ({ ...field, included: true, recipientId: current.signers.length === 1 ? current.paletteRecipientId : "" }));
-      const notes = `${result.skippedPages ? ` ${result.skippedPages} rotated or unsupported pages were skipped.` : ""}${result.limited ? " Analysis stopped at the text or 200-field safety limit; check remaining areas manually." : ""}`;
+      const lineCount = choices.filter(choice => choice.placement === "line").length;
+      const approximateCount = choices.length - lineCount;
+      const geometrySkippedPages = "geometrySkippedPages" in result ? Number(result.geometrySkippedPages) : 0;
+      const notes = `${result.skippedPages ? ` ${result.skippedPages} rotated or unsupported ${result.skippedPages === 1 ? "page was" : "pages were"} skipped.` : ""}${geometrySkippedPages ? ` Drawn-line geometry could not be confirmed on ${geometrySkippedPages} ${geometrySkippedPages === 1 ? "page" : "pages"}; check those areas manually.` : ""}${result.limited ? " Analysis reached a safety limit; check remaining areas manually." : ""}`;
       setSuggestions({ status: choices.length ? "review" : "done", choices, snapshot, message: choices.length ?
-        `Approximate positions only. Check every location and signer before applying.${notes}` :
+        `${lineCount} line-aligned, ${approximateCount} approximate. Check every location, signer and required setting before applying.${notes}` :
+        result.skippedPages === snapshot.pdf.numPages ? `This document could not be analyzed reliably. Use manual placement; your fields are unchanged.${notes}` :
         `No new reliable labeled blank lines found. Scanned, image-only, filled, or unlabeled areas need manual placement; existing fields are unchanged.${notes}` });
     } catch {
       if (!cancelled()) setSuggestions({ status: "done", choices: [], message: "This document could not be analyzed reliably. Use manual placement; your fields are unchanged." });
@@ -200,7 +204,7 @@ export default function AvowFieldEditor({ src, fields, recipients, onChange, dis
     const chosen = suggestions.choices.filter(choice => choice.included);
     if (!chosen.length || chosen.some(choice => !current.signers.some(signer => signer.id === choice.recipientId))) return;
     const added: AvowField[] = [];
-    for (const { included: _included, ...choice } of chosen) {
+    for (const { included: _included, placement: _placement, ...choice } of chosen) {
       if (current.fields.length + added.length >= MAX_SUGGESTED_FIELDS) break;
       if (![...current.fields, ...added].some(field => overlapsSuggestedField(choice, field))) added.push({ ...choice, id: makeId() });
     }
@@ -411,11 +415,11 @@ export default function AvowFieldEditor({ src, fields, recipients, onChange, dis
   const canApplySuggestions = ready && !interacting && reviewCurrent && includedSuggestions.length > 0 &&
     includedSuggestions.every(choice => signers.some(signer => signer.id === choice.recipientId));
   const suggestionPanel = suggestFields && <div aria-label="Document field suggestions" className="min-w-0 rounded-lg border border-violet-400/50 bg-violet-950/60 p-3">
-    <h3 className="text-sm font-semibold">{companyWorkspace ? "Experimental field suggestions" : "Suggest fields from this document?"}</h3>
-    <p className="mt-1 text-xs text-slate-300">{companyWorkspace ? "May miss fields or place them off the line. Manual placement is recommended." : `Analyze all ${pageCount || "PDF"} pages, then review the suggested fields.`}</p>
-    <details className="mt-2 text-xs text-slate-300"><summary className={`cursor-pointer ${focusRing}`}>How suggestions work</summary><p className="mt-1">Suggestions use selectable PDF text, not external AI. Scanned, image-only, rotated or unclear areas may need manual placement. Nothing is added until you approve; positions are approximate.</p></details>
+    <h3 className="text-sm font-semibold">{companyWorkspace ? "Line-aware field suggestions" : "Suggest fields from this document?"}</h3>
+    <p className="mt-1 text-xs text-slate-300">Analyze all {pageCount || "PDF"} pages. Review every suggestion; missed or unclear areas still need manual placement.</p>
+    <details className="mt-2 text-xs text-slate-300"><summary className={`cursor-pointer ${focusRing}`}>How suggestions work</summary><p className="mt-1">Suggestions match selectable PDF labels to drawn blank lines where possible, not external AI. Line-aligned and approximate placements are marked separately. Scanned, image-only, rotated or unclear areas may need manual placement. Nothing is added until you approve.</p></details>
     <div className="mt-2 flex flex-wrap gap-2"><button type="button" onClick={() => void analyzeFields()} disabled={!ready || interacting || !signers.length || suggestions.status === "scanning" || fields.length >= MAX_SUGGESTED_FIELDS} className={control}>{suggestions.status === "scanning" ? "Analyzing…" : "Analyze document"}</button>{suggestions.status !== "review" && <button type="button" onClick={useManualFields} disabled={disabled} className={control}>Add manually</button>}</div>
-    {suggestions.status === "scanning" && <p role="status" className="mt-2 text-xs">Analyzing native text only across the packet. Add manually cancels analysis; your fields stay unchanged.</p>}
+    {suggestions.status === "scanning" && <p role="status" className="mt-2 text-xs">Analyzing PDF labels and drawn lines across the packet. Add manually cancels analysis; your fields stay unchanged.</p>}
     {(suggestions.status === "review" && reviewCurrent || suggestions.message) && <div ref={suggestionResultRef} tabIndex={-1} role="region" aria-label="Analysis result" className={`mt-3 space-y-2 rounded-lg border-2 border-violet-300 bg-violet-900 p-3 ${focusRing}`}>
       <h4 className="text-sm font-semibold">{suggestions.status === "review" ? "Apply suggested fields?" : suggestions.status === "manual" ? "Add fields manually" : "Analysis result"}</h4>
       {suggestions.message && <p role="status" className="text-xs text-slate-200">{suggestions.message}</p>}
@@ -423,7 +427,7 @@ export default function AvowFieldEditor({ src, fields, recipients, onChange, dis
       <p className="text-xs">{suggestions.choices.length} suggested fields. Nothing has been added yet.</p>
       <p className="text-xs font-medium">Review each candidate; choose its signer or uncheck it to skip. Copy-only recipients are never offered.</p>
       <div className="max-h-64 space-y-2 overflow-y-auto">{suggestions.choices.map((choice, index) => <div key={index} className="rounded border border-violet-400/30 p-2 text-xs">
-        <label className="flex items-start gap-2"><input type="checkbox" aria-label={`Include suggestion ${index + 1}`} checked={choice.included} disabled={!ready || interacting} onChange={event => { const included = event.target.checked; setSuggestions(previous => ({ ...previous, choices: previous.choices.map((item, i) => i === index ? { ...item, included } : item) })); }} /><span>{typeLabel(choice.type)} · Page {choice.page}<br />X {choice.x.toFixed(1)}%, Y {choice.y.toFixed(1)}% (approximate)</span></label>
+        <label className="flex items-start gap-2"><input type="checkbox" aria-label={`Include suggestion ${index + 1}`} checked={choice.included} disabled={!ready || interacting} onChange={event => { const included = event.target.checked; setSuggestions(previous => ({ ...previous, choices: previous.choices.map((item, i) => i === index ? { ...item, included } : item) })); }} /><span>{typeLabel(choice.type)} · Page {choice.page} · {choice.required ? "Required" : "Optional"}<br />X {choice.x.toFixed(1)}%, Y {choice.y.toFixed(1)}% · {choice.placement === "line" ? "Line-aligned" : "Approximate"}</span></label>
         <label className="mt-2 block">Assign suggestion {index + 1} to<select aria-label={`Signer for suggestion ${index + 1}`} value={choice.recipientId} disabled={!ready || interacting || !choice.included} onChange={event => { const id = event.target.value; if (!id || latest.current.signers.some(signer => signer.id === id)) setSuggestions(previous => ({ ...previous, choices: previous.choices.map((item, i) => i === index ? { ...item, recipientId: id } : item) })); }} className={`mt-1 w-full ${control}`}><option value="">Choose signer explicitly</option>{signers.map(signer => <option key={signer.id} value={signer.id}>{signer.name} ({signer.email})</option>)}</select></label>
         <button type="button" onClick={() => viewPage(choice.page)} disabled={disabled} className={`mt-2 ${control}`}>View page {choice.page}</button>
       </div>)}</div>

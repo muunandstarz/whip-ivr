@@ -410,8 +410,8 @@ function textPdf(items: unknown[] = [nativeItem("Signature: ________")], pages =
   return { document, text };
 }
 async function finishAnalysis() {
-  for (let index = 0; index < 100 && host.textContent?.includes("Analyzing native text only"); index++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 2)); });
-  expect(host.textContent).not.toContain("Analyzing native text only");
+  for (let index = 0; index < 100 && host.textContent?.includes("Analyzing PDF labels and drawn lines"); index++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 2)); });
+  expect(host.textContent).not.toContain("Analyzing PDF labels and drawn lines");
 }
 function suggestionSigner(index = 1) { return host.querySelector<HTMLSelectElement>(`[aria-label="Signer for suggestion ${index}"]`)!; }
 async function assignSuggestion(index: number, id: string) { await act(async () => { const target = suggestionSigner(index); target.value = id; target.dispatchEvent(new Event("change", { bubbles: true })); }); }
@@ -613,7 +613,8 @@ describe("AvowFieldEditor continuous company packet", () => {
     const disclosure = panel.parentElement!.closest("details") as HTMLDetailsElement;
     expect(disclosure.open).toBe(false);
     expect(disclosure.querySelector("summary")?.textContent).toBe("Analyze document (experimental)");
-    expect(panel.textContent).toContain("May miss fields or place them off the line. Manual placement is recommended.");
+    expect(panel.textContent).toContain("Line-aware field suggestions");
+    expect(panel.textContent).toContain("missed or unclear areas still need manual placement");
     expect(button("Place Signature field").disabled).toBe(false);
     expect(props.fields).toEqual([baseField()]); expect(changes).toHaveLength(0);
   });
@@ -742,5 +743,79 @@ describe("AvowFieldEditor continuous company packet", () => {
     await pointer(body("Third"), "pointerdown", 220, 312, 2); await pointer(body("Third"), "pointermove", 260, 412, 2);
     await scroll(scroller); await pointer(body("Third"), "pointerup", 260, 412, 2);
     expect(changes).toHaveLength(0); expect(props.fields).toEqual([third]);
+  });
+});
+
+function drawnLinePdf(items: unknown[], lines: [number, number, number][], operatorPromise?: Promise<unknown>) {
+  const source = textPdf(items);
+  const operators = { fnArray: [91], argsArray: [[20, [new Float32Array(lines.flatMap(([left, right, y]) => [0, left, 800 - y, 1, right, 800 - y]))], [0, 0, 600, 800]]] };
+  const drawing = vi.fn(() => operatorPromise ?? Promise.resolve(operators));
+  source.document.getPage.mockImplementation(async () => ({
+    getViewport: () => ({ width: 600, height: 800, rotation: 0, transform: [1, 0, 0, -1, 0, 800] }),
+    render: () => ({ promise: Promise.resolve(), cancel: vi.fn() }), getTextContent: source.text, getOperatorList: drawing,
+  }));
+  return { ...source, drawing, operators };
+}
+
+describe("AvowFieldEditor V3 evidence and optionality", () => {
+  it("shows line-bound required and optional candidates and persists only approved native fields", async () => {
+    const source = drawnLinePdf([nativeItem("Signature:", 60, 700, 70), nativeItem("Initials (optional)", 60, 600, 100)], [[60, 360, 132], [60, 180, 232]]);
+    mocks.load.mockResolvedValue(task(source.document));
+    const manual = { ...baseField(), page: 2, label: "Preserve manual", required: false };
+    await mount({ companyWorkspace: true, suggestFields: true, fields: [manual] });
+    await click(button("Analyze document")); await finishAnalysis();
+    const result = host.querySelector('[aria-label="Analysis result"]')!;
+    expect(result.textContent).toContain("2 line-aligned, 0 approximate");
+    expect(result.textContent).toContain("Signature · Page 1 · Required");
+    expect(result.textContent).toContain("Initials · Page 1 · Optional");
+    expect(result.textContent).toContain("Line-aligned");
+    expect(changes).toHaveLength(0);
+    const candidates = [...host.querySelectorAll<HTMLElement>("[data-suggested-field]")];
+    expect(candidates).toHaveLength(2);
+    expect(parseFloat(candidates[0].style.left)).toBeCloseTo(10);
+    expect(parseFloat(candidates[0].style.width)).toBeCloseTo(50);
+    expect((parseFloat(candidates[0].style.top) + parseFloat(candidates[0].style.height)) * 8).toBeCloseTo(132);
+    await click(button("Apply suggested fields"));
+    expect(changes).toHaveLength(1); expect(changes[0][0]).toEqual(manual);
+    expect(changes[0].slice(1).map(field => [field.type, field.required])).toEqual([["signature", true], ["initials", false]]);
+    for (const field of changes[0]) {
+      expect(field).not.toHaveProperty("placement"); expect(field).not.toHaveProperty("included");
+      expect(Object.keys(field).sort()).toEqual(["id", "recipientId", "type", "page", "x", "y", "width", "height", "required", "label"].sort());
+    }
+    expect(source.drawing).toHaveBeenCalledOnce(); expect(mocks.fetch).toHaveBeenCalledOnce(); expectValid();
+  });
+  it("distinguishes approximate text-only positions from drawn-line matches before approval", async () => {
+    const source = drawnLinePdf([nativeItem("Signature:", 60, 700, 70), nativeItem("Initials (optional): ________", 60, 500, 240)], [[60, 360, 132]]);
+    mocks.load.mockResolvedValue(task(source.document));
+    await mount({ suggestFields: true }); await click(button("Analyze document")); await finishAnalysis();
+    const result = host.querySelector('[aria-label="Analysis result"]')!;
+    expect(result.textContent).toContain("1 line-aligned, 1 approximate");
+    expect(result.textContent).toContain("Line-aligned"); expect(result.textContent).toContain("Approximate");
+    expect(result.textContent).toContain("Initials · Page 1 · Optional"); expect(changes).toHaveLength(0);
+    await click(button("Add manually")); expect(changes).toHaveLength(0);
+    expect(host.querySelector("[data-suggested-field]")).toBeNull();
+  });
+  it("warns when drawing inspection fails and does not label text fallback line-aligned", async () => {
+    const source = drawnLinePdf([nativeItem("Signature: ________")], []);
+    source.drawing.mockRejectedValue(new Error("Drawing inspection unavailable"));
+    mocks.load.mockResolvedValue(task(source.document));
+    await mount({ suggestFields: true }); await click(button("Analyze document")); await finishAnalysis();
+    const result = host.querySelector('[aria-label="Analysis result"]')!;
+    expect(result.textContent).toContain("0 line-aligned, 1 approximate");
+    expect(result.textContent).toContain("Drawn-line geometry could not be confirmed on 1 page");
+    expect(result.textContent).toContain("Approximate"); expect(changes).toHaveLength(0);
+  });
+  it.each(["manual", "identity"])("ignores late drawing results after a %s boundary", async boundary => {
+    const pending = deferred<unknown>();
+    const source = drawnLinePdf([nativeItem("Signature:", 60, 700, 70)], [[60, 360, 132]], pending.promise);
+    mocks.load.mockResolvedValue(task(source.document));
+    await mount({ suggestFields: true }); await click(button("Analyze document"));
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
+    expect(source.drawing).toHaveBeenCalledOnce();
+    if (boundary === "manual") await click(button("Add manually"));
+    else await render({ recipients: [{ ...signer, email: "changed@example.com" }, copy] });
+    await act(async () => pending.resolve(source.operators));
+    expect(changes).toHaveLength(0); expect(host.querySelector("[data-suggested-field]")).toBeNull();
+    expect(host.querySelector('[aria-label="Signer for suggestion 1"]')).toBeNull();
   });
 });

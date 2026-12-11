@@ -1,0 +1,6402 @@
+{
+  "source": "Practice-Affirmation.pdf",
+  "pdfjsVersion": "5.4.296",
+  "sha256": "c29a6f65991964dd31d50c20375454ada98170daea03bdbf0bf86b76c5ce4770",
+  "page": 1,
+  "viewport": {
+    "width": 612,
+    "height": 792,
+    "rotation": 0,
+    "transform": [
+      1,
+      0,
+      0,
+      -1,
+      0,
+      792
+    ]
+  },
+  "items": [
+    {
+      "str": "TEST DOCUMENT \u2014 NO LEGAL EFFECT",
+      "dir": "ltr",
+      "width": 233.7773441279999,
+      "height": 12,
+      "transform": [
+        12,
+        0,
+        0,
+        12,
+        189.11133,
+        722.3441
+      ],
+      "fontName": "g_d0_f1",
+      "hasEOL": false
+    },
+    {
+      "str": "",
+      "dir": "ltr",
+      "width": 0,
+      "height": 0,
+      "transform": [
+        24,
+        0,
+        0,
+        24,
+        54,
+        674.8324
+      ],
+      "fontName": "g_d0_f1",
+      "hasEOL": true
+    },
+    {
+      "str": "Practice affirmation",
+      "dir": "ltr",
+      "width": 224.07421727999997,
+      "height": 24,
+      "transform": [
+        24,
+        0,
+        0,
+        24,
+        54,
+        674.8324
+      ],
+      "fontName": "g_d0_f1",
+      "hasEOL": false
+    },
+    {
+      "str": "",
+      "dir": "ltr",
+      "width": 0,
+      "height": 0,
+      "transform": [
+        11,
+        0,
+        0,
+        11,
+        54,
+        655.2645
+      ],
+      "fontName": "g_d0_f2",
+      "hasEOL": true
+    },
+    {
+      "str": "Use this non-customer sample to practice an upload and signing workflow.",
+      "dir": "ltr",
+      "width": 361.3564431399999,
+      "height": 11,
+      "transform": [
+        11,
+        0,
+        0,
+        11,
+        54,
+        655.2645
+      ],
+      "fontName": "g_d0_f2",
+      "hasEOL": false
+    },
+    {
+      "str": "",
+      "dir": "ltr",
+      "width": 0,
+      "height": 0,
+      "transform": [
+        11,
+        0,
+        0,
+        11,
+        54,
+        625.69666
+      ],
+      "fontName": "g_d0_f2",
+      "hasEOL": true
+    },
+    {
+      "str": "1.",
+      "dir": "ltr",
+      "width": 9.173828069999999,
+      "height": 11,
+      "transform": [
+        11,
+        0,
+        0,
+        11,
+        54,
+        625.69666
+      ],
+      "fontName": "g_d0_f2",
+      "hasEOL": false
+    },
+    {
+      "str": " ",
+      "dir": "ltr",
+      "width": 14.826171930000001,
+      "height": 0,
+      "transform": [
+        11,
+        0,
+        0,
+        11,
+        63.17382807,
+        625.69666
+      ],
+      "fontName": "g_d0_f2",
+      "hasEOL": false
+    },
+    {
+      "str": "I am participating only in a practice workflow using this test document.",
+      "dir": "ltr",
+      "width": 339.9365215399998,
+      "height": 11,
+      "transform": [
+        11,
+        0,
+        0,
+        11,
+        78,
+        625.69666
+      ],
+      "fontName": "g_d0_f2",
+      "hasEOL": false
+    },
+    {
+      "str": "",
+      "dir": "ltr",
+      "width": 0,
+      "height": 0,
+      "transform": [
+        11,
+        0,
+        0,
+        11,
+        54,
+        601.1288
+      ],
+      "fontName": "g_d0_f2",
+      "hasEOL": true
+    },
+    {
+      "str": "2.",
+      "dir": "ltr",
+      "width": 9.173828069999999,
+      "height": 11,
+      "transform": [
+        11,
+        0,
+        0,
+        11,
+        54,
+        601.1288
+      ],
+      "fontName": "g_d0_f2",
+      "hasEOL": false
+    },
+    {
+      "str": " ",
+      "dir": "ltr",
+      "width": 14.826171930000001,
+      "height": 0,
+      "transform": [
+        11,
+        0,
+        0,
+        11,
+        63.17382807,
+        601.1288
+      ],
+      "fontName": "g_d0_f2",
+      "hasEOL": false
+    },
+    {
+      "str": "This document creates no real transaction and no payment or service obligations.",
+      "dir": "ltr",
+      "width": 396.2148411099998,
+      "height": 11,
+      "transform": [
+        11,
+        0,
+        0,
+        11,
+        78,
+        601.1288
+      ],
+      "fontName": "g_d0_f2",
+      "hasEOL": false
+    },
+    {
+      "str": "",
+      "dir": "ltr",
+      "width": 0,
+      "height": 0,
+      "transform": [
+        11,
+        0,
+        0,
+        11,
+        54,
+        576.5609
+      ],
+      "fontName": "g_d0_f2",
+      "hasEOL": true
+    },
+    {
+      "str": "3.",
+      "dir": "ltr",
+      "width": 9.173828069999999,
+      "height": 11,
+      "transform": [
+        11,
+        0,
+        0,
+        11,
+        54,
+        576.5609
+      ],
+      "fontName": "g_d0_f2",
+      "hasEOL": false
+    },
+    {
+      "str": " ",
+      "dir": "ltr",
+      "width": 14.826171930000001,
+      "height": 0,
+      "transform": [
+        11,
+        0,
+        0,
+        11,
+        63.17382807,
+        576.5609
+      ],
+      "fontName": "g_d0_f2",
+      "hasEOL": false
+    },
+    {
+      "str": "My signature acknowledges only my participation in the test. It creates no agreement or legal",
+      "dir": "ltr",
+      "width": 451.2363252099993,
+      "height": 11,
+      "transform": [
+        11,
+        0,
+        0,
+        11,
+        78,
+        576.5609
+      ],
+      "fontName": "g_d0_f2",
+      "hasEOL": false
+    },
+    {
+      "str": "",
+      "dir": "ltr",
+      "width": 0,
+      "height": 0,
+      "transform": [
+        11,
+        0,
+        0,
+        11,
+        78,
+        563.99304
+      ],
+      "fontName": "g_d0_f2",
+      "hasEOL": true
+    },
+    {
+      "str": "obligation.",
+      "dir": "ltr",
+      "width": 50.149902109999985,
+      "height": 11,
+      "transform": [
+        11,
+        0,
+        0,
+        11,
+        78,
+        563.99304
+      ],
+      "fontName": "g_d0_f2",
+      "hasEOL": false
+    },
+    {
+      "str": "",
+      "dir": "ltr",
+      "width": 0,
+      "height": 0,
+      "transform": [
+        10,
+        0,
+        0,
+        10,
+        54,
+        529.11316
+      ],
+      "fontName": "g_d0_f2",
+      "hasEOL": true
+    },
+    {
+      "str": "Leave the areas below blank until testing. Do not enter sensitive information.",
+      "dir": "ltr",
+      "width": 337.97363089999993,
+      "height": 10,
+      "transform": [
+        10,
+        0,
+        0,
+        10,
+        54,
+        529.11316
+      ],
+      "fontName": "g_d0_f2",
+      "hasEOL": false
+    },
+    {
+      "str": "",
+      "dir": "ltr",
+      "width": 0,
+      "height": 0,
+      "transform": [
+        11,
+        0,
+        0,
+        11,
+        54,
+        498.54532
+      ],
+      "fontName": "g_d0_f1",
+      "hasEOL": true
+    },
+    {
+      "str": "Printed name",
+      "dir": "ltr",
+      "width": 69.68457011999999,
+      "height": 11,
+      "transform": [
+        11,
+        0,
+        0,
+        11,
+        54,
+        498.54532
+      ],
+      "fontName": "g_d0_f1",
+      "hasEOL": false
+    },
+    {
+      "str": "",
+      "dir": "ltr",
+      "width": 0,
+      "height": 0,
+      "transform": [
+        11,
+        0,
+        0,
+        11,
+        54,
+        434.97745
+      ],
+      "fontName": "g_d0_f1",
+      "hasEOL": true
+    },
+    {
+      "str": "Signature",
+      "dir": "ltr",
+      "width": 50.72998029,
+      "height": 11,
+      "transform": [
+        11,
+        0,
+        0,
+        11,
+        54,
+        434.97745
+      ],
+      "fontName": "g_d0_f1",
+      "hasEOL": false
+    },
+    {
+      "str": "",
+      "dir": "ltr",
+      "width": 0,
+      "height": 0,
+      "transform": [
+        11,
+        0,
+        0,
+        11,
+        54,
+        359.40958
+      ],
+      "fontName": "g_d0_f1",
+      "hasEOL": true
+    },
+    {
+      "str": "Date",
+      "dir": "ltr",
+      "width": 23.84228495,
+      "height": 11,
+      "transform": [
+        11,
+        0,
+        0,
+        11,
+        54,
+        359.40958
+      ],
+      "fontName": "g_d0_f1",
+      "hasEOL": false
+    },
+    {
+      "str": " ",
+      "dir": "ltr",
+      "width": 246.15771505,
+      "height": 0,
+      "transform": [
+        11,
+        0,
+        0,
+        11,
+        77.84228494999999,
+        359.40958
+      ],
+      "fontName": "g_d0_f1",
+      "hasEOL": false
+    },
+    {
+      "str": "Initials (optional)",
+      "dir": "ltr",
+      "width": 87.99462792999995,
+      "height": 11,
+      "transform": [
+        11,
+        0,
+        0,
+        11,
+        324,
+        359.40958
+      ],
+      "fontName": "g_d0_f1",
+      "hasEOL": false
+    },
+    {
+      "str": "",
+      "dir": "ltr",
+      "width": 0,
+      "height": 0,
+      "transform": [
+        11,
+        0,
+        0,
+        11,
+        198.85205,
+        28.272156
+      ],
+      "fontName": "g_d0_f1",
+      "hasEOL": true
+    },
+    {
+      "str": "TEST DOCUMENT \u2014 NO LEGAL EFFECT",
+      "dir": "ltr",
+      "width": 214.295898784,
+      "height": 11,
+      "transform": [
+        11,
+        0,
+        0,
+        11,
+        198.85205,
+        28.272156
+      ],
+      "fontName": "g_d0_f1",
+      "hasEOL": false
+    }
+  ],
+  "operators": {
+    "fnArray": [
+      10,
+      12,
+      59,
+      58,
+      2,
+      5,
+      91,
+      11,
+      10,
+      12,
+      59,
+      31,
+      38,
+      1,
+      37,
+      42,
+      44,
+      32,
+      11,
+      10,
+      12,
+      59,
+      31,
+      38,
+      37,
+      42,
+      44,
+      32,
+      11,
+      10,
+      12,
+      59,
+      31,
+      38,
+      1,
+      37,
+      42,
+      44,
+      32,
+      11,
+      10,
+      12,
+      59,
+      31,
+      38,
+      37,
+      42,
+      44,
+      32,
+      11,
+      10,
+      12,
+      59,
+      31,
+      38,
+      37,
+      42,
+      44,
+      32,
+      11,
+      10,
+      12,
+      59,
+      31,
+      38,
+      37,
+      42,
+      44,
+      32,
+      11,
+      10,
+      12,
+      59,
+      31,
+      38,
+      37,
+      42,
+      44,
+      32,
+      11,
+      10,
+      12,
+      59,
+      31,
+      38,
+      37,
+      42,
+      44,
+      32,
+      11,
+      10,
+      12,
+      59,
+      31,
+      38,
+      37,
+      42,
+      44,
+      32,
+      11,
+      10,
+      12,
+      59,
+      31,
+      38,
+      37,
+      42,
+      44,
+      32,
+      11,
+      10,
+      12,
+      59,
+      31,
+      38,
+      37,
+      42,
+      44,
+      32,
+      11,
+      10,
+      12,
+      59,
+      31,
+      38,
+      37,
+      42,
+      44,
+      32,
+      11,
+      10,
+      12,
+      58,
+      2,
+      5,
+      91,
+      11,
+      10,
+      12,
+      59,
+      31,
+      38,
+      37,
+      42,
+      44,
+      32,
+      11,
+      10,
+      12,
+      58,
+      2,
+      5,
+      91,
+      11,
+      10,
+      12,
+      59,
+      31,
+      38,
+      37,
+      42,
+      44,
+      32,
+      11,
+      10,
+      12,
+      58,
+      2,
+      5,
+      91,
+      11,
+      10,
+      12,
+      59,
+      31,
+      38,
+      37,
+      42,
+      44,
+      32,
+      11,
+      10,
+      12,
+      58,
+      2,
+      5,
+      91,
+      11,
+      10,
+      12,
+      58,
+      2,
+      5,
+      91,
+      11,
+      10,
+      12,
+      59,
+      31,
+      38,
+      37,
+      42,
+      44,
+      32,
+      11
+    ],
+    "argsArray": [
+      null,
+      [
+        1,
+        0,
+        0,
+        -1,
+        54,
+        741.6
+      ],
+      [
+        "#f2f2f2"
+      ],
+      [
+        "#000000"
+      ],
+      [
+        0.7
+      ],
+      [
+        4
+      ],
+      [
+        24,
+        [
+          [
+            0,
+            0,
+            0,
+            1,
+            504,
+            0,
+            1,
+            504,
+            30.255859375,
+            1,
+            0,
+            30.255859375,
+            3
+          ]
+        ],
+        [
+          0,
+          0,
+          504,
+          30.255859375
+        ]
+      ],
+      null,
+      null,
+      [
+        1,
+        0,
+        0,
+        -1,
+        189.11133,
+        722.3441
+      ],
+      [
+        "#000000"
+      ],
+      null,
+      [
+        0
+      ],
+      [
+        "g_d0_f1"
+      ],
+      [
+        "g_d0_f1",
+        12
+      ],
+      [
+        [
+          1,
+          0,
+          0,
+          -1,
+          0,
+          0
+        ]
+      ],
+      [
+        [
+          {
+            "originalCharCode": 1,
+            "fontChar": "\ue001",
+            "unicode": "T",
+            "accent": null,
+            "width": 610.83984,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 2,
+            "fontChar": "\ue002",
+            "unicode": "E",
+            "accent": null,
+            "width": 666.9922,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 3,
+            "fontChar": "\ue003",
+            "unicode": "S",
+            "accent": null,
+            "width": 666.9922,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 1,
+            "fontChar": "\ue001",
+            "unicode": "T",
+            "accent": null,
+            "width": 610.83984,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 5,
+            "fontChar": "\ue004",
+            "unicode": "D",
+            "accent": null,
+            "width": 722.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 6,
+            "fontChar": "\ue005",
+            "unicode": "O",
+            "accent": null,
+            "width": 777.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 7,
+            "fontChar": "\ue006",
+            "unicode": "C",
+            "accent": null,
+            "width": 722.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 8,
+            "fontChar": "\ue007",
+            "unicode": "U",
+            "accent": null,
+            "width": 722.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 9,
+            "fontChar": "\ue008",
+            "unicode": "M",
+            "accent": null,
+            "width": 833.0078,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 2,
+            "fontChar": "\ue002",
+            "unicode": "E",
+            "accent": null,
+            "width": 666.9922,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 10,
+            "fontChar": "\ue009",
+            "unicode": "N",
+            "accent": null,
+            "width": 722.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 1,
+            "fontChar": "\ue001",
+            "unicode": "T",
+            "accent": null,
+            "width": 610.83984,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 11,
+            "fontChar": "\ue00a",
+            "unicode": "\u2014",
+            "accent": null,
+            "width": 1000,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 10,
+            "fontChar": "\ue009",
+            "unicode": "N",
+            "accent": null,
+            "width": 722.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 6,
+            "fontChar": "\ue005",
+            "unicode": "O",
+            "accent": null,
+            "width": 777.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 12,
+            "fontChar": "\ue00b",
+            "unicode": "L",
+            "accent": null,
+            "width": 610.83984,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 2,
+            "fontChar": "\ue002",
+            "unicode": "E",
+            "accent": null,
+            "width": 666.9922,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 13,
+            "fontChar": "\ue00c",
+            "unicode": "G",
+            "accent": null,
+            "width": 777.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 14,
+            "fontChar": "\ue00d",
+            "unicode": "A",
+            "accent": null,
+            "width": 722.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 12,
+            "fontChar": "\ue00b",
+            "unicode": "L",
+            "accent": null,
+            "width": 610.83984,
+            "isSpace": false,
+            "isInFont": true
+          },
+          18.066406,
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 2,
+            "fontChar": "\ue002",
+            "unicode": "E",
+            "accent": null,
+            "width": 666.9922,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 15,
+            "fontChar": "\ue00e",
+            "unicode": "F",
+            "accent": null,
+            "width": 610.83984,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 15,
+            "fontChar": "\ue00e",
+            "unicode": "F",
+            "accent": null,
+            "width": 610.83984,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 2,
+            "fontChar": "\ue002",
+            "unicode": "E",
+            "accent": null,
+            "width": 666.9922,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 7,
+            "fontChar": "\ue006",
+            "unicode": "C",
+            "accent": null,
+            "width": 722.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 1,
+            "fontChar": "\ue001",
+            "unicode": "T",
+            "accent": null,
+            "width": 610.83984,
+            "isSpace": false,
+            "isInFont": true
+          }
+        ]
+      ],
+      null,
+      null,
+      null,
+      [
+        1,
+        0,
+        0,
+        -1,
+        54,
+        674.8324
+      ],
+      [
+        "#000000"
+      ],
+      null,
+      [
+        0
+      ],
+      [
+        "g_d0_f1",
+        24
+      ],
+      [
+        [
+          1,
+          0,
+          0,
+          -1,
+          0,
+          0
+        ]
+      ],
+      [
+        [
+          {
+            "originalCharCode": 16,
+            "fontChar": "\ue00f",
+            "unicode": "P",
+            "accent": null,
+            "width": 666.9922,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 17,
+            "fontChar": "\ue010",
+            "unicode": "r",
+            "accent": null,
+            "width": 389.16016,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 18,
+            "fontChar": "\ue011",
+            "unicode": "a",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 19,
+            "fontChar": "\ue012",
+            "unicode": "c",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 20,
+            "fontChar": "\ue013",
+            "unicode": "t",
+            "accent": null,
+            "width": 333.0078,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 21,
+            "fontChar": "\ue014",
+            "unicode": "i",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 19,
+            "fontChar": "\ue012",
+            "unicode": "c",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 22,
+            "fontChar": "\ue015",
+            "unicode": "e",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 18,
+            "fontChar": "\ue011",
+            "unicode": "a",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 23,
+            "fontChar": "\ue016",
+            "unicode": "f",
+            "accent": null,
+            "width": 333.0078,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 23,
+            "fontChar": "\ue016",
+            "unicode": "f",
+            "accent": null,
+            "width": 333.0078,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 21,
+            "fontChar": "\ue014",
+            "unicode": "i",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 17,
+            "fontChar": "\ue010",
+            "unicode": "r",
+            "accent": null,
+            "width": 389.16016,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 24,
+            "fontChar": "\ue017",
+            "unicode": "m",
+            "accent": null,
+            "width": 889.16016,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 18,
+            "fontChar": "\ue011",
+            "unicode": "a",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 20,
+            "fontChar": "\ue013",
+            "unicode": "t",
+            "accent": null,
+            "width": 333.0078,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 21,
+            "fontChar": "\ue014",
+            "unicode": "i",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 25,
+            "fontChar": "\ue018",
+            "unicode": "o",
+            "accent": null,
+            "width": 610.83984,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 26,
+            "fontChar": "\ue019",
+            "unicode": "n",
+            "accent": null,
+            "width": 610.83984,
+            "isSpace": false,
+            "isInFont": true
+          }
+        ]
+      ],
+      null,
+      null,
+      null,
+      [
+        1,
+        0,
+        0,
+        -1,
+        54,
+        655.2645
+      ],
+      [
+        "#000000"
+      ],
+      null,
+      [
+        0
+      ],
+      [
+        "g_d0_f2"
+      ],
+      [
+        "g_d0_f2",
+        11
+      ],
+      [
+        [
+          1,
+          0,
+          0,
+          -1,
+          0,
+          0
+        ]
+      ],
+      [
+        [
+          {
+            "originalCharCode": 1,
+            "fontChar": "\ue001",
+            "unicode": "U",
+            "accent": null,
+            "width": 722.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 2,
+            "fontChar": "\ue002",
+            "unicode": "s",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 3,
+            "fontChar": "\ue003",
+            "unicode": "e",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 5,
+            "fontChar": "\ue004",
+            "unicode": "t",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 6,
+            "fontChar": "\ue005",
+            "unicode": "h",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 7,
+            "fontChar": "\ue006",
+            "unicode": "i",
+            "accent": null,
+            "width": 222.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 2,
+            "fontChar": "\ue002",
+            "unicode": "s",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 8,
+            "fontChar": "\ue007",
+            "unicode": "n",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 9,
+            "fontChar": "\ue008",
+            "unicode": "o",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 8,
+            "fontChar": "\ue007",
+            "unicode": "n",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 10,
+            "fontChar": "\ue009",
+            "unicode": "-",
+            "accent": null,
+            "width": 333.0078,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 11,
+            "fontChar": "\ue00a",
+            "unicode": "c",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 12,
+            "fontChar": "\ue00b",
+            "unicode": "u",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 2,
+            "fontChar": "\ue002",
+            "unicode": "s",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 5,
+            "fontChar": "\ue004",
+            "unicode": "t",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 9,
+            "fontChar": "\ue008",
+            "unicode": "o",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 13,
+            "fontChar": "\ue00c",
+            "unicode": "m",
+            "accent": null,
+            "width": 833.0078,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 3,
+            "fontChar": "\ue003",
+            "unicode": "e",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 14,
+            "fontChar": "\ue00d",
+            "unicode": "r",
+            "accent": null,
+            "width": 333.0078,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 2,
+            "fontChar": "\ue002",
+            "unicode": "s",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 15,
+            "fontChar": "\ue00e",
+            "unicode": "a",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 13,
+            "fontChar": "\ue00c",
+            "unicode": "m",
+            "accent": null,
+            "width": 833.0078,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 16,
+            "fontChar": "\ue00f",
+            "unicode": "p",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 17,
+            "fontChar": "\ue010",
+            "unicode": "l",
+            "accent": null,
+            "width": 222.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 3,
+            "fontChar": "\ue003",
+            "unicode": "e",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 5,
+            "fontChar": "\ue004",
+            "unicode": "t",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 9,
+            "fontChar": "\ue008",
+            "unicode": "o",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 16,
+            "fontChar": "\ue00f",
+            "unicode": "p",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 14,
+            "fontChar": "\ue00d",
+            "unicode": "r",
+            "accent": null,
+            "width": 333.0078,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 15,
+            "fontChar": "\ue00e",
+            "unicode": "a",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 11,
+            "fontChar": "\ue00a",
+            "unicode": "c",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 5,
+            "fontChar": "\ue004",
+            "unicode": "t",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 7,
+            "fontChar": "\ue006",
+            "unicode": "i",
+            "accent": null,
+            "width": 222.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 11,
+            "fontChar": "\ue00a",
+            "unicode": "c",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 3,
+            "fontChar": "\ue003",
+            "unicode": "e",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 15,
+            "fontChar": "\ue00e",
+            "unicode": "a",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 8,
+            "fontChar": "\ue007",
+            "unicode": "n",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 12,
+            "fontChar": "\ue00b",
+            "unicode": "u",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 16,
+            "fontChar": "\ue00f",
+            "unicode": "p",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 17,
+            "fontChar": "\ue010",
+            "unicode": "l",
+            "accent": null,
+            "width": 222.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 9,
+            "fontChar": "\ue008",
+            "unicode": "o",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 15,
+            "fontChar": "\ue00e",
+            "unicode": "a",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 18,
+            "fontChar": "\ue011",
+            "unicode": "d",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 15,
+            "fontChar": "\ue00e",
+            "unicode": "a",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 8,
+            "fontChar": "\ue007",
+            "unicode": "n",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 18,
+            "fontChar": "\ue011",
+            "unicode": "d",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 2,
+            "fontChar": "\ue002",
+            "unicode": "s",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 7,
+            "fontChar": "\ue006",
+            "unicode": "i",
+            "accent": null,
+            "width": 222.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 19,
+            "fontChar": "\ue012",
+            "unicode": "g",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 8,
+            "fontChar": "\ue007",
+            "unicode": "n",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 7,
+            "fontChar": "\ue006",
+            "unicode": "i",
+            "accent": null,
+            "width": 222.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 8,
+            "fontChar": "\ue007",
+            "unicode": "n",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 19,
+            "fontChar": "\ue012",
+            "unicode": "g",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 20,
+            "fontChar": "\ue013",
+            "unicode": "w",
+            "accent": null,
+            "width": 722.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 9,
+            "fontChar": "\ue008",
+            "unicode": "o",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 14,
+            "fontChar": "\ue00d",
+            "unicode": "r",
+            "accent": null,
+            "width": 333.0078,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 21,
+            "fontChar": "\ue014",
+            "unicode": "k",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 22,
+            "fontChar": "\ue015",
+            "unicode": "f",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 17,
+            "fontChar": "\ue010",
+            "unicode": "l",
+            "accent": null,
+            "width": 222.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 9,
+            "fontChar": "\ue008",
+            "unicode": "o",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 20,
+            "fontChar": "\ue013",
+            "unicode": "w",
+            "accent": null,
+            "width": 722.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          55.17578,
+          {
+            "originalCharCode": 23,
+            "fontChar": "\ue016",
+            "unicode": ".",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          }
+        ]
+      ],
+      null,
+      null,
+      null,
+      [
+        1,
+        0,
+        0,
+        -1,
+        54,
+        625.69666
+      ],
+      [
+        "#000000"
+      ],
+      null,
+      [
+        0
+      ],
+      [
+        "g_d0_f2",
+        11
+      ],
+      [
+        [
+          1,
+          0,
+          0,
+          -1,
+          0,
+          0
+        ]
+      ],
+      [
+        [
+          {
+            "originalCharCode": 24,
+            "fontChar": "\ue017",
+            "unicode": "1",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 23,
+            "fontChar": "\ue016",
+            "unicode": ".",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          }
+        ]
+      ],
+      null,
+      null,
+      null,
+      [
+        1,
+        0,
+        0,
+        -1,
+        78,
+        625.69666
+      ],
+      [
+        "#000000"
+      ],
+      null,
+      [
+        0
+      ],
+      [
+        "g_d0_f2",
+        11
+      ],
+      [
+        [
+          1,
+          0,
+          0,
+          -1,
+          0,
+          0
+        ]
+      ],
+      [
+        [
+          {
+            "originalCharCode": 25,
+            "fontChar": "\ue018",
+            "unicode": "I",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 15,
+            "fontChar": "\ue00e",
+            "unicode": "a",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 13,
+            "fontChar": "\ue00c",
+            "unicode": "m",
+            "accent": null,
+            "width": 833.0078,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 16,
+            "fontChar": "\ue00f",
+            "unicode": "p",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 15,
+            "fontChar": "\ue00e",
+            "unicode": "a",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 14,
+            "fontChar": "\ue00d",
+            "unicode": "r",
+            "accent": null,
+            "width": 333.0078,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 5,
+            "fontChar": "\ue004",
+            "unicode": "t",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 7,
+            "fontChar": "\ue006",
+            "unicode": "i",
+            "accent": null,
+            "width": 222.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 11,
+            "fontChar": "\ue00a",
+            "unicode": "c",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 7,
+            "fontChar": "\ue006",
+            "unicode": "i",
+            "accent": null,
+            "width": 222.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 16,
+            "fontChar": "\ue00f",
+            "unicode": "p",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 15,
+            "fontChar": "\ue00e",
+            "unicode": "a",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 5,
+            "fontChar": "\ue004",
+            "unicode": "t",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 7,
+            "fontChar": "\ue006",
+            "unicode": "i",
+            "accent": null,
+            "width": 222.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 8,
+            "fontChar": "\ue007",
+            "unicode": "n",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 19,
+            "fontChar": "\ue012",
+            "unicode": "g",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 9,
+            "fontChar": "\ue008",
+            "unicode": "o",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 8,
+            "fontChar": "\ue007",
+            "unicode": "n",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 17,
+            "fontChar": "\ue010",
+            "unicode": "l",
+            "accent": null,
+            "width": 222.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 26,
+            "fontChar": "\ue019",
+            "unicode": "y",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 7,
+            "fontChar": "\ue006",
+            "unicode": "i",
+            "accent": null,
+            "width": 222.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 8,
+            "fontChar": "\ue007",
+            "unicode": "n",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 15,
+            "fontChar": "\ue00e",
+            "unicode": "a",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 16,
+            "fontChar": "\ue00f",
+            "unicode": "p",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 14,
+            "fontChar": "\ue00d",
+            "unicode": "r",
+            "accent": null,
+            "width": 333.0078,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 15,
+            "fontChar": "\ue00e",
+            "unicode": "a",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 11,
+            "fontChar": "\ue00a",
+            "unicode": "c",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 5,
+            "fontChar": "\ue004",
+            "unicode": "t",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 7,
+            "fontChar": "\ue006",
+            "unicode": "i",
+            "accent": null,
+            "width": 222.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 11,
+            "fontChar": "\ue00a",
+            "unicode": "c",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 3,
+            "fontChar": "\ue003",
+            "unicode": "e",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 20,
+            "fontChar": "\ue013",
+            "unicode": "w",
+            "accent": null,
+            "width": 722.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 9,
+            "fontChar": "\ue008",
+            "unicode": "o",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 14,
+            "fontChar": "\ue00d",
+            "unicode": "r",
+            "accent": null,
+            "width": 333.0078,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 21,
+            "fontChar": "\ue014",
+            "unicode": "k",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 22,
+            "fontChar": "\ue015",
+            "unicode": "f",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 17,
+            "fontChar": "\ue010",
+            "unicode": "l",
+            "accent": null,
+            "width": 222.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 9,
+            "fontChar": "\ue008",
+            "unicode": "o",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 20,
+            "fontChar": "\ue013",
+            "unicode": "w",
+            "accent": null,
+            "width": 722.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 12,
+            "fontChar": "\ue00b",
+            "unicode": "u",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 2,
+            "fontChar": "\ue002",
+            "unicode": "s",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 7,
+            "fontChar": "\ue006",
+            "unicode": "i",
+            "accent": null,
+            "width": 222.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 8,
+            "fontChar": "\ue007",
+            "unicode": "n",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 19,
+            "fontChar": "\ue012",
+            "unicode": "g",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 5,
+            "fontChar": "\ue004",
+            "unicode": "t",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 6,
+            "fontChar": "\ue005",
+            "unicode": "h",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 7,
+            "fontChar": "\ue006",
+            "unicode": "i",
+            "accent": null,
+            "width": 222.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 2,
+            "fontChar": "\ue002",
+            "unicode": "s",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 5,
+            "fontChar": "\ue004",
+            "unicode": "t",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 3,
+            "fontChar": "\ue003",
+            "unicode": "e",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 2,
+            "fontChar": "\ue002",
+            "unicode": "s",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 5,
+            "fontChar": "\ue004",
+            "unicode": "t",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 18,
+            "fontChar": "\ue011",
+            "unicode": "d",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 9,
+            "fontChar": "\ue008",
+            "unicode": "o",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 11,
+            "fontChar": "\ue00a",
+            "unicode": "c",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 12,
+            "fontChar": "\ue00b",
+            "unicode": "u",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 13,
+            "fontChar": "\ue00c",
+            "unicode": "m",
+            "accent": null,
+            "width": 833.0078,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 3,
+            "fontChar": "\ue003",
+            "unicode": "e",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 8,
+            "fontChar": "\ue007",
+            "unicode": "n",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 5,
+            "fontChar": "\ue004",
+            "unicode": "t",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 23,
+            "fontChar": "\ue016",
+            "unicode": ".",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          }
+        ]
+      ],
+      null,
+      null,
+      null,
+      [
+        1,
+        0,
+        0,
+        -1,
+        54,
+        601.1288
+      ],
+      [
+        "#000000"
+      ],
+      null,
+      [
+        0
+      ],
+      [
+        "g_d0_f2",
+        11
+      ],
+      [
+        [
+          1,
+          0,
+          0,
+          -1,
+          0,
+          0
+        ]
+      ],
+      [
+        [
+          {
+            "originalCharCode": 27,
+            "fontChar": "\ue01a",
+            "unicode": "2",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 23,
+            "fontChar": "\ue016",
+            "unicode": ".",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          }
+        ]
+      ],
+      null,
+      null,
+      null,
+      [
+        1,
+        0,
+        0,
+        -1,
+        78,
+        601.1288
+      ],
+      [
+        "#000000"
+      ],
+      null,
+      [
+        0
+      ],
+      [
+        "g_d0_f2",
+        11
+      ],
+      [
+        [
+          1,
+          0,
+          0,
+          -1,
+          0,
+          0
+        ]
+      ],
+      [
+        [
+          {
+            "originalCharCode": 28,
+            "fontChar": "\ue01b",
+            "unicode": "T",
+            "accent": null,
+            "width": 610.83984,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 6,
+            "fontChar": "\ue005",
+            "unicode": "h",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 7,
+            "fontChar": "\ue006",
+            "unicode": "i",
+            "accent": null,
+            "width": 222.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 2,
+            "fontChar": "\ue002",
+            "unicode": "s",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 18,
+            "fontChar": "\ue011",
+            "unicode": "d",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 9,
+            "fontChar": "\ue008",
+            "unicode": "o",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 11,
+            "fontChar": "\ue00a",
+            "unicode": "c",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 12,
+            "fontChar": "\ue00b",
+            "unicode": "u",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 13,
+            "fontChar": "\ue00c",
+            "unicode": "m",
+            "accent": null,
+            "width": 833.0078,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 3,
+            "fontChar": "\ue003",
+            "unicode": "e",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 8,
+            "fontChar": "\ue007",
+            "unicode": "n",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 5,
+            "fontChar": "\ue004",
+            "unicode": "t",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 11,
+            "fontChar": "\ue00a",
+            "unicode": "c",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 14,
+            "fontChar": "\ue00d",
+            "unicode": "r",
+            "accent": null,
+            "width": 333.0078,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 3,
+            "fontChar": "\ue003",
+            "unicode": "e",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 15,
+            "fontChar": "\ue00e",
+            "unicode": "a",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 5,
+            "fontChar": "\ue004",
+            "unicode": "t",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 3,
+            "fontChar": "\ue003",
+            "unicode": "e",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 2,
+            "fontChar": "\ue002",
+            "unicode": "s",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 8,
+            "fontChar": "\ue007",
+            "unicode": "n",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 9,
+            "fontChar": "\ue008",
+            "unicode": "o",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 14,
+            "fontChar": "\ue00d",
+            "unicode": "r",
+            "accent": null,
+            "width": 333.0078,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 3,
+            "fontChar": "\ue003",
+            "unicode": "e",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 15,
+            "fontChar": "\ue00e",
+            "unicode": "a",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 17,
+            "fontChar": "\ue010",
+            "unicode": "l",
+            "accent": null,
+            "width": 222.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 5,
+            "fontChar": "\ue004",
+            "unicode": "t",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 14,
+            "fontChar": "\ue00d",
+            "unicode": "r",
+            "accent": null,
+            "width": 333.0078,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 15,
+            "fontChar": "\ue00e",
+            "unicode": "a",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 8,
+            "fontChar": "\ue007",
+            "unicode": "n",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 2,
+            "fontChar": "\ue002",
+            "unicode": "s",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 15,
+            "fontChar": "\ue00e",
+            "unicode": "a",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 11,
+            "fontChar": "\ue00a",
+            "unicode": "c",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 5,
+            "fontChar": "\ue004",
+            "unicode": "t",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 7,
+            "fontChar": "\ue006",
+            "unicode": "i",
+            "accent": null,
+            "width": 222.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 9,
+            "fontChar": "\ue008",
+            "unicode": "o",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 8,
+            "fontChar": "\ue007",
+            "unicode": "n",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 15,
+            "fontChar": "\ue00e",
+            "unicode": "a",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 8,
+            "fontChar": "\ue007",
+            "unicode": "n",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 18,
+            "fontChar": "\ue011",
+            "unicode": "d",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 8,
+            "fontChar": "\ue007",
+            "unicode": "n",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 9,
+            "fontChar": "\ue008",
+            "unicode": "o",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 16,
+            "fontChar": "\ue00f",
+            "unicode": "p",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 15,
+            "fontChar": "\ue00e",
+            "unicode": "a",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 26,
+            "fontChar": "\ue019",
+            "unicode": "y",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 13,
+            "fontChar": "\ue00c",
+            "unicode": "m",
+            "accent": null,
+            "width": 833.0078,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 3,
+            "fontChar": "\ue003",
+            "unicode": "e",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 8,
+            "fontChar": "\ue007",
+            "unicode": "n",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 5,
+            "fontChar": "\ue004",
+            "unicode": "t",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 9,
+            "fontChar": "\ue008",
+            "unicode": "o",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 14,
+            "fontChar": "\ue00d",
+            "unicode": "r",
+            "accent": null,
+            "width": 333.0078,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 2,
+            "fontChar": "\ue002",
+            "unicode": "s",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 3,
+            "fontChar": "\ue003",
+            "unicode": "e",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 14,
+            "fontChar": "\ue00d",
+            "unicode": "r",
+            "accent": null,
+            "width": 333.0078,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 29,
+            "fontChar": "\ue01c",
+            "unicode": "v",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 7,
+            "fontChar": "\ue006",
+            "unicode": "i",
+            "accent": null,
+            "width": 222.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 11,
+            "fontChar": "\ue00a",
+            "unicode": "c",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 3,
+            "fontChar": "\ue003",
+            "unicode": "e",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 9,
+            "fontChar": "\ue008",
+            "unicode": "o",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 30,
+            "fontChar": "\ue01d",
+            "unicode": "b",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 17,
+            "fontChar": "\ue010",
+            "unicode": "l",
+            "accent": null,
+            "width": 222.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 7,
+            "fontChar": "\ue006",
+            "unicode": "i",
+            "accent": null,
+            "width": 222.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 19,
+            "fontChar": "\ue012",
+            "unicode": "g",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 15,
+            "fontChar": "\ue00e",
+            "unicode": "a",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 5,
+            "fontChar": "\ue004",
+            "unicode": "t",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 7,
+            "fontChar": "\ue006",
+            "unicode": "i",
+            "accent": null,
+            "width": 222.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 9,
+            "fontChar": "\ue008",
+            "unicode": "o",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 8,
+            "fontChar": "\ue007",
+            "unicode": "n",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 2,
+            "fontChar": "\ue002",
+            "unicode": "s",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 23,
+            "fontChar": "\ue016",
+            "unicode": ".",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          }
+        ]
+      ],
+      null,
+      null,
+      null,
+      [
+        1,
+        0,
+        0,
+        -1,
+        54,
+        576.5609
+      ],
+      [
+        "#000000"
+      ],
+      null,
+      [
+        0
+      ],
+      [
+        "g_d0_f2",
+        11
+      ],
+      [
+        [
+          1,
+          0,
+          0,
+          -1,
+          0,
+          0
+        ]
+      ],
+      [
+        [
+          {
+            "originalCharCode": 31,
+            "fontChar": "\ue01e",
+            "unicode": "3",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 23,
+            "fontChar": "\ue016",
+            "unicode": ".",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          }
+        ]
+      ],
+      null,
+      null,
+      null,
+      [
+        1,
+        0,
+        0,
+        -1,
+        78,
+        576.5609
+      ],
+      [
+        "#000000"
+      ],
+      null,
+      [
+        0
+      ],
+      [
+        "g_d0_f2",
+        11
+      ],
+      [
+        [
+          1,
+          0,
+          0,
+          -1,
+          0,
+          0
+        ]
+      ],
+      [
+        [
+          {
+            "originalCharCode": 32,
+            "fontChar": "\ue01f",
+            "unicode": "M",
+            "accent": null,
+            "width": 833.0078,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 26,
+            "fontChar": "\ue019",
+            "unicode": "y",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 2,
+            "fontChar": "\ue002",
+            "unicode": "s",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 7,
+            "fontChar": "\ue006",
+            "unicode": "i",
+            "accent": null,
+            "width": 222.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 19,
+            "fontChar": "\ue012",
+            "unicode": "g",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 8,
+            "fontChar": "\ue007",
+            "unicode": "n",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 15,
+            "fontChar": "\ue00e",
+            "unicode": "a",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 5,
+            "fontChar": "\ue004",
+            "unicode": "t",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 12,
+            "fontChar": "\ue00b",
+            "unicode": "u",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 14,
+            "fontChar": "\ue00d",
+            "unicode": "r",
+            "accent": null,
+            "width": 333.0078,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 3,
+            "fontChar": "\ue003",
+            "unicode": "e",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 15,
+            "fontChar": "\ue00e",
+            "unicode": "a",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 11,
+            "fontChar": "\ue00a",
+            "unicode": "c",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 21,
+            "fontChar": "\ue014",
+            "unicode": "k",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 8,
+            "fontChar": "\ue007",
+            "unicode": "n",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 9,
+            "fontChar": "\ue008",
+            "unicode": "o",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 20,
+            "fontChar": "\ue013",
+            "unicode": "w",
+            "accent": null,
+            "width": 722.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 17,
+            "fontChar": "\ue010",
+            "unicode": "l",
+            "accent": null,
+            "width": 222.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 3,
+            "fontChar": "\ue003",
+            "unicode": "e",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 18,
+            "fontChar": "\ue011",
+            "unicode": "d",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 19,
+            "fontChar": "\ue012",
+            "unicode": "g",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 3,
+            "fontChar": "\ue003",
+            "unicode": "e",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 2,
+            "fontChar": "\ue002",
+            "unicode": "s",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 9,
+            "fontChar": "\ue008",
+            "unicode": "o",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 8,
+            "fontChar": "\ue007",
+            "unicode": "n",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 17,
+            "fontChar": "\ue010",
+            "unicode": "l",
+            "accent": null,
+            "width": 222.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 26,
+            "fontChar": "\ue019",
+            "unicode": "y",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 13,
+            "fontChar": "\ue00c",
+            "unicode": "m",
+            "accent": null,
+            "width": 833.0078,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 26,
+            "fontChar": "\ue019",
+            "unicode": "y",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 16,
+            "fontChar": "\ue00f",
+            "unicode": "p",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 15,
+            "fontChar": "\ue00e",
+            "unicode": "a",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 14,
+            "fontChar": "\ue00d",
+            "unicode": "r",
+            "accent": null,
+            "width": 333.0078,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 5,
+            "fontChar": "\ue004",
+            "unicode": "t",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 7,
+            "fontChar": "\ue006",
+            "unicode": "i",
+            "accent": null,
+            "width": 222.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 11,
+            "fontChar": "\ue00a",
+            "unicode": "c",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 7,
+            "fontChar": "\ue006",
+            "unicode": "i",
+            "accent": null,
+            "width": 222.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 16,
+            "fontChar": "\ue00f",
+            "unicode": "p",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 15,
+            "fontChar": "\ue00e",
+            "unicode": "a",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 5,
+            "fontChar": "\ue004",
+            "unicode": "t",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 7,
+            "fontChar": "\ue006",
+            "unicode": "i",
+            "accent": null,
+            "width": 222.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 9,
+            "fontChar": "\ue008",
+            "unicode": "o",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 8,
+            "fontChar": "\ue007",
+            "unicode": "n",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 7,
+            "fontChar": "\ue006",
+            "unicode": "i",
+            "accent": null,
+            "width": 222.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 8,
+            "fontChar": "\ue007",
+            "unicode": "n",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 5,
+            "fontChar": "\ue004",
+            "unicode": "t",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 6,
+            "fontChar": "\ue005",
+            "unicode": "h",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 3,
+            "fontChar": "\ue003",
+            "unicode": "e",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 5,
+            "fontChar": "\ue004",
+            "unicode": "t",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 3,
+            "fontChar": "\ue003",
+            "unicode": "e",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 2,
+            "fontChar": "\ue002",
+            "unicode": "s",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 5,
+            "fontChar": "\ue004",
+            "unicode": "t",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 23,
+            "fontChar": "\ue016",
+            "unicode": ".",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 25,
+            "fontChar": "\ue018",
+            "unicode": "I",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 5,
+            "fontChar": "\ue004",
+            "unicode": "t",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 11,
+            "fontChar": "\ue00a",
+            "unicode": "c",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 14,
+            "fontChar": "\ue00d",
+            "unicode": "r",
+            "accent": null,
+            "width": 333.0078,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 3,
+            "fontChar": "\ue003",
+            "unicode": "e",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 15,
+            "fontChar": "\ue00e",
+            "unicode": "a",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 5,
+            "fontChar": "\ue004",
+            "unicode": "t",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 3,
+            "fontChar": "\ue003",
+            "unicode": "e",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 2,
+            "fontChar": "\ue002",
+            "unicode": "s",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 8,
+            "fontChar": "\ue007",
+            "unicode": "n",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 9,
+            "fontChar": "\ue008",
+            "unicode": "o",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 15,
+            "fontChar": "\ue00e",
+            "unicode": "a",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 19,
+            "fontChar": "\ue012",
+            "unicode": "g",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 14,
+            "fontChar": "\ue00d",
+            "unicode": "r",
+            "accent": null,
+            "width": 333.0078,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 3,
+            "fontChar": "\ue003",
+            "unicode": "e",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 3,
+            "fontChar": "\ue003",
+            "unicode": "e",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 13,
+            "fontChar": "\ue00c",
+            "unicode": "m",
+            "accent": null,
+            "width": 833.0078,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 3,
+            "fontChar": "\ue003",
+            "unicode": "e",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 8,
+            "fontChar": "\ue007",
+            "unicode": "n",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 5,
+            "fontChar": "\ue004",
+            "unicode": "t",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 9,
+            "fontChar": "\ue008",
+            "unicode": "o",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 14,
+            "fontChar": "\ue00d",
+            "unicode": "r",
+            "accent": null,
+            "width": 333.0078,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 17,
+            "fontChar": "\ue010",
+            "unicode": "l",
+            "accent": null,
+            "width": 222.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 3,
+            "fontChar": "\ue003",
+            "unicode": "e",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 19,
+            "fontChar": "\ue012",
+            "unicode": "g",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 15,
+            "fontChar": "\ue00e",
+            "unicode": "a",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 17,
+            "fontChar": "\ue010",
+            "unicode": "l",
+            "accent": null,
+            "width": 222.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          }
+        ]
+      ],
+      null,
+      null,
+      null,
+      [
+        1,
+        0,
+        0,
+        -1,
+        78,
+        563.99304
+      ],
+      [
+        "#000000"
+      ],
+      null,
+      [
+        0
+      ],
+      [
+        "g_d0_f2",
+        11
+      ],
+      [
+        [
+          1,
+          0,
+          0,
+          -1,
+          0,
+          0
+        ]
+      ],
+      [
+        [
+          {
+            "originalCharCode": 9,
+            "fontChar": "\ue008",
+            "unicode": "o",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 30,
+            "fontChar": "\ue01d",
+            "unicode": "b",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 17,
+            "fontChar": "\ue010",
+            "unicode": "l",
+            "accent": null,
+            "width": 222.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 7,
+            "fontChar": "\ue006",
+            "unicode": "i",
+            "accent": null,
+            "width": 222.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 19,
+            "fontChar": "\ue012",
+            "unicode": "g",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 15,
+            "fontChar": "\ue00e",
+            "unicode": "a",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 5,
+            "fontChar": "\ue004",
+            "unicode": "t",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 7,
+            "fontChar": "\ue006",
+            "unicode": "i",
+            "accent": null,
+            "width": 222.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 9,
+            "fontChar": "\ue008",
+            "unicode": "o",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 8,
+            "fontChar": "\ue007",
+            "unicode": "n",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 23,
+            "fontChar": "\ue016",
+            "unicode": ".",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          }
+        ]
+      ],
+      null,
+      null,
+      null,
+      [
+        1,
+        0,
+        0,
+        -1,
+        54,
+        529.11316
+      ],
+      [
+        "#000000"
+      ],
+      null,
+      [
+        0
+      ],
+      [
+        "g_d0_f2",
+        10
+      ],
+      [
+        [
+          1,
+          0,
+          0,
+          -1,
+          0,
+          0
+        ]
+      ],
+      [
+        [
+          {
+            "originalCharCode": 33,
+            "fontChar": "\ue020",
+            "unicode": "L",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 3,
+            "fontChar": "\ue003",
+            "unicode": "e",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 15,
+            "fontChar": "\ue00e",
+            "unicode": "a",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 29,
+            "fontChar": "\ue01c",
+            "unicode": "v",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 3,
+            "fontChar": "\ue003",
+            "unicode": "e",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 5,
+            "fontChar": "\ue004",
+            "unicode": "t",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 6,
+            "fontChar": "\ue005",
+            "unicode": "h",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 3,
+            "fontChar": "\ue003",
+            "unicode": "e",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 15,
+            "fontChar": "\ue00e",
+            "unicode": "a",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 14,
+            "fontChar": "\ue00d",
+            "unicode": "r",
+            "accent": null,
+            "width": 333.0078,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 3,
+            "fontChar": "\ue003",
+            "unicode": "e",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 15,
+            "fontChar": "\ue00e",
+            "unicode": "a",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 2,
+            "fontChar": "\ue002",
+            "unicode": "s",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 30,
+            "fontChar": "\ue01d",
+            "unicode": "b",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 3,
+            "fontChar": "\ue003",
+            "unicode": "e",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 17,
+            "fontChar": "\ue010",
+            "unicode": "l",
+            "accent": null,
+            "width": 222.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 9,
+            "fontChar": "\ue008",
+            "unicode": "o",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 20,
+            "fontChar": "\ue013",
+            "unicode": "w",
+            "accent": null,
+            "width": 722.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 30,
+            "fontChar": "\ue01d",
+            "unicode": "b",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 17,
+            "fontChar": "\ue010",
+            "unicode": "l",
+            "accent": null,
+            "width": 222.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 15,
+            "fontChar": "\ue00e",
+            "unicode": "a",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 8,
+            "fontChar": "\ue007",
+            "unicode": "n",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 21,
+            "fontChar": "\ue014",
+            "unicode": "k",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 12,
+            "fontChar": "\ue00b",
+            "unicode": "u",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 8,
+            "fontChar": "\ue007",
+            "unicode": "n",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 5,
+            "fontChar": "\ue004",
+            "unicode": "t",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 7,
+            "fontChar": "\ue006",
+            "unicode": "i",
+            "accent": null,
+            "width": 222.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 17,
+            "fontChar": "\ue010",
+            "unicode": "l",
+            "accent": null,
+            "width": 222.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 5,
+            "fontChar": "\ue004",
+            "unicode": "t",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 3,
+            "fontChar": "\ue003",
+            "unicode": "e",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 2,
+            "fontChar": "\ue002",
+            "unicode": "s",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 5,
+            "fontChar": "\ue004",
+            "unicode": "t",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 7,
+            "fontChar": "\ue006",
+            "unicode": "i",
+            "accent": null,
+            "width": 222.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 8,
+            "fontChar": "\ue007",
+            "unicode": "n",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 19,
+            "fontChar": "\ue012",
+            "unicode": "g",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 23,
+            "fontChar": "\ue016",
+            "unicode": ".",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 34,
+            "fontChar": "\ue021",
+            "unicode": "D",
+            "accent": null,
+            "width": 722.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 9,
+            "fontChar": "\ue008",
+            "unicode": "o",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 8,
+            "fontChar": "\ue007",
+            "unicode": "n",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 9,
+            "fontChar": "\ue008",
+            "unicode": "o",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 5,
+            "fontChar": "\ue004",
+            "unicode": "t",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 3,
+            "fontChar": "\ue003",
+            "unicode": "e",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 8,
+            "fontChar": "\ue007",
+            "unicode": "n",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 5,
+            "fontChar": "\ue004",
+            "unicode": "t",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 3,
+            "fontChar": "\ue003",
+            "unicode": "e",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 14,
+            "fontChar": "\ue00d",
+            "unicode": "r",
+            "accent": null,
+            "width": 333.0078,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 2,
+            "fontChar": "\ue002",
+            "unicode": "s",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 3,
+            "fontChar": "\ue003",
+            "unicode": "e",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 8,
+            "fontChar": "\ue007",
+            "unicode": "n",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 2,
+            "fontChar": "\ue002",
+            "unicode": "s",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 7,
+            "fontChar": "\ue006",
+            "unicode": "i",
+            "accent": null,
+            "width": 222.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 5,
+            "fontChar": "\ue004",
+            "unicode": "t",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 7,
+            "fontChar": "\ue006",
+            "unicode": "i",
+            "accent": null,
+            "width": 222.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 29,
+            "fontChar": "\ue01c",
+            "unicode": "v",
+            "accent": null,
+            "width": 500,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 3,
+            "fontChar": "\ue003",
+            "unicode": "e",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 7,
+            "fontChar": "\ue006",
+            "unicode": "i",
+            "accent": null,
+            "width": 222.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 8,
+            "fontChar": "\ue007",
+            "unicode": "n",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 22,
+            "fontChar": "\ue015",
+            "unicode": "f",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 9,
+            "fontChar": "\ue008",
+            "unicode": "o",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 14,
+            "fontChar": "\ue00d",
+            "unicode": "r",
+            "accent": null,
+            "width": 333.0078,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 13,
+            "fontChar": "\ue00c",
+            "unicode": "m",
+            "accent": null,
+            "width": 833.0078,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 15,
+            "fontChar": "\ue00e",
+            "unicode": "a",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 5,
+            "fontChar": "\ue004",
+            "unicode": "t",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 7,
+            "fontChar": "\ue006",
+            "unicode": "i",
+            "accent": null,
+            "width": 222.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 9,
+            "fontChar": "\ue008",
+            "unicode": "o",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 8,
+            "fontChar": "\ue007",
+            "unicode": "n",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 23,
+            "fontChar": "\ue016",
+            "unicode": ".",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          }
+        ]
+      ],
+      null,
+      null,
+      null,
+      [
+        1,
+        0,
+        0,
+        -1,
+        54,
+        498.54532
+      ],
+      [
+        "#000000"
+      ],
+      null,
+      [
+        0
+      ],
+      [
+        "g_d0_f1",
+        11
+      ],
+      [
+        [
+          1,
+          0,
+          0,
+          -1,
+          0,
+          0
+        ]
+      ],
+      [
+        [
+          {
+            "originalCharCode": 16,
+            "fontChar": "\ue00f",
+            "unicode": "P",
+            "accent": null,
+            "width": 666.9922,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 17,
+            "fontChar": "\ue010",
+            "unicode": "r",
+            "accent": null,
+            "width": 389.16016,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 21,
+            "fontChar": "\ue014",
+            "unicode": "i",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 26,
+            "fontChar": "\ue019",
+            "unicode": "n",
+            "accent": null,
+            "width": 610.83984,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 20,
+            "fontChar": "\ue013",
+            "unicode": "t",
+            "accent": null,
+            "width": 333.0078,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 22,
+            "fontChar": "\ue015",
+            "unicode": "e",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 27,
+            "fontChar": "\ue01a",
+            "unicode": "d",
+            "accent": null,
+            "width": 610.83984,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 26,
+            "fontChar": "\ue019",
+            "unicode": "n",
+            "accent": null,
+            "width": 610.83984,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 18,
+            "fontChar": "\ue011",
+            "unicode": "a",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 24,
+            "fontChar": "\ue017",
+            "unicode": "m",
+            "accent": null,
+            "width": 889.16016,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 22,
+            "fontChar": "\ue015",
+            "unicode": "e",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          }
+        ]
+      ],
+      null,
+      null,
+      null,
+      [
+        1,
+        0,
+        0,
+        -1,
+        54,
+        464.54532
+      ],
+      [
+        "#000000"
+      ],
+      [
+        0.7
+      ],
+      [
+        4
+      ],
+      [
+        20,
+        [
+          [
+            0,
+            0,
+            0,
+            1,
+            504,
+            0
+          ]
+        ],
+        [
+          0,
+          0,
+          504,
+          0
+        ]
+      ],
+      null,
+      null,
+      [
+        1,
+        0,
+        0,
+        -1,
+        54,
+        434.97745
+      ],
+      [
+        "#000000"
+      ],
+      null,
+      [
+        0
+      ],
+      [
+        "g_d0_f1",
+        11
+      ],
+      [
+        [
+          1,
+          0,
+          0,
+          -1,
+          0,
+          0
+        ]
+      ],
+      [
+        [
+          {
+            "originalCharCode": 3,
+            "fontChar": "\ue003",
+            "unicode": "S",
+            "accent": null,
+            "width": 666.9922,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 21,
+            "fontChar": "\ue014",
+            "unicode": "i",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 28,
+            "fontChar": "\ue01b",
+            "unicode": "g",
+            "accent": null,
+            "width": 610.83984,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 26,
+            "fontChar": "\ue019",
+            "unicode": "n",
+            "accent": null,
+            "width": 610.83984,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 18,
+            "fontChar": "\ue011",
+            "unicode": "a",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 20,
+            "fontChar": "\ue013",
+            "unicode": "t",
+            "accent": null,
+            "width": 333.0078,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 29,
+            "fontChar": "\ue01c",
+            "unicode": "u",
+            "accent": null,
+            "width": 610.83984,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 17,
+            "fontChar": "\ue010",
+            "unicode": "r",
+            "accent": null,
+            "width": 389.16016,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 22,
+            "fontChar": "\ue015",
+            "unicode": "e",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          }
+        ]
+      ],
+      null,
+      null,
+      null,
+      [
+        1,
+        0,
+        0,
+        -1,
+        54,
+        390.97745
+      ],
+      [
+        "#000000"
+      ],
+      [
+        0.7
+      ],
+      [
+        4
+      ],
+      [
+        20,
+        [
+          [
+            0,
+            0,
+            0,
+            1,
+            504,
+            0
+          ]
+        ],
+        [
+          0,
+          0,
+          504,
+          0
+        ]
+      ],
+      null,
+      null,
+      [
+        1,
+        0,
+        0,
+        -1,
+        54,
+        359.40958
+      ],
+      [
+        "#000000"
+      ],
+      null,
+      [
+        0
+      ],
+      [
+        "g_d0_f1",
+        11
+      ],
+      [
+        [
+          1,
+          0,
+          0,
+          -1,
+          0,
+          0
+        ]
+      ],
+      [
+        [
+          {
+            "originalCharCode": 5,
+            "fontChar": "\ue004",
+            "unicode": "D",
+            "accent": null,
+            "width": 722.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 18,
+            "fontChar": "\ue011",
+            "unicode": "a",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 20,
+            "fontChar": "\ue013",
+            "unicode": "t",
+            "accent": null,
+            "width": 333.0078,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 22,
+            "fontChar": "\ue015",
+            "unicode": "e",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          }
+        ]
+      ],
+      null,
+      null,
+      null,
+      [
+        1,
+        0,
+        0,
+        -1,
+        54,
+        325.40958
+      ],
+      [
+        "#000000"
+      ],
+      [
+        0.7
+      ],
+      [
+        4
+      ],
+      [
+        20,
+        [
+          [
+            0,
+            0,
+            0,
+            1,
+            234,
+            0
+          ]
+        ],
+        [
+          0,
+          0,
+          234,
+          0
+        ]
+      ],
+      null,
+      null,
+      [
+        1,
+        0,
+        0,
+        -1,
+        324,
+        359.40958
+      ],
+      [
+        "#000000"
+      ],
+      null,
+      [
+        0
+      ],
+      [
+        "g_d0_f1",
+        11
+      ],
+      [
+        [
+          1,
+          0,
+          0,
+          -1,
+          0,
+          0
+        ]
+      ],
+      [
+        [
+          {
+            "originalCharCode": 30,
+            "fontChar": "\ue01d",
+            "unicode": "I",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 26,
+            "fontChar": "\ue019",
+            "unicode": "n",
+            "accent": null,
+            "width": 610.83984,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 21,
+            "fontChar": "\ue014",
+            "unicode": "i",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 20,
+            "fontChar": "\ue013",
+            "unicode": "t",
+            "accent": null,
+            "width": 333.0078,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 21,
+            "fontChar": "\ue014",
+            "unicode": "i",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 18,
+            "fontChar": "\ue011",
+            "unicode": "a",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 31,
+            "fontChar": "\ue01e",
+            "unicode": "l",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 32,
+            "fontChar": "\ue01f",
+            "unicode": "s",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 33,
+            "fontChar": "\ue020",
+            "unicode": "(",
+            "accent": null,
+            "width": 333.0078,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 25,
+            "fontChar": "\ue018",
+            "unicode": "o",
+            "accent": null,
+            "width": 610.83984,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 34,
+            "fontChar": "\ue021",
+            "unicode": "p",
+            "accent": null,
+            "width": 610.83984,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 20,
+            "fontChar": "\ue013",
+            "unicode": "t",
+            "accent": null,
+            "width": 333.0078,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 21,
+            "fontChar": "\ue014",
+            "unicode": "i",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 25,
+            "fontChar": "\ue018",
+            "unicode": "o",
+            "accent": null,
+            "width": 610.83984,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 26,
+            "fontChar": "\ue019",
+            "unicode": "n",
+            "accent": null,
+            "width": 610.83984,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 18,
+            "fontChar": "\ue011",
+            "unicode": "a",
+            "accent": null,
+            "width": 556.15234,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 31,
+            "fontChar": "\ue01e",
+            "unicode": "l",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 35,
+            "fontChar": "\ue022",
+            "unicode": ")",
+            "accent": null,
+            "width": 333.0078,
+            "isSpace": false,
+            "isInFont": true
+          }
+        ]
+      ],
+      null,
+      null,
+      null,
+      [
+        1,
+        0,
+        0,
+        -1,
+        324,
+        325.40958
+      ],
+      [
+        "#000000"
+      ],
+      [
+        0.7
+      ],
+      [
+        4
+      ],
+      [
+        20,
+        [
+          [
+            0,
+            0,
+            0,
+            1,
+            234,
+            0
+          ]
+        ],
+        [
+          0,
+          0,
+          234,
+          0
+        ]
+      ],
+      null,
+      null,
+      [
+        1,
+        0,
+        0,
+        -1,
+        54,
+        42.840027
+      ],
+      [
+        "#000000"
+      ],
+      [
+        0.6
+      ],
+      [
+        4
+      ],
+      [
+        20,
+        [
+          [
+            0,
+            0,
+            0,
+            1,
+            504,
+            0
+          ]
+        ],
+        [
+          0,
+          0,
+          504,
+          0
+        ]
+      ],
+      null,
+      null,
+      [
+        1,
+        0,
+        0,
+        -1,
+        198.85205,
+        28.272156
+      ],
+      [
+        "#000000"
+      ],
+      null,
+      [
+        0
+      ],
+      [
+        "g_d0_f1",
+        11
+      ],
+      [
+        [
+          1,
+          0,
+          0,
+          -1,
+          0,
+          0
+        ]
+      ],
+      [
+        [
+          {
+            "originalCharCode": 1,
+            "fontChar": "\ue001",
+            "unicode": "T",
+            "accent": null,
+            "width": 610.83984,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 2,
+            "fontChar": "\ue002",
+            "unicode": "E",
+            "accent": null,
+            "width": 666.9922,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 3,
+            "fontChar": "\ue003",
+            "unicode": "S",
+            "accent": null,
+            "width": 666.9922,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 1,
+            "fontChar": "\ue001",
+            "unicode": "T",
+            "accent": null,
+            "width": 610.83984,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 5,
+            "fontChar": "\ue004",
+            "unicode": "D",
+            "accent": null,
+            "width": 722.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 6,
+            "fontChar": "\ue005",
+            "unicode": "O",
+            "accent": null,
+            "width": 777.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 7,
+            "fontChar": "\ue006",
+            "unicode": "C",
+            "accent": null,
+            "width": 722.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 8,
+            "fontChar": "\ue007",
+            "unicode": "U",
+            "accent": null,
+            "width": 722.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 9,
+            "fontChar": "\ue008",
+            "unicode": "M",
+            "accent": null,
+            "width": 833.0078,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 2,
+            "fontChar": "\ue002",
+            "unicode": "E",
+            "accent": null,
+            "width": 666.9922,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 10,
+            "fontChar": "\ue009",
+            "unicode": "N",
+            "accent": null,
+            "width": 722.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 1,
+            "fontChar": "\ue001",
+            "unicode": "T",
+            "accent": null,
+            "width": 610.83984,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 11,
+            "fontChar": "\ue00a",
+            "unicode": "\u2014",
+            "accent": null,
+            "width": 1000,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 10,
+            "fontChar": "\ue009",
+            "unicode": "N",
+            "accent": null,
+            "width": 722.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 6,
+            "fontChar": "\ue005",
+            "unicode": "O",
+            "accent": null,
+            "width": 777.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 12,
+            "fontChar": "\ue00b",
+            "unicode": "L",
+            "accent": null,
+            "width": 610.83984,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 2,
+            "fontChar": "\ue002",
+            "unicode": "E",
+            "accent": null,
+            "width": 666.9922,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 13,
+            "fontChar": "\ue00c",
+            "unicode": "G",
+            "accent": null,
+            "width": 777.83203,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 14,
+            "fontChar": "\ue00d",
+            "unicode": "A",
+            "accent": null,
+            "width": 722.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 12,
+            "fontChar": "\ue00b",
+            "unicode": "L",
+            "accent": null,
+            "width": 610.83984,
+            "isSpace": false,
+            "isInFont": true
+          },
+          18.066406,
+          {
+            "originalCharCode": 4,
+            "fontChar": "\u0004",
+            "unicode": " ",
+            "accent": null,
+            "width": 277.83203,
+            "isSpace": false,
+            "isInFont": false
+          },
+          {
+            "originalCharCode": 2,
+            "fontChar": "\ue002",
+            "unicode": "E",
+            "accent": null,
+            "width": 666.9922,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 15,
+            "fontChar": "\ue00e",
+            "unicode": "F",
+            "accent": null,
+            "width": 610.83984,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 15,
+            "fontChar": "\ue00e",
+            "unicode": "F",
+            "accent": null,
+            "width": 610.83984,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 2,
+            "fontChar": "\ue002",
+            "unicode": "E",
+            "accent": null,
+            "width": 666.9922,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 7,
+            "fontChar": "\ue006",
+            "unicode": "C",
+            "accent": null,
+            "width": 722.16797,
+            "isSpace": false,
+            "isInFont": true
+          },
+          {
+            "originalCharCode": 1,
+            "fontChar": "\ue001",
+            "unicode": "T",
+            "accent": null,
+            "width": 610.83984,
+            "isSpace": false,
+            "isInFont": true
+          }
+        ]
+      ],
+      null,
+      null
+    ]
+  }
+}

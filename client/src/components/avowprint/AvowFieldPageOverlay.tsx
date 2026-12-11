@@ -29,7 +29,7 @@ type Props = {
 
 export default function AvowFieldPageOverlay({ page, fields, recipients, suggestions, selectedId, ready, interacting, preview, placing, onSelect, onBegin, onKeyboard }: Props) {
   return <>
-    {suggestions.map((choice, index) => choice.included && choice.page === page && <div key={`suggestion-${index}`} aria-label={`Suggested ${choice.type} ${index + 1}, not yet applied`} data-suggested-field={index + 1} className="pointer-events-none absolute z-[3] overflow-hidden rounded border-2 border-dashed border-violet-600 bg-violet-200/50 px-1 text-[10px] text-violet-950" style={{ left: `${choice.x}%`, top: `${choice.y}%`, width: `${choice.width}%`, height: `${choice.height}%` }}>Suggestion {index + 1}: {typeLabel(choice.type)}</div>)}
+    {suggestions.map((choice, index) => choice.included && choice.page === page && <div key={`suggestion-${index}`} aria-label={`Suggested ${choice.type} ${index + 1}, ${choice.required ? "required" : "optional"}, ${choice.placement === "line" ? "line-aligned" : "approximate"}, not yet applied`} data-suggested-field={index + 1} data-suggested-placement={choice.placement ?? "approximate"} className="pointer-events-none absolute z-[3] overflow-hidden rounded border-2 border-dashed border-violet-600 bg-violet-200/50 px-1 text-[10px] text-violet-950" style={{ left: `${choice.x}%`, top: `${choice.y}%`, width: `${choice.width}%`, height: `${choice.height}%` }}>Suggestion {index + 1}: {typeLabel(choice.type)}{!choice.required && " (optional)"}</div>)}
     {fields.filter(field => field.page === page).map(original => {
       const field = preview?.id === original.id ? preview : original;
       const recipient = recipients.find(item => item.id === field.recipientId);
