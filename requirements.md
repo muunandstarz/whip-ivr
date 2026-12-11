@@ -18,7 +18,7 @@ Show the automatic destination separately from the shared email sender. Signers,
 
 ## Company first-entry reliability and presentation
 
-The overview must use transaction syntax supported by the actual managed database, preserve consistent company-wide counts/recent documents and show genuine values rather than fabricated zeros. Query failures must not expose SQL, parameters or infrastructure details in the company home. Preserve verified company admission and all document/security boundaries.
+The overview must use transaction syntax supported by the actual managed database, preserve consistent company-wide counts/recent documents and show genuine values rather than fabricated zeros. Having no documents or no sent documents is a normal state, not an error; saved drafts count as company documents too. Query failures must not expose SQL, parameters or infrastructure details in the company home. Keep any genuine overview failure compact and visible with a retry, not a giant banner or fake empty statistics. Preserve verified company admission and all document/security boundaries.
 
 New document and Write from scratch create an unfiled sender-owned draft independently of optional overview counts, initial folder reads or background refresh. Open a server-confirmed draft immediately without waiting for those reads. Preserve single-flight/duplicate-click protection and explicit recovery after an uncertain creation response; no automatic mutation retry or bypass of server authorization. Existing-document field, source, exact-version review and signing gates remain unchanged.
 
@@ -28,7 +28,7 @@ The company workspace uses the full viewport width with its sidebar flush left; 
 
 The owner needs to run a few manual tests using non-customer sample documents. Check a written draft before generation, an uploaded original and generated/field-finalized preview, and another verified company user's read-only view. Sending tests must use only intended test recipients after normal readiness and exact-review checks; do not dispatch real mail or sign documents during implementation verification.
 
-Use isolated in-memory repositories/rendered fixtures and empty DATABASE_URL/DRIZZLE_DATABASE_URL for automated tests. Do not seed or modify the shared managed database to simulate success, bypass Google sign-in, or fabricate completed signing evidence. The dedicated Google pair is saved for All environments; live login remains unverified and requires the saved route-specific company/legacy isolation fix deployed before relying on it. Do not publish without a new explicit publication request.
+Use isolated in-memory repositories/rendered fixtures and empty DATABASE_URL/DRIZZLE_DATABASE_URL for automated tests. Do not seed or modify the shared managed database to simulate success, bypass Google sign-in, or fabricate completed signing evidence. The dedicated Google pair is saved for All environments. Platform metadata confirms the owner published the route-specific company/legacy isolation and prior overview/UI correction at17:11:21UTC on December11; the assistant has not verified an actual employee login or successful authenticated overview response. Further corrections remain unpublished without a new explicit publication request.
 
 ## Standing boundaries
 

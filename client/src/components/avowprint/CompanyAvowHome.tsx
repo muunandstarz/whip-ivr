@@ -152,7 +152,7 @@ export function CompanyAvowHome({
       </section>
 
       {(error || createError) && (
-        <div role="alert" className="company-home__error">
+        <div role="alert" className={`company-home__error${error && !createError ? " company-home__error--overview" : ""}`}>
           {error && <p>Could not load the company overview. Please try again.</p>}
           {createError && <p>{createError}</p>}
           <Button

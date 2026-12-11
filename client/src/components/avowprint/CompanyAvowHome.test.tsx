@@ -128,6 +128,16 @@ describe("typed company home", () => {
     await click("Retry overview");
     expect(props.onRefresh).toHaveBeenCalledOnce();
   });
+  it("uses a compact overview notice but preserves the full creation recovery message", async () => {
+    props.error = "Synthetic overview failure";
+    await render();
+    expect(host.querySelector('[role="alert"]')?.classList.contains("company-home__error--overview")).toBe(true);
+    expect(host.querySelectorAll(".company-home__stat strong")[0].textContent).toBe("—");
+    props.createError = "The creation could not be confirmed. Refresh before another change.";
+    await render();
+    expect(host.querySelector('[role="alert"]')?.classList.contains("company-home__error--overview")).toBe(false);
+    expect(host.textContent).toContain("The creation could not be confirmed");
+  });
   it("shows true zeros for a loaded empty workspace", async () => {
     props.stats = {
       totalDocuments: 0,

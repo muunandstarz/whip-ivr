@@ -119,6 +119,12 @@ function driverFixture(docs: Doc[] = [], requests: Request[] = [], fail?: (state
         f.sqlite.exec(statement); return [[], []];
       }
       if (!statement.startsWith("select ")) throw new Error("Unexpected SQL or write prohibited");
+      // Confirmed on the shared TiDB via direct, SELECT-only mysql2 probes:
+      // errno 1105 / HY000: "ON condition doesn't support subqueries yet".
+      // SQLite accepts the old query, so keep this dialect restriction explicit.
+      if (/left join `avowprint_signing_requests` on `avowprint_signing_requests`\.`id` = \(\s*select/i.test(statement)) {
+        throw Object.assign(new Error("ON condition doesn't support subqueries yet"), { code: "ER_UNKNOWN_ERROR", errno: 1105, sqlState: "HY000" });
+      }
       const query = f.sqlite.prepare(statement);
       query.setReturnArrays(options.rowsAsArray === true);
       return [query.all(...params as any[]), []];
@@ -164,6 +170,39 @@ describe("installed MySQL2 driver transaction SQL and unavailable-data boundary"
     expect(f.statements.join("\n")).not.toMatch(/read only|read committed|\b(insert|update|delete|alter|drop)\b/i);
     expect(ctx.res.setHeader).toHaveBeenCalledWith("Cache-Control", "private, no-store");
     expect(ctx.resolveClaimsUser).not.toHaveBeenCalled(); expect(ctx.readClaimsUser).not.toHaveBeenCalled();
+  });
+
+  it("avoids TiDB's unsupported JOIN ON subquery while selecting the canonical latest request across versions and timestamp ties", async () => {
+    const f = driverFixture([
+      { id: "no-request" },
+      { id: "new-version", currentVersionId: "version-new-version" },
+      { id: "tie", currentVersionId: "version-tie" },
+      { id: "new-active", currentVersionId: "version-new-active" },
+      { id: "legacy", registered: false },
+      { id: "registry-mismatch", registryOwner: 7 },
+      { id: "deleted", deleted: true },
+    ], [
+      request("new-version", "completed", { versionId: "old-version" }),
+      request("tie", "completed", { id: "request-a", createdAt: 5 }),
+      request("tie", "declined", { id: "request-z", createdAt: 5 }),
+      request("new-active", "completed", { id: "older-completion", versionId: "old-version", createdAt: 1 }),
+      request("new-active", "active", { createdAt: 2 }),
+    ]);
+    const result = await f.service.dashboard(context());
+    expect(result.stats).toEqual({ totalDocuments: 4, drafts: 2, awaitingSignatures: 1, completed: 0, attention: 1 });
+    expect(Object.fromEntries(result.recentDocuments.map(row => [row.id, row.status]))).toEqual({
+      "no-request": "draft", "new-version": "preview_ready", tie: "declined", "new-active": "awaiting_signatures",
+    });
+    const data = f.statements.filter(statement => statement.startsWith("select ") && !statement.includes("avowprint_workspace_members"));
+    expect(data).toHaveLength(2);
+    for (const statement of data) {
+      expect(statement).toContain("left join `avowprint_signing_requests` on `avowprint_signing_requests`.`document_id` = `avowprint_documents`.`id`");
+      expect(statement).toContain("not exists (select 1 from `avowprint_signing_requests` as `dashboard_latest_request`");
+      expect(statement).toContain("`dashboard_latest_request`.`created_at` > `avowprint_signing_requests`.`created_at`");
+      expect(statement).toContain("`dashboard_latest_request`.`created_at` = `avowprint_signing_requests`.`created_at` and `dashboard_latest_request`.`id` > `avowprint_signing_requests`.`id`");
+      expect(statement).not.toMatch(/on `avowprint_signing_requests`\.`id` = \(\s*select/i);
+    }
+    expect(f.statements.at(-1)).toBe("commit");
   });
 
   it.each([
@@ -356,7 +395,7 @@ describe("bounded SELECT-only native company dashboard", () => {
       expected[classifyCompanyAvowDashboardDocument(doc.currentVersionId ?? null, history[0], asOf).category]++;
     }
     expect(result.stats).toEqual(expected);
-    expect(f.reads.find(read => read.fields.includes("totalDocuments"))?.sql).toContain("order by `dashboard_latest_request`.`created_at` desc, `dashboard_latest_request`.`id` desc limit 1");
+    expect(f.reads.find(read => read.fields.includes("totalDocuments"))?.sql).toContain("`dashboard_latest_request`.`created_at` = `avowprint_signing_requests`.`created_at` and `dashboard_latest_request`.`id` > `avowprint_signing_requests`.`id`");
   });
 
   it.each([1, 8, 101, 1_000])("keeps constant data query count and uncapped totals for %i documents", async size => {

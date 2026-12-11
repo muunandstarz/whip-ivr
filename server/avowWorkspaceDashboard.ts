@@ -55,7 +55,7 @@ export function createAvowWorkspaceDashboardService(overrides: Partial<{
           const asOf = deps.now();
           if (!Number.isSafeInteger(asOf) || asOf < 0) return unavailable();
           // Only scalar lifecycle metadata is read. The document+createdAt index
-          // bounds the latest-request lookup; the request PK makes the join unique.
+          // bounds the newer-request lookup; the request PK breaks timestamp ties.
           // Registry PK prevents duplication; its owner proof matches company files.
           const status = sql<CompanyAvowDashboardStatus>`case
             when ${avowDocuments.currentVersionId} is null then ${"draft"}
@@ -77,12 +77,15 @@ export function createAvowWorkspaceDashboardService(overrides: Partial<{
               eq(avowWorkspaceDocuments.documentId, avowDocuments.id),
               eq(avowWorkspaceDocuments.ownerUserId, avowDocuments.ownerUserId),
             ))
-            .leftJoin(avowSigningRequests, sql`${avowSigningRequests.id} = (
-              select ${latest.id} from ${avowSigningRequests} as ${sql.identifier("dashboard_latest_request")}
-              where ${latest.documentId} = ${avowDocuments.id}
-              order by ${latest.createdAt} desc, ${latest.id} desc limit 1
-            )`)
+            .leftJoin(avowSigningRequests, eq(avowSigningRequests.documentId, avowDocuments.id))
             .where(and(
+              // TiDB rejects subqueries in JOIN ON (errno 1105). Exclude any
+              // request with a newer (createdAt, id) tuple in WHERE instead.
+              // The null side of the LEFT JOIN survives for request-free drafts.
+              sql`not exists (select 1 from ${avowSigningRequests} as ${sql.identifier("dashboard_latest_request")}
+                where ${latest.documentId} = ${avowSigningRequests.documentId}
+                and (${latest.createdAt} > ${avowSigningRequests.createdAt}
+                  or (${latest.createdAt} = ${avowSigningRequests.createdAt} and ${latest.id} > ${avowSigningRequests.id})))`,
               eq(avowDocuments.kind, "standalone"),
               sql`not exists (select 1 from ${avowEvents}
                 where ${avowEvents.documentId} = ${avowDocuments.id}
