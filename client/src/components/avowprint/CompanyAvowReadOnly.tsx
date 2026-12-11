@@ -43,6 +43,24 @@ export function CompanyAvowReadOnlyContent({
         Read-only company file. Only the sender controls changes and signing
         requests. Completed versions and signed evidence cannot be edited.
       </p>
+      {file.draft.composition && (
+        <section
+          aria-label="Saved draft text"
+          className="rounded-xl border border-border bg-card p-5 text-card-foreground space-y-3"
+        >
+          <h2 className="text-lg font-semibold">Saved draft text</h2>
+          <p className="text-xs text-muted-foreground">
+            Current saved wording. Frozen previews and sent versions below stay unchanged.
+          </p>
+          {file.draft.composition.body ? (
+            <div className="whitespace-pre-wrap break-words text-sm leading-6">
+              {file.draft.composition.body}
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">No document text saved yet.</p>
+          )}
+        </section>
+      )}
       <section
         aria-label="Signing status and completed copies"
         className="space-y-4"

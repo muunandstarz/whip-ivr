@@ -6,7 +6,7 @@ import { emptyAttachments, type AvowDocument } from "@shared/avowprint";
 import type { AvowRequest } from "@shared/avowprintNative";
 import { CompanyAvowReadOnlyContent } from "./CompanyAvowReadOnly";
 vi.mock("@/components/DocgenPdfPreview", () => ({
-  default: () => <div>Native PDF preview</div>,
+  default: (props: { src: string }) => <div data-pdf-source={props.src}>Native PDF preview</div>,
 }));
 const file: AvowDocument = {
   id: "company-file",
@@ -146,4 +146,58 @@ describe("company shared file read-only evidence", () => {
       expect(host.textContent).toContain("Native immutable preview retained");
     }
   );
+});
+describe("company visibility before and after PDF generation", () => {
+  it.each(["written draft", "preview", "awaiting signatures", "completed"] as const)(
+    "shows saved wording read-only at the %s stage without modifying frozen evidence",
+    async stage => {
+      const draft = stage === "written draft";
+      const version = {
+        id: "frozen-version", number: 1, sha256: "frozen-sha", size: 1,
+        pages: 1, filename: "frozen.pdf", url: "/api/avowprint/versions/frozen-version/file",
+        revision: 1, createdAt: 1, build: "synthetic-test",
+      };
+      const current: AvowDocument = {
+        ...file, status: draft ? "draft" : "preview_ready",
+        draft: { ...file.draft, composition: { body: "Saved wording\n\n  Indented line\n<script>not executable</script>" } },
+        currentVersion: draft ? null : version, versions: draft ? [] : [version],
+      };
+      const retained = JSON.stringify(current);
+      await act(async () => root.render(
+        <CompanyAvowReadOnlyContent
+          file={current}
+          requests={stage === "awaiting signatures" ? [request("active")] : stage === "completed" ? [request("completed")] : []}
+          onBack={vi.fn()}
+        />
+      ));
+      const text = host.querySelector('[aria-label="Saved draft text"]');
+      expect(text?.textContent).toContain(current.draft.composition!.body);
+      expect(text?.querySelector(".whitespace-pre-wrap")).not.toBeNull();
+      expect(host.querySelector("script")).toBeNull();
+      expect(host.querySelector("input,textarea,[contenteditable=true]")).toBeNull();
+      expect(Array.from(host.querySelectorAll("button")).map(button => button.textContent)).toEqual(["Company files"]);
+      expect(host.querySelector('[data-pdf-source]')?.getAttribute("data-pdf-source")).toBe(draft ? undefined : version.url);
+      expect(host.querySelector('a[href="/api/avowprint/assets/asset/file"]')).not.toBeNull();
+      expect(JSON.stringify(current)).toBe(retained);
+    }
+  );
+  it("shows an honest empty written draft before any text or originals exist", async () => {
+    await act(async () => root.render(
+      <CompanyAvowReadOnlyContent
+        file={{ ...file, status: "draft", draft: { ...file.draft, composition: { body: "" } }, assets: [] }}
+        requests={[]} onBack={vi.fn()}
+      />
+    ));
+    expect(host.textContent).toContain("No document text saved yet.");
+    expect(host.textContent).toContain("No originals uploaded yet.");
+    expect(host.querySelector("input,textarea")).toBeNull();
+    expect(host.querySelector('[data-pdf-source]')).toBeNull();
+  });
+  it("does not invent written content for an upload-only draft", async () => {
+    await act(async () => root.render(
+      <CompanyAvowReadOnlyContent file={{ ...file, status: "draft" }} requests={[]} onBack={vi.fn()} />
+    ));
+    expect(host.querySelector('[aria-label="Saved draft text"]')).toBeNull();
+    expect(host.querySelector('a[href="/api/avowprint/assets/asset/file"]')).not.toBeNull();
+  });
 });

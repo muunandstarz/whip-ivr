@@ -62,7 +62,7 @@ function signing(f: ReturnType<typeof fixture>) {
   const delivery: any = { id: randomUUID(), requestId: row.id, recipientId: "signer", kind: "invitation", status: "accepted", attempts: 1, lastAttemptAt: now - 120000 };
   const recipient: any = { id: randomUUID(), requestId: row.id, recipientId: "signer", signer, revokedAt: null };
   const reminders: any[] = [], events: any[] = [];
-  const repo: AvowSigningRepository = {
+  const repo: AvowSigningRepository = ({
     document: async id => f.documents.find(d => d.id === id), ownerActor: async id => ({ id, role: "user", openId: "owner-native", email: "owner@drivewhip.com" }),
     request: async id => id === row.id ? structuredClone(row) : undefined, requests: async () => [structuredClone(row)], forVersion: async () => structuredClone(row),
     recipients: async () => [structuredClone(recipient)], events: async () => structuredClone(events), key: async () => undefined, deliveries: async () => [structuredClone(delivery)], submissions: async () => [],
@@ -70,7 +70,7 @@ function signing(f: ReturnType<typeof fixture>) {
     saveReminder: async r => { const index = reminders.findIndex(m => m.requestId === r.requestId && m.recipientId === r.recipientId); if (index < 0) reminders.push(structuredClone(r)); else reminders[index] = structuredClone(r); },
     insertEvent: async r => { events.push(structuredClone(r)); }, patchDelivery: async (_id, patch) => { Object.assign(delivery, patch); }, patchRecipient: async (_id, patch) => { Object.assign(recipient, patch); },
     transaction: async fn => fn(repo),
-  } as unknown as AvowSigningRepository;
+  } satisfies Partial<AvowSigningRepository>) as unknown as AvowSigningRepository;
   const notify = vi.fn(async () => ({ messageId: "synthetic-accepted" })), create = vi.fn(async () => ({ taskUid: "synthetic-task" })), remove = vi.fn(async () => {});
   const scheduledActor = vi.fn(async (actor: AvowActor) => actor.id === 7 && actor.email === "owner@drivewhip.com" && f.active.has(actor.id) ? { ...actor, avowGoogleVerified: true as const } : undefined);
   const service = createAvowPrintSigningService({ repository: async () => repo, permissions: f.permissions, scheduledActor, read: f.read, notify, secret: () => secret, now: () => now, id: randomUUID, origin: () => "https://synthetic.example.test", reminders: { deployed: () => true, session: async () => "synthetic-session", create, remove } });
@@ -215,12 +215,21 @@ describe("native legacy SQL privacy fences", () => {
     dbMock.getDb.mockResolvedValue({ select });
     const service = createAvowPrintService({ permissions: f.permissions });
     await service.list(manus(owner), { scope, query: "synthetic%_" });
-    expect(calls).toHaveLength(1);
+    expect(calls).toHaveLength(scope === "my_files" ? 2 : 1);
     const query = new MySqlDialect().sqlToQuery(calls[0].where);
     expect(query.sql).toContain("not exists (select 1 from `avowprint_workspace_documents`");
     expect(query.sql).toContain("`avowprint_workspace_documents`.`document_id`");
     expect(query.params.some(p => typeof p === "string" && p.includes("synthetic\\%\\_"))).toBe(true);
     if (scope === "team_completed") expect(query.sql).not.toContain("`avowprint_signing_requests`.`owner_user_id` = ?");
-    else expect(query.sql).toContain("`avowprint_documents`.`owner_user_id` = ?");
+    else {
+      expect(query.sql).toContain("`avowprint_documents`.`owner_user_id` = ?");
+      const incoming = new MySqlDialect().sqlToQuery(calls[1].where);
+      expect(incoming.sql).toContain("not exists (select 1 from `avowprint_workspace_documents`");
+      expect(incoming.sql).toContain("`avowprint_workspace_documents`.`document_id`");
+      expect(incoming.sql).toContain("`avowprint_signing_requests`.`owner_user_id` <> ?");
+      expect(incoming.sql).toContain("exists (select 1 from `avowprint_signing_recipients`");
+      expect(incoming.params).toContain("owner@drivewhip.com");
+      expect(incoming.params.some(p => typeof p === "string" && p.includes("synthetic\\%\\_"))).toBe(true);
+    }
   });
 });
