@@ -18,6 +18,7 @@ import type {
   CompanyAvowDashboardStats,
   CompanyAvowDashboardRecentDocument,
   CompanyAvowDashboardStatus,
+  CompanyAvowDashboardCategory,
 } from "@shared/avowWorkspaceDashboard";
 
 const statusLabels: Record<CompanyAvowDashboardStatus, string> = {
@@ -43,7 +44,7 @@ export type CompanyAvowHomeProps = {
   refreshRequired: boolean;
   onRefresh: () => void;
   onCreate: (source: "upload" | "write") => void;
-  onDocuments: (filter?: "Pending") => void;
+  onDocuments: (category?: CompanyAvowDashboardCategory) => void;
   onTemplates: () => void;
   onWorkflows: () => void;
   onOpen: (id: string) => void;
@@ -90,27 +91,31 @@ export function CompanyAvowHome({
       count: stats?.totalDocuments,
       icon: Files,
       tone: "blue",
+      category: undefined,
     },
-    { label: "Drafts", count: stats?.drafts, icon: FileText, tone: "blue" },
+    { label: "Drafts", count: stats?.drafts, icon: FileText, tone: "blue", category: "drafts" },
     {
       label: "Awaiting signatures",
       count: stats?.awaitingSignatures,
       icon: Clock3,
       tone: "amber",
+      category: "awaitingSignatures",
     },
     {
       label: "Completed documents",
       count: stats?.completed,
       icon: CheckCircle2,
       tone: "teal",
+      category: "completed",
     },
     {
       label: "Needs attention",
       count: stats?.attention,
       icon: AlertCircle,
       tone: "amber",
+      category: "attention",
     },
-  ];
+  ] as const;
   return (
     <div className="company-home">
       <section
@@ -130,7 +135,7 @@ export function CompanyAvowHome({
               <Plus aria-hidden="true" />
               {creating ? "Creating…" : "New document"}
             </Button>
-            <Button variant="outline" onClick={() => onDocuments("Pending")}>
+            <Button variant="outline" onClick={() => onDocuments("awaitingSignatures")}>
               <Clock3 aria-hidden="true" />
               View awaiting signatures
             </Button>
@@ -171,8 +176,14 @@ export function CompanyAvowHome({
         className="company-home__stats"
         aria-busy={loading || refreshing}
       >
-        {cards.map(({ label, count, icon: Icon, tone }) => (
-          <article className="company-home__stat" key={label}>
+        {cards.map(({ label, count, icon: Icon, tone, category }) => (
+          <button
+            type="button"
+            className="company-home__stat"
+            key={label}
+            aria-label={`View ${label.toLowerCase()}`}
+            onClick={() => onDocuments(category)}
+          >
             <div
               className={`company-home__stat-icon company-home__stat-icon--${tone}`}
             >
@@ -182,7 +193,7 @@ export function CompanyAvowHome({
               <p>{label}</p>
               <strong>{ready ? count?.toLocaleString() : "—"}</strong>
             </div>
-          </article>
+          </button>
         ))}
       </section>
       {loading && (

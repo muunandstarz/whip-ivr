@@ -1613,13 +1613,17 @@ describe("company v2 home and navigation", () => {
     expect(m.dashboardRefetch).toHaveBeenCalledOnce();
     expect(m.create).not.toHaveBeenCalled();
   });
-  it("opens a real Pending Documents view and preserves search when switching areas", async () => {
+  it("opens exact awaiting documents, can switch to the legacy Pending view, and preserves search across areas", async () => {
     m.files = [file({ signing: { awaitingSignatures: true } })];
     await render(<AvowCompanyWorkspace />);
     await click("View awaiting signatures");
     expect(m.navigate).toHaveBeenLastCalledWith(
-      "/avowprint/workspace?area=files&filter=pending"
+      "/avowprint/workspace?area=files&dashboardCategory=awaitingSignatures"
     );
+    expect(m.filesQuery).toHaveBeenLastCalledWith({ mine: false, query: undefined, dashboardCategory: "awaitingSignatures" });
+    expect(host.querySelector('[aria-label="Home document category"]')?.textContent).toContain("Awaiting signatures");
+    expect(host.querySelectorAll('[aria-label="File status filters"] button[aria-pressed="true"]')).toHaveLength(0);
+    await click("Pending");
     expect(
       host.querySelector(
         '[aria-label="File status filters"] button[aria-pressed="true"]'
@@ -1732,4 +1736,128 @@ describe("company v2 home and navigation", () => {
     await render(<AvowCompanyWorkspace />);
     expect(nav.textContent).toContain("Team settings");
   });
+});
+
+
+describe("exact Home statistics navigation", () => {
+  const categories = [
+    ["Company documents", undefined],
+    ["Drafts", "drafts"],
+    ["Awaiting signatures", "awaitingSignatures"],
+    ["Completed documents", "completed"],
+    ["Needs attention", "attention"],
+  ] as const;
+
+  it.each(categories)("opens %s company-wide and resets incompatible retained filters even at zero", async (label, dashboardCategory) => {
+    m.folders = [folder()];
+    await render(<AvowCompanyWorkspace />);
+    const input = host.querySelector<HTMLInputElement>('input[placeholder="Search title or reference"]')!;
+    await click("Shared contracts");
+    await click("My files");
+    await click("Completed");
+    await fill(input, "stale search hiding the card results");
+    await click("Home");
+    const tile = host.querySelector<HTMLButtonElement>(`button[aria-label="View ${label.toLowerCase()}"]`)!;
+    expect(tile.querySelector("strong")?.textContent).toBe("0");
+    await act(async () => tile.click());
+    expect(m.navigate).toHaveBeenLastCalledWith(`/avowprint/workspace?area=files${dashboardCategory ? `&dashboardCategory=${dashboardCategory}` : ""}`);
+    expect(m.filesQuery).toHaveBeenLastCalledWith({ mine: false, query: undefined, ...(dashboardCategory ? { dashboardCategory } : {}) });
+    expect(host.querySelector('input[placeholder="Search title or reference"]')).toBe(input);
+    expect(input.value).toBe("");
+    expect(host.querySelector('[aria-label="File ownership"] button[aria-pressed="true"]')?.textContent).toBe("Company files");
+    expect(host.querySelector('[aria-label="Folder view"]')?.getAttribute("value") ?? "all").toBe("all");
+    if (dashboardCategory) {
+      expect(host.querySelector('[aria-label="Home document category"]')?.textContent).toContain(label);
+      expect(host.textContent).toContain("No company documents currently match this category.");
+      expect(host.querySelectorAll('[aria-label="File status filters"] button[aria-pressed="true"]')).toHaveLength(0);
+    } else {
+      expect(host.querySelector('[aria-label="Home document category"]')).toBeNull();
+      expect(host.querySelector('[aria-label="File status filters"] button[aria-pressed="true"]')?.textContent).toBe("All");
+      expect(host.textContent).toContain("No files yet");
+    }
+    expect(m.create).not.toHaveBeenCalled();
+    expect(m.moveFile).not.toHaveBeenCalled();
+  });
+
+  it.each(categories.slice(1))("consumes the exact server result for %s without applying a second coarse client filter", async (_label, dashboardCategory) => {
+    m.search = `area=files&dashboardCategory=${dashboardCategory}&filter=pending`;
+    // The transport is mocked, not the library: these rows deliberately lack
+    // the old tab's status flags. Exact categories must trust server matching.
+    m.files = [file({ title: "Exact category result", ownerUserId: 99 })];
+    await render(<AvowCompanyWorkspace />);
+    expect(m.filesQuery).toHaveBeenLastCalledWith({ mine: false, query: undefined, dashboardCategory });
+    expect(host.textContent).toContain("Exact category result");
+    const open = host.querySelector<HTMLButtonElement>('button[aria-label="Open file: Exact category result"]')!;
+    await act(async () => open.click());
+    expect(m.navigate).toHaveBeenLastCalledWith(`/avowprint/workspace/${ID}`);
+    expect(host.querySelector('button[aria-label="Move file: Exact category result"]')).toBeNull();
+    expect(m.create).not.toHaveBeenCalled();
+  });
+
+  it("clears a category explicitly and does not reapply the broad Completed tab to a new Home draft category", async () => {
+    m.search = "area=files&dashboardCategory=completed";
+    m.files = [file({ title: "New current-version preview", signing: { awaitingSignatures: false, latestCompleted: { id: "old-completion", versionNumber: 1 } } })];
+    await render(<AvowCompanyWorkspace />);
+    await click("Clear category");
+    expect(m.filesQuery).toHaveBeenLastCalledWith({ mine: false, query: undefined });
+    expect(m.navigate).toHaveBeenLastCalledWith("/avowprint/workspace?area=files");
+    expect(host.querySelector('[aria-label="Home document category"]')).toBeNull();
+    await click("Completed");
+    await click("Home");
+    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="View drafts"]')!.click());
+    expect(m.filesQuery).toHaveBeenLastCalledWith({ mine: false, query: undefined, dashboardCategory: "drafts" });
+    expect(host.textContent).toContain("New current-version preview");
+    expect(host.querySelectorAll('[aria-label="File status filters"] button[aria-pressed="true"]')).toHaveLength(0);
+    await click("All");
+    expect(host.querySelector('[aria-label="Home document category"]')).toBeNull();
+    expect(m.filesQuery).toHaveBeenLastCalledWith({ mine: false, query: undefined });
+    expect(host.querySelector('[aria-label="File status filters"] button[aria-pressed="true"]')?.textContent).toBe("All");
+  });
+
+  it("restores changed/back category URLs, rejects unknown categories, and preserves legacy pending deep links", async () => {
+    m.search = "area=files&dashboardCategory=drafts";
+    await render(<AvowCompanyWorkspace />);
+    expect(m.filesQuery).toHaveBeenLastCalledWith({ mine: false, query: undefined, dashboardCategory: "drafts" });
+    const input = host.querySelector<HTMLInputElement>('input[placeholder="Search title or reference"]')!;
+    await fill(input, "discard on explicit category route");
+    await click("My files");
+    m.search = "area=files&dashboardCategory=attention";
+    await render(<AvowCompanyWorkspace />);
+    expect(m.filesQuery).toHaveBeenLastCalledWith({ mine: false, query: undefined, dashboardCategory: "attention" });
+    expect(input.value).toBe("");
+    m.search = "area=files&dashboardCategory=drafts";
+    await render(<AvowCompanyWorkspace />);
+    expect(m.filesQuery).toHaveBeenLastCalledWith({ mine: false, query: undefined, dashboardCategory: "drafts" });
+    m.search = "area=files&dashboardCategory=not-a-category&filter=pending";
+    await render(<AvowCompanyWorkspace />);
+    expect(m.filesQuery).toHaveBeenLastCalledWith({ mine: false, query: undefined });
+    expect(host.querySelector('[aria-label="Home document category"]')).toBeNull();
+    expect(host.querySelector('[aria-label="File status filters"] button[aria-pressed="true"]')?.textContent).toBe("Pending");
+  });
+
+  it("still opens an exact company list when overview counts are unavailable instead of inventing zeros", async () => {
+    m.search = "";
+    m.dashboardError = new Error("Synthetic overview unavailable");
+    await render(<AvowCompanyWorkspace />);
+    const tile = host.querySelector<HTMLButtonElement>('button[aria-label="View needs attention"]')!;
+    expect(tile.querySelector("strong")?.textContent).toBe("—");
+    await act(async () => tile.click());
+    expect(m.filesQuery).toHaveBeenLastCalledWith({ mine: false, query: undefined, dashboardCategory: "attention" });
+    expect(host.textContent).toContain("No company documents currently match this category.");
+    expect(m.create).not.toHaveBeenCalled();
+  });
+});
+
+
+it("refreshes current company records when the same Home category is selected again without remounting Documents", async () => {
+  await render(<AvowCompanyWorkspace />);
+  const input = host.querySelector<HTMLInputElement>('input[placeholder="Search title or reference"]')!;
+  for (const expectedReads of [1, 2]) {
+    await click("Home");
+    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="View needs attention"]')!.click());
+    expect(m.filesQuery).toHaveBeenLastCalledWith({ mine: false, query: undefined, dashboardCategory: "attention" });
+    expect(m.filesRefetch).toHaveBeenCalledTimes(expectedReads);
+    expect(host.querySelector('input[placeholder="Search title or reference"]')).toBe(input);
+  }
+  expect(m.create).not.toHaveBeenCalled();
 });

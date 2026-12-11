@@ -10,13 +10,14 @@ import { avowWorkspaceWorkflowService } from "../avowWorkspaceWorkflows";
 import { workflowCreateInput, workflowUpdateInput, workflowRemoveInput, workflowUseInput } from "../../shared/avowWorkspaceWorkflows";
 import { compositionSchema, templateCreateInput, templateUpdateInput, templateRemoveInput, templateUseInput } from "../../shared/avowWorkspaceTemplates";
 import { workspaceInviteInput, workspaceMemberInput, workspaceProfileInput, workspaceTokenInput } from "../../shared/avowWorkspace";
+import { COMPANY_AVOW_DASHBOARD_CATEGORIES } from "../../shared/avowWorkspaceDashboard";
 const mutation = publicProcedure.use(({ ctx, next }) => { assertAvowSameOrigin(ctx.req); return next(); });
 const id = z.object({ id: z.string().uuid() }).strict();
 export const avowWorkspaceRouter = router({
   me: publicProcedure.query(({ ctx }) => avowWorkspaceService.me(ctx)),
   senderReadiness: publicProcedure.query(({ ctx }) => avowWorkspaceService.senderReadiness(ctx)),
   logout: mutation.mutation(({ ctx }) => { clearAvowGoogleSessionCookie(ctx.req, ctx.res); return { success: true as const }; }),
-  files: publicProcedure.input(z.object({ query: z.string().trim().max(256).optional(), mine: z.boolean().optional(), folderId: z.string().uuid().nullable().optional() }).strict()).query(({ ctx, input }) => avowWorkspaceService.files(ctx, input)),
+  files: publicProcedure.input(z.object({ query: z.string().trim().max(256).optional(), mine: z.boolean().optional(), folderId: z.string().uuid().nullable().optional(), dashboardCategory: z.enum(COMPANY_AVOW_DASHBOARD_CATEGORIES).optional() }).strict()).query(({ ctx, input }) => avowWorkspaceService.files(ctx, input)),
   folders: publicProcedure.query(({ ctx }) => avowWorkspaceFolderService.list(ctx)),
   createFolder: mutation.input(folderCreateInput).mutation(({ ctx, input }) => avowWorkspaceFolderService.create(ctx, input)),
   renameFolder: mutation.input(folderRenameInput).mutation(({ ctx, input }) => avowWorkspaceFolderService.rename(ctx, input)),

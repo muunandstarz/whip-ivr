@@ -16,7 +16,7 @@ import { avowSigningEmailSubject, nextTLFileTitle } from "@shared/avowprintFileT
 import { useAvowDocument } from "@/components/avowprint/useAvowDocument";
 import { AvowRecipients, AvowRequestHistory, VersionHistory } from "@/components/avowprint/AvowSigningPanel";
 import { trpc } from "@/lib/trpc";
-import { addSuggestedTLOwnerFields, hasTLCoOwner, hasTLPoaRepresentative, syncTLOwnerRecipients, validateRecipientForSend, validateSigningFields, validateTLRequiredSigning, validateTLDraft, type TLDraft, type AvowLibraryScope } from "@shared/avowprint";
+import { addSuggestedTLOwnerFields, avowDraftValidationMessage, hasTLCoOwner, hasTLPoaRepresentative, syncTLOwnerRecipients, validateRecipientForSend, validateSigningFields, validateTLRequiredSigning, validateTLDraft, workspaceDraftSchema, type TLDraft, type AvowLibraryScope } from "@shared/avowprint";
 import { AvowBrand } from "@/components/avowprint/AvowBrand";
 import { AvowCompositionEditor } from "@/components/avowprint/AvowCompositionEditor";
 import { AvowPacketSources } from "@/components/avowprint/AvowPacketSources";
@@ -200,7 +200,19 @@ export function AvowEditor({ id, onBack, nativeAdmin, claimsAccess = true, compa
   const canGenerate = !busy && generationErrors.length === 0 && missingSlots.length === 0;
   const fieldStepComplete = !requiresFieldStep || (!!fieldFinal && fieldFinal.versionId === file.currentVersion?.id && fieldFinal.inputs === generationInputs && current);
   const sourceMatchesWorking = workingSource.current?.versionId === preview?.id && workingSource.current?.inputs === sourceInputs;
-  const canFinalizeFields = canGenerate && !!preview && fieldErrors.length === 0 && sourceMatchesWorking && (!companyWorkspace || recipientsReady);
+  // Keep company readiness consistent with persist(): signing-field checks alone
+  // do not validate geometry or the draft's bounded schema. Never normalize input.
+  const fieldDraftCheck = companyWorkspace && !isTL ? workspaceDraftSchema.safeParse(draft) : null;
+  const fieldDraftError = fieldDraftCheck && !fieldDraftCheck.success ? avowDraftValidationMessage(fieldDraftCheck.error) : null;
+  const canFinalizeFields = canGenerate && !!preview && fieldErrors.length === 0 && sourceMatchesWorking && (!companyWorkspace || recipientsReady) && !fieldDraftError;
+  const fieldsNeedWorkingPdf = !preview || !sourceMatchesWorking || generationErrors.length > 0 || missingSlots.length > 0;
+  // Show the next actionable prerequisite at the action itself, not only in the
+  // distant sidebar/inspector. Pending valid recipients/fields need no extra Save.
+  const fieldReviewIssue = busy ? "Saving changes or preparing the PDF. Please wait."
+    : generationErrors[0] ? `Return to Step 1: ${generationErrors[0]}`
+    : missingSlots.length ? "Return to Step 1 to complete the required source attachments."
+    : fieldsNeedWorkingPdf ? "Return to Step 1 and choose Continue to step 2 to refresh the working PDF after document or title changes."
+    : recipientErrors[0] || fieldDraftError || fieldErrors[0] || null;
   const canSend = !busy && current && fieldStepComplete && fieldErrors.length === 0 && !!readiness.data?.enabled && readiness.data?.completionCopyReady !== false && generationErrors.length === 0 && missingSlots.length === 0 && state.reviewedId === file.currentVersion?.id && renderedId === file.currentVersion?.id;
   sendGate.current = () => live.current && canSend && !!file.currentVersion && state.isCurrentReview(file.currentVersion.id) && renderedGate.current === file.currentVersion.id && (!requiresFieldStep || (fieldFinalGate.current?.versionId === file.currentVersion.id && fieldFinalGate.current.inputs === generationInputs));
   async function continueToFields() {
@@ -330,7 +342,11 @@ export function AvowEditor({ id, onBack, nativeAdmin, claimsAccess = true, compa
           {companyWorkspace && !isTL && <section aria-label="Company field preparation" className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-blue-950 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-100 space-y-3">
             <h2 className="text-lg font-semibold">Step 2 · Add recipients, then place fields</h2>
             <p className="text-sm">Add recipients and routing, then let AvowPrint suggest fields or place them yourself. Check each field and its assigned signer before continuing to review.</p>
-            <Button className="avow-primary" disabled={!canFinalizeFields} onClick={() => void generate(true)}>{busy ? "Preparing review…" : "Continue to review"}</Button><p className="text-xs">This saves recipients, routing and fields into a new immutable PDF. Review that exact PDF in Step 3 before choosing Send.</p>
+            <p className="text-xs">Each signer needs a required Signature field. Name and Date fields fill automatically during signing; optional Initials can stay optional.</p>
+            <Button className="avow-primary" disabled={!canFinalizeFields} aria-describedby="avow-field-review-status" onClick={() => void generate(true)}>{busy ? "Preparing review…" : "Continue to review"}</Button>
+            <p id="avow-field-review-status" role="status" aria-live="polite" className="text-sm">{fieldReviewIssue ? `Before review: ${fieldReviewIssue}` : "Ready to review. Continue saves your pending changes and prepares the final PDF."}</p>
+            {!busy && fieldsNeedWorkingPdf && <Button variant="outline" onClick={() => setTab("prepare")}>Return to Add document</Button>}
+            <p className="text-xs">This saves recipients, routing and fields into a new immutable PDF. Review that exact PDF in Step 3 before choosing Send.</p>
           </section>}
           {isTL && <section aria-label="Required field checkpoint" className="rounded-xl border-2 border-blue-300 bg-blue-50 p-4 text-blue-950 dark:border-blue-700 dark:bg-blue-950/40 dark:text-blue-100 space-y-3">
             <h2 className="text-lg font-semibold">Place fields — required before final review</h2>

@@ -24,6 +24,7 @@ import {
 } from "@/components/avowprint/CompanyAvowLibrary";
 import { CompanyAvowHome } from "@/components/avowprint/CompanyAvowHome";
 import type { WorkspaceFolder } from "@shared/avowWorkspaceFolders";
+import { isCompanyAvowDashboardCategory, type CompanyAvowDashboardCategory } from "@shared/avowWorkspaceDashboard";
 import type { CompanyFolderView } from "@/components/avowprint/CompanyAvowFolders";
 import "./AvowPrint.css";
 import "@/components/avowprint/CompanyAvowWorkspace.css";
@@ -73,6 +74,10 @@ function areaFromSearch(search: string): CompanyArea {
     area === "members"
     ? area
     : "home";
+}
+function dashboardCategoryFromSearch(search: string) {
+  const category = new URLSearchParams(search).get("dashboardCategory");
+  return isCompanyAvowDashboardCategory(category) ? category : undefined;
 }
 
 function CompanyShell({
@@ -217,7 +222,7 @@ function CompanyHome({
   onArea,
 }: {
   profile: Profile;
-  onArea: (area: CompanyArea, pending?: boolean) => void;
+  onArea: (area: CompanyArea, category?: CompanyAvowDashboardCategory, resetLibrary?: boolean) => void;
 }) {
   const [, navigate] = useLocation();
   const dashboard = trpc.avowWorkspace.dashboard.useQuery(undefined, {
@@ -336,7 +341,7 @@ function CompanyHome({
       onRefresh={() => void refresh()}
       onCreate={source => void createDocument(source)}
       onDriveImport={() => void createDocument("drive")}
-      onDocuments={filter => onArea("files", filter === "Pending")}
+      onDocuments={category => onArea("files", category, true)}
       onTemplates={() => onArea("templates")}
       onWorkflows={() => onArea("workflows")}
       onOpen={id => {
@@ -349,23 +354,45 @@ function CompanyHome({
 function CompanyLibrary({
   currentUserId,
   initialFilter,
+  dashboardCategory,
+  navigationKey,
+  onClearDashboardCategory,
 }: {
   currentUserId: number;
   initialFilter?: "Pending" | "All";
+  dashboardCategory?: CompanyAvowDashboardCategory;
+  navigationKey: number;
+  onClearDashboardCategory: () => void;
 }) {
   const [, navigate] = useLocation();
   const [mine, setMine] = useState(false);
   const [query, setQuery] = useState("");
   const [selectedFolder, setSelectedFolder] =
     useState<CompanyFolderView>("all");
+  useEffect(() => {
+    // Explicit Home navigation must not retain a hidden personal/folder/search
+    // restriction. Keep this mounted so normal refreshes retain input focus.
+    setMine(false);
+    setQuery("");
+    setSelectedFolder("all");
+  }, [navigationKey]);
   const files = trpc.avowWorkspace.files.useQuery(
     {
       mine,
       query: query.trim() || undefined,
       ...(selectedFolder === "all" ? {} : { folderId: selectedFolder }),
+      ...(dashboardCategory ? { dashboardCategory } : {}),
     },
     { retry: false, refetchOnMount: "always" }
   );
+  const refreshedNavigation = useRef(navigationKey);
+  useEffect(() => {
+    if (refreshedNavigation.current === navigationKey || mine || query || selectedFolder !== "all") return;
+    refreshedNavigation.current = navigationKey;
+    // The library stays mounted between areas. Reselecting the same Home card
+    // must still refresh its current lifecycle/expiry, not reuse an old list.
+    void files.refetch();
+  }, [navigationKey, mine, query, selectedFolder, files.refetch]);
   const folders = trpc.avowWorkspace.folders.useQuery(undefined, {
     retry: false,
     refetchOnMount: "always",
@@ -483,6 +510,9 @@ function CompanyLibrary({
       }
       currentUserId={currentUserId}
       requestedFilter={initialFilter}
+      navigationKey={navigationKey}
+      dashboardCategory={dashboardCategory}
+      onClearDashboardCategory={onClearDashboardCategory}
       folderActions={{
         folders: freshFolders,
         selectedFolder,
@@ -838,6 +868,10 @@ export default function AvowCompanyWorkspace() {
   const [libraryFilter, setLibraryFilter] = useState<"Pending" | "All">(() =>
     new URLSearchParams(search).get("filter") === "pending" ? "Pending" : "All"
   );
+  const [libraryView, setLibraryView] = useState(() => ({
+    category: dashboardCategoryFromSearch(search),
+    navigationKey: 0,
+  }));
   useEffect(() => {
     const next = areaFromSearch(search);
     setArea(next);
@@ -848,6 +882,10 @@ export default function AvowCompanyWorkspace() {
           ? "Pending"
           : "All"
       );
+      const category = dashboardCategoryFromSearch(search);
+      setLibraryView(view => category || view.category
+        ? { category, navigationKey: view.navigationKey + 1 }
+        : view);
     }
   }, [search]);
   const [logoutError, setLogoutError] = useState<string | null>(null);
@@ -951,16 +989,20 @@ export default function AvowCompanyWorkspace() {
     );
   const access = me.data;
   const admin = access.owner || access.role === "admin";
-  const openArea = (next: CompanyArea, pending = false) => {
+  const openArea = (next: CompanyArea, category?: CompanyAvowDashboardCategory, resetLibrary = false) => {
     setArea(next);
+    const nextCategory = resetLibrary ? category : libraryView.category;
     if (next === "files") {
       setLibraryVisited(true);
-      setLibraryFilter(pending ? "Pending" : "All");
+      if (resetLibrary) {
+        setLibraryFilter("All");
+        setLibraryView(view => ({ category, navigationKey: view.navigationKey + 1 }));
+      }
     }
     navigate(
       next === "home"
         ? ROOT
-        : `${ROOT}?area=${next}${pending ? "&filter=pending" : ""}`
+        : `${ROOT}?area=${next}${next === "files" && nextCategory ? `&dashboardCategory=${nextCategory}` : ""}`
     );
   };
   const navigation: { area: CompanyArea; label: string; icon: LucideIcon }[] = [
@@ -1061,6 +1103,12 @@ export default function AvowCompanyWorkspace() {
                 <CompanyLibrary
                   currentUserId={access.profile.userId}
                   initialFilter={libraryFilter}
+                  dashboardCategory={libraryView.category}
+                  navigationKey={libraryView.navigationKey}
+                  onClearDashboardCategory={() => {
+                    setLibraryView(view => ({ ...view, category: undefined }));
+                    navigate(`${ROOT}?area=files`);
+                  }}
                 />
               </div>
             )}

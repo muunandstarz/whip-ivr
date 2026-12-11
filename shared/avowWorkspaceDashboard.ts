@@ -2,7 +2,11 @@ import type { AvowRequestStatus } from "./avowprintNative";
 
 export const COMPANY_AVOW_DASHBOARD_RECENT_LIMIT = 8;
 
-export type CompanyAvowDashboardCategory = "drafts" | "awaitingSignatures" | "completed" | "attention";
+export const COMPANY_AVOW_DASHBOARD_CATEGORIES = ["drafts", "awaitingSignatures", "completed", "attention"] as const;
+export type CompanyAvowDashboardCategory = typeof COMPANY_AVOW_DASHBOARD_CATEGORIES[number];
+export function isCompanyAvowDashboardCategory(value: unknown): value is CompanyAvowDashboardCategory {
+  return COMPANY_AVOW_DASHBOARD_CATEGORIES.some(category => category === value);
+}
 export type CompanyAvowDashboardStatus = "draft" | "preview_ready" | "awaiting_signatures" | "completing" | "completed" | "declined" | "voided" | "expired";
 
 /** Exactly one category per non-deleted company document; totals are not page counts. */

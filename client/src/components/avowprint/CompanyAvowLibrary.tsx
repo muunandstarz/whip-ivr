@@ -9,6 +9,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { AvowSummary } from "@shared/avowprint";
+import type { CompanyAvowDashboardCategory, CompanyAvowDashboardStatus } from "@shared/avowWorkspaceDashboard";
 import {
   CompanyAvowFolders,
   type CompanyFolderActions,
@@ -28,6 +29,23 @@ export type CompanyLibraryFile = AvowSummary & {
   ownerUserId: number;
   folderId: string | null;
   folderName: string | null;
+  dashboardStatus?: CompanyAvowDashboardStatus;
+};
+const dashboardCategoryLabels: Record<CompanyAvowDashboardCategory, string> = {
+  drafts: "Drafts",
+  awaitingSignatures: "Awaiting signatures",
+  completed: "Completed documents",
+  attention: "Needs attention",
+};
+const dashboardEmptyLabels: Record<CompanyAvowDashboardCategory, string> = {
+  drafts: "No drafts",
+  awaitingSignatures: "No documents awaiting signatures",
+  completed: "No completed documents",
+  attention: "No documents needing attention",
+};
+const dashboardStatusLabels: Record<CompanyAvowDashboardStatus, string> = {
+  draft: "Draft", preview_ready: "Preview ready", awaiting_signatures: "Awaiting signatures",
+  completing: "Finalizing signed PDF", completed: "Completed", declined: "Declined", voided: "Voided", expired: "Expired",
 };
 export type CompanyFileFilter = "All" | "Drafts" | "Pending" | "Completed";
 export function companyFileMatches(
@@ -83,6 +101,9 @@ type Props = {
   files?: CompanyLibraryFile[];
   currentUserId: number;
   requestedFilter?: CompanyFileFilter;
+  navigationKey?: number;
+  dashboardCategory?: CompanyAvowDashboardCategory;
+  onClearDashboardCategory?: () => void;
   folderActions: CompanyFolderActions;
   onMove: (
     file: CompanyLibraryFile,
@@ -106,6 +127,9 @@ export function CompanyAvowLibrary({
   files,
   currentUserId,
   requestedFilter,
+  navigationKey,
+  dashboardCategory,
+  onClearDashboardCategory,
   folderActions,
   onMove,
   mine,
@@ -127,14 +151,15 @@ export function CompanyAvowLibrary({
   );
   useEffect(() => {
     if (requestedFilter) setFilter(requestedFilter);
-  }, [requestedFilter]);
+  }, [requestedFilter, navigationKey]);
   const [moving, setMoving] = useState<CompanyLibraryFile | null>(null);
   const [destination, setDestination] = useState("");
   const moveBlocked =
     folderActions.busy ||
     folderActions.refreshRequired ||
     !folderActions.folders;
-  const visible = files?.filter(file => companyFileMatches(file, filter));
+  // Home categories are exact server results, not the legacy historical tabs.
+  const visible = dashboardCategory ? files : files?.filter(file => companyFileMatches(file, filter));
   return (
     <div className="company-library space-y-6">
       <section className="rounded-2xl border border-border bg-card p-6 text-card-foreground sm:p-8">
@@ -200,10 +225,13 @@ export function CompanyAvowLibrary({
             {(["All", "Drafts", "Pending", "Completed"] as const).map(value => (
               <Button
                 key={value}
-                variant={filter === value ? "secondary" : "ghost"}
+                variant={!dashboardCategory && filter === value ? "secondary" : "ghost"}
                 size="sm"
-                aria-pressed={filter === value}
-                onClick={() => setFilter(value)}
+                aria-pressed={!dashboardCategory && filter === value}
+                onClick={() => {
+                  onClearDashboardCategory?.();
+                  setFilter(value);
+                }}
               >
                 {value}
               </Button>
@@ -224,6 +252,15 @@ export function CompanyAvowLibrary({
             />
           </label>
         </div>
+        {dashboardCategory && (
+          <div aria-label="Home document category" className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-card px-4 py-3 text-sm">
+            <p><strong>{dashboardCategoryLabels[dashboardCategory]}</strong> · Current document stage</p>
+            <Button variant="outline" size="sm" onClick={() => {
+              setFilter("All");
+              onClearDashboardCategory?.();
+            }}>Clear category</Button>
+          </div>
+        )}
         <p className="text-xs text-muted-foreground">
           {mine
             ? "Your documents. Completed copies are read-only."
@@ -262,20 +299,29 @@ export function CompanyAvowLibrary({
             <h2 className="mt-3 font-semibold">
               {query
                 ? "No matching files"
-                : filter === "All"
+                : dashboardCategory
+                  ? dashboardEmptyLabels[dashboardCategory]
+                  : filter === "All"
                   ? "No files yet"
                   : `No ${filter.toLowerCase()} files`}
             </h2>
             <p className="mt-2 text-sm text-muted-foreground">
               {query
                 ? "Try a different title or reference."
-                : "Create a document or choose another status filter."}
+                : dashboardCategory
+                  ? "No company documents currently match this category. Clear the category to view all stages."
+                  : "Create a document or choose another status filter."}
             </p>
           </div>
         )}
         {!loading &&
           !error &&
           visible?.map(file => {
+            const currentStatus = dashboardCategory ? file.dashboardStatus : undefined;
+            const statusLabel = currentStatus ? dashboardStatusLabels[currentStatus] : companyFileStatus(file);
+            const pending = currentStatus
+              ? currentStatus === "awaiting_signatures" || currentStatus === "completing"
+              : companyFileMatches(file, "Pending");
             const completion = file.signing?.latestCompleted;
             const completedUrl =
               completion &&
@@ -300,9 +346,9 @@ export function CompanyAvowLibrary({
                       {file.ownerName ? ` · ${file.ownerName}` : ""}
                     </p>
                     <p
-                      className={`company-library__status mt-2 text-xs${companyFileStatus(file).startsWith("Completed") ? " company-library__status--completed" : companyFileMatches(file, "Pending") ? " company-library__status--pending" : ""}`}
+                      className={`company-library__status mt-2 text-xs${statusLabel.startsWith("Completed") ? " company-library__status--completed" : pending ? " company-library__status--pending" : ""}`}
                     >
-                      {companyFileStatus(file)}
+                      {statusLabel}
                     </p>
                     <p className="mt-1 text-xs text-muted-foreground">
                       Updated {new Date(file.updatedAt).toLocaleString()}

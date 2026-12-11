@@ -66,6 +66,8 @@ const mocks = vi.hoisted(() => ({
   fetch: vi.fn(),
   open: vi.fn(),
   createPending: false,
+  realFieldEditor: false,
+  loadPdf: vi.fn(),
   driveReadiness: vi.fn(),
   drivePickerToken: vi.fn(),
   driveChoose: vi.fn(),
@@ -111,12 +113,16 @@ vi.mock("@/components/avowprint/TLPacketForm", () => ({
     return <div data-testid="tl-form"><div data-upload-slot="ccc"><input aria-label="CCC source" type="file" disabled={props.disabled} /></div>{props.prefill}</div>;
   },
 }));
-vi.mock("@/components/avowprint/AvowFieldEditor", () => ({
-  default: (props: NonNullable<typeof mocks.field>) => {
-    mocks.field = props;
-    return <div data-testid="field-editor" />;
-  },
-}));
+vi.mock("@/lib/docgenPdfRenderer", () => ({ loadDocgenPdf: mocks.loadPdf }));
+vi.mock("@/components/avowprint/AvowFieldEditor", async importOriginal => {
+  const actual = await importOriginal<typeof import("@/components/avowprint/AvowFieldEditor")>();
+  return {
+    default: (props: React.ComponentProps<typeof actual.default>) => {
+      mocks.field = { ...props, disabled: props.disabled ?? false };
+      return mocks.realFieldEditor ? <actual.default {...props} /> : <div data-testid="field-editor" />;
+    },
+  };
+});
 vi.mock("@/lib/avowDrivePicker", async importOriginal => {
   const actual = await importOriginal<typeof import("@/lib/avowDrivePicker")>();
   return { ...actual, getDriveReadiness: mocks.driveReadiness, getDrivePickerToken: mocks.drivePickerToken, chooseDriveFile: mocks.driveChoose, downloadDriveFile: mocks.driveDownload };
@@ -489,6 +495,7 @@ beforeEach(() => {
   mocks.pdf = null;
   mocks.field = null;
   mocks.createPending = false;
+  mocks.realFieldEditor = false;
   mocks.refetch.mockResolvedValue({ data: mocks.data });
   mocks.invalidate.mockResolvedValue(undefined);
   mocks.save.mockImplementation(async input => {
@@ -2417,6 +2424,209 @@ describe("company Prepare, Place fields and final PDF sequence", () => {
   async function company() {
     await act(async () => root.render(<AvowEditor id={ID} onBack={() => {}} nativeAdmin={false} claimsAccess={false} companyWorkspace />));
   }
+  const fieldPreparation = () => container.querySelector('[aria-label="Company field preparation"]')!;
+  async function realFields() {
+    mocks.realFieldEditor = true;
+    vi.stubGlobal("IntersectionObserver", class {
+      constructor(private callback: (entries: { isIntersecting: boolean }[]) => void) {}
+      observe() { this.callback([{ isIntersecting: true }]); }
+      disconnect() {}
+    });
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({} as CanvasRenderingContext2D);
+    const pdf = {
+      numPages: 2,
+      getPage: vi.fn(async () => ({
+        getViewport: () => ({ width: 600, height: 800, rotation: 0, transform: [1, 0, 0, -1, 0, 800] }),
+        render: () => ({ promise: Promise.resolve(), cancel: vi.fn() }),
+        getTextContent: async () => ({ items: [{ str: "Signature: ________", width: 240, height: 12, transform: [12, 0, 0, 12, 60, 700], dir: "ltr" }] }),
+      })),
+    };
+    mocks.loadPdf.mockResolvedValue({ promise: Promise.resolve(pdf), destroy: vi.fn().mockResolvedValue(undefined) });
+    mocks.fetch.mockResolvedValue({ ok: true, headers: new Headers(), arrayBuffer: async () => new ArrayBuffer(8) });
+    await company();
+    await click(button("Continue to step 2"));
+    for (const element of Array.from(container.querySelectorAll('[role="application"]'))) {
+      vi.spyOn(element, "getBoundingClientRect").mockReturnValue({ left: 100, top: 100, right: 700, bottom: 900, width: 600, height: 800 } as DOMRect);
+    }
+    return pdf;
+  }
+  it.each(["manual", "suggested"] as const)("enables Continue immediately after actual %s field placement and saves/generates the exact Step 3 PDF", async mode => {
+    mocks.data!.draft.fields = [];
+    const initial = structuredClone(mocks.data!);
+    await realFields();
+    expect(button("Continue to review").disabled).toBe(true);
+    expect(fieldPreparation().textContent).toContain("Synthetic Claimant needs a required signature field.");
+    expect(mocks.pdf).toBeNull();
+    if (mode === "manual") {
+      await click(container.querySelector<HTMLButtonElement>('[aria-label="Place Signature field"]')!);
+    } else {
+      const analysis = Array.from(container.querySelectorAll("details")).find(item => item.querySelector("summary")?.textContent === "Analyze document (experimental)")!;
+      analysis.open = true;
+      await click(button("Analyze document"));
+      for (let count = 0; count < 100 && !button("Apply suggested fields"); count++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 2)); });
+      expect(button("Continue to review").disabled).toBe(true);
+      await click(button("Apply suggested fields"));
+    }
+    const fields = structuredClone(mocks.field!.fields);
+    expect(fields.length).toBeGreaterThan(0);
+    expect(fields.every(field => field.recipientId === "signer" && field.type === "signature" && field.required)).toBe(true);
+    expect(button("Continue to review").disabled).toBe(false);
+    expect(fieldPreparation().textContent).toContain("Ready to review");
+    expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.generate).not.toHaveBeenCalled();
+    if (mode === "manual") {
+      await click(container.querySelector<HTMLInputElement>("#avow-inspector-required")!);
+      expect(button("Continue to review").disabled).toBe(true);
+      expect(fieldPreparation().textContent).toContain("Synthetic Claimant needs a required signature field.");
+      await click(container.querySelector<HTMLInputElement>("#avow-inspector-required")!);
+      expect(button("Continue to review").disabled).toBe(false);
+    }
+    expect(mocks.pdf).toBeNull();
+    await click(button("Continue to review"));
+    expect(mocks.save).toHaveBeenCalledWith({ id: ID, revision: 4, title: initial.title, claimNumber: null, draft: { ...initial.draft, fields } });
+    expect(mocks.generate).toHaveBeenCalledOnce();
+    expect(mocks.generate).toHaveBeenCalledWith({ id: ID, revision: 5 });
+    expect(button("3 · Review & send").getAttribute("aria-selected")).toBe("true");
+    expect(mocks.pdf!.src).toBe(mocks.data!.currentVersion!.url);
+    expect(mocks.data!.draft.fields).toEqual(fields);
+    expect(mocks.data!.versions).toContainEqual(initial.currentVersion);
+    expect(mocks.data!.assets).toEqual(initial.assets);
+    expect(review().disabled).toBe(true); expect(button("Send with AvowPrint").disabled).toBe(true);
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+  it.each([
+    ["no fields", "Synthetic Claimant needs a required signature field."],
+    ["optional signature", "Synthetic Claimant needs a required signature field."],
+    ["automatic name/date only", "Synthetic Claimant needs a required signature field."],
+    ["second signer", "Second Signer needs a required signature field."],
+    ["unfinished copy", "Recipient 2 (copy only): Enter a valid email address"],
+    ["recipient whitespace", "Remove spaces before or after the email address"],
+    ["wrong page", "A field is outside this PDF."],
+    ["copy assigned field", "Every field must belong to a signing recipient"],
+    ["duplicate field", "Field IDs must be unique."],
+    ["invalid geometry", "Review the signing fields"],
+  ])("keeps %s blocked with the actionable reason beside Continue, without saving or generating", async (kind, message) => {
+    const draft = mocks.data!.draft;
+    if (kind === "no fields") draft.fields = [];
+    if (kind === "optional signature") draft.fields[0].required = false;
+    if (kind === "automatic name/date only") draft.fields = ["name", "date"].map((type, index) => ({ ...draft.fields[0], id: `auto-${index}`, type: type as "name" | "date" }));
+    if (kind === "second signer") draft.recipients.push({ ...draft.recipients[0], id: "second", name: "Second Signer", email: "second@example.invalid", order: 2 });
+    if (kind === "unfinished copy" || kind === "copy assigned field") draft.recipients.push({ ...draft.recipients[0], id: "copy", role: "cc", name: "Copy Recipient", email: kind === "unfinished copy" ? "" : "copy@example.invalid" });
+    if (kind === "recipient whitespace") draft.recipients[0].email += " ";
+    if (kind === "wrong page") draft.fields[0].page = 3;
+    if (kind === "copy assigned field") draft.fields.push({ ...draft.fields[0], id: "copy-field", recipientId: "copy" });
+    if (kind === "duplicate field") draft.fields.push({ ...draft.fields[0] });
+    if (kind === "invalid geometry") draft.fields[0].x = 99;
+    const initial = structuredClone(mocks.data!);
+    await company(); await click(button("Continue to step 2"));
+    expect(button("Continue to review").disabled).toBe(true);
+    const status = fieldPreparation().querySelector('[role="status"]');
+    expect(status?.textContent).toContain(message);
+    expect(button("Continue to review").getAttribute("aria-describedby")).toBe(status?.id);
+    expect(status?.closest("details")).toBeNull();
+    await click(button("Continue to review"));
+    expect(mocks.data).toEqual(initial);
+    expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.generate).not.toHaveBeenCalled(); expect(mocks.send).not.toHaveBeenCalled();
+  });
+  it("accepts valid CC and optional initials without requiring manual name/date fields or an extra save", async () => {
+    mocks.data!.draft.recipients.push({ ...mocks.data!.draft.recipients[0], id: "copy", name: "Copy Recipient", email: "copy@example.invalid", role: "cc" });
+    mocks.data!.draft.fields.push({ ...mocks.data!.draft.fields[0], id: "optional-initials", type: "initials", required: false, page: 2 });
+    await company(); await click(button("Continue to step 2"));
+    expect(button("Continue to review").disabled).toBe(false);
+    expect(fieldPreparation().textContent).toContain("Ready to review");
+    expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.generate).not.toHaveBeenCalled();
+    await click(button("Continue to review"));
+    expect(button("3 · Review & send").getAttribute("aria-selected")).toBe("true");
+    expect(mocks.data!.draft.fields.find(field => field.type === "initials")?.required).toBe(false);
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+  it("explains stale title/source inputs next to Continue and explicitly returns to Step 1 to refresh", async () => {
+    await company(); await click(button("Continue to step 2"));
+    await click(button("1 · Add document")); await change(labelInput("File title"), "Changed source title");
+    await click(button("3 · Review & send")); await click(button("Go to Place fields"));
+    expect(button("Continue to review").disabled).toBe(true);
+    expect(fieldPreparation().textContent).toContain("Return to Step 1");
+    expect(fieldPreparation().textContent).toContain("refresh the working PDF");
+    expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.generate).not.toHaveBeenCalled();
+    await click(button("Return to Add document"));
+    expect(button("1 · Add document").getAttribute("aria-selected")).toBe("true");
+    await click(button("Continue to step 2"));
+    expect(button("Continue to review").disabled).toBe(false);
+    expect(mocks.generate).toHaveBeenCalledOnce(); expect(mocks.send).not.toHaveBeenCalled();
+  });
+  it("keeps pending fields and contacts eligible after Save draft clears currentVersion, without adopting a background query", async () => {
+    await company(); await click(button("Continue to step 2"));
+    const fields = [{ ...mocks.field!.fields[0], x: 25 }];
+    await act(async () => mocks.field!.onChange(fields));
+    await change(container.querySelector<HTMLInputElement>('[aria-label="Recipient 1 full name"]')!, "Updated Signer");
+    await change(container.querySelector<HTMLSelectElement>('[aria-label="Recipients and routing"] select')!, "parallel");
+    expect(button("Continue to review").disabled).toBe(false);
+    await click(button("Save draft"));
+    expect(mocks.data!.currentVersion).toBeNull();
+    expect(mocks.field!.fields).toEqual(fields);
+    expect(button("Continue to review").disabled).toBe(false);
+    mocks.data = { ...sample(), revision: 100 };
+    await company();
+    expect(mocks.field!.fields).toEqual(fields);
+    expect(container.querySelector<HTMLInputElement>('[aria-label="Recipient 1 full name"]')!.value).toBe("Updated Signer");
+    await click(button("Continue to review"));
+    expect(mocks.generate).toHaveBeenCalledOnce();
+    expect(mocks.generate).toHaveBeenCalledWith({ id: ID, revision: 5 });
+    expect(mocks.save).toHaveBeenCalledOnce(); expect(mocks.send).not.toHaveBeenCalled();
+  });
+  it("lets the sender remove an unused incomplete copy row and continue without dropping a signer's fields", async () => {
+    mocks.data!.draft.recipients.push({ ...mocks.data!.draft.recipients[0], id: "copy", role: "cc", name: "", email: "" });
+    const fields = structuredClone(mocks.data!.draft.fields);
+    await company(); await click(button("Continue to step 2"));
+    expect(button("Continue to review").disabled).toBe(true);
+    expect(fieldPreparation().textContent).toContain("Recipient 2 (copy only)");
+    await click(container.querySelector<HTMLButtonElement>('[aria-label="Remove recipient 2"]')!);
+    expect(mocks.field!.fields).toEqual(fields);
+    expect(button("Continue to review").disabled).toBe(false);
+    await click(button("Continue to review"));
+    expect(mocks.save.mock.calls[0][0].draft.recipients).toHaveLength(1);
+    expect(mocks.save.mock.calls[0][0].draft.fields).toEqual(fields);
+    expect(button("3 · Review & send").getAttribute("aria-selected")).toBe("true");
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+  it("requires a separate required signature for each signer while retaining optional and copy-only recipients", async () => {
+    mocks.data!.draft.recipients.push({ ...mocks.data!.draft.recipients[0], id: "second", name: "Second Signer", email: "second@example.invalid", order: 2 });
+    await company(); await click(button("Continue to step 2"));
+    expect(button("Continue to review").disabled).toBe(true);
+    expect(fieldPreparation().textContent).toContain("Second Signer needs a required signature field.");
+    await act(async () => mocks.field!.onChange([...mocks.field!.fields, { ...mocks.field!.fields[0], id: "second-signature", recipientId: "second", required: false }]));
+    expect(button("Continue to review").disabled).toBe(true);
+    await act(async () => mocks.field!.onChange(mocks.field!.fields.map(field => ({ ...field, required: true }))));
+    expect(button("Continue to review").disabled).toBe(false);
+    await click(button("Continue to review"));
+    expect(mocks.data!.draft.fields.map(field => field.recipientId)).toEqual(["signer", "second"]);
+    expect(button("3 · Review & send").getAttribute("aria-selected")).toBe("true");
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+  it("explains the busy lock beside Continue, saves once, and waits for the confirmed generated PDF before Step 3", async () => {
+    const original = structuredClone(mocks.data!);
+    await company(); await click(button("Continue to step 2"));
+    const fields = [{ ...mocks.field!.fields[0], x: 40 }];
+    await act(async () => mocks.field!.onChange(fields));
+    const saved: AvowDocument = { ...original, revision: 5, currentVersion: null, draft: { ...original.draft, fields } };
+    const saveGate = deferred<AvowDocument>();
+    const generateGate = deferred<AvowDocument>();
+    mocks.save.mockReturnValueOnce(saveGate.promise); mocks.generate.mockReturnValueOnce(generateGate.promise);
+    const next = button("Continue to review");
+    await act(async () => { next.click(); next.click(); });
+    expect(mocks.save).toHaveBeenCalledOnce(); expect(mocks.generate).not.toHaveBeenCalled();
+    expect(button("Preparing review…").disabled).toBe(true);
+    expect(fieldPreparation().querySelector('[role="status"]')?.textContent).toContain("Please wait");
+    expect(button("2 · Recipients & fields").getAttribute("aria-selected")).toBe("true");
+    await act(async () => saveGate.resolve(saved));
+    expect(mocks.generate).toHaveBeenCalledOnce();
+    expect(button("2 · Recipients & fields").getAttribute("aria-selected")).toBe("true");
+    const version = { ...original.currentVersion!, id: OTHER, number: 2, revision: 6 };
+    await act(async () => generateGate.resolve({ ...saved, revision: 6, currentVersion: version, versions: [version, ...original.versions] }));
+    expect(button("3 · Review & send").getAttribute("aria-selected")).toBe("true");
+    expect(mocks.pdf!.src).toBe(version.url);
+    expect(review().disabled).toBe(true); expect(button("Send with AvowPrint").disabled).toBe(true);
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
   async function finalReview() {
     await click(button("2 · Recipients & fields"));
     await click(button("Continue to review"));

@@ -56,7 +56,7 @@ Use isolated in-memory repositories/rendered fixtures and empty DATABASE_URL/DRI
 
 ## Standing boundaries
 
-Mailroom/Mail Bot stay indefinitely off, hidden and unscheduled; Tickets bridge and Maryland eNotary stay off. Preserve Claims, IVR, KB, Total Loss, Document Generator, Academy, FNOL, rental and all unrelated features. The requested company announcement video stays pending genuine company sign-in and workflow readiness.
+Mailroom/Mail Bot stay indefinitely off, hidden and unscheduled; Tickets bridge and Maryland eNotary stay off. Preserve Claims, IVR, KB, Total Loss, Document Generator, Academy, FNOL, rental and all unrelated features. The owner now requests immediate company walkthrough production with genuine isolated demo UI, superseding the earlier video timing deferral.
 
 ## Signer setup and reusable signature/initials
 
@@ -71,3 +71,13 @@ Certification alone must not populate the PDF or submit it. Offer explicit appli
 Clear the single member-invitation name/email and stale preview after confirmed email acceptance, even if the subsequent invitations refresh fails. Do not label acceptance as inbox delivery. Failed or uncertain attempts must retain useful entries and remain protected against blind repeat sends.
 
 Allow pasting many company emails in one bulk entry instead of requiring a separate form for every employee. Normalize and deduplicate addresses, validate the existing allowed company domains, make invalid/excluded addresses visible and bound input/batch size. A preview/review and explicit send action must precede delivery; each employee receives their own existing private invitation, never a shared token or visible group recipient list. Show progress and individual outcomes, clear confirmed accepted entries, retain unresolved entries, and preserve sender readiness, company authorization, member-role permissions, duplicate prevention and uncertain-delivery safeguards. No automatic retry or unattended mailing is authorized. Implementation tests must not send real emails or write company/customer data.
+
+## Company overview card navigation
+
+Each complete Home summary card must be clickable and keyboard-accessible, opening Company files with the exact category represented by its count: all documents, drafts including unsent previews/newer versions, awaiting signatures including finalization, completed current versions, or attention items including declined, voided and expired requests. Zero counts should lead to an honest empty filtered list; unavailable/loading values must not become fake counts. Reset incompatible personal/folder/search/status filters so the card does not hide its own matching items. Preserve company proof, all-stage visibility, sender-only changes and the dashboard's canonical current-version/latest-request/expiry semantics.
+
+The owner also now requests producing the company-wide walkthrough immediately. Use genuine UI recordings and a non-customer practice upload with actual field matching; label demonstration content, keep private/customer data out, and do not send real invitations or sign documents for the recording. Creating the video is not permission to publish the website or activate any suspended feature.
+
+## Company field-to-review transition
+
+After valid recipients and assigned fields are set, Continue to review must be available and must save the latest recipients, routing and fields, generate the exact immutable preview and open Step 3. A disabled transition must give an immediate, concise and actionable reason beside the button rather than leaving the sender to guess. Do not bypass genuine recipient/source/page/geometry, lock, uncertain-save or exact-version review safeguards, and do not auto-send. Cover manual and suggested-field flows with persistent regressions and isolated non-customer frontend verification.

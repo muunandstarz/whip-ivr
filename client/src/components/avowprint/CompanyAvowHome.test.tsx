@@ -92,8 +92,34 @@ describe("typed company home", () => {
     expect(props.onCreate).toHaveBeenNthCalledWith(2, "write");
     expect(props.onTemplates).toHaveBeenCalledOnce();
     expect(props.onWorkflows).toHaveBeenCalledOnce();
-    expect(props.onDocuments).toHaveBeenNthCalledWith(1, "Pending");
+    expect(props.onDocuments).toHaveBeenNthCalledWith(1, "awaitingSignatures");
     expect(props.onDocuments).toHaveBeenNthCalledWith(2);
+  });
+  it.each([
+    ["Company documents", undefined],
+    ["Drafts", "drafts"],
+    ["Awaiting signatures", "awaitingSignatures"],
+    ["Completed documents", "completed"],
+    ["Needs attention", "attention"],
+  ] as const)("makes the entire %s tile a native keyboard-focusable category button", async (label, category) => {
+    await render();
+    const tile = host.querySelector<HTMLButtonElement>(`button[aria-label="View ${label.toLowerCase()}"]`)!;
+    expect(tile).not.toBeNull();
+    expect(tile.classList.contains("company-home__stat")).toBe(true);
+    expect(tile.type).toBe("button");
+    expect(tile.disabled).toBe(false);
+    expect(tile.tabIndex).toBe(0);
+    tile.focus();
+    expect(document.activeElement).toBe(tile);
+    // Native buttons supply Enter/Space activation in the browser. Do not
+    // cancel these events or add a second key handler that double-activates.
+    for (const key of ["Enter", " "]) {
+      expect(tile.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }))).toBe(true);
+    }
+    await act(async () => tile.querySelector("strong")!.click());
+    expect(props.onDocuments).toHaveBeenCalledOnce();
+    expect(props.onDocuments).toHaveBeenCalledWith(category);
+    expect(props.onCreate).not.toHaveBeenCalled();
   });
   it.each(["loading", "error", "missing"] as const)(
     "keeps %s counts unknown rather than zero",
@@ -109,6 +135,15 @@ describe("typed company home", () => {
       ).toEqual(["—", "—", "—", "—", "—"]);
       expect(host.textContent).not.toContain("No company files yet");
       expect(host.querySelectorAll(".company-home__file")).toHaveLength(0);
+      const tiles = Array.from(host.querySelectorAll<HTMLButtonElement>("button.company-home__stat"));
+      expect(tiles).toHaveLength(5);
+      for (const tile of tiles) {
+        expect(tile.disabled).toBe(false);
+        await act(async () => tile.click());
+      }
+      expect(vi.mocked(props.onDocuments).mock.calls).toEqual([
+        [undefined], ["drafts"], ["awaitingSignatures"], ["completed"], ["attention"],
+      ]);
       if (state === "error") {
         expect(host.querySelector('[role="alert"]')?.textContent).toContain(
           "Could not load the company overview. Please try again."
@@ -153,6 +188,13 @@ describe("typed company home", () => {
       )
     ).toEqual(["0", "0", "0", "0", "0"]);
     expect(host.textContent).toContain("No company files yet");
+    for (const tile of Array.from(host.querySelectorAll<HTMLButtonElement>("button.company-home__stat"))) {
+      expect(tile.disabled).toBe(false);
+      await act(async () => tile.click());
+    }
+    expect(vi.mocked(props.onDocuments).mock.calls).toEqual([
+      [undefined], ["drafts"], ["awaitingSignatures"], ["completed"], ["attention"],
+    ]);
   });
   it("renders all exact dashboard statuses and opens only the chosen file", async () => {
     const statuses = [
@@ -251,6 +293,9 @@ describe("scoped responsive company layout", () => {
   it("keeps readable touch controls, visible keyboard focus, dark and forced-color contrast", () => {
     expect(css).toContain(".company-home__stat { display: flex; flex-wrap: nowrap;");
     expect(css).toContain(".company-home__stat > div:last-child { flex: 1; min-width: 0; }");
+    expect(css).toContain(".company-home__stat:hover");
+    expect(css).toContain("cursor: pointer");
+    expect(css).toContain(".company-home button:focus-visible");
     expect(css).toContain(".company-home button { min-height: 44px; }");
     expect(css).toContain(
       ".company-workspace__signout { min-width: 44px; min-height: 44px; }"
