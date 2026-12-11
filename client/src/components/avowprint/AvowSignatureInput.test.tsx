@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AvowSignatureInput } from "./AvowSignatureInput";
 import { parseAvowDrawnSignature } from "@shared/avowprintSignature";
+import { AVOW_TYPED_SIGNATURE_CLASS_NAME } from "./avowTypedSignature";
 let host: HTMLDivElement, root: Root;
 const changes = vi.fn();
 const ink = {
@@ -133,6 +134,10 @@ describe("native bounded signature canvas", () => {
     expect(host.querySelector("canvas")).not.toBeNull();
     await click("Type signature");
     const input = host.querySelector("input")!;
+    expect(input.classList.contains(AVOW_TYPED_SIGNATURE_CLASS_NAME)).toBe(
+      true
+    );
+    expect(input.className).not.toMatch(/font-serif|italic/);
     await act(async () => {
       Object.getOwnPropertyDescriptor(
         HTMLInputElement.prototype,
@@ -151,6 +156,34 @@ describe("native bounded signature canvas", () => {
     await click("Type signature");
     expect(host.querySelector("input")!.value).toBe("");
     expect(host.querySelector("canvas")).toBeNull();
+  });
+  it("styles existing adopted text without encoding or changing its value and retains accessibility", async () => {
+    const value = "  José O’Connor-Smith  ";
+    await act(async () =>
+      root.render(
+        <AvowSignatureInput
+          id="typed-real-font"
+          value={value}
+          onChange={changes}
+          required
+          invalid
+          describedBy="typed-help"
+          disabled
+        />
+      )
+    );
+    const input = host.querySelector("input")!;
+    expect(input.value).toBe(value);
+    expect(input.classList.contains(AVOW_TYPED_SIGNATURE_CLASS_NAME)).toBe(
+      true
+    );
+    expect(input.getAttribute("aria-required")).toBe("true");
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(input.getAttribute("aria-describedby")).toBe("typed-help");
+    expect(input.disabled).toBe(true);
+    expect(input.maxLength).toBe(256);
+    expect(changes).not.toHaveBeenCalled();
+    expect(host.querySelector("canvas, img")).toBeNull();
   });
   it("clamps outside pointer coordinates and serializes within the shared cap", async () => {
     await click("Draw signature");

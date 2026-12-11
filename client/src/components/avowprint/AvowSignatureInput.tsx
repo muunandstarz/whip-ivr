@@ -8,6 +8,7 @@ import {
   type AvowSignaturePaths,
   type AvowSignaturePoint,
 } from "@shared/avowprintSignature";
+import { AVOW_TYPED_SIGNATURE_CLASS_NAME } from "./avowTypedSignature";
 
 const control =
   "min-h-10 rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2457eb] focus-visible:ring-offset-2 disabled:opacity-50";
@@ -221,7 +222,7 @@ export function AvowSignatureInput({
           aria-required={required}
           aria-invalid={invalid}
           aria-describedby={describedBy}
-          className="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 font-serif text-xl italic text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2457eb]"
+          className={`${AVOW_TYPED_SIGNATURE_CLASS_NAME} block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-3xl leading-normal text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2457eb]`}
         />
       ) : (
         <>

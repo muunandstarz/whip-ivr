@@ -57,3 +57,17 @@ Use isolated in-memory repositories/rendered fixtures and empty DATABASE_URL/DRI
 ## Standing boundaries
 
 Mailroom/Mail Bot stay indefinitely off, hidden and unscheduled; Tickets bridge and Maryland eNotary stay off. Preserve Claims, IVR, KB, Total Loss, Document Generator, Academy, FNOL, rental and all unrelated features. The requested company announcement video stays pending genuine company sign-in and workflow readiness.
+
+## Signer setup and reusable signature/initials
+
+Typed signatures must use a genuine legible cursive appearance, consistently in creation, saved previews, document overlays and newly completed PDFs. Bundle the licensed font locally; do not send signer text to a font provider. Preserve full typed values, authoritative invitation identity, signature metadata, supported-character checks and frozen-field fit. Hand-drawn signatures and retained completed evidence must remain unchanged.
+
+If the current signer has assigned initials fields, the top setup must offer signature creation and “Create your initials here as well” in one dialog, followed by one explicit named-signer affirmation of the unchanged electronic-record disclosure and intent. Do not request initials for another recipient or force optional initials. Initials remain bounded plain text. Initials-only and signature-only documents must remain usable without inventing a required extra mark.
+
+Certification alone must not populate the PDF or submit it. Offer explicit application to the appropriate assigned fields and individual reuse, while preserving other recipients, unrelated values and server-supplied name/date. Template changes and invitation, source, identity, consent, expiry or signing-state changes must retire stale certification and application handlers. Keep all marks in the current invitation's memory only; final submission stays separate and explicit.
+
+## Company member invitations
+
+Clear the single member-invitation name/email and stale preview after confirmed email acceptance, even if the subsequent invitations refresh fails. Do not label acceptance as inbox delivery. Failed or uncertain attempts must retain useful entries and remain protected against blind repeat sends.
+
+Allow pasting many company emails in one bulk entry instead of requiring a separate form for every employee. Normalize and deduplicate addresses, validate the existing allowed company domains, make invalid/excluded addresses visible and bound input/batch size. A preview/review and explicit send action must precede delivery; each employee receives their own existing private invitation, never a shared token or visible group recipient list. Show progress and individual outcomes, clear confirmed accepted entries, retain unresolved entries, and preserve sender readiness, company authorization, member-role permissions, duplicate prevention and uncertain-delivery safeguards. No automatic retry or unattended mailing is authorized. Implementation tests must not send real emails or write company/customer data.

@@ -1340,19 +1340,24 @@ describe("inert exact invitation previews", () => {
     });
     const inputs = host.querySelectorAll("input");
     await fill(inputs[0], "Example employee");
-    await fill(inputs[1], "employee@example.test");
+    await fill(inputs[1], "employee@drivewhip.com");
     await click("Preview invitation email");
     const iframe = host.querySelector("iframe")!;
     expect(iframe).not.toBeNull();
     expect(iframe.getAttribute("sandbox")).toBe("");
     expect(iframe.getAttribute("srcdoc")).toBe(m.preview.html);
     expect(m.invite).not.toHaveBeenCalled();
+    // Fresh membership/invitation reads return lists, not the session fixture.
+    m.refetch.mockResolvedValue({ data: [] });
     await click("Send member invitation");
     expect(m.invite).toHaveBeenCalledOnce();
     expect(m.invite).toHaveBeenCalledWith({
       name: "Example employee",
-      email: "employee@example.test",
+      email: "employee@drivewhip.com",
     });
+    expect(inputs[0].value).toBe("");
+    expect(inputs[1].value).toBe("");
+    expect(host.querySelector("iframe")).toBeNull();
     expect(host.textContent).toContain("not confirmation of inbox delivery");
     expect(host.querySelector("select")).toBeNull();
   });

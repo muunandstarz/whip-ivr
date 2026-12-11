@@ -1,0 +1,21 @@
+@font-face {
+  font-family: "Avow Allura";
+  src: url("/fonts/allura/Allura-Regular.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+}
+
+.avow-typed-signature {
+  font-family: "Avow Allura", cursive;
+  font-style: normal;
+  font-weight: 400;
+  font-synthesis: none;
+  font-kerning: none;
+  font-variant-ligatures: none;
+  font-feature-settings:
+    "kern" 0,
+    "liga" 0,
+    "clig" 0,
+    "calt" 0;
+}

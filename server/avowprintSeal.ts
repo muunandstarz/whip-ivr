@@ -38,6 +38,12 @@ import { SignPdf } from "@signpdf/signpdf";
 import { fieldSchema, type AvowField } from "../shared/avowprint";
 import { AVOWPRINT_WORDMARK_PNG_BASE64 } from "./avowprintBrandAsset";
 import {
+  createAvowTypedSignatureMeasurer,
+  embedAvowTypedSignatureFont,
+  planAvowTypedSignatureAppearance,
+  type AvowTypedSignatureAppearance,
+} from "./avowprintTypedSignature";
+import {
   AVOW_DRAWN_ASPECT,
   isAvowDrawnSignature,
   parseAvowDrawnSignature,
@@ -1024,7 +1030,8 @@ async function signatureLayout(
   box: Bounds,
   drawing: boolean,
   image: boolean,
-  fieldId: string
+  fieldId: string,
+  accept?: (layout: SignatureLayout) => boolean
 ): Promise<SignatureLayout> {
   const inset = 0.5;
   metadata.forEach(line => supported(font, line));
@@ -1048,9 +1055,15 @@ async function signatureLayout(
     const leftWidth = box.width - metadataWidth - columnAllowance;
     if (
       leftWidth < 40 ||
-      Math.max(font.heightAtSize(metadataSize), idFont.heightAtSize(metadataSize)) +
-        2 * metadataLeading + inset * 2 > box.height + 0.001
-    ) return;
+      Math.max(
+        font.heightAtSize(metadataSize),
+        idFont.heightAtSize(metadataSize)
+      ) +
+        2 * metadataLeading +
+        inset * 2 >
+        box.height + 0.001
+    )
+      return;
     for (let nameSize = 10; nameSize >= MIN_FONT; nameSize--) {
       const nameLines = wrap(nameFont, names, nameSize, leftWidth);
       const nameHeight =
@@ -1061,12 +1074,20 @@ async function signatureLayout(
         ? Math.min(24, availableHeight - nameHeight - 1)
         : 0;
       if (drawing && drawingHeight < 4) continue;
-      return {
-        metadataSize, metadataWidth, metadataLeading, idFont, nameFont,
-        nameSize, nameLines,
+      const layout = {
+        metadataSize,
+        metadataWidth,
+        metadataLeading,
+        idFont,
+        nameFont,
+        nameSize,
+        nameLines,
         nameLeading: nameFont.heightAtSize(nameSize) + nameGap,
-        leftWidth, availableHeight, drawingHeight,
+        leftWidth,
+        availableHeight,
+        drawingHeight,
       };
+      if (!accept || accept(layout)) return layout;
     }
   };
   const legacy = candidate(5, 4.9, font, font, 1);
@@ -1081,7 +1102,12 @@ async function signatureLayout(
         for (const nameFont of [font, compact]) {
           for (const gap of [1, 0.25]) {
             const layout = candidate(
-              metadataSize, metadataSize * 0.98, idFont, nameFont, gap, 1.5
+              metadataSize,
+              metadataSize * 0.98,
+              idFont,
+              nameFont,
+              gap,
+              1.5
             );
             if (layout) return layout;
           }
@@ -1160,12 +1186,67 @@ async function renderFields(
         image || drawing || string === signer.name
           ? signer.name
           : `${string}\n${signer.name}`;
-      const layout = await signatureLayout(
-        doc, font, metadata, names, box, !!drawing, !!image, field.id
+      let layout = await signatureLayout(
+        doc,
+        font,
+        metadata,
+        names,
+        box,
+        !!drawing,
+        !!image,
+        field.id
       );
+      // Keep the historical capacity/character guard above. This new appearance
+      // only styles the adopted typed name, not a differing authoritative identity
+      // or any metadata, drawn vectors, retained PNGs, source bytes or evidence.
+      let typed: AvowTypedSignatureAppearance | undefined;
+      if (!drawing && !image) {
+        const measure = createAvowTypedSignatureMeasurer();
+        layout = await signatureLayout(
+          doc,
+          font,
+          metadata,
+          names,
+          box,
+          false,
+          false,
+          field.id,
+          candidate => {
+            typed = planAvowTypedSignatureAppearance({
+              value: string,
+              identity: signer.name,
+              identityFont: candidate.nameFont,
+              identityMaxSize: candidate.nameSize,
+              width: candidate.leftWidth,
+              height: box.height,
+              wrapIdentity: size =>
+                wrap(
+                  candidate.nameFont,
+                  signer.name,
+                  size,
+                  candidate.leftWidth
+                ),
+              fieldId: field.id,
+              measure,
+            });
+            return !!typed;
+          }
+        );
+      }
+      const scriptFont = typed
+        ? await embedAvowTypedSignatureFont(doc)
+        : undefined;
       const {
-        metadataSize, metadataWidth, metadataLeading, idFont, nameFont,
-        nameSize, nameLines, nameLeading, leftWidth, availableHeight,
+        metadataSize,
+        metadataWidth,
+        metadataLeading,
+        idFont,
+        nameFont,
+        nameSize,
+        nameLines,
+        nameLeading,
+        leftWidth,
+        availableHeight,
         drawingHeight,
       } = layout;
       const inset = 0.5;
@@ -1174,7 +1255,10 @@ async function renderFields(
         const chosen = index === 2 ? idFont : font;
         page.drawText(line, {
           x: metadataX,
-          y: box.y + box.height - inset -
+          y:
+            box.y +
+            box.height -
+            inset -
             chosen.heightAtSize(metadataSize, { descender: false }) -
             index * metadataLeading,
           font: chosen,
@@ -1183,15 +1267,41 @@ async function renderFields(
       });
       const nameTop =
         box.y + availableHeight + inset - (drawing ? drawingHeight + 1 : 0);
-      nameLines.forEach((line, index) =>
-        page.drawText(line, {
-          x: box.x + inset,
-          y: nameTop - nameFont.heightAtSize(nameSize, { descender: false }) -
-            index * nameLeading,
-          font: nameFont,
-          size: nameSize,
-        })
-      );
+      if (typed && scriptFont) {
+        let top = box.y + box.height - 0.25;
+        for (const line of typed.scriptLines) {
+          page.drawText(line.value, {
+            x: box.x + inset - line.metrics.minX * typed.scriptSize,
+            y: top - line.metrics.maxY * typed.scriptSize,
+            font: scriptFont,
+            size: typed.scriptSize,
+          });
+          top -= line.metrics.height * typed.scriptSize + 0.25;
+        }
+        for (const line of typed.identityLines) {
+          page.drawText(line, {
+            x: box.x + inset,
+            y:
+              top -
+              nameFont.heightAtSize(typed.identitySize, { descender: false }),
+            font: nameFont,
+            size: typed.identitySize,
+          });
+          top -= nameFont.heightAtSize(typed.identitySize) + 0.25;
+        }
+      } else {
+        nameLines.forEach((line, index) =>
+          page.drawText(line, {
+            x: box.x + inset,
+            y:
+              nameTop -
+              nameFont.heightAtSize(nameSize, { descender: false }) -
+              index * nameLeading,
+            font: nameFont,
+            size: nameSize,
+          })
+        );
+      }
       if (drawing)
         renderDrawnSignature(page, drawing, {
           x: box.x + inset,

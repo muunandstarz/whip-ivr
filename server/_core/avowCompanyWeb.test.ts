@@ -67,6 +67,26 @@ describe("company-only web presentation", () => {
       expect(Array.from(data.subarray(offset, offset + 3))).toEqual([255, 255, 255]);
     expect(data.includes(0)).toBe(true);
   });
+  it("serves the exact bundled cursive font and license without opening unrelated public paths", async () => {
+    const app = express();
+    app.use(createCompanyAvowWebMiddleware(async () => template));
+    app.use(express.static("client/public"));
+    app.use((_req, res) => res.status(404).end());
+    server = app.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const fontPath = "/fonts/allura/Allura-Regular.ttf";
+    const licensePath = "/fonts/allura/OFL.txt";
+    for (const path of [fontPath, licensePath]) expect(companyAvowPageStatus(path)).toBeNull();
+    const font = await hostRequest(base + fontPath, company);
+    expect(font.status).toBe(200);
+    expect(Buffer.from(await font.arrayBuffer())).toEqual(readFileSync(`client/public${fontPath}`));
+    const license = await hostRequest(base + licensePath, company);
+    expect(license.status).toBe(200);
+    expect(await license.text()).toContain("SIL OPEN FONT LICENSE Version 1.1");
+    for (const path of ["/fonts/unrelated.ttf", "/fonts/allura/private.pdf", "/fonts/allura/%2e%2e/private.pdf", "/fonts/allura/Allura-Regular.ttf/", "/fonts/allura\\private.pdf"])
+      expect(companyAvowPageStatus(path)).toBe(404);
+  });
   it("serves company pages, isolated 404s and company-only route JSON without changing Claims domains or API handlers", async () => {
     const render = vi.fn(async () => template);
     const app = express();

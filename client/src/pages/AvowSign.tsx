@@ -16,7 +16,10 @@ import {
   ownSignatureFields,
   nextOwnSignatureField,
   signatureTemplateError,
+  ownInitialsFields,
+  initialsTemplateError,
 } from "@/components/avowprint/AvowSignatureSetup";
+import { AVOW_TYPED_SIGNATURE_FONT_FAMILY } from "@/components/avowprint/avowTypedSignature";
 import {
   isAvowDrawnSignature,
   parseAvowDrawnSignature,
@@ -30,7 +33,11 @@ import {
   AVOW_DOCUMENT_RESPONSE_MS,
   withAvowSigningDeadline,
 } from "@/lib/avowSigningDeadline";
-import { avowOpeningFailure, recoverAvowOpening, type AvowOpeningFailure } from "@/lib/avowSigningAvailability";
+import {
+  avowOpeningFailure,
+  recoverAvowOpening,
+  type AvowOpeningFailure,
+} from "@/lib/avowSigningAvailability";
 import {
   AvowSigningOverlay,
   avowFieldLabel,
@@ -52,9 +59,15 @@ const input =
   "mt-2 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-base text-slate-900 shadow-xs placeholder:text-slate-400 focus-visible:border-[#2457eb] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2457eb]/20 disabled:opacity-60";
 type Values = Record<string, string | boolean>;
 type Capability = { token: string; generation: number };
-type SignatureTemplate = { value: string; adopted: boolean; saved: boolean };
+type SignatureTemplate = {
+  value: string;
+  initials: string;
+  adopted: boolean;
+  saved: boolean;
+};
 const emptyTemplate = (): SignatureTemplate => ({
   value: "",
+  initials: "",
   adopted: false,
   saved: false,
 });
@@ -65,6 +78,7 @@ const agreementIdentity = (request: AvowPublicRequest) =>
     invitationIdentity(request),
     request.recipient.name,
     request.recipient.email,
+    request.title,
     request.expiresAt,
     request.consentText,
   ]);
@@ -137,6 +151,9 @@ export function validateSigningEntries(
         errors[field.id] =
           "Clear and redraw a complete signature, or choose Type signature.";
       }
+    } else if (field.type === "initials" && typeof value === "string") {
+      const error = initialsTemplateError(value, field.required);
+      if (error) errors[field.id] = error;
     } else if (field.type === "signature" && filled && !adopted[field.id])
       errors[field.id] =
         "Confirm that you adopt this typed name as your signature.";
@@ -376,7 +393,8 @@ function SignerSession({
   const [loading, setLoading] = useState(true);
   const [openAttempt, setOpenAttempt] = useState(0);
   const [openError, setOpenError] = useState(false);
-  const [openingFailure, setOpeningFailure] = useState<AvowOpeningFailure>("temporary");
+  const [openingFailure, setOpeningFailure] =
+    useState<AvowOpeningFailure>("temporary");
   const latestRequest = useRef<AvowPublicRequest | null>(null);
   const requestIdentity = useRef<string | null>(null);
   const acceptedIdentity = useRef<string | null>(null);
@@ -445,11 +463,14 @@ function SignerSession({
     const controller = new AbortController();
     controllers.current.add(controller);
     void withAvowSigningDeadline(
-      () => latestRequest.current ? open({ token: capability.token }) : recoverAvowOpening(
-        () => open({ token: capability.token }),
-        () => check({ token: capability.token }),
-        controller.signal
-      ),
+      () =>
+        latestRequest.current
+          ? open({ token: capability.token })
+          : recoverAvowOpening(
+              () => open({ token: capability.token }),
+              () => check({ token: capability.token }),
+              controller.signal
+            ),
       AVOW_STATUS_RESPONSE_MS,
       { signal: controller.signal, onTimeout: () => controller.abort() }
     )
@@ -571,6 +592,9 @@ function SignerSession({
   const signatures = request
     ? ownSignatureFields(assigned, request.recipient.id)
     : [];
+  const initials = request
+    ? ownInitialsFields(assigned, request.recipient.id)
+    : [];
   const signed = request?.recipient.status === "signed";
   const overlayFields =
     request &&
@@ -644,7 +668,22 @@ function SignerSession({
   const changeTemplate = (value: string) => {
     if (!canEdit()) return;
     clearAgreements();
-    setSignatureTemplate({ value, adopted: false, saved: false });
+    setSignatureTemplate({
+      ...templateRef.current,
+      value,
+      adopted: false,
+      saved: false,
+    });
+  };
+  const changeInitialsTemplate = (initials: string) => {
+    if (!canEdit()) return;
+    clearAgreements();
+    setSignatureTemplate({
+      ...templateRef.current,
+      initials,
+      adopted: false,
+      saved: false,
+    });
   };
   const adoptTemplate = (adopted: boolean) => {
     if (!canEdit() || !consentMatches) return;
@@ -654,6 +693,8 @@ function SignerSession({
   const editTemplate = () => {
     if (!canEdit()) return false;
     clearAgreements();
+    setEditorOpen(false);
+    setPendingFieldId(null);
     setSignatureTemplate({
       ...templateRef.current,
       adopted: false,
@@ -662,61 +703,103 @@ function SignerSession({
     return true;
   };
   const certifyTemplate = () => {
-    if (!canEdit() || !signatures.length || !consentMatches) return false;
+    if (
+      !canEdit() ||
+      (!signatures.length && !initials.length) ||
+      !consentMatches ||
+      uncertainSubmissionRef.current
+    )
+      return false;
     const selected = templateRef.current;
-    const error = signatureTemplateError(selected.value, selected.adopted);
+    const error = templateValidationError(selected);
     setTemplateError(error);
     if (error || !consentRef.current || !intentRef.current) return false;
     setSignatureTemplate({ ...selected, saved: true });
     return true;
   };
-  const applyTemplate = () => {
-    if (!canEdit() || !signatures.length) return false;
+  const templateValidationError = (selected: SignatureTemplate) => {
+    const signatureError = signatures.length
+      ? signatureTemplateError(selected.value, true)
+      : "";
+    const initialsError = initials.length
+      ? initialsTemplateError(
+          selected.initials,
+          initials.some(field => field.required)
+        )
+      : "";
+    return (
+      signatureError ||
+      initialsError ||
+      (selected.adopted
+        ? ""
+        : "Confirm that you adopt this as your electronic signature.")
+    );
+  };
+  const freshSavedTemplate = () => {
     const selected = templateRef.current;
     if (
+      !canEdit() ||
+      uncertainSubmissionRef.current ||
+      renderedRevision !== entryRevision.current ||
+      !consentRef.current ||
+      !intentRef.current ||
+      !consentMatches ||
+      !request ||
+      acceptedIdentity.current !== agreementIdentity(request) ||
       !selected.saved ||
-      signatureTemplateError(selected.value, selected.adopted)
+      templateValidationError(selected)
     )
-      return false;
+      return null;
+    return selected;
+  };
+  const applySavedFields = (fields: AvowField[], replace: boolean) => {
+    const selected = freshSavedTemplate();
+    if (!selected) return false;
+    const targets = fields.filter(
+      field =>
+        (field.type === "signature" ||
+          (field.type === "initials" && !!selected.initials.trim())) &&
+        (replace ||
+          typeof values[field.id] !== "string" ||
+          !String(values[field.id]).trim())
+    );
+    if (!targets.length) return false;
     reviseEntries();
     focusSubmitAfterApply.current = true;
     setValues(previous => ({
       ...previous,
       ...Object.fromEntries(
-        signatures.map(field => [field.id, selected.value])
+        targets.map(field => [
+          field.id,
+          field.type === "initials" ? selected.initials : selected.value,
+        ])
       ),
     }));
     setAdopted(previous => ({
       ...previous,
-      ...Object.fromEntries(signatures.map(field => [field.id, true])),
+      ...Object.fromEntries(targets.map(field => [field.id, true])),
     }));
     setErrors(previous => {
       const next = { ...previous };
-      signatures.forEach(field => delete next[field.id]);
+      targets.forEach(field => delete next[field.id]);
       return next;
     });
     setEditorOpen(false);
     setPendingFieldId(null);
     return true;
   };
-  const useSavedSignature = (field: AvowField) => {
-    if (!canEdit() || !signatures.some(own => own.id === field.id)) return;
-    const saved = templateRef.current;
-    if (!saved.saved || signatureTemplateError(saved.value, saved.adopted))
-      return;
-    reviseEntries();
-    focusSubmitAfterApply.current = true;
-    setValues(previous => ({ ...previous, [field.id]: saved.value }));
-    setReuseRevision(previous => previous + 1);
-    setAdopted(previous => ({ ...previous, [field.id]: true }));
-    setErrors(previous => {
-      const next = { ...previous };
-      delete next[field.id];
-      return next;
-    });
-    setActionError("");
-    setEditorOpen(false);
-    setPendingFieldId(null);
+  // Legacy all-signature replacement remains explicit and displays its replacement count.
+  const applyTemplate = () => applySavedFields(signatures, true);
+  const applyInitialsTemplate = () => applySavedFields(initials, false);
+  const applyCombinedTemplate = () =>
+    applySavedFields([...signatures, ...initials], false);
+  const useSavedMark = (field: AvowField) => {
+    const own = [...signatures, ...initials].find(own => own.id === field.id);
+    if (!own) return;
+    if (applySavedFields([own], true)) {
+      setReuseRevision(previous => previous + 1);
+      setActionError("");
+    }
   };
   const adoptField = (field: AvowField, checked: boolean) => {
     if (
@@ -756,7 +839,18 @@ function SignerSession({
   const update = (id: string, value: string | boolean) => {
     if (!canEdit() || !writable.some(field => field.id === id)) return;
     reviseEntries();
-    if (signatures.some(field => field.id === id)) clearAgreements();
+    if (
+      signatures.some(field => field.id === id) ||
+      initials.some(field => field.id === id)
+    )
+      clearAgreements();
+    if (initials.some(field => field.id === id)) {
+      setSignatureTemplate({
+        ...templateRef.current,
+        adopted: false,
+        saved: false,
+      });
+    }
     setValues(previous => ({ ...previous, [id]: value }));
     setAdopted(previous => ({ ...previous, [id]: false }));
     setErrors(previous => {
@@ -947,6 +1041,14 @@ function SignerSession({
       if (live()) {
         uncertainSubmissionRef.current = !knownEntryFailure(error);
         setUncertainSubmission(uncertainSubmissionRef.current);
+        if (uncertainSubmissionRef.current && initials.length) {
+          templateRef.current = {
+            ...templateRef.current,
+            adopted: false,
+            saved: false,
+          };
+          setTemplate(templateRef.current);
+        }
         if (error instanceof AvowSigningTimeoutError) {
           setConfirmingSubmission(true);
           try {
@@ -1066,7 +1168,9 @@ function SignerSession({
     return (
       <main className="mx-auto w-full max-w-3xl flex-1 px-5 py-14 sm:py-20">
         <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-          {openingFailure === "invitation" ? "Invitation unavailable" : "Could not open your invitation"}
+          {openingFailure === "invitation"
+            ? "Invitation unavailable"
+            : "Could not open your invitation"}
         </h1>
         {openError && (
           <p role="alert" className="my-5 leading-relaxed text-slate-600">
@@ -1148,13 +1252,15 @@ function SignerSession({
           </span>
         </p>
       </div>
-      {canSign && signatures.length > 0 && (
+      {canSign && (signatures.length > 0 || initials.length > 0) && (
         <AvowSignatureSetup
-          key={invitationIdentity(request)}
+          key={agreementIdentity(request)}
           signerName={request.recipient.name}
           documentTitle={request.title}
           consentText={request.consentText}
           value={template.value}
+          initials={template.initials}
+          initialsFields={initials}
           adopted={template.adopted}
           saved={template.saved}
           count={signatures.length}
@@ -1180,14 +1286,18 @@ function SignerSession({
             !sourceReady ||
             declining ||
             !canSign ||
-            !consentMatches
+            !consentMatches ||
+            (initials.length > 0 && uncertainSubmission)
           }
           error={templateError}
           onChange={changeTemplate}
+          onInitialsChange={changeInitialsTemplate}
           onAdopt={adoptTemplate}
           onEdit={editTemplate}
           onCertify={certifyTemplate}
           onApply={applyTemplate}
+          onApplyInitials={applyInitialsTemplate}
+          onApplyCombined={applyCombinedTemplate}
           onNext={nextSignature}
         />
       )}
@@ -1272,7 +1382,10 @@ function SignerSession({
                   trying again.
                 </p>
               )}
-              {signatures.length === 0 && (
+              {(signatures.length === 0 ||
+                (initials.length > 0 &&
+                  !editorOpen &&
+                  (!consent || !intent))) && (
                 <fieldset
                   disabled={
                     loading ||
@@ -1386,6 +1499,14 @@ function SignerSession({
                             return;
                           reviseEntries();
                           decliningRef.current = true;
+                          if (initials.length) {
+                            clearAgreements();
+                            setSignatureTemplate({
+                              ...templateRef.current,
+                              adopted: false,
+                              saved: false,
+                            });
+                          }
                           setDeclining(true);
                           setActionError("");
                         }}
@@ -1553,15 +1674,29 @@ function SignerSession({
                                           value={template.value}
                                         />
                                       ) : (
-                                        <p className="break-words font-serif text-xl italic">
+                                        <p
+                                          className="break-words text-2xl"
+                                          style={{
+                                            fontFamily:
+                                              AVOW_TYPED_SIGNATURE_FONT_FAMILY,
+                                          }}
+                                        >
                                           {template.value}
                                         </p>
                                       )}
                                     </div>
+                                    {typeof values[field.id] === "string" &&
+                                      !!String(values[field.id]).trim() &&
+                                      values[field.id] !== template.value && (
+                                        <p className="text-xs text-slate-600">
+                                          Apply signature replaces the 1 entered
+                                          value in this field only.
+                                        </p>
+                                      )}
                                     <button
                                       type="button"
                                       className={primary}
-                                      onClick={() => useSavedSignature(field)}
+                                      onClick={() => useSavedMark(field)}
                                     >
                                       Apply signature
                                     </button>
@@ -1598,6 +1733,48 @@ function SignerSession({
                                 />
                               )}
                             </>
+                          ) : field.type === "initials" &&
+                            template.saved &&
+                            template.adopted &&
+                            !!template.initials.trim() &&
+                            uniqueFieldId !== field.id ? (
+                            <div className="mt-3 space-y-3">
+                              <p className="text-xs font-medium text-teal-800">
+                                Your certified initials
+                              </p>
+                              <p
+                                className="break-words text-3xl"
+                                style={{
+                                  fontFamily: AVOW_TYPED_SIGNATURE_FONT_FAMILY,
+                                }}
+                              >
+                                {template.initials}
+                              </p>
+                              {typeof values[field.id] === "string" &&
+                                !!String(values[field.id]).trim() &&
+                                values[field.id] !== template.initials && (
+                                  <p className="text-xs text-slate-600">
+                                    Apply initials replaces the 1 entered value
+                                    in this field only.
+                                  </p>
+                                )}
+                              <button
+                                type="button"
+                                className={primary}
+                                onClick={() => useSavedMark(field)}
+                              >
+                                Apply initials
+                              </button>
+                              <button
+                                type="button"
+                                className={secondary}
+                                onClick={() => {
+                                  if (canEdit()) setUniqueFieldId(field.id);
+                                }}
+                              >
+                                Use different initials
+                              </button>
+                            </div>
                           ) : (
                             <input
                               id={`avow-field-${index}`}
@@ -1613,6 +1790,14 @@ function SignerSession({
                                 update(field.id, event.target.value)
                               }
                               className={input}
+                              style={
+                                field.type === "initials"
+                                  ? {
+                                      fontFamily:
+                                        AVOW_TYPED_SIGNATURE_FONT_FAMILY,
+                                    }
+                                  : undefined
+                              }
                             />
                           )}
                           {!(
@@ -1690,8 +1875,11 @@ function SignerSession({
                     )}
                     <div className="flex flex-wrap gap-2">
                       {!(
-                        assigned.find(field => field.id === selectedFieldId)
-                          ?.type === "signature" &&
+                        (assigned.find(field => field.id === selectedFieldId)
+                          ?.type === "signature" ||
+                          (assigned.find(field => field.id === selectedFieldId)
+                            ?.type === "initials" &&
+                            !!template.initials.trim())) &&
                         template.saved &&
                         template.adopted &&
                         uniqueFieldId !== selectedFieldId

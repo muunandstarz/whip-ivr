@@ -240,7 +240,8 @@ async function expectSavedConsent() {
 async function createTemplate(
   value = "Synthetic Reusable Signature",
   adopt = true,
-  certify = true
+  certify = true,
+  initials = "SY"
 ) {
   await click(button("Create signature"));
   await click(button("Type signature"));
@@ -248,11 +249,20 @@ async function createTemplate(
     host.querySelector<HTMLInputElement>("#avow-signature-template")!,
     value
   );
+  const initialsInput = host.querySelector<HTMLInputElement>(
+    "#avow-initials-template"
+  );
+  if (initialsInput) await enter(initialsInput, initials);
   if (adopt)
     await click(
       host.querySelector<HTMLInputElement>("#avow-signature-template-adoption")!
     );
-  if (certify) await click(button("Certify signature"));
+  if (certify)
+    await click(
+      button(
+        initialsInput ? "Certify signature and initials" : "Certify signature"
+      )
+    );
 }
 function fieldAdoption() {
   return host.querySelector<HTMLInputElement>(
@@ -405,7 +415,9 @@ describe("native public invitation privacy", () => {
     mocks.open.mockRejectedValueOnce(new Error(`sensitive ${TOKEN_A}`));
     mocks.check.mockRejectedValueOnce(new Error(`sensitive ${TOKEN_A}`));
     await mount();
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 800)); });
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 800));
+    });
     expect(host.textContent).toContain("Could not open your invitation");
     expect(host.textContent).toContain("does not mean the invitation expired");
     expect(host.textContent).not.toContain(TOKEN_A);
@@ -413,9 +425,13 @@ describe("native public invitation privacy", () => {
     expect(host.textContent).toContain("Synthetic agreement");
   });
   it("recovers a lost opening response with one read-only check and no repeated open or submit", async () => {
-    mocks.open.mockRejectedValueOnce(new Error("synthetic interrupted connection"));
+    mocks.open.mockRejectedValueOnce(
+      new Error("synthetic interrupted connection")
+    );
     await mount();
-    await act(async () => { await new Promise(resolve => setTimeout(resolve, 800)); });
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 800));
+    });
     expect(host.textContent).toContain("Synthetic agreement");
     expect(mocks.open).toHaveBeenCalledOnce();
     expect(mocks.check).toHaveBeenCalledOnce();
@@ -424,14 +440,22 @@ describe("native public invitation privacy", () => {
     expect(mocks.decline).not.toHaveBeenCalled();
     expect(host.innerHTML).not.toContain(TOKEN_A);
   });
-  it.each(["FORBIDDEN", "TOO_MANY_REQUESTS"])("does not automatically recheck %s or mislabel rate limits", async code => {
-    mocks.open.mockRejectedValueOnce({ data: { code }, message: "This private invitation is invalid, expired or revoked." });
-    await mount();
-    expect(host.textContent).toContain(code === "FORBIDDEN" ? "Invitation unavailable" : "Wait a minute");
-    expect(mocks.open).toHaveBeenCalledOnce();
-    expect(mocks.check).not.toHaveBeenCalled();
-    expect(mocks.submit).not.toHaveBeenCalled();
-  });
+  it.each(["FORBIDDEN", "TOO_MANY_REQUESTS"])(
+    "does not automatically recheck %s or mislabel rate limits",
+    async code => {
+      mocks.open.mockRejectedValueOnce({
+        data: { code },
+        message: "This private invitation is invalid, expired or revoked.",
+      });
+      await mount();
+      expect(host.textContent).toContain(
+        code === "FORBIDDEN" ? "Invitation unavailable" : "Wait a minute"
+      );
+      expect(mocks.open).toHaveBeenCalledOnce();
+      expect(mocks.check).not.toHaveBeenCalled();
+      expect(mocks.submit).not.toHaveBeenCalled();
+    }
+  );
 });
 
 describe("assigned fields and intentional native signing", () => {
@@ -1053,6 +1077,8 @@ describe("document-anchored signing editor", () => {
       host.querySelector('[data-avow-field-target="checkbox"]')?.textContent
     ).toBe("✓");
     expect(host.textContent).not.toContain("Review your entries");
+    expect(button("Submit signature").disabled).toBe(true);
+    await click(host.querySelector<HTMLInputElement>("#avow-consent")!);
     await expectSavedConsent();
     await click(button("Submit signature"));
     expect(mocks.submit.mock.calls[0][0].values).toEqual({
@@ -2254,8 +2280,9 @@ describe("top-only explicit submission", () => {
     );
     await mount();
     expect(
-      host.querySelector('section[aria-label="Your signature toolbar"]')
-    ).toBeNull();
+      host.querySelector('section[aria-label="Your initials toolbar"]')
+    ).not.toBeNull();
+    expect(host.querySelector("#avow-signature-template")).toBeNull();
     await click(host.querySelector<HTMLInputElement>("#avow-consent")!);
     await click(button("Submit signature"));
     expect(mocks.submit).not.toHaveBeenCalled();
@@ -2270,6 +2297,10 @@ describe("top-only explicit submission", () => {
     expect(host.textContent).toContain("This required box must be checked");
     await click(host.querySelector<HTMLInputElement>("#avow-field-2")!);
     await click(button("Apply field"));
+    expect(host.querySelector<HTMLInputElement>("#avow-consent")?.checked).toBe(
+      false
+    );
+    await click(host.querySelector<HTMLInputElement>("#avow-consent")!);
     expect(host.querySelector<HTMLInputElement>("#avow-consent")?.checked).toBe(
       true
     );
@@ -2403,7 +2434,6 @@ describe("last field submission prompt", () => {
   });
 });
 
-
 describe("bounded submission response recovery", () => {
   it("confirms an already recorded signature after a lost response without submitting twice", async () => {
     const pending = deferred<AvowPublicRequest>();
@@ -2411,10 +2441,16 @@ describe("bounded submission response recovery", () => {
     await mount();
     await createTemplate();
     await click(button("Apply to all signature fields"));
-    mocks.open.mockResolvedValueOnce(request({
-      recipient: { ...request().recipient, status: "signed", signedAt: Date.now() },
-      canSign: false,
-    }));
+    mocks.open.mockResolvedValueOnce(
+      request({
+        recipient: {
+          ...request().recipient,
+          status: "signed",
+          signedAt: Date.now(),
+        },
+        canSign: false,
+      })
+    );
     vi.useFakeTimers();
     await click(button("Submit signature"));
     expect(button("Submitting signature…").disabled).toBe(true);
@@ -2425,7 +2461,7 @@ describe("bounded submission response recovery", () => {
     expect(mocks.open).toHaveBeenCalledTimes(2);
     await act(async () => pending.resolve(request()));
     expect(host.textContent).toContain("Your signature is recorded");
-    expect(host.querySelector('[data-avow-signing-heading] button')).toBeNull();
+    expect(host.querySelector("[data-avow-signing-heading] button")).toBeNull();
   });
 
   it("bounds an inconclusive status check, retains entries and blocks replay until explicit confirmation", async () => {
@@ -2443,13 +2479,21 @@ describe("bounded submission response recovery", () => {
     expect(host.textContent).toContain("Submission outcome unconfirmed");
     expect(button("Submit signature").disabled).toBe(true);
     expect(button("Check request status").disabled).toBe(false);
-    expect(target("signature").textContent).toBe("Synthetic Reusable Signature");
+    expect(target("signature").textContent).toBe(
+      "Synthetic Reusable Signature"
+    );
     await click(button("Submit signature"));
     expect(mocks.submit).toHaveBeenCalledOnce();
-    mocks.open.mockResolvedValueOnce(request({
-      recipient: { ...request().recipient, status: "signed", signedAt: Date.now() },
-      canSign: false,
-    }));
+    mocks.open.mockResolvedValueOnce(
+      request({
+        recipient: {
+          ...request().recipient,
+          status: "signed",
+          signedAt: Date.now(),
+        },
+        canSign: false,
+      })
+    );
     await click(button("Check request status"));
     expect(host.textContent).toContain("Your signature is recorded");
     await act(async () => pending.reject(new Error("late network failure")));
@@ -2493,9 +2537,670 @@ describe("bounded submission response recovery", () => {
       blob: () => new Promise<Blob>(() => {}),
     });
     const pending = fetchSigningPdf(TOKEN_A, false, controller.signal);
-    const assertion = expect(pending).rejects.toMatchObject({ name: "AvowSigningTimeoutError" });
+    const assertion = expect(pending).rejects.toMatchObject({
+      name: "AvowSigningTimeoutError",
+    });
     await vi.advanceTimersByTimeAsync(30_000);
     await assertion;
-    expect((mocks.fetch.mock.calls[0][1].signal as AbortSignal).aborted).toBe(true);
+    expect((mocks.fetch.mock.calls[0][1].signal as AbortSignal).aborted).toBe(
+      true
+    );
+  });
+});
+
+function clickHandler(node: HTMLElement): () => void {
+  const key = Object.keys(node).find(key => key.startsWith("__reactProps$"))!;
+  const handler = (
+    node as unknown as Record<string, { onClick: (event: MouseEvent) => void }>
+  )[key].onClick;
+  return () => handler(new MouseEvent("click", { bubbles: true }));
+}
+
+async function createInitialsTemplate(value = "SY") {
+  await click(button("Create initials"));
+  await enter(
+    host.querySelector<HTMLInputElement>("#avow-initials-template")!,
+    value
+  );
+  await click(
+    host.querySelector<HTMLInputElement>("#avow-signature-template-adoption")!
+  );
+  await click(button("Certify initials"));
+}
+
+const combinedFields = () => [
+  field("signature", "signature"),
+  field("initials", "initials"),
+  field("optional-initials", "initials", false),
+  field("foreign-initials", "initials", true, "synthetic-other"),
+  field("foreign-signature", "signature", true, "synthetic-other"),
+  field("name", "name"),
+  field("date", "date"),
+];
+
+describe("one invitation-local signature and initials certification", () => {
+  it("creates both marks in one dialog with one named I affirm and exact disclosure, but certification never fills or submits", async () => {
+    mocks.open.mockResolvedValue(request({ fields: combinedFields() }));
+    await mount();
+    await createTemplate("Synthetic Combined Signature", false, false, "SC");
+    expect(host.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+    const dialog = host.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain("Create your signature");
+    expect(dialog.textContent).toContain("Create your initials here as well");
+    expect(dialog.querySelectorAll('input[type="checkbox"]')).toHaveLength(1);
+    const affirmation = dialog.querySelector<HTMLInputElement>(
+      "#avow-signature-template-adoption"
+    )!;
+    expect(affirmation.checked).toBe(false);
+    expect(affirmation.closest("label")?.textContent).toContain("I affirm");
+    expect(affirmation.closest("label")?.textContent).toContain(
+      "Synthetic Signer"
+    );
+    expect(affirmation.closest("label")?.textContent).toContain(
+      "Synthetic agreement — no customer data"
+    );
+    expect(
+      dialog.querySelector("#avow-signature-records-disclosure")?.textContent
+    ).toBe(AVOW_CONSENT);
+    expect(
+      dialog.querySelector('ul[aria-label="Your assigned initials fields"]')
+        ?.textContent
+    ).toContain("Synthetic optional-initials · page 1 · optional");
+    expect(dialog.textContent).not.toContain("foreign-initials");
+    await click(affirmation);
+    await click(button("Certify signature and initials"));
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    expect(host.textContent).toContain("Signature and initials certified");
+    expect(target("signature").textContent).toBe("Click to sign");
+    expect(target("initials").textContent).not.toBe("SC");
+    expect(
+      host.querySelector("[data-avow-template-preview]")?.textContent
+    ).toContain("SC");
+    expect(
+      host
+        .querySelector("[data-avow-template-preview] p")
+        ?.getAttribute("style")
+    ).toContain("Avow Allura");
+    expect(mocks.submit).not.toHaveBeenCalled();
+    expect(mocks.decline).not.toHaveBeenCalled();
+    await click(button("Apply signature and initials"));
+    expect(target("signature").textContent).toBe(
+      "Synthetic Combined Signature"
+    );
+    expect(target("initials").textContent).toBe("SC");
+    expect(target("optional-initials").textContent).toBe("SC");
+    expect(
+      host.querySelector('[data-avow-field-target="foreign-initials"]')
+    ).toBeNull();
+    expect(
+      host.querySelector('[data-avow-field-preview="name"]')?.textContent
+    ).toBe("Synthetic Signer");
+    expect(
+      host.querySelector('[data-avow-field-preview="date"]')?.textContent
+    ).toBe("Date at final signing");
+    expect(mocks.submit).not.toHaveBeenCalled();
+    await click(button("Submit signature"));
+    const payload = mocks.submit.mock.calls[0][0];
+    expect(nativeSubmitSchema.parse(payload)).toEqual(payload);
+    expect(payload).toMatchObject({
+      token: TOKEN_A,
+      sourceSha256: SHA,
+      consent: true,
+      values: {
+        signature: "Synthetic Combined Signature",
+        initials: "SC",
+        "optional-initials": "SC",
+      },
+    });
+    expect(Object.keys(payload.values)).toEqual([
+      "signature",
+      "initials",
+      "optional-initials",
+    ]);
+    expect(mocks.submit).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    "",
+    "   ",
+    "avow-draw:v1:[]",
+    "AVOW-DRAW:v2:[]",
+    "x".repeat(257),
+    "S\u0000Y",
+    "S\tY",
+  ])(
+    "blocks required/invalid typed initials %j at certification without any field fill",
+    async initials => {
+      mocks.open.mockResolvedValue(request({ fields: combinedFields() }));
+      await mount();
+      await createTemplate("Synthetic Signature", true, true, initials);
+      expect(host.querySelector('[role="dialog"]')).not.toBeNull();
+      expect(
+        host.querySelector('[role="dialog"] [role="alert"]')
+      ).not.toBeNull();
+      expect(host.textContent).not.toContain(
+        "Signature and initials certified"
+      );
+      expect(target("signature").textContent).toBe("Click to sign");
+      expect(target("initials").textContent).not.toBe("SY");
+      expect(mocks.submit).not.toHaveBeenCalled();
+      expect(
+        Array.from(host.querySelectorAll("button")).some(
+          node => node.textContent === "Apply signature and initials"
+        )
+      ).toBe(false);
+    }
+  );
+
+  it("keeps all-optional own initials optional, ignores foreign required initials, and omits blank template initials from application and submission", async () => {
+    mocks.open.mockResolvedValue(
+      request({
+        fields: [
+          field("signature", "signature"),
+          field("optional-initials", "initials", false),
+          field("foreign-initials", "initials", true, "synthetic-other"),
+        ],
+      })
+    );
+    await mount();
+    await createTemplate("Synthetic Signature", true, true, "");
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    expect(host.textContent).toContain("Signature certified");
+    expect(
+      Array.from(host.querySelectorAll("button")).some(
+        node => node.textContent === "Apply to all initials fields"
+      )
+    ).toBe(false);
+    expect(
+      Array.from(host.querySelectorAll("button")).some(
+        node => node.textContent === "Apply signature and initials"
+      )
+    ).toBe(false);
+    await click(button("Apply to all signature fields"));
+    expect(target("optional-initials").textContent).not.toBe("SY");
+    expect(button("Submit signature").disabled).toBe(false);
+    await click(button("Submit signature"));
+    expect(mocks.submit.mock.calls[0][0].values).toEqual({
+      signature: "Synthetic Signature",
+    });
+  });
+
+  it("supports initials-only certification and both individual/all reuse with no fake signature or repeated field affirmation", async () => {
+    mocks.open.mockResolvedValue(
+      request({
+        fields: [
+          field("initials", "initials"),
+          field("second-initials", "initials"),
+          field("optional-initials", "initials", false),
+          field("name", "name"),
+        ],
+      })
+    );
+    await mount();
+    await createInitialsTemplate("IS");
+    expect(host.textContent).toContain("Initials certified");
+    expect(host.querySelector("#avow-signature-template")).toBeNull();
+    expect(
+      Array.from(host.querySelectorAll("button")).some(node =>
+        node.textContent?.includes("Apply to all signature fields")
+      )
+    ).toBe(false);
+    await selectField("initials");
+    expect(fieldAdoption()).toBeNull();
+    expect(host.querySelector('[role="dialog"] canvas')).toBeNull();
+    await click(button("Apply initials"));
+    expect(target("initials").textContent).toBe("IS");
+    expect(target("second-initials").textContent).not.toBe("IS");
+    await click(button("Apply to all initials fields"));
+    expect(target("second-initials").textContent).toBe("IS");
+    expect(target("optional-initials").textContent).toBe("IS");
+    expect(host.querySelector<HTMLInputElement>("#avow-consent")?.checked).toBe(
+      true
+    );
+    expect(mocks.submit).not.toHaveBeenCalled();
+    await click(button("Submit signature"));
+    expect(mocks.submit.mock.calls[0][0].values).toEqual({
+      initials: "IS",
+      "second-initials": "IS",
+      "optional-initials": "IS",
+    });
+    expect(nativeSubmitSchema.parse(mocks.submit.mock.calls[0][0])).toEqual(
+      mocks.submit.mock.calls[0][0]
+    );
+  });
+
+  it("lets an initials-only signer skip all optional initials without creating a fake signature or inventing initials", async () => {
+    mocks.open.mockResolvedValue(
+      request({ fields: [field("initials", "initials", false)] })
+    );
+    await mount();
+    await createInitialsTemplate("");
+    expect(host.textContent).toContain("Optional initials skipped");
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    expect(
+      Array.from(host.querySelectorAll("button")).some(
+        node => node.textContent === "Apply to all initials fields"
+      )
+    ).toBe(false);
+    expect(button("Submit signature").disabled).toBe(false);
+    await click(button("Submit signature"));
+    expect(mocks.submit.mock.calls[0][0].values).toEqual({});
+  });
+
+  it("keeps manual signatures/initials and unrelated values intact on combined and initials bulk application, but explains an explicit one-field replacement", async () => {
+    mocks.open.mockResolvedValue(
+      request({
+        fields: [
+          field("signature", "signature"),
+          field("second-signature", "signature"),
+          field("initials", "initials"),
+          field("second-initials", "initials"),
+          field("text", "text"),
+          field("checkbox", "checkbox"),
+          field("foreign-initials", "initials", true, "synthetic-other"),
+        ],
+      })
+    );
+    await mount();
+    await selectField("signature");
+    await click(button("Type signature"));
+    await enter(
+      host.querySelector<HTMLInputElement>("#avow-field-0")!,
+      "Manual Signature"
+    );
+    await click(fieldAdoption());
+    await click(button("Apply field"));
+    await selectField("initials");
+    await enter(host.querySelector<HTMLInputElement>("#avow-field-2")!, "MI");
+    await click(button("Apply field"));
+    await selectField("text");
+    await enter(
+      host.querySelector<HTMLInputElement>("#avow-field-4")!,
+      "Manual answer"
+    );
+    await click(button("Apply field"));
+    await selectField("checkbox");
+    await click(host.querySelector<HTMLInputElement>("#avow-field-5")!);
+    await click(button("Apply field"));
+    await createTemplate("Saved Signature", true, true, "SI");
+    await click(button("Apply signature and initials"));
+    expect(target("signature").textContent).toBe("Manual Signature");
+    expect(target("initials").textContent).toBe("MI");
+    expect(target("second-signature").textContent).toBe("Saved Signature");
+    expect(target("second-initials").textContent).toBe("SI");
+    await click(button("Apply to all initials fields"));
+    expect(target("initials").textContent).toBe("MI");
+    expect(target("text").textContent).toBe("Manual answer");
+    expect(target("checkbox").textContent).toBe("✓");
+    await selectField("initials");
+    expect(fieldAdoption()).toBeNull();
+    expect(host.querySelector('[role="dialog"]')?.textContent).toContain(
+      "replaces the 1 entered value in this field only"
+    );
+    await click(button("Apply initials"));
+    expect(target("initials").textContent).toBe("SI");
+    expect(target("signature").textContent).toBe("Manual Signature");
+    expect(mocks.submit).not.toHaveBeenCalled();
+    await click(button("Submit signature"));
+    expect(mocks.submit.mock.calls[0][0].values).toEqual({
+      signature: "Manual Signature",
+      "second-signature": "Saved Signature",
+      initials: "SI",
+      "second-initials": "SI",
+      text: "Manual answer",
+      checkbox: true,
+    });
+  });
+
+  it("preserves manual initials editing and global consent fallback while retiring saved certification on every manual initials change", async () => {
+    mocks.open.mockResolvedValue(
+      request({
+        fields: [
+          field("initials", "initials"),
+          field("second-initials", "initials"),
+        ],
+      })
+    );
+    await mount();
+    await createInitialsTemplate("SI");
+    await click(button("Apply to all initials fields"));
+    await selectField("initials");
+    await click(button("Use different initials"));
+    const input = host.querySelector<HTMLInputElement>("#avow-field-0")!;
+    expect(input.style.fontFamily).toContain("Avow Allura");
+    const staleApply = clickHandler(button("Apply to all initials fields"));
+    const staleSubmit = clickHandler(button("Submit signature"));
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value"
+      )!.set!.call(input, "MI");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      staleApply();
+      staleSubmit();
+    });
+    expect(host.textContent).not.toContain("Initials certified");
+    expect(target("initials").textContent).toBe("MI");
+    expect(target("second-initials").textContent).toBe("SI");
+    expect(fieldAdoption()).toBeNull();
+    expect(host.querySelector<HTMLInputElement>("#avow-consent")?.checked).toBe(
+      false
+    );
+    expect(button("Submit signature").disabled).toBe(true);
+    await click(button("Apply field"));
+    await click(host.querySelector<HTMLInputElement>("#avow-consent")!);
+    expect(button("Submit signature").disabled).toBe(false);
+    expect(mocks.submit).not.toHaveBeenCalled();
+    await click(button("Submit signature"));
+    expect(mocks.submit.mock.calls[0][0].values).toEqual({
+      initials: "MI",
+      "second-initials": "SI",
+    });
+  });
+
+  it.each(["avow-draw:v1:[]", "x".repeat(257), "S\u0000Y", "S\nY"])(
+    "validates manual initials as plain text, never drawing format, before final submission: %j",
+    async value => {
+      const errors = validateSigningEntries(
+        [field("initials", "initials")],
+        { initials: value },
+        {}
+      );
+      expect(errors.initials).toBeTruthy();
+    }
+  );
+});
+
+describe("combined initials template security fences", () => {
+  it("retire-certifies every initials template edit and ignores same-tick old all/individual/submit callbacks", async () => {
+    mocks.open.mockResolvedValue(request({ fields: combinedFields() }));
+    await mount();
+    await createTemplate("Synthetic Signature", true, true, "OLD");
+    await click(button("Apply signature and initials"));
+    await selectField("initials");
+    const staleUse = clickHandler(button("Apply initials"));
+    const staleAll = clickHandler(button("Apply to all initials fields"));
+    const staleCombined = clickHandler(button("Apply signature and initials"));
+    const staleSubmit = clickHandler(button("Submit signature"));
+    await act(async () => {
+      button("Change signature and initials").click();
+      staleUse();
+      staleAll();
+      staleCombined();
+      staleSubmit();
+    });
+    expect(host.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+    expect(
+      host.querySelector<HTMLInputElement>("#avow-signature-template-adoption")
+        ?.checked
+    ).toBe(false);
+    expect(button("Submit signature").disabled).toBe(true);
+    const initials = host.querySelector<HTMLInputElement>(
+      "#avow-initials-template"
+    )!;
+    await enter(initials, "NEW");
+    expect(
+      host.querySelector<HTMLInputElement>("#avow-signature-template-adoption")
+        ?.checked
+    ).toBe(false);
+    expect(target("initials").textContent).toBe("OLD");
+    await click(button("Certify signature and initials"));
+    expect(
+      host.querySelector('[role="dialog"] [role="alert"]')?.textContent
+    ).toContain("Confirm that you adopt");
+    expect(mocks.submit).not.toHaveBeenCalled();
+    await click(
+      host.querySelector<HTMLInputElement>("#avow-signature-template-adoption")!
+    );
+    await click(button("Certify signature and initials"));
+    expect(target("initials").textContent).toBe("OLD");
+    await selectField("initials");
+    expect(host.querySelector('[role="dialog"]')?.textContent).toContain("NEW");
+    await click(button("Apply initials"));
+    expect(target("initials").textContent).toBe("NEW");
+    expect(target("optional-initials").textContent).toBe("OLD");
+    expect(mocks.submit).not.toHaveBeenCalled();
+    await click(button("Submit signature"));
+    expect(mocks.submit.mock.calls[0][0].values).toEqual({
+      signature: "Synthetic Signature",
+      initials: "NEW",
+      "optional-initials": "OLD",
+    });
+  });
+
+  it.each([
+    "name",
+    "email",
+    "title",
+    "expiry",
+    "consent",
+    "source",
+    "recipient",
+    "request",
+  ])(
+    "retires saved initials on refreshed %s identity/terms changes and blocks retained handlers",
+    async kind => {
+      const base = request({ fields: combinedFields() });
+      mocks.open.mockResolvedValue(base);
+      await mount();
+      await createTemplate("Synthetic Signature", true, true, "OLD");
+      const oldAll = clickHandler(button("Apply to all initials fields"));
+      const next =
+        kind === "name"
+          ? {
+              ...base,
+              recipient: { ...base.recipient, name: "New Synthetic Signer" },
+            }
+          : kind === "email"
+            ? {
+                ...base,
+                recipient: { ...base.recipient, email: "new@example.invalid" },
+              }
+            : kind === "title"
+              ? { ...base, title: "New Synthetic Document Intent" }
+              : kind === "expiry"
+                ? { ...base, expiresAt: base.expiresAt + 1000 }
+                : kind === "consent"
+                  ? { ...base, consentText: "Changed terms" }
+                  : kind === "source"
+                    ? { ...base, sourceSha256: "b".repeat(64) }
+                    : kind === "request"
+                      ? { ...base, id: "new-synthetic-request" }
+                      : {
+                          ...base,
+                          recipient: {
+                            ...base.recipient,
+                            id: "new-synthetic-signer",
+                          },
+                          fields: [
+                            field(
+                              "new-initials",
+                              "initials",
+                              true,
+                              "new-synthetic-signer"
+                            ),
+                          ],
+                        };
+      mocks.open.mockResolvedValueOnce(next);
+      await click(button("Check request status"));
+      await act(async () => oldAll());
+      expect(host.textContent).not.toContain(
+        "Signature and initials certified"
+      );
+      expect(host.textContent).not.toContain("OLD");
+      expect(button("Submit signature").disabled).toBe(true);
+      expect(mocks.submit).not.toHaveBeenCalled();
+      expect(
+        target(kind === "recipient" ? "new-initials" : "initials").textContent
+      ).not.toBe("OLD");
+    }
+  );
+
+  it("fences all and individual initials immediately on capability rotation, including retained handlers", async () => {
+    const base = request({ fields: combinedFields() });
+    mocks.open.mockResolvedValue(base);
+    await mount();
+    await createTemplate("Synthetic Signature", true, true, "OLD");
+    await selectField("initials");
+    const all = clickHandler(button("Apply to all initials fields"));
+    const use = clickHandler(button("Apply initials"));
+    await act(async () => {
+      window.history.replaceState({}, "", `/avowprint/sign#token=${TOKEN_B}`);
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+      all();
+      use();
+    });
+    await flush();
+    expect(target("initials").textContent).not.toBe("OLD");
+    expect(host.textContent).not.toContain("OLD");
+    expect(button("Create signature")).not.toBeNull();
+    expect(mocks.submit).not.toHaveBeenCalled();
+  });
+
+  it("uses initials only after the current owned source renders, not stale PDF callbacks, and never auto-fills after retry", async () => {
+    mocks.open.mockResolvedValue(request({ fields: combinedFields() }));
+    mocks.autoRender = false;
+    await mount();
+    expect(button("Create signature").disabled).toBe(true);
+    await act(async () => mocks.rendered?.());
+    await createTemplate("Synthetic Signature", true, true, "SI");
+    const oldRendered = mocks.rendered;
+    const oldError = mocks.previewError;
+    const all = clickHandler(button("Apply to all initials fields"));
+    await act(async () => {
+      oldError?.();
+      all();
+    });
+    await click(button("Retry PDF"));
+    await act(async () => {
+      oldRendered?.();
+      oldError?.();
+      all();
+    });
+    expect(button("Apply to all initials fields").disabled).toBe(true);
+    expect(target("initials")).toBeNull();
+    await act(async () => mocks.rendered?.());
+    expect(target("initials").textContent).not.toBe("SI");
+    await click(button("Apply to all initials fields"));
+    expect(target("initials").textContent).toBe("SI");
+    expect(target("signature").textContent).toBe("Click to sign");
+    expect(mocks.submit).not.toHaveBeenCalled();
+  });
+
+  it("retires combined certification when declining and rejects stale all/use actions before rerender or after cancellation", async () => {
+    mocks.open.mockResolvedValue(request({ fields: combinedFields() }));
+    await mount();
+    await createTemplate("Synthetic Signature", true, true, "SI");
+    await selectField("initials");
+    const all = clickHandler(button("Apply to all initials fields"));
+    const use = clickHandler(button("Apply initials"));
+    await act(async () => {
+      button("I do not want to sign").click();
+      all();
+      use();
+    });
+    expect(host.textContent).not.toContain("Signature and initials certified");
+    await click(button("Keep reviewing"));
+    await act(async () => {
+      all();
+      use();
+    });
+    expect(target("initials").textContent).not.toBe("SI");
+    expect(button("Submit signature").disabled).toBe(true);
+    expect(mocks.submit).not.toHaveBeenCalled();
+    expect(mocks.decline).not.toHaveBeenCalled();
+  });
+
+  it("fences saved initials during a pending status check while retaining unchanged identity certification after a successful check", async () => {
+    const base = request({ fields: combinedFields() });
+    mocks.open.mockResolvedValue(base);
+    await mount();
+    await createTemplate("Synthetic Signature", true, true, "SI");
+    await selectField("initials");
+    const use = clickHandler(button("Apply initials"));
+    const all = clickHandler(button("Apply to all initials fields"));
+    const pending = deferred<AvowPublicRequest>();
+    mocks.open.mockReturnValueOnce(pending.promise);
+    await act(async () => {
+      button("Check request status").click();
+      use();
+      all();
+    });
+    await act(async () => pending.resolve(base));
+    expect(target("initials").textContent).not.toBe("SI");
+    expect(host.textContent).toContain("Signature and initials certified");
+    await click(button("Apply to all initials fields"));
+    expect(target("initials").textContent).toBe("SI");
+    expect(mocks.submit).not.toHaveBeenCalled();
+  });
+
+  it("checks real expiry before same-tick initials all/use actions even without an expiry rerender", async () => {
+    const base = request({ fields: combinedFields() });
+    mocks.open.mockResolvedValue(base);
+    await mount();
+    await createTemplate("Synthetic Signature", true, true, "SI");
+    await selectField("initials");
+    const use = clickHandler(button("Apply initials"));
+    const all = clickHandler(button("Apply to all initials fields"));
+    vi.spyOn(Date, "now").mockReturnValue(base.expiresAt + 1);
+    await act(async () => {
+      use();
+      all();
+    });
+    expect(target("initials").textContent).not.toBe("SI");
+    expect(mocks.submit).not.toHaveBeenCalled();
+  });
+
+  it("does not reuse old initials during an action-locked or uncertain final submission, or silently restore certification after status recovery", async () => {
+    const base = request({ fields: combinedFields() });
+    mocks.open.mockResolvedValue(base);
+    const pending = deferred<AvowPublicRequest>();
+    mocks.submit.mockReturnValueOnce(pending.promise);
+    await mount();
+    await createTemplate("Synthetic Signature", true, true, "SI");
+    await click(button("Apply signature and initials"));
+    const all = clickHandler(button("Apply to all initials fields"));
+    const edit = clickHandler(button("Change signature and initials"));
+    await act(async () => {
+      button("Submit signature").click();
+      all();
+      edit();
+    });
+    expect(mocks.submit).toHaveBeenCalledOnce();
+    expect(host.querySelector("#avow-initials-template")).toBeNull();
+    await act(async () =>
+      pending.reject(new Error("synthetic uncertain outcome"))
+    );
+    await act(async () => all());
+    expect(button("Submit signature").disabled).toBe(true);
+    expect(host.textContent).not.toContain("Signature and initials certified");
+    expect(target("initials").textContent).toBe("SI");
+    await click(button("Check request status"));
+    await act(async () => all());
+    expect(host.textContent).not.toContain("Signature and initials certified");
+    expect(mocks.submit).toHaveBeenCalledOnce();
+    expect(target("initials").textContent).toBe("SI");
+    expect(button("Submit signature").disabled).toBe(false);
+  });
+
+  it("fences a stale submit closure after explicit individual initials application, then sends only the latest typed values", async () => {
+    mocks.open.mockResolvedValue(request({ fields: combinedFields() }));
+    await mount();
+    await createTemplate("Synthetic Signature", true, true, "SI");
+    await click(button("Apply to all signature fields"));
+    await selectField("initials");
+    const staleSubmit = clickHandler(button("Submit signature"));
+    await act(async () => {
+      button("Apply initials").click();
+      staleSubmit();
+    });
+    expect(mocks.submit).not.toHaveBeenCalled();
+    await click(button("Submit signature"));
+    expect(mocks.submit).toHaveBeenCalledOnce();
+    expect(mocks.submit.mock.calls[0][0].values).toEqual({
+      signature: "Synthetic Signature",
+      initials: "SI",
+    });
   });
 });

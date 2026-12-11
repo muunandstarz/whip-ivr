@@ -2,6 +2,16 @@ import React, { useRef, useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { workspaceInviteInput } from "@shared/avowWorkspace";
+import {
+  MAX_MEMBER_INVITES,
+  MAX_MEMBER_INVITE_INPUT,
+  memberInviteExclusion,
+  parseMemberInvites,
+  removeAcceptedMemberInvites,
+  reviewMemberInvites,
+} from "./avowMemberInvites";
 import {
   Dialog,
   DialogContent,
@@ -37,55 +47,120 @@ export function CompanyAvowMembers({
   });
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const input = { name: name.trim(), email: email.trim() };
-  const fingerprint = JSON.stringify(input);
+  const [mode, setMode] = useState<"single" | "bulk">("single");
+  const [bulk, setBulk] = useState("");
+  const [attempted, setAttempted] = useState<Set<string>>(() => new Set());
+  const attemptedRef = useRef(new Set<string>());
+  const parsed = React.useMemo(() => parseMemberInvites(bulk), [bulk]);
+  const review = reviewMemberInvites(
+    parsed,
+    invitations.isFetchedAfterMount ? invitations.data || [] : [],
+    attempted,
+    members.isFetchedAfterMount ? members.data || [] : []
+  );
+  const singleInput = { name: name.trim(), email: email.trim().toLowerCase() };
+  const input =
+    mode === "bulk" ? review.eligible[0] || singleInput : singleInput;
+  const fingerprint = JSON.stringify(
+    mode === "bulk" ? { mode, bulk, ...review } : { mode, ...input }
+  );
   const [previewed, setPreviewed] = useState<string | null>(null);
+  const previewedRef = useRef<string | null>(null);
   const preview = trpc.avowWorkspace.preview.useQuery(input, {
     enabled: false,
     retry: false,
   });
-  const invite = trpc.avowWorkspace.invite.useMutation();
+  const invite = trpc.avowWorkspace.invite.useMutation({ retry: false });
   const change = trpc.avowWorkspace.changeMember.useMutation();
   const revoke = trpc.avowWorkspace.revokeInvitation.useMutation();
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
-  const [attempted, setAttempted] = useState<Set<string>>(() => new Set());
+  const [outcomes, setOutcomes] = useState<
+    {
+      email: string;
+      status: "sending" | "pending" | "failed" | "uncertain" | "not sent";
+      detail?: string;
+    }[]
+  >([]);
+  const [progress, setProgress] = useState<{
+    done: number;
+    total: number;
+  } | null>(null);
   const [selected, setSelected] = useState<Change | null>(null);
   const [revokeId, setRevokeId] = useState<string | null>(null);
   const [dialogError, setDialogError] = useState<string | null>(null);
   const lock = useRef(false);
+  const runReady = useRef(true);
+  if (lock.current && !senderReady) runReady.current = false;
+  const mounted = useRef(true);
+  React.useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const form = useRef<HTMLFormElement>(null);
   const isBusy =
     working || invite.isPending || change.isPending || revoke.isPending;
+  const listsReady =
+    members.isFetchedAfterMount &&
+    invitations.isFetchedAfterMount &&
+    !!members.data &&
+    !!invitations.data &&
+    !members.error &&
+    !invitations.error &&
+    !members.isFetching &&
+    !invitations.isFetching;
   const previewReady =
     previewed === fingerprint && !!preview.data && !preview.isFetching;
-  const alreadyInvited =
-    invitations.isFetchedAfterMount &&
-    invitations.data?.some(
-      row =>
-        row.email.toLowerCase() === input.email.toLowerCase() &&
-        (row.status === "pending" || row.status === "uncertain")
-    );
+  const excludedSingle = memberInviteExclusion(
+    singleInput.email,
+    invitations.isFetchedAfterMount ? invitations.data || [] : [],
+    attempted,
+    members.isFetchedAfterMount ? members.data || [] : []
+  );
+  const validInput =
+    mode === "bulk"
+      ? !parsed.fatalError && review.eligible.length > 0
+      : workspaceInviteInput.safeParse(singleInput).success && !excludedSingle;
   const cannotSend =
-    !senderReady ||
-    !previewReady ||
-    isBusy ||
-    alreadyInvited ||
-    attempted.has(input.email.toLowerCase());
+    !senderReady || !previewReady || isBusy || !listsReady || !validInput;
+  // Read current props/review again after preflight reads; a stale async closure
+  // must not send a changed draft or use readiness from before those reads.
+  const latest = useRef({ fingerprint, senderReady });
+  latest.current = { fingerprint, senderReady };
+  function invalidatePreview() {
+    previewedRef.current = null;
+    setPreviewed(null);
+  }
+  function recordAttempt(address: string) {
+    attemptedRef.current.add(address);
+    setAttempted(new Set(attemptedRef.current));
+  }
   async function refresh() {
     await Promise.all([members.refetch(), invitations.refetch()]);
   }
   async function showPreview() {
-    if (lock.current || !form.current?.reportValidity()) return;
+    if (lock.current || isBusy || !form.current?.reportValidity()) return;
+    if (!validInput || (mode === "bulk" && !listsReady)) {
+      setError(
+        parsed.fatalError ||
+          "Enter an eligible company recipient and wait for current member and invitation records."
+      );
+      return;
+    }
     lock.current = true;
     setWorking(true);
     setError(null);
-    setPreviewed(null);
+    invalidatePreview();
     try {
       const result = await preview.refetch();
       if (result.error) throw result.error;
-      if (result.data) setPreviewed(fingerprint);
+      if (result.data && latest.current.fingerprint === fingerprint) {
+        previewedRef.current = fingerprint;
+        setPreviewed(fingerprint);
+      }
     } catch (failure) {
       setError(
         failure instanceof Error
@@ -99,36 +174,155 @@ export function CompanyAvowMembers({
   }
   async function sendInvitation(event: React.FormEvent) {
     event.preventDefault();
-    if (lock.current || cannotSend || !form.current?.reportValidity()) return;
+    if (
+      lock.current ||
+      cannotSend ||
+      previewedRef.current !== fingerprint ||
+      !form.current?.reportValidity()
+    )
+      return;
     lock.current = true;
+    runReady.current = senderReady;
     setWorking(true);
     setError(null);
     setNotice(null);
-    // A second click or uncertain network response must never blindly resend.
-    setAttempted(previous => new Set(previous).add(input.email.toLowerCase()));
+    const recipients = mode === "bulk" ? review.eligible : [singleInput];
     try {
-      const result = await invite.mutateAsync(input);
-      setNotice(
-        result.status === "uncertain"
-          ? "The sender's acceptance is uncertain. Do not resend. Refresh invitations and ask the owner to review delivery."
-          : result.status === "failed"
-            ? "The invitation email failed. Review the invitation record before a new send."
-            : `Invitation status: ${result.status}. Email acceptance is not confirmation of inbox delivery.`
-      );
-      try {
-        await invitations.refetch();
-      } catch {
+      // Fresh read-only checks before any send, in addition to server-side
+      // authorization, sender readiness and concurrent live-email uniqueness.
+      const [freshMembers, freshInvitations] = await Promise.all([
+        members.refetch(),
+        invitations.refetch(),
+      ]);
+      if (freshMembers.error) throw freshMembers.error;
+      if (freshInvitations.error) throw freshInvitations.error;
+      if (!mounted.current) return;
+      if (!freshMembers.data || !freshInvitations.data)
+        throw new Error(
+          "Current member and invitation records are unavailable."
+        );
+      const freshRecipients =
+        mode === "bulk"
+          ? reviewMemberInvites(
+              parsed,
+              freshInvitations.data,
+              attemptedRef.current,
+              freshMembers.data
+            ).eligible
+          : memberInviteExclusion(
+                singleInput.email,
+                freshInvitations.data,
+                attemptedRef.current,
+                freshMembers.data
+              )
+            ? []
+            : [singleInput];
+      if (
+        !runReady.current ||
+        !latest.current.senderReady ||
+        latest.current.fingerprint !== fingerprint ||
+        previewedRef.current !== fingerprint ||
+        JSON.stringify(freshRecipients) !== JSON.stringify(recipients) ||
+        recipients.some(
+          recipient => !workspaceInviteInput.safeParse(recipient).success
+        )
+      ) {
+        invalidatePreview();
+        setError(
+          "The draft, sender readiness or recipient records changed. Review and preview again before sending."
+        );
+        return;
+      }
+      const accepted = new Set<string>();
+      const completed: typeof outcomes = [];
+      if (mode === "bulk") {
+        setOutcomes([]);
+        setProgress({ done: 0, total: recipients.length });
+      }
+      // Sequential bounded individual calls: each recipient gets their own
+      // server-generated invitation/link. No shared To/CC/BCC or retries.
+      for (const recipient of recipients) {
+        if (!mounted.current) return;
+        if (!runReady.current || !latest.current.senderReady) {
+          completed.push({
+            email: recipient.email,
+            status: "not sent",
+            detail:
+              "Sender readiness was lost. Retained for a new explicit review; no send was attempted.",
+          });
+          if (mode === "bulk") {
+            setOutcomes([...completed]);
+            setProgress({ done: completed.length, total: recipients.length });
+          }
+          continue;
+        }
+        recordAttempt(recipient.email);
+        if (mode === "bulk")
+          setOutcomes([
+            ...completed,
+            { email: recipient.email, status: "sending" },
+          ]);
+        try {
+          const result = await invite.mutateAsync(recipient);
+          if (!mounted.current) return;
+          completed.push({ email: recipient.email, status: result.status });
+          if (result.status === "pending") {
+            accepted.add(recipient.email);
+            if (mode === "single") {
+              // Confirmed acceptance clears immediately, independently of a
+              // later list refresh. Failure/uncertainty retains the draft.
+              setName("");
+              setEmail("");
+              invalidatePreview();
+            }
+          }
+        } catch (failure) {
+          if (!mounted.current) return;
+          completed.push({
+            email: recipient.email,
+            status: "uncertain",
+            detail: `${failure instanceof Error ? failure.message : "Could not confirm the invitation."} The email may have been accepted. Do not resend; review the invitation record.`,
+          });
+        }
+        if (mode === "bulk") {
+          setOutcomes([...completed]);
+          setProgress({ done: completed.length, total: recipients.length });
+        }
+      }
+      if (mode === "bulk") {
+        setBulk(removeAcceptedMemberInvites(parsed, accepted));
+        invalidatePreview();
         setNotice(
-          "The invitation attempt was recorded. Refresh invitations to check its current status before another attempt."
+          `${accepted.size} of ${recipients.length} invitations accepted by the email provider. Inbox delivery is not confirmed. Failed or uncertain attempts remain in the draft and are blocked from resend.`
+        );
+      } else {
+        const outcome = completed[0];
+        if (outcome.detail) setError(outcome.detail);
+        setNotice(
+          outcome.status === "uncertain"
+            ? "The sender's acceptance is uncertain. Do not resend. Refresh invitations and ask the owner to review delivery."
+            : outcome.status === "failed"
+              ? "The invitation email failed. Review the invitation record before a new send."
+              : "Invitation status: pending. Email acceptance is not confirmation of inbox delivery."
+        );
+      }
+      try {
+        const refreshed = await invitations.refetch();
+        if (refreshed.error) throw refreshed.error;
+      } catch {
+        setError(
+          "The invitation list could not be refreshed. Confirmed provider acceptance still stands; review current records before any new send."
         );
       }
     } catch (failure) {
       setError(
-        `${failure instanceof Error ? failure.message : "Could not confirm the invitation."} The email may have been accepted. Refresh invitations before deciding whether another send is safe.`
+        failure instanceof Error
+          ? failure.message
+          : "Could not check current recipients. Nothing was sent."
       );
     } finally {
       lock.current = false;
-      setWorking(false);
+      if (mounted.current) setWorking(false);
     }
   }
   async function confirmChange() {
@@ -233,64 +427,185 @@ export function CompanyAvowMembers({
       <section className="rounded-xl border border-border bg-card p-5 text-card-foreground">
         <h2 className="text-lg font-semibold">Optional sharing invitation</h2>
         <p className="mt-2 text-xs leading-5 text-muted-foreground">
-          Preview the email before sending. Preview never
-          creates a member, reserves a token or sends an email.
+          Preview the email before sending. Preview never creates a member,
+          reserves a token or sends an email.
         </p>
+        <div
+          className="mt-4 flex flex-wrap gap-2"
+          role="group"
+          aria-label="Invitation entry mode"
+        >
+          {(["single", "bulk"] as const).map(entryMode => (
+            <Button
+              key={entryMode}
+              type="button"
+              variant={mode === entryMode ? "default" : "outline"}
+              aria-pressed={mode === entryMode}
+              disabled={isBusy}
+              onClick={() => {
+                if (lock.current || isBusy) return;
+                invalidatePreview();
+                setMode(entryMode);
+                setError(null);
+              }}
+            >
+              {entryMode === "single" ? "One member" : "Paste many emails"}
+            </Button>
+          ))}
+        </div>
         <form
           ref={form}
           className="mt-4 space-y-4"
           onSubmit={event => void sendInvitation(event)}
         >
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="text-sm font-medium">
-              Full name
-              <Input
-                required
-                maxLength={128}
-                value={name}
-                disabled={isBusy}
-                onChange={event => {
-                  setName(event.target.value);
-                  setError(null);
-                }}
-                autoComplete="off"
-              />
-            </label>
-            <label className="text-sm font-medium">
-              Work email
-              <Input
-                required
-                type="email"
-                maxLength={320}
-                value={email}
-                disabled={isBusy}
-                onChange={event => {
-                  setEmail(event.target.value);
-                  setError(null);
-                }}
-                autoComplete="off"
-              />
-            </label>
-          </div>
+          {mode === "single" ? (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="text-sm font-medium">
+                Full name
+                <Input
+                  required
+                  maxLength={128}
+                  value={name}
+                  disabled={isBusy}
+                  onChange={event => {
+                    if (lock.current || isBusy) return;
+                    invalidatePreview();
+                    setName(event.target.value);
+                    setError(null);
+                  }}
+                  autoComplete="off"
+                />
+              </label>
+              <label className="text-sm font-medium">
+                Work email
+                <Input
+                  required
+                  type="email"
+                  maxLength={320}
+                  value={email}
+                  disabled={isBusy}
+                  onChange={event => {
+                    if (lock.current || isBusy) return;
+                    invalidatePreview();
+                    setEmail(event.target.value);
+                    setError(null);
+                  }}
+                  autoComplete="off"
+                />
+              </label>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <label className="block text-sm font-medium">
+                Company email addresses
+                <Textarea
+                  value={bulk}
+                  rows={6}
+                  disabled={isBusy}
+                  aria-describedby="member-invite-paste-help"
+                  className="mt-2 max-h-72 resize-y"
+                  placeholder={
+                    "alex@drivewhip.com; Sam Lee <sam@drivewhip.page>\nrobin@drivewhip.com"
+                  }
+                  onChange={event => {
+                    if (lock.current || isBusy) return;
+                    invalidatePreview();
+                    setBulk(event.target.value);
+                    setError(null);
+                    setProgress(null);
+                  }}
+                />
+              </label>
+              <p
+                id="member-invite-paste-help"
+                className="text-xs text-muted-foreground"
+              >
+                Separate emails with newlines, commas or semicolons. Optional:
+                Name &lt;email&gt;. Only drivewhip.com and drivewhip.page; up to{" "}
+                {MAX_MEMBER_INVITES} entries and{" "}
+                {MAX_MEMBER_INVITE_INPUT.toLocaleString("en-US")} characters per
+                batch. Without a name the greeting is “Team member”, not a
+                verified identity.
+              </p>
+              {parsed.fatalError && (
+                <p
+                  role="alert"
+                  className="text-sm text-red-700 dark:text-red-300"
+                >
+                  {parsed.fatalError}
+                </p>
+              )}
+              <p className="text-sm" aria-live="polite">
+                {review.eligible.length} eligible · {review.excluded.length}{" "}
+                excluded (invalid, duplicate, existing or attempted).
+                {!listsReady &&
+                  " Counts await current member and invitation records."}
+              </p>
+              {review.excluded.length > 0 && (
+                <details open className="text-xs">
+                  <summary className="cursor-pointer font-medium">
+                    Excluded entries — not sent
+                  </summary>
+                  <ul className="mt-2 max-h-40 space-y-2 overflow-auto">
+                    {review.excluded.map((entry, index) => (
+                      <li key={index} className="break-words">
+                        <strong>{entry.raw}</strong>: {entry.reason}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+              {review.eligible.length > 0 && (
+                <details open={previewReady} className="text-xs">
+                  <summary className="cursor-pointer font-medium">
+                    Review {review.eligible.length} individual recipients
+                  </summary>
+                  <ul className="mt-2 max-h-48 space-y-1 overflow-auto">
+                    {review.eligible.map(recipient => (
+                      <li key={recipient.email} className="break-words">
+                        {recipient.name} &lt;{recipient.email}&gt;
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </div>
+          )}
           <div className="flex flex-wrap gap-3">
             <Button
               type="button"
               variant="outline"
-              disabled={isBusy || preview.isFetching}
+              disabled={
+                isBusy ||
+                preview.isFetching ||
+                (mode === "bulk" && (!listsReady || !validInput))
+              }
               onClick={() => void showPreview()}
             >
               {preview.isFetching
                 ? "Preparing preview…"
-                : "Preview invitation email"}
+                : mode === "bulk"
+                  ? "Preview batch invitation email"
+                  : "Preview invitation email"}
             </Button>
             <Button
               type="submit"
               className="bg-orange-600 text-white hover:bg-orange-700"
               disabled={cannotSend}
             >
-              {invite.isPending ? "Sending…" : "Send member invitation"}
+              {isBusy
+                ? "Working…"
+                : mode === "bulk"
+                  ? `Send ${review.eligible.length} member invitations`
+                  : "Send member invitation"}
             </Button>
           </div>
+          {!listsReady && (
+            <p role="status" className="text-xs text-muted-foreground">
+              Current member and invitation records must finish loading
+              successfully before sending.
+            </p>
+          )}
           {!senderReady && (
             <p
               role="status"
@@ -300,15 +615,16 @@ export function CompanyAvowMembers({
               sending is disabled. Ask the owner to configure the sender.
             </p>
           )}
-          {(alreadyInvited || attempted.has(input.email.toLowerCase())) && (
+          {mode === "single" && excludedSingle && (
             <p role="status" className="text-xs text-muted-foreground">
-              An invitation or send attempt already exists for this address.
-              Review its status below; do not blindly resend.
+              {excludedSingle} Review its status below; do not blindly resend.
             </p>
           )}
           {!previewReady && (
             <p className="text-xs text-muted-foreground">
-              Preview the current name and email to enable sending.
+              {mode === "bulk"
+                ? "Review recipients and preview the current batch to enable its explicit send button. Pasting or previewing never sends."
+                : "Preview the current name and email to enable sending."}
             </p>
           )}
         </form>
@@ -332,6 +648,14 @@ export function CompanyAvowMembers({
                 Exact server-generated preview. Links, forms and scripts are
                 disabled.
               </p>
+              {mode === "bulk" && (
+                <p className="mt-2 text-muted-foreground">
+                  Sample for the first eligible recipient. Each reviewed
+                  recipient receives a separate email with their listed greeting
+                  and their own private link. No shared recipient list is
+                  emailed.
+                </p>
+              )}
             </div>
             <iframe
               title="Branded invitation email preview"
@@ -348,6 +672,33 @@ export function CompanyAvowMembers({
                 {preview.data!.text}
               </pre>
             </details>
+          </section>
+        )}
+        {mode === "bulk" && progress && (
+          <p role="status" aria-live="polite" className="mt-4 text-sm">
+            Processed {progress.done} of {progress.total} individual invitations
+            {isBusy ? "…" : "."}
+          </p>
+        )}
+        {mode === "bulk" && outcomes.length > 0 && (
+          <section
+            aria-label="Individual invitation outcomes"
+            className="mt-3 text-xs"
+          >
+            <h3 className="font-medium">Individual outcomes</h3>
+            <p className="mt-1 text-muted-foreground">
+              Pending means provider accepted, not confirmed inbox delivery.
+              Failed and uncertain attempts are not automatically retried.
+            </p>
+            <ul className="mt-2 max-h-60 space-y-2 overflow-auto">
+              {outcomes.map(outcome => (
+                <li key={outcome.email} className="break-words">
+                  <strong>{outcome.email}</strong>: {outcome.status}
+                  {outcome.status === "pending" ? " — provider accepted" : ""}
+                  {outcome.detail ? ` — ${outcome.detail}` : ""}
+                </li>
+              ))}
+            </ul>
           </section>
         )}
       </section>

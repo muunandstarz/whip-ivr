@@ -5,6 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AvowField } from "@shared/avowprint";
 import { encodeAvowDrawnSignature } from "@shared/avowprintSignature";
 import { AvowSigningOverlay } from "./AvowSigningOverlay";
+import {
+  AVOW_TYPED_SIGNATURE_CLASS_NAME,
+  AVOW_TYPED_SIGNATURE_FONT_FAMILY,
+} from "./avowTypedSignature";
 const field = (
   id: string,
   type: AvowField["type"],
@@ -86,6 +90,12 @@ describe("page-local public signing overlays", () => {
     const svg = host.querySelector("svg")!;
     expect(svg.getAttribute("viewBox")).toBe("0 0 372 128");
     expect(svg.textContent).toBe(actual);
+    const text = host.querySelector("text")!;
+    expect(text.getAttribute("font-family")).toBe(
+      AVOW_TYPED_SIGNATURE_FONT_FAMILY
+    );
+    expect(text.classList.contains(AVOW_TYPED_SIGNATURE_CLASS_NAME)).toBe(true);
+    expect(text.getAttribute("font-style")).toBe("normal");
     expect(
       Number(host.querySelector("text")!.getAttribute("textLength"))
     ).toBeLessThanOrEqual(366);
@@ -151,6 +161,40 @@ describe("page-local public signing overlays", () => {
     expect(host.textContent).toContain("Synthetic Signer");
     expect(host.textContent).toContain("Date at final signing");
     expect(host.textContent).not.toMatch(/ATTACK|1900-01-01/);
+    const initials = host.querySelector(
+      '[data-avow-field-target="initials"] text'
+    )!;
+    expect(initials.getAttribute("font-family")).toBe(
+      AVOW_TYPED_SIGNATURE_FONT_FAMILY
+    );
+    expect(initials.textContent).toBe("SS");
+    for (const id of ["name", "date"])
+      expect(
+        host
+          .querySelector(`[data-avow-field-preview="${id}"] text`)!
+          .getAttribute("font-family")
+      ).toBe("Arial, sans-serif");
+    expect(
+      host
+        .querySelector('[data-avow-field-target="text"] text')!
+        .getAttribute("font-family")
+    ).toBe("Arial, sans-serif");
+  });
+  it("never turns encoded drawn initials into signature ink", async () => {
+    const drawing = encodeAvowDrawnSignature([
+      [
+        [0.05, 0.7],
+        [0.2, 0.1],
+        [0.4, 0.8],
+        [0.85, 0.3],
+      ],
+    ]);
+    await mount({
+      fields: [field("initials", "initials")],
+      values: { initials: drawing },
+    });
+    expect(host.querySelector("svg, text, polyline, canvas, img")).toBeNull();
+    expect(host.textContent).not.toContain("avow-draw:");
   });
   it("never makes automatic name or date fields clickable, focusable or dialog triggers", async () => {
     const onSelectField = vi.fn();
@@ -159,11 +203,14 @@ describe("page-local public signing overlays", () => {
       selectedFieldId: "name",
       onSelectField,
     });
-    expect(host.querySelector("button, input, [tabindex], [aria-haspopup]"))
-      .toBeNull();
+    expect(
+      host.querySelector("button, input, [tabindex], [aria-haspopup]")
+    ).toBeNull();
     expect(host.querySelector("[data-avow-field-target]")).toBeNull();
     for (const id of ["name", "date"]) {
-      const preview = host.querySelector<HTMLElement>(`[data-avow-field-preview="${id}"]`)!;
+      const preview = host.querySelector<HTMLElement>(
+        `[data-avow-field-preview="${id}"]`
+      )!;
       expect(preview.tagName).toBe("DIV");
       expect(preview.getAttribute("role")).toBe("img");
       expect(preview.getAttribute("aria-label")).toContain("server supplied");
@@ -179,13 +226,19 @@ describe("page-local public signing overlays", () => {
     const onSelectField = vi.fn();
     const types = ["signature", "initials", "text", "checkbox"] as const;
     await mount({
-      fields: [...types.map(type => field(type, type)), field("name", "name"), field("date", "date")],
+      fields: [
+        ...types.map(type => field(type, type)),
+        field("name", "name"),
+        field("date", "date"),
+      ],
       onSelectField,
     });
     expect(host.querySelectorAll("button")).toHaveLength(4);
     expect(host.querySelectorAll("[data-avow-field-preview]")).toHaveLength(2);
     for (const type of types) {
-      const target = host.querySelector<HTMLButtonElement>(`[data-avow-field-target="${type}"]`)!;
+      const target = host.querySelector<HTMLButtonElement>(
+        `[data-avow-field-target="${type}"]`
+      )!;
       expect(target.getAttribute("aria-haspopup")).toBe("dialog");
       await act(async () => target.click());
       expect(onSelectField).toHaveBeenLastCalledWith(field(type, type));

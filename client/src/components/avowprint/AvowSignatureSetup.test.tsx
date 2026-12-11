@@ -231,3 +231,231 @@ describe("explicit signature creation disclosure", () => {
     }
   );
 });
+
+describe("combined signature and typed initials setup", () => {
+  it("filters only this signer's initials while leaving signature-only helpers unchanged", async () => {
+    const { ownInitialsFields } = await import("./AvowSignatureSetup");
+    const fields = [
+      field("signature", "signature"),
+      field("required-initials", "initials"),
+      field("optional-initials", "initials", "synthetic-signer", false),
+      field("foreign-initials", "initials", "synthetic-other"),
+      field("name", "name"),
+      field("date", "date"),
+      field("text", "text"),
+    ];
+    expect(
+      ownInitialsFields(fields, "synthetic-signer").map(item => item.id)
+    ).toEqual(["required-initials", "optional-initials"]);
+    expect(
+      ownSignatureFields(fields, "synthetic-signer").map(item => item.id)
+    ).toEqual(["signature"]);
+    expect(
+      nextOwnSignatureField(fields, "synthetic-signer", {}, {}, null)?.id
+    ).toBe("signature");
+  });
+
+  it.each([
+    ["", true, true],
+    ["   ", true, true],
+    ["", false, false],
+    ["   ", false, false],
+    ["SY", true, false],
+    ["x".repeat(256), false, false],
+    ["x".repeat(257), false, true],
+    ["S\u0000Y", false, true],
+    ["S\nY", false, true],
+    ["S\u007fY", false, true],
+    ["avow-draw:v1:[]", false, true],
+    [" AVOW-DRAW:v2:[] ", false, true],
+  ])(
+    "validates typed initials %j with required=%s",
+    async (value, required, invalid) => {
+      const { initialsTemplateError } = await import("./AvowSignatureSetup");
+      expect(
+        !!initialsTemplateError(value as string, required as boolean)
+      ).toBe(invalid);
+    }
+  );
+
+  it.each([
+    [
+      2,
+      true,
+      "Create signature",
+      "Create your signature",
+      "Certify signature and initials",
+    ],
+    [0, true, "Create initials", "Create your initials", "Certify initials"],
+    [
+      2,
+      false,
+      "Create signature",
+      "Create your signature",
+      "Certify signature and initials",
+    ],
+  ])(
+    "uses one dialog and one affirmation with signatureCount=%i and requiredInitials=%s",
+    async (count, required, trigger, title, certify) => {
+      vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+      const host = document.createElement("div");
+      document.body.append(host);
+      const root = createRoot(host);
+      const onApply = vi.fn(() => true);
+      const onApplyInitials = vi.fn(() => true);
+      const onApplyCombined = vi.fn(() => true);
+      const onCertify = vi.fn(() => true);
+      const onInitialsChange = vi.fn();
+      try {
+        await act(async () =>
+          root.render(
+            <AvowSignatureSetup
+              signerName="Synthetic Assigned Signer"
+              documentTitle="Synthetic exact document"
+              consentText={AVOW_CONSENT}
+              value="Synthetic signature"
+              initials="SY"
+              initialsFields={[
+                field("own-initials", "initials", "synthetic-signer", required),
+              ]}
+              adopted={false}
+              saved={false}
+              count={count}
+              remaining={false}
+              replacing={0}
+              disabled={false}
+              error=""
+              onChange={vi.fn()}
+              onInitialsChange={onInitialsChange}
+              onAdopt={vi.fn()}
+              onEdit={() => true}
+              onCertify={onCertify}
+              onApply={onApply}
+              onApplyInitials={onApplyInitials}
+              onApplyCombined={onApplyCombined}
+              onNext={vi.fn()}
+            />
+          )
+        );
+        const find = (text: string) =>
+          Array.from(host.querySelectorAll("button")).find(
+            node => node.textContent?.trim() === text
+          )!;
+        await act(async () => find(trigger).click());
+        expect(host.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+        const dialog = host.querySelector('[role="dialog"]')!;
+        expect(dialog.textContent).toContain(title);
+        expect(dialog.querySelectorAll('input[type="checkbox"]')).toHaveLength(
+          1
+        );
+        const affirmation = dialog.querySelector<HTMLInputElement>(
+          "#avow-signature-template-adoption"
+        )!;
+        expect(affirmation.closest("label")?.textContent).toContain("I affirm");
+        expect(affirmation.closest("label")?.textContent).toContain(
+          "Synthetic Assigned Signer"
+        );
+        expect(affirmation.closest("label")?.textContent).toContain(
+          "Synthetic exact document"
+        );
+        expect(
+          dialog.querySelector("#avow-signature-records-disclosure")
+            ?.textContent
+        ).toBe(AVOW_CONSENT);
+        const initials = dialog.querySelector<HTMLInputElement>(
+          "#avow-initials-template"
+        )!;
+        expect(initials.type).toBe("text");
+        expect(initials.maxLength).toBe(256);
+        expect(initials.getAttribute("aria-required")).toBe(String(required));
+        expect(initials.style.fontFamily).toContain("Avow Allura");
+        expect(
+          dialog.querySelector('ul[aria-label="Your assigned initials fields"]')
+            ?.textContent
+        ).toContain(required ? "required" : "optional");
+        expect(dialog.querySelector("#avow-signature-template") === null).toBe(
+          count === 0
+        );
+        if (count > 0)
+          expect(dialog.textContent).toContain(
+            "Create your initials here as well"
+          );
+        expect(onInitialsChange).not.toHaveBeenCalled();
+        await act(async () => find(certify).click());
+        expect(onCertify).toHaveBeenCalledOnce();
+        expect(onApply).not.toHaveBeenCalled();
+        expect(onApplyInitials).not.toHaveBeenCalled();
+        expect(onApplyCombined).not.toHaveBeenCalled();
+      } finally {
+        await act(async () => root.unmount());
+        host.remove();
+        vi.unstubAllGlobals();
+      }
+    }
+  );
+
+  it.each(["", "SY"])(
+    "does not offer initials application for an unchosen optional blank template %j",
+    async initials => {
+      vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+      const host = document.createElement("div");
+      const root = createRoot(host);
+      try {
+        await act(async () =>
+          root.render(
+            <AvowSignatureSetup
+              signerName="Synthetic Assigned Signer"
+              documentTitle="Synthetic document"
+              consentText={AVOW_CONSENT}
+              value="Synthetic signature"
+              initials={initials}
+              initialsFields={[
+                field(
+                  "optional-initials",
+                  "initials",
+                  "synthetic-signer",
+                  false
+                ),
+              ]}
+              adopted
+              saved
+              count={2}
+              remaining
+              replacing={0}
+              disabled={false}
+              error=""
+              onChange={vi.fn()}
+              onAdopt={vi.fn()}
+              onEdit={() => true}
+              onCertify={() => true}
+              onApply={() => true}
+              onApplyInitials={() => true}
+              onApplyCombined={() => true}
+              onNext={vi.fn()}
+            />
+          )
+        );
+        const labels = Array.from(host.querySelectorAll("button")).map(node =>
+          node.textContent?.trim()
+        );
+        expect(labels).toContain("Apply to all signature fields");
+        expect(labels.includes("Apply to all initials fields")).toBe(
+          !!initials
+        );
+        expect(labels.includes("Apply signature and initials")).toBe(
+          !!initials
+        );
+        expect(
+          host.querySelector("[data-avow-template-preview]")?.textContent
+        ).toContain("Synthetic signature");
+        if (initials)
+          expect(host.textContent).toContain(
+            "already entered and unrelated fields stay unchanged"
+          );
+      } finally {
+        await act(async () => root.unmount());
+        vi.unstubAllGlobals();
+      }
+    }
+  );
+});

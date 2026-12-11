@@ -6,6 +6,7 @@ import {
   parseAvowDrawnSignature,
 } from "@shared/avowprintSignature";
 import type { DocgenPdfPageOverlayContext } from "@/components/DocgenPdfPreview";
+import { AvowTypedSignatureSvgText } from "./AvowTypedSignatureSvgText";
 
 export type AvowSigningValues = Record<string, string | boolean>;
 export function avowFieldLabel(field: AvowField): string {
@@ -73,7 +74,7 @@ export function AvowSigningFieldPreview({
     }
   }
   if (typeof value !== "string" || !value.trim()) return null;
-  const signature = field.type === "signature";
+  const signature = field.type === "signature" || field.type === "initials";
   const usableWidth = Math.max(1, width - 6);
   const usableHeight = Math.max(1, height - 4);
   const fontSize = Math.max(
@@ -91,23 +92,31 @@ export function AvowSigningFieldPreview({
       className="block h-full w-full"
       preserveAspectRatio="xMidYMid meet"
     >
-      <text
-        x={width / 2}
-        y={height / 2}
-        textAnchor="middle"
-        dominantBaseline="central"
-        fill="#0f172a"
-        fontSize={fontSize}
-        fontFamily={signature ? "Georgia, serif" : "Arial, sans-serif"}
-        fontStyle={signature ? "italic" : "normal"}
-        textLength={Math.min(
-          usableWidth,
-          Array.from(value).length * fontSize * 0.6
-        )}
-        lengthAdjust="spacingAndGlyphs"
-      >
-        {value}
-      </text>
+      {signature ? (
+        <AvowTypedSignatureSvgText
+          value={value}
+          width={width}
+          height={height}
+        />
+      ) : (
+        <text
+          x={width / 2}
+          y={height / 2}
+          textAnchor="middle"
+          dominantBaseline="central"
+          fill="#0f172a"
+          fontSize={fontSize}
+          fontFamily="Arial, sans-serif"
+          fontStyle="normal"
+          textLength={Math.min(
+            usableWidth,
+            Array.from(value).length * fontSize * 0.6
+          )}
+          lengthAdjust="spacingAndGlyphs"
+        >
+          {value}
+        </text>
+      )}
     </svg>
   );
 }

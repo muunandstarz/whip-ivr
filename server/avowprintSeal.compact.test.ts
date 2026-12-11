@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { PDFDocument, PDFFont, PDFPage, StandardFonts } from "pdf-lib";
 import type { AvowField } from "../shared/avowprint";
 import { encodeAvowDrawnSignature } from "../shared/avowprintSignature";
+import { measureAvowTypedSignature } from "./avowprintTypedSignature";
 import {
   assembleAvowCompletion,
   makeSelfIssuedAvowCertificate,
@@ -159,7 +160,10 @@ function words(bytes: Buffer) {
         )
       )
         .map(w => ({ x1: +w[1], y1: +w[2], x2: +w[3], y2: +w[4], text: w[5] }))
-        .filter(w => w.y1 > HEIGHT * 0.5 - 1)
+        // Allura's global ascender/descent box is intentionally much larger than
+        // a particular name's ink. Include that empty space when extracting text;
+        // verify actual script ink separately instead of calling it clipping.
+        .filter(w => w.y1 > HEIGHT * 0.5 - 30)
     );
 }
 function width(font: PDFFont, text: string, size: number) {
@@ -224,6 +228,61 @@ for (const profile of names)
             expect(options!.opacity ?? 1).toBe(1);
             expect(options!.rotate?.angle ?? 0).toBe(0);
           }
+          const scriptCalls = calls.filter(
+            ([, options]) => options!.font!.name === "Allura-Regular"
+          );
+          expect(scriptCalls.length > 0).toBe(method !== "draw");
+          let appearancePage = -1;
+          const callPages = calls.map(([value]) => {
+            if (value === PHRASE) appearancePage++;
+            return appearancePage;
+          });
+          const inkBoxes = calls.map(([value, options]) => {
+            const size = options!.size!,
+              font = options!.font!;
+            if (font.name === "Allura-Regular") {
+              const m = measureAvowTypedSignature(value);
+              return {
+                x1: options!.x! + m.minX * size,
+                x2: options!.x! + m.maxX * size,
+                y1: options!.y! + m.minY * size,
+                y2: options!.y! + m.maxY * size,
+              };
+            }
+            return {
+              x1: options!.x!,
+              x2: options!.x! + width(font, value, size),
+              y1:
+                options!.y! +
+                font.heightAtSize(size, { descender: false }) -
+                font.heightAtSize(size),
+              y2: options!.y! + font.heightAtSize(size, { descender: false }),
+            };
+          });
+          inkBoxes.forEach((ink, index) => {
+            const r = RECTANGLES[callPages[index]];
+            expect(ink.x1).toBeGreaterThanOrEqual(WIDTH * 0.1 - 0.001);
+            expect(ink.x2).toBeLessThanOrEqual(WIDTH * 0.1 + r.width + 0.001);
+            expect(ink.y1).toBeGreaterThanOrEqual(
+              HEIGHT * 0.5 - r.height - 0.001
+            );
+            expect(ink.y2).toBeLessThanOrEqual(HEIGHT * 0.5 + 0.001);
+            if (calls[index][1]!.font!.name === "Allura-Regular") {
+              inkBoxes.forEach((other, otherIndex) => {
+                if (
+                  index === otherIndex ||
+                  callPages[index] !== callPages[otherIndex]
+                )
+                  return;
+                expect(
+                  Math.min(ink.x2, other.x2) - Math.max(ink.x1, other.x1) >
+                    0.001 &&
+                    Math.min(ink.y2, other.y2) - Math.max(ink.y1, other.y1) >
+                      0.001
+                ).toBe(false);
+              });
+            }
+          });
           // Only the appended certificate header uses an image. Human stamps
           // remain native text/vector marks in their unchanged source rectangles.
           expect(image).toHaveBeenCalledTimes(result.pages - 2);
@@ -282,6 +341,10 @@ for (const profile of names)
               ? profile.adopted + profile.actor
               : profile.actor;
           expect(left).toBe(expectedNames.replace(/ /g, ""));
+          // Standard native text boxes remain authoritative for the drawn branch.
+          // Cursive's global font metrics include substantial empty space; its
+          // actual glyph bounds above, and raster tests, cover typed no-clipping.
+          if (method !== "draw") return;
           for (const w of pageWords) {
             expect(w.x1).toBeGreaterThanOrEqual(WIDTH * 0.1 - 0.01);
             expect(w.x2).toBeLessThanOrEqual(WIDTH * 0.1 + r.width + 0.01);
@@ -331,7 +394,7 @@ for (const profile of names)
     }
 
 describe("compact fallback safeguards", () => {
-  it("leaves the historical valid typed layout's font, sizes, spacing and coordinates unchanged", async () => {
+  it("retains historical metadata font, sizes, spacing and coordinates while using bounded Allura for a typed name", async () => {
     const input = fixture(
       "Ada Lovelace",
       "Ada Lovelace",
@@ -341,9 +404,10 @@ describe("compact fallback safeguards", () => {
     const embed = vi.spyOn(PDFDocument.prototype, "embedFont");
     try {
       await preflight(input);
-      expect(embed.mock.calls.map(([font]) => font)).toEqual([
-        StandardFonts.Helvetica,
-      ]);
+      expect(embed.mock.calls[0][0]).toBe(StandardFonts.Helvetica);
+      expect(
+        embed.mock.calls.filter(([font]) => font instanceof Uint8Array)
+      ).toHaveLength(1);
       expect(text).toHaveBeenCalledTimes(8);
       for (let index = 0; index < 2; index++) {
         const calls = text.mock.calls.slice(index * 4, index * 4 + 4);
@@ -368,11 +432,12 @@ describe("compact fallback safeguards", () => {
           );
         });
         expect(calls[3][0]).toBe("Ada Lovelace");
-        expect(calls[3][1]!.size).toBe(10);
-        expect(calls[3][1]!.font!.name).toBe("Helvetica");
+        expect(calls[3][1]!.size).toBeGreaterThanOrEqual(8);
+        expect(calls[3][1]!.font!.name).toBe("Allura-Regular");
         expect(calls[3][1]!.x).toBeCloseTo(WIDTH * 0.1 + 0.5, 10);
+        const ink = measureAvowTypedSignature("Ada Lovelace");
         expect(calls[3][1]!.y).toBeCloseTo(
-          HEIGHT * 0.5 - 0.5 - font.heightAtSize(10, { descender: false }),
+          HEIGHT * 0.5 - 0.25 - ink.maxY * calls[3][1]!.size!,
           10
         );
       }
