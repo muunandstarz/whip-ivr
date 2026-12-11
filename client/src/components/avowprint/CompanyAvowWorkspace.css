@@ -5,7 +5,9 @@
     min-height: 80px;
   }
   .company-workspace > .avow-app__body {
-    max-width: 1600px;
+    width: 100%;
+    max-width: none;
+    margin: 0;
     padding: 0;
   }
   .company-workspace__layout {
@@ -165,13 +167,17 @@
   }
   .company-home__stat {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
     gap: 14px;
     padding: 20px;
     border: 1px solid var(--border);
     border-radius: 12px;
     background: var(--card);
+  }
+  .company-home__stat > div:last-child {
+    flex: 1;
+    min-width: 0;
   }
   .company-home__stat p {
     color: var(--muted-foreground);
@@ -191,6 +197,7 @@
     place-items: center;
     width: 40px;
     height: 40px;
+    flex-shrink: 0;
     border-radius: 10px;
   }
   .company-home__stat-icon svg {

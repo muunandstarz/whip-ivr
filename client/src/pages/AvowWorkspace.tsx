@@ -225,14 +225,9 @@ function CompanyHome({
     };
   }, []);
   const fetching = dashboard.isFetching || folders.isFetching;
-  const ready =
-    dashboard.isFetchedAfterMount &&
-    folders.isFetchedAfterMount &&
-    !!dashboard.data &&
-    !!folders.data &&
-    !dashboard.error &&
-    !folders.error;
-  const blocked = !ready || fetching || working || refreshRequired;
+  // A new unfiled draft does not depend on overview counts or folder reads.
+  // Authentication is checked by the parent and create's server-side guard.
+  const blocked = working || create.isPending || refreshRequired;
   async function refreshCanonical() {
     await utils.avowWorkspace.files.invalidate(undefined, {
       refetchType: "none",
@@ -283,8 +278,12 @@ function CompanyHome({
         source === "write" ? { composition: { body: "" } } : {}
       );
       createdFile.current = { id: result.id, source };
-      await refreshCanonical();
       openCreated();
+      // Confirmed creation is authoritative; optional dashboard refresh must
+      // never strand the draft or invite a duplicate creation.
+      void utils.avowWorkspace.files.invalidate(undefined, {
+        refetchType: "none",
+      }).catch(() => {});
     } catch (failure) {
       if (live.current) {
         setRefreshRequired(true);
@@ -311,7 +310,7 @@ function CompanyHome({
       error={dashboard.error?.message || null}
       creating={create.isPending}
       createDisabled={blocked || !!createdFile.current}
-      createError={error || folders.error?.message || null}
+      createError={error || (folders.error ? "Could not load company folders. Please try again." : null)}
       refreshRequired={refreshRequired}
       onRefresh={() => void refresh()}
       onCreate={source => void createDocument(source)}

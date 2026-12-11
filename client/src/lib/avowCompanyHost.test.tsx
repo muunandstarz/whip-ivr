@@ -7,6 +7,7 @@ import { isAvowPrintCompanyHost, isAvowPrintCompanySurface } from "./avowCompany
 import { companyGoogleError, getCompanyGoogleLoginUrl } from "./avowGoogle";
 import { CompanyAvowIntro } from "@/components/avowprint/CompanyAvowIntro";
 import App from "@/App";
+import { AVOW_COMPANY_FAVICON } from "@shared/avowCompanyBrand";
 
 // Synthetic routing only: no backend, database, browser automation or network.
 const m = vi.hoisted(() => ({
@@ -132,6 +133,25 @@ describe("hostname-aware company entry provider isolation", () => {
     expect(host.querySelector("a")?.getAttribute("href")).toBe("/api/avowprint/google/company-start");
     expect(document.title).toBe("AvowPrint by Whip");
     expectNoClaimsProviders();
+  });
+
+  it("sets only the A favicon on the company surface and restores legacy icons when leaving it", async () => {
+    const legacy = document.createElement("link");
+    legacy.rel = "icon";
+    legacy.href = "/synthetic-claims-icon.png";
+    document.head.append(legacy);
+    try {
+      await render("avowprint.drivewhip.com");
+      const icons = document.head.querySelectorAll<HTMLLinkElement>('link[rel~="icon"]');
+      expect(icons).toHaveLength(1);
+      expect(icons[0].getAttribute("href")).toBe(AVOW_COMPANY_FAVICON);
+      expect(icons[0].type).toBe("image/png");
+      await render("whipclaimsivr.com");
+      expect(document.head.querySelector('link[rel~="icon"]')).toBe(legacy);
+      expect(document.title).toBe("Claims Desk synthetic title");
+    } finally {
+      legacy.remove();
+    }
   });
 
   it.each([

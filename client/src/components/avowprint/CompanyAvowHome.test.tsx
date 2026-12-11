@@ -111,13 +111,23 @@ describe("typed company home", () => {
       expect(host.querySelectorAll(".company-home__file")).toHaveLength(0);
       if (state === "error") {
         expect(host.querySelector('[role="alert"]')?.textContent).toContain(
-          "Synthetic query failure"
+          "Could not load the company overview. Please try again."
         );
+        expect(host.textContent).not.toContain("Synthetic query failure");
         await click("Retry overview");
         expect(props.onRefresh).toHaveBeenCalledOnce();
       }
     }
   );
+  it("does not expose database statements or parameters in the initial overview error", async () => {
+    props.error = "Failed query: start transaction read only params: private-synthetic-value";
+    await render();
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("Please try again.");
+    expect(host.textContent).not.toMatch(/Failed query|start transaction|params:|private-synthetic-value/);
+    expect(host.querySelectorAll(".company-home__stat strong")[0].textContent).toBe("—");
+    await click("Retry overview");
+    expect(props.onRefresh).toHaveBeenCalledOnce();
+  });
   it("shows true zeros for a loaded empty workspace", async () => {
     props.stats = {
       totalDocuments: 0,
@@ -224,7 +234,13 @@ describe("scoped responsive company layout", () => {
     expect(mobile).toContain("flex-wrap: wrap; padding: 16px");
     expect(css).not.toMatch(/min-width:\s*(?:900|1000|1200)px/);
   });
+  it("keeps the company shell full-width and flush left without an inherited centered gutter", () => {
+    expect(css).toContain(".company-workspace > .avow-app__body { width: 100%; max-width: none; margin: 0; padding: 0; }");
+    expect(css).not.toContain("max-width: 1600px");
+  });
   it("keeps readable touch controls, visible keyboard focus, dark and forced-color contrast", () => {
+    expect(css).toContain(".company-home__stat { display: flex; flex-wrap: nowrap;");
+    expect(css).toContain(".company-home__stat > div:last-child { flex: 1; min-width: 0; }");
     expect(css).toContain(".company-home button { min-height: 44px; }");
     expect(css).toContain(
       ".company-workspace__signout { min-width: 44px; min-height: 44px; }"

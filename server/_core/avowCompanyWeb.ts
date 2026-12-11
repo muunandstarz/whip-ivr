@@ -1,5 +1,6 @@
 import type { Request, RequestHandler } from "express";
 import { isCompanyAvowDevelopmentPreview } from "./avowCompanyPreview";
+import { AVOW_COMPANY_FAVICON } from "../../shared/avowCompanyBrand";
 
 const COMPANY_HOST = "avowprint.drivewhip.com";
 const COMPANY_ORIGIN = `https://${COMPANY_HOST}`;
@@ -15,6 +16,7 @@ export function isCompanyAvowWebRequest(req: Pick<Request, "headers">): boolean 
 
 /** Assets and APIs retain their existing independent access controls. */
 export function companyAvowPageStatus(rawPath: string): 200 | 404 | null {
+  if (rawPath === AVOW_COMPANY_FAVICON) return null;
   if (rawPath.startsWith("/api/") || rawPath === "/api" || rawPath.startsWith("/assets/") ||
       rawPath.startsWith("/manus-storage/") || rawPath.startsWith("/src/") ||
       rawPath.startsWith("/@") || rawPath.startsWith("/node_modules/")) return null;
@@ -42,7 +44,7 @@ export function brandCompanyAvowHtml(html: string): string {
     <meta property="og:url" content="${COMPANY_ORIGIN}/" />
     <meta property="og:image" content="${COMPANY_ORIGIN}/manus-storage/public/avowprint-official-wordmark_49d55a0f.png" />
     <link rel="canonical" href="${COMPANY_ORIGIN}/" />
-    <link rel="icon" type="image/png" href="/manus-storage/public/avowprint-official-wordmark_49d55a0f.png" />
+    <link rel="icon" type="image/png" sizes="256x256" href="${AVOW_COMPANY_FAVICON}" />
   </head>`);
 }
 

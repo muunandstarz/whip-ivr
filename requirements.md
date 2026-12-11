@@ -16,6 +16,14 @@ Company AvowPrint, native Claims standalone AvowPrint and Claims Total Loss all 
 
 Show the automatic destination separately from the shared email sender. Signers, explicit copy recipients and the requester receive the same retained sealed PDF, subject to the existing 20 MB attachment limit. Preserve immutable signed evidence, attachment verification and delivery logs. Accepted and uncertain deliveries are not blindly retried; explicit retries of definitive failures must not reseal, alter signatures, redirect the frozen sender destination or duplicate already accepted copies. Existing request replay and retry permissions remain unchanged.
 
+## Company first-entry reliability and presentation
+
+The overview must use transaction syntax supported by the actual managed database, preserve consistent company-wide counts/recent documents and show genuine values rather than fabricated zeros. Query failures must not expose SQL, parameters or infrastructure details in the company home. Preserve verified company admission and all document/security boundaries.
+
+New document and Write from scratch create an unfiled sender-owned draft independently of optional overview counts, initial folder reads or background refresh. Open a server-confirmed draft immediately without waiting for those reads. Preserve single-flight/duplicate-click protection and explicit recovery after an uncertain creation response; no automatic mutation retry or bypass of server authorization. Existing-document field, source, exact-version review and signing gates remain unchanged.
+
+The company workspace uses the full viewport width with its sidebar flush left; retain deliberate internal content padding and responsive phone navigation. The browser tab uses only the existing official stylized A on an opaque white square, not the full wordmark. Company server HTML and client metadata must agree and leave legacy Claims branding unchanged.
+
 ## Owner testing and deployment status
 
 The owner needs to run a few manual tests using non-customer sample documents. Check a written draft before generation, an uploaded original and generated/field-finalized preview, and another verified company user's read-only view. Sending tests must use only intended test recipients after normal readiness and exact-review checks; do not dispatch real mail or sign documents during implementation verification.

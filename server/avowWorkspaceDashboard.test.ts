@@ -1,8 +1,10 @@
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
+import { TRPCError } from "@trpc/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SQL } from "drizzle-orm";
 import { MySqlDialect, QueryBuilder } from "drizzle-orm/mysql-core";
+import { drizzle } from "drizzle-orm/mysql2";
 import { getDb } from "./db";
 import { publicProcedure, router } from "./_core/trpc";
 import {
@@ -96,9 +98,122 @@ function fixture(docs: Doc[] = [], requests: Request[] = []) {
   const service = createAvowWorkspaceDashboardService({ now: () => asOf });
   return { db, tx, reads, service, sqlite };
 }
+function driverFixture(docs: Doc[] = [], requests: Request[] = [], fail?: (statement: string) => boolean) {
+  const f = fixture(docs, requests);
+  const statements: string[] = [];
+  // Real Drizzle MySql2Session constructs and executes all transaction/query SQL.
+  // Only its mysql2 transport is synthetic: no network, DSN, customer data or writes.
+  const client = {
+    query: vi.fn(async (options: { sql: string; rowsAsArray?: boolean }, params: unknown[] = []) => {
+      const statement = options.sql;
+      statements.push(statement);
+      if (fail?.(statement)) throw new Error("Failed query: synthetic private SQL params: private-value");
+      if (statement === "set transaction isolation level repeatable read") return [[], []];
+      if (statement === "start transaction read only") {
+        throw Object.assign(new Error("TiDB unsupported transaction mode"), { code: "ER_NOT_SUPPORTED_YET", errno: 1235, sqlState: "42000" });
+      }
+      if (statement === "start transaction with consistent snapshot") {
+        f.sqlite.exec("begin"); return [[], []];
+      }
+      if (statement === "commit" || statement === "rollback") {
+        f.sqlite.exec(statement); return [[], []];
+      }
+      if (!statement.startsWith("select ")) throw new Error("Unexpected SQL or write prohibited");
+      const query = f.sqlite.prepare(statement);
+      query.setReturnArrays(options.rowsAsArray === true);
+      return [query.all(...params as any[]), []];
+    }),
+  };
+  const db = drizzle({ client: client as any });
+  vi.mocked(getDb).mockResolvedValue(db);
+  const service = createAvowWorkspaceDashboardService({ now: () => asOf });
+  return { ...f, client, db, service, statements };
+}
 const request = (documentId: string, status: Request["status"], extra: Partial<Request> = {}): Request => ({ id: `request-${documentId}`, documentId, versionId: `version-${documentId}`, status, createdAt: 100, expiresAt: 2_000, ...extra });
 beforeEach(() => { vi.clearAllMocks(); vi.useFakeTimers(); vi.setSystemTime(asOf); });
 afterEach(() => { for (const db of databases.splice(0)) db.close(); vi.useRealTimers(); vi.restoreAllMocks(); });
+
+describe("installed MySQL2 driver transaction SQL and unavailable-data boundary", () => {
+  const genericError = { code: "INTERNAL_SERVER_ERROR", message: "Company dashboard data is unavailable. Please try again.", cause: undefined };
+
+  it("reproduces the old unsupported TiDB statement through real Drizzle, not an options mock", async () => {
+    const f = driverFixture();
+    const callback = vi.fn();
+    await expect(f.db.transaction(callback, { isolationLevel: "repeatable read", accessMode: "read only" }))
+      .rejects.toMatchObject({ cause: { code: "ER_NOT_SUPPORTED_YET", errno: 1235, sqlState: "42000" } });
+    expect(f.statements).toEqual(["set transaction isolation level repeatable read", "start transaction read only"]);
+    expect(callback).not.toHaveBeenCalled();
+  });
+
+  it("executes company metadata with real Drizzle under one supported repeatable-read snapshot", async () => {
+    const f = driverFixture([
+      { id: "company-other-owner", ownerUserId: 8 },
+      { id: "legacy", registered: false },
+      { id: "registry-mismatch", registryOwner: 7 },
+      { id: "deleted", deleted: true },
+    ]);
+    const ctx = context();
+    const result = await app.createCaller(ctx).avowWorkspace.dashboard();
+    expect(result.stats).toEqual({ totalDocuments: 1, drafts: 1, awaitingSignatures: 0, completed: 0, attention: 0 });
+    expect(result.recentDocuments.map(row => row.id)).toEqual(["company-other-owner"]);
+    expect(f.statements.slice(0, 2).every(statement => statement.includes("avowprint_workspace_members"))).toBe(true);
+    expect(f.statements.slice(2, 4)).toEqual(["set transaction isolation level repeatable read", "start transaction with consistent snapshot"]);
+    expect(f.statements.slice(4, -1)).toHaveLength(2);
+    expect(f.statements.slice(4, -1).every(statement => statement.startsWith("select "))).toBe(true);
+    expect(f.statements.at(-1)).toBe("commit");
+    expect(f.statements.join("\n")).not.toMatch(/read only|read committed|\b(insert|update|delete|alter|drop)\b/i);
+    expect(ctx.res.setHeader).toHaveBeenCalledWith("Cache-Control", "private, no-store");
+    expect(ctx.resolveClaimsUser).not.toHaveBeenCalled(); expect(ctx.readClaimsUser).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    "set transaction isolation level repeatable read",
+    "start transaction with consistent snapshot",
+    "select count(*)",
+    "select `dashboard_recent`",
+    "commit",
+  ])("sanitizes %s failure with no fake dashboard or weaker-isolation retry", async failure => {
+    const f = driverFixture([{ id: "private-document" }], [], statement => statement.startsWith(failure));
+    await expect(f.service.dashboard(context())).rejects.toMatchObject(genericError);
+    expect(f.statements.filter(statement => statement.startsWith(failure))).toHaveLength(1);
+    expect(f.statements.filter(statement => statement === "start transaction with consistent snapshot").length).toBeLessThanOrEqual(1);
+    expect(f.statements.join("\n")).not.toMatch(/read committed|read uncommitted|start transaction read only/);
+    if (failure.startsWith("select ") || failure === "commit") expect(f.statements.at(-1)).toBe("rollback");
+    else expect(f.statements.every(statement => !statement.startsWith("select ") || statement.includes("avowprint_workspace_members"))).toBe(true);
+  });
+
+  it("sanitizes inherited admission SELECT errors before the service executes", async () => {
+    const f = driverFixture([], [], statement => statement.includes("avowprint_workspace_members"));
+    const ctx = context();
+    await expect(app.createCaller(ctx).avowWorkspace.dashboard()).rejects.toMatchObject(genericError);
+    expect(f.statements).toHaveLength(1);
+    expect(f.statements[0]).toContain("avowprint_workspace_members");
+    expect(ctx.resolveClaimsUser).not.toHaveBeenCalled(); expect(ctx.readClaimsUser).not.toHaveBeenCalled();
+  });
+
+  it.each(["UNAUTHORIZED", "FORBIDDEN"] as const)("preserves pre-query %s admission errors without acquiring the data database", async code => {
+    const error = new TRPCError({ code, message: "Synthetic permission denial" });
+    const database = vi.fn();
+    const service = createAvowWorkspaceDashboardService({ access: async () => { throw error; }, database });
+    await expect(service.dashboard(context())).rejects.toBe(error);
+    expect(database).not.toHaveBeenCalled();
+  });
+
+  it("sanitizes service admission storage failure without acquiring the data database", async () => {
+    const database = vi.fn();
+    const service = createAvowWorkspaceDashboardService({ access: async () => { throw new Error("Failed query: private SQL params: private-value"); }, database });
+    await expect(service.dashboard(context())).rejects.toMatchObject(genericError);
+    expect(database).not.toHaveBeenCalled();
+  });
+
+  it.each([null, new Error("Connection unavailable: synthetic secret DSN")])("sanitizes unavailable data database %s", async outcome => {
+    const service = createAvowWorkspaceDashboardService({
+      access: async () => ({ workspace: true, workspaceAdmin: false, claimsDesk: false, companyOwner: false }),
+      database: async () => { if (outcome instanceof Error) throw outcome; return outcome as any; },
+    });
+    await expect(service.dashboard(context())).rejects.toMatchObject(genericError);
+  });
+});
 
 describe("shared mutually exclusive company dashboard definitions", () => {
   it.each([
@@ -126,31 +241,32 @@ describe("bounded SELECT-only native company dashboard", () => {
     expect(ctx.res.setHeader).toHaveBeenCalledWith("Cache-Control", "private, no-store");
     expect(f.reads).toHaveLength(4); // two admission metadata reads, two bounded data SELECTs
     expect(f.db.transaction).toHaveBeenCalledTimes(1);
-    expect(f.db.transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "repeatable read", accessMode: "read only" });
+    expect(f.db.transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "repeatable read", withConsistentSnapshot: true });
     expect(ctx.resolveClaimsUser).not.toHaveBeenCalled(); expect(ctx.readClaimsUser).not.toHaveBeenCalled();
     expect(f.tx.insert).not.toHaveBeenCalled(); expect(f.tx.update).not.toHaveBeenCalled(); expect(f.tx.delete).not.toHaveBeenCalled(); expect(f.tx.execute).not.toHaveBeenCalled();
   });
 
-  it("finishes native company admission before obtaining the data database, then sets read-only snapshot options before either data SELECT", async () => {
+  it("finishes native company admission before obtaining the data database, then sets repeatable-read snapshot options before either data SELECT", async () => {
     const f = fixture([{ id: "pending", currentVersionId: "version-pending" }], [request("pending", "active", { expiresAt: asOf })]);
     const order: string[] = [];
     const access = vi.fn(async actor => { expect(actor).toEqual(google); order.push("access"); return { workspace: true, workspaceAdmin: false, claimsDesk: false, companyOwner: false }; });
     const database = vi.fn(async () => { order.push("database"); return f.db as any; });
     const now = vi.fn(() => asOf);
     f.db.transaction.mockImplementationOnce(async (fn, options) => {
-      expect(options).toEqual({ isolationLevel: "repeatable read", accessMode: "read only" });
-      expect(f.reads).toHaveLength(0); order.push("read-only-transaction"); return fn(f.tx);
+      expect(options).toEqual({ isolationLevel: "repeatable read", withConsistentSnapshot: true });
+      expect(f.reads).toHaveLength(0); order.push("repeatable-read-snapshot"); return fn(f.tx);
     });
     const service = createAvowWorkspaceDashboardService({ access, database, now });
     const result = await service.dashboard(context());
-    expect(order).toEqual(["access", "database", "read-only-transaction"]);
+    expect(order).toEqual(["access", "database", "repeatable-read-snapshot"]);
     expect(now).toHaveBeenCalledTimes(1); expect(result.asOf).toBe(asOf);
     expect(result.stats.attention).toBe(1); expect(result.recentDocuments[0].status).toBe("expired");
     expect(f.reads).toHaveLength(2);
     expect(f.reads.every(read => read.params.includes(asOf))).toBe(true);
-    access.mockRejectedValueOnce(new Error("Synthetic denied admission"));
+    const denied = new TRPCError({ code: "FORBIDDEN", message: "Synthetic denied admission" });
+    access.mockRejectedValueOnce(denied);
     database.mockClear(); f.db.transaction.mockClear();
-    await expect(service.dashboard(context())).rejects.toThrow("Synthetic denied admission");
+    await expect(service.dashboard(context())).rejects.toBe(denied);
     expect(database).not.toHaveBeenCalled(); expect(f.db.transaction).not.toHaveBeenCalled();
   });
 
@@ -285,12 +401,12 @@ describe("bounded SELECT-only native company dashboard", () => {
 
   it("storage and query failures remain errors, never fabricated zero dashboards", async () => {
     vi.mocked(getDb).mockResolvedValue(null);
-    await expect(app.createCaller(context()).avowWorkspace.dashboard()).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+    await expect(app.createCaller(context()).avowWorkspace.dashboard()).rejects.toMatchObject({ code: "INTERNAL_SERVER_ERROR", message: "Company dashboard data is unavailable. Please try again.", cause: undefined });
     const f = fixture([{ id: "unavailable" }]); f.sqlite.exec("drop table avowprint_events");
-    await expect(f.service.dashboard(context())).rejects.toThrow(/no such table/);
+    await expect(f.service.dashboard(context())).rejects.toMatchObject({ code: "INTERNAL_SERVER_ERROR", message: "Company dashboard data is unavailable. Please try again.", cause: undefined });
     expect(f.reads.filter(read => read.fields.includes("ownerName"))).toHaveLength(0);
     f.db.transaction.mockRejectedValueOnce(new Error("Synthetic storage failure"));
-    await expect(app.createCaller(context()).avowWorkspace.dashboard()).rejects.toThrow("Synthetic storage failure");
+    await expect(app.createCaller(context()).avowWorkspace.dashboard()).rejects.toMatchObject({ code: "INTERNAL_SERVER_ERROR", message: "Company dashboard data is unavailable. Please try again.", cause: undefined });
   });
 
   it("registers exactly the new query in the root without changing the existing native workspace router", () => {

@@ -6,6 +6,8 @@ import { request as httpRequest } from "node:http";
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { brandCompanyAvowHtml, companyAvowApiAllowed, companyAvowPageStatus, createCompanyAvowApiGate, createCompanyAvowWebMiddleware, isCompanyAvowWebRequest } from "./avowCompanyWeb";
+import { AVOW_COMPANY_FAVICON } from "../../shared/avowCompanyBrand";
+import sharp from "sharp";
 
 const company = "avowprint.drivewhip.com";
 const template = readFileSync("client/index.html", "utf8");
@@ -50,6 +52,20 @@ describe("company-only web presentation", () => {
     expect(html).toContain(`https://${company}/manus-storage/public/avowprint-official-wordmark_49d55a0f.png`);
     expect(html).toContain('<script type="module" src="/src/main.tsx"></script>');
     expect(template).toContain("<title>Claims Desk</title>");
+  });
+  it("uses one dedicated square favicon instead of the full wordmark and keeps its route an asset", async () => {
+    const html = brandCompanyAvowHtml(template);
+    const icons = html.match(/<link[^>]+rel="icon"[^>]*>/g);
+    expect(icons).toEqual([`<link rel="icon" type="image/png" sizes="256x256" href="${AVOW_COMPANY_FAVICON}" />`]);
+    expect(companyAvowPageStatus(AVOW_COMPANY_FAVICON)).toBeNull();
+    expect(companyAvowPageStatus("/unrelated-favicon.png")).toBe(404);
+    const bytes = readFileSync(`client/public${AVOW_COMPANY_FAVICON}`);
+    const metadata = await sharp(bytes).metadata();
+    expect(metadata).toMatchObject({ format: "png", width: 256, height: 256, hasAlpha: false });
+    const { data, info } = await sharp(bytes).raw().toBuffer({ resolveWithObject: true });
+    for (const offset of [0, (info.width - 1) * info.channels, (info.width * (info.height - 1)) * info.channels, (info.width * info.height - 1) * info.channels])
+      expect(Array.from(data.subarray(offset, offset + 3))).toEqual([255, 255, 255]);
+    expect(data.includes(0)).toBe(true);
   });
   it("serves company pages, isolated 404s and company-only route JSON without changing Claims domains or API handlers", async () => {
     const render = vi.fn(async () => template);

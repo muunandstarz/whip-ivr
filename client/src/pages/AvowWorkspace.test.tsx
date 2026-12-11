@@ -1418,14 +1418,16 @@ describe("company v2 home and navigation", () => {
       host.querySelectorAll(".company-home__stat strong")[0].textContent
     ).toBe("—");
     await click("New document");
-    expect(m.create).not.toHaveBeenCalled();
+    expect(m.create).toHaveBeenCalledOnce();
+    expect(m.navigate).toHaveBeenLastCalledWith(`/avowprint/workspace/${ID}`);
   });
   it("shows honest overview errors and retries without creating a document", async () => {
     m.dashboardError = new Error("Synthetic overview failure");
     await render(<AvowCompanyWorkspace />);
     expect(host.querySelector('[role="alert"]')?.textContent).toContain(
-      "Synthetic overview failure"
+      "Could not load the company overview. Please try again."
     );
+    expect(host.textContent).not.toContain("Synthetic overview failure");
     expect(host.textContent).not.toContain("No company files yet");
     await click("Retry overview");
     expect(m.dashboardRefetch).toHaveBeenCalledOnce();
@@ -1470,8 +1472,8 @@ describe("company v2 home and navigation", () => {
     });
     expect(m.create).toHaveBeenCalledOnce();
     expect(m.create).toHaveBeenCalledWith({ composition: { body: "" } });
-    expect(m.dashboardRefetch).toHaveBeenCalledOnce();
-    expect(m.folderRefetch).toHaveBeenCalledOnce();
+    expect(m.dashboardRefetch).not.toHaveBeenCalled();
+    expect(m.folderRefetch).not.toHaveBeenCalled();
     expect(m.navigate).toHaveBeenLastCalledWith(
       `/avowprint/workspace/${ID}?source=write`
     );
@@ -1482,22 +1484,57 @@ describe("company v2 home and navigation", () => {
     const drive = Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find(node => node.textContent?.trim() === "Import from Drive")!;
     await act(async () => { drive.click(); drive.click(); });
     expect(m.create).toHaveBeenCalledOnce(); expect(m.create).toHaveBeenCalledWith({});
-    expect(m.dashboardRefetch).toHaveBeenCalledOnce(); expect(m.folderRefetch).toHaveBeenCalledOnce();
+    expect(m.dashboardRefetch).not.toHaveBeenCalled(); expect(m.folderRefetch).not.toHaveBeenCalled();
     expect(m.navigate).toHaveBeenLastCalledWith(`/avowprint/workspace/${ID}?source=drive`);
     expect(m.invite).not.toHaveBeenCalled();
   });
-  it("requires canonical refresh after a saved draft response instead of creating again", async () => {
-    m.dashboardRefetch.mockResolvedValueOnce({
+  it("opens a confirmed draft even when a subsequent overview read would fail", async () => {
+    m.dashboardError = new Error("Synthetic read failure");
+    m.dashboardRefetch.mockResolvedValue({
       data: m.dashboard,
       error: new Error("Synthetic read failure"),
     });
     await render(<AvowCompanyWorkspace />);
     await click("New document");
     expect(m.create).toHaveBeenCalledWith({});
-    expect(m.navigate).not.toHaveBeenCalled();
-    expect(host.textContent).toContain("Your draft was created");
-    await click("Refresh before another change");
+    expect(m.dashboardRefetch).not.toHaveBeenCalled();
+    expect(m.navigate).toHaveBeenLastCalledWith(`/avowprint/workspace/${ID}`);
+    await click("New document");
     expect(m.create).toHaveBeenCalledOnce();
+  });
+  it.each([
+    ["loading", "New document", false],
+    ["loading", "Write from scratch", true],
+    ["error", "New document", false],
+    ["error", "Write from scratch", true],
+    ["background refresh", "New document", false],
+    ["background refresh", "Write from scratch", true],
+  ] as const)("keeps %s independent of the %s action", async (state, action, written) => {
+    if (state === "loading") m.dashboardFetched = false;
+    if (state === "error") m.dashboardError = new Error("Failed query: start transaction read only params:");
+    if (state === "background refresh") m.dashboardFetching = true;
+    await render(<AvowCompanyWorkspace />);
+    const button = Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find(node => node.textContent?.includes(action))!;
+    expect(button.disabled).toBe(false);
+    await act(async () => { button.click(); button.click(); });
+    expect(m.create).toHaveBeenCalledOnce();
+    expect(m.create).toHaveBeenCalledWith(written ? { composition: { body: "" } } : {});
+    expect(m.navigate).toHaveBeenLastCalledWith(`/avowprint/workspace/${ID}${written ? "?source=write" : ""}`);
+    expect(host.textContent).not.toMatch(/Failed query|start transaction|params:/);
+  });
+  it("still prevents blind duplicate creation after an uncertain mutation response", async () => {
+    m.create.mockRejectedValueOnce(new Error("Synthetic uncertain response"));
+    await render(<AvowCompanyWorkspace />);
+    await click("New document");
+    await click("Write from scratch");
+    expect(m.create).toHaveBeenCalledOnce();
+    expect(m.navigate).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("The creation could not be confirmed");
+    await click("Refresh before another change");
+    expect(m.dashboardRefetch).toHaveBeenCalledOnce();
+    expect(m.folderRefetch).toHaveBeenCalledOnce();
+    await click("New document");
+    expect(m.create).toHaveBeenCalledTimes(2);
     expect(m.navigate).toHaveBeenLastCalledWith(`/avowprint/workspace/${ID}`);
   });
   it("shows only administrator Team settings and preserves typed query-area navigation", async () => {
