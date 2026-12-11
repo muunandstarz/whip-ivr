@@ -35,12 +35,15 @@ const mocks = vi.hoisted(() => ({
     recipients: AvowDraft["recipients"];
     onChange: (fields: AvowField[]) => void;
     disabled: boolean;
+    suggestFields?: boolean;
+    companyWorkspace?: boolean;
   } | null,
   pdf: null as {
     src: string;
     filename: string;
     onFirstPageRendered: () => void;
     onPreviewError: () => void;
+    renderPageOverlay?: (page: { pageNumber: number }) => React.ReactNode;
   } | null,
   queries: {
     get: vi.fn(),
@@ -194,6 +197,7 @@ describe("automatic requester completion copies in every editor", () => {
       mocks.readiness = { ...mocks.readiness!, senderEmail: "shared-from@example.test", completionCopyEmail: "requester@example.test", completionCopyReady: true };
       const recipients = structuredClone(mocks.data.draft.recipients);
       await act(async () => root.render(<AvowEditor id={ID} onBack={() => {}} nativeAdmin claimsAccess={variant !== "company"} companyWorkspace={variant === "company"} />));
+      if (variant === "company") await click(button("2 · Recipients & fields"));
       const notice = container.querySelector('[aria-label="Automatic completion copy"]');
       expect(notice?.textContent).toContain("requester@example.test");
       expect(notice?.textContent).not.toContain("shared-from@example.test");
@@ -561,6 +565,7 @@ describe("AvowPrint frozen source review", () => {
     const file = sample(); const firstField = file.draft.fields[0]; file.draft.fields = []; mocks.data = file;
     await render(); await click(button("Generate & preview"));
     expect(mocks.field!.disabled).toBe(false); expect(mocks.field!.fields).toEqual([]);
+    expect(mocks.field!.suggestFields).toBe(false); expect(mocks.field!.companyWorkspace).toBe(false);
     await act(async () => mocks.field!.onChange([firstField]));
     expect(mocks.field!.fields).toEqual([firstField]);
     expect(button("Send with AvowPrint").disabled).toBe(true);
@@ -574,13 +579,14 @@ describe("AvowPrint frozen source review", () => {
     expect(mocks.field!.fields).toEqual(previous.fields);
     expect(button("Send with AvowPrint").disabled).toBe(true); expect(mocks.send).not.toHaveBeenCalled();
   });
-  it.each([true, false])("keeps company standalone Generate field-first with recipient completion %s", async complete => {
+  it.each([true, false])("keeps company standalone Continue recipient-first with recipient completion %s", async complete => {
     if (!complete) mocks.data!.draft.recipients[0].email = "";
+    mocks.data!.currentVersion = null;
     await act(async () => root.render(<AvowEditor id={ID} onBack={() => {}} nativeAdmin={false} claimsAccess={false} companyWorkspace />));
-    await click(button("Generate & preview")); expect(mocks.generate).toHaveBeenCalledOnce();
-    expect(button("2 · Place fields").getAttribute("aria-selected")).toBe("true");
+    await click(button("Continue to step 2")); expect(mocks.generate).toHaveBeenCalledOnce();
+    expect(button("2 · Recipients & fields").getAttribute("aria-selected")).toBe("true");
     expect(mocks.field!.disabled).toBe(!complete); expect(mocks.pdf).toBeNull();
-    expect(container.textContent).toContain("Required before Place fields.");
+    expect(container.textContent).toContain("Step 2 · Add recipients, then place fields");
     expect(button("Send with AvowPrint").disabled).toBe(true); expect(mocks.send).not.toHaveBeenCalled();
   });
   it("disables Generate for incomplete standalone and total-loss drafts, including missing source slots", async () => {
@@ -2329,6 +2335,8 @@ describe("company-only native Drive integration", () => {
   it("keeps independently admitted native admins on company-only sender guidance", async () => {
     mocks.readiness = { ...mocks.readiness!, senderReady: false, sealReady: false };
     await act(async () => root.render(<AvowEditor id={ID} onBack={() => {}} nativeAdmin claimsAccess companyWorkspace />));
+    expect(container.textContent).not.toContain("Native signing setup");
+    await click(button("2 · Recipients & fields"));
     expect(container.querySelector('a[href="/rental-handoff"]')).toBeNull();
     expect(container.textContent).not.toContain("Manage the shared Gmail sender");
     expect(container.textContent).toContain("Ask the company owner to connect the shared email sender.");
@@ -2381,8 +2389,8 @@ describe("company-only native Drive integration", () => {
     expect(container.textContent).toContain("Import could not be confirmed");
     expect(button("Import from Drive").disabled).toBe(true);
     const driveSource = container.querySelector<HTMLElement>("[data-avow-drive-source]")!;
-    await click(button("2 · Place fields")); expect(driveSource.hidden).toBe(true);
-    await click(button("1 · Prepare"));
+    await click(button("2 · Recipients & fields")); expect(driveSource.hidden).toBe(true);
+    await click(button("1 · Add document"));
     expect(container.querySelector("[data-avow-drive-source]")).toBe(driveSource);
     expect(driveSource.hidden).toBe(false); expect(button("Import from Drive").disabled).toBe(true);
     await click(button("Reload saved files"));
@@ -2410,9 +2418,9 @@ describe("company Prepare, Place fields and final PDF sequence", () => {
     await act(async () => root.render(<AvowEditor id={ID} onBack={() => {}} nativeAdmin={false} claimsAccess={false} companyWorkspace />));
   }
   async function finalReview() {
-    await click(button("2 · Place fields"));
-    await click(button("Save fields & generate final preview"));
-    expect(button("3 · Review PDF").getAttribute("aria-selected")).toBe("true");
+    await click(button("2 · Recipients & fields"));
+    await click(button("Continue to review"));
+    expect(button("3 · Review & send").getAttribute("aria-selected")).toBe("true");
     expect(review().disabled).toBe(true);
     await act(async () => mocks.pdf!.onFirstPageRendered());
     expect(button("Send with AvowPrint").disabled).toBe(true);
@@ -2421,27 +2429,175 @@ describe("company Prepare, Place fields and final PDF sequence", () => {
   }
   it.each(["missing", "unfinished"])("opens Place fields after working generation with %s recipients, not Review PDF", async contacts => {
     mocks.data!.draft.fields = [];
+    mocks.data!.currentVersion = null;
     mocks.data!.draft.recipients = contacts === "missing" ? [] : [{ ...mocks.data!.draft.recipients[0], name: "", email: "" }];
     await company();
-    expect(container.querySelector('[aria-label="Recipients and routing required"]')?.textContent).toContain("Add recipients and routing");
-    await click(button("Generate & preview"));
-    expect(button("2 · Place fields").getAttribute("aria-selected")).toBe("true");
-    expect(button("3 · Review PDF").getAttribute("aria-selected")).toBe("false");
+    expect(container.querySelector('[aria-label="Recipients and routing required"]')).toBeNull();
+    await click(button("Continue to step 2"));
+    expect(button("2 · Recipients & fields").getAttribute("aria-selected")).toBe("true");
+    expect(button("3 · Review & send").getAttribute("aria-selected")).toBe("false");
     expect(container.querySelector('[data-testid="field-editor"]')).not.toBeNull();
-    expect(button("Save fields & generate final preview").disabled).toBe(true);
+    expect(button("Continue to review").disabled).toBe(true);
     expect(mocks.generate.mock.calls[0][0]).not.toHaveProperty("finalizeFields");
     expect(mocks.send).not.toHaveBeenCalled(); expect(mocks.fetch).not.toHaveBeenCalled();
   });
-  it("keeps the toolbar Generate on Place fields from every company step and prevents working-PDF confirmation", async () => {
+  it("shows one clear company sequence and reuses an unchanged server-confirmed PDF without another generation", async () => {
+    const original = structuredClone(mocks.data!);
     await company();
-    for (const step of ["1 · Prepare", "2 · Place fields", "3 · Review PDF"]) {
-      await click(button(step)); await click(button("Generate & preview"));
-      expect(button("2 · Place fields").getAttribute("aria-selected")).toBe("true");
-      await click(button("3 · Review PDF"));
-      await act(async () => mocks.pdf!.onFirstPageRendered());
-      expect(review().disabled).toBe(true); expect(button("Send with AvowPrint").disabled).toBe(true);
-    }
+    expect(Array.from(container.querySelectorAll('[role="tab"]')).map(tab => tab.textContent)).toEqual(["1 · Add document", "2 · Recipients & fields", "3 · Review & send"]);
+    expect(button("Generate & preview")).toBeUndefined();
+    expect(button("Save draft").disabled).toBe(true);
+    expect(container.querySelector('[aria-label="Recipients and routing"]')).toBeNull();
+    expect(container.textContent).not.toContain("Before sending");
+    expect(container.textContent).toContain("No separate Save or Generate action is required");
+    expect(mocks.generate).not.toHaveBeenCalled(); expect(mocks.save).not.toHaveBeenCalled();
+    await click(button("Continue to step 2"));
+    expect(button("2 · Recipients & fields").getAttribute("aria-selected")).toBe("true");
+    expect(container.querySelector('[aria-label="Recipients and routing"]')).not.toBeNull();
+    await click(button("3 · Review & send"));
+    await act(async () => mocks.pdf!.onFirstPageRendered());
+    expect(review().disabled).toBe(true); expect(button("Send with AvowPrint").disabled).toBe(true);
+    await click(button("2 · Recipients & fields"));
+    expect(mocks.data).toEqual(original);
+    expect(mocks.generate).not.toHaveBeenCalled(); expect(mocks.save).not.toHaveBeenCalled();
+    expect(mocks.fetch).not.toHaveBeenCalled(); expect(mocks.send).not.toHaveBeenCalled();
+  });
+  it("keeps drop/select, writing and persistent Drive preparation in a single compact source card", async () => {
+    await company();
+    const card = container.querySelector('[aria-label="Document packet sources"]')!;
+    expect(container.querySelector('[aria-label="Document source"]')).toBeNull();
+    expect(card.contains(button("Write from scratch"))).toBe(true);
+    expect(card.contains(button("Continue to step 2"))).toBe(true);
+    expect(card.querySelector('[data-avow-drive-source]')).not.toBeNull();
+    const limits = Array.from(card.querySelectorAll("details")).find(item => item.querySelector("summary")?.textContent === "File limits and original retention")!;
+    expect(limits.open).toBe(false);
+    expect(limits.textContent).toContain("server verifies file contents");
+    await click(button("Write from scratch"));
+    expect(card.querySelector("textarea")).not.toBeNull();
+    expect(button("Continue to step 2").disabled).toBe(true);
+    expect(card.textContent).toContain("synthetic-original.pdf");
+    expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.generate).not.toHaveBeenCalled(); expect(mocks.fetch).not.toHaveBeenCalled();
+    const drive = card.querySelector('[data-avow-drive-source]');
+    await click(button("Remove written cover"));
+    await click(button("Continue to step 2"));
+    expect(container.querySelector('[data-avow-drive-source]')).toBe(drive);
     expect(mocks.send).not.toHaveBeenCalled();
+  });
+  it("overlays final company fields only on the exact current PDF proof and revokes overlays after edits", async () => {
+    await company();
+    await click(button("3 · Review & send"));
+    expect(mocks.pdf!.renderPageOverlay).toBeUndefined();
+    await finalReview();
+    const overlay = mocks.pdf!.renderPageOverlay!({ pageNumber: 1 }) as React.ReactElement<{ pageNumber: number; fields: AvowField[]; recipients: AvowDraft["recipients"] }>;
+    expect(React.isValidElement(overlay)).toBe(true);
+    expect(overlay.props.pageNumber).toBe(1);
+    expect(overlay.props.fields).toEqual(mocks.data!.draft.fields);
+    expect(overlay.props.recipients).toEqual(mocks.data!.draft.recipients);
+    expect(mocks.pdf!.src).toBe(mocks.data!.currentVersion!.url);
+    expect(container.textContent).toContain("Read-only overlays");
+    expect(container.textContent).toContain("original PDF unchanged");
+    const frozenVersion = structuredClone(mocks.data!.currentVersion);
+    await change(container.querySelector<HTMLInputElement>('[aria-label="Recipient 1 full name"]')!, "Changed overlay signer");
+    expect(mocks.pdf!.renderPageOverlay).toBeUndefined();
+    expect(review().disabled).toBe(true); expect(review().checked).toBe(false);
+    expect(mocks.data!.currentVersion).toEqual(frozenVersion);
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+  it.each([false, true])("never adds company review overlays to legacy Claims with total-loss=%s", async totalLoss => {
+    mocks.data = sample(totalLoss);
+    await render(); await readyToSend();
+    expect(mocks.pdf!.renderPageOverlay).toBeUndefined();
+    expect(container.textContent).not.toContain("Read-only overlays");
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+  it("saves a changed draft before generating Step 2, singleflights duplicate Continue clicks, and preserves source order", async () => {
+    await company();
+    await change(labelInput("File title"), "Changed synthetic title");
+    const original = structuredClone(mocks.data!);
+    const saved = { ...original, title: "Changed synthetic title", revision: 5, currentVersion: null };
+    const saveGate = deferred<AvowDocument>();
+    const generateGate = deferred<AvowDocument>();
+    mocks.save.mockReturnValueOnce(saveGate.promise);
+    mocks.generate.mockReturnValueOnce(generateGate.promise);
+    const next = button("Continue to step 2");
+    await act(async () => { next.click(); next.click(); });
+    expect(mocks.save).toHaveBeenCalledOnce(); expect(mocks.generate).not.toHaveBeenCalled();
+    expect(button("1 · Add document").getAttribute("aria-selected")).toBe("true");
+    expect(button("Preparing document…").disabled).toBe(true);
+    expect(mocks.save.mock.calls[0][0]).toMatchObject({ revision: 4, title: saved.title, draft: original.draft });
+    await act(async () => saveGate.resolve(saved));
+    expect(mocks.generate).toHaveBeenCalledOnce();
+    expect(mocks.generate).toHaveBeenCalledWith({ id: ID, revision: 5 });
+    expect(button("1 · Add document").getAttribute("aria-selected")).toBe("true");
+    const version = { ...original.currentVersion!, id: OTHER, revision: 6 };
+    await act(async () => generateGate.resolve({ ...saved, revision: 6, currentVersion: version, versions: [version, ...original.versions] }));
+    expect(button("2 · Recipients & fields").getAttribute("aria-selected")).toBe("true");
+    expect(mocks.field!.fields).toEqual(original.draft.fields);
+    expect(mocks.field!.suggestFields).toBe(true); expect(mocks.field!.companyWorkspace).toBe(true);
+    expect(mocks.save.mock.calls[0][0].draft.attachments.document).toEqual(["original"]);
+    expect(mocks.send).not.toHaveBeenCalled(); expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+  it("keeps failed or uncertain working generation in Step 1 without automatically retrying", async () => {
+    mocks.data!.currentVersion = null;
+    mocks.generate.mockRejectedValueOnce(new Error("Synthetic uncertain generation response"));
+    await company(); await click(button("Continue to step 2"));
+    expect(button("1 · Add document").getAttribute("aria-selected")).toBe("true");
+    expect(container.textContent).toContain("Synthetic uncertain generation response");
+    expect(mocks.generate).toHaveBeenCalledOnce(); expect(mocks.send).not.toHaveBeenCalled();
+    expect(mocks.field).toBeNull();
+  });
+  it("shows immediate drag/drop feedback, uploads original files once, and waits for confirmed source state before Continue", async () => {
+    const original = structuredClone(mocks.data!);
+    const gate = deferred<Response>();
+    mocks.fetch.mockReturnValueOnce(gate.promise);
+    const read = vi.spyOn(FileReader.prototype, "readAsDataURL");
+    const buffer = vi.spyOn(File.prototype, "arrayBuffer");
+    await company();
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const files = [new File(["two-original-bytes"], "two.pdf", { type: "application/pdf" }), new File(["three-original-bytes"], "three.pdf", { type: "application/pdf" })];
+    await act(async () => {
+      const drop = new Event("drop", { bubbles: true, cancelable: true });
+      Object.defineProperty(drop, "dataTransfer", { value: { files } });
+      input.parentElement!.dispatchEvent(drop);
+      input.parentElement!.dispatchEvent(drop);
+    });
+    expect(mocks.fetch).toHaveBeenCalledOnce();
+    expect(container.textContent).toContain("Appending files…");
+    expect(button("Preparing document…").disabled).toBe(true);
+    expect(container.querySelectorAll('[aria-label="Packet order"] li')).toHaveLength(1);
+    expect(read).not.toHaveBeenCalled(); expect(buffer).not.toHaveBeenCalled();
+    const body = mocks.fetch.mock.calls[0][1].body;
+    expect(body.get("append")).toBe("true"); expect(body.get("revision")).toBe("4");
+    expect(body.getAll("files").map((file: File) => file.name)).toEqual(["two.pdf", "three.pdf"]);
+    const additions = ["two", "three"].map(id => ({ ...original.assets[0], id, filename: `${id}.pdf` }));
+    await act(async () => gate.resolve({ ok: true, json: async () => ({ ...original, revision: 5, currentVersion: null, assets: [...original.assets, ...additions], draft: { ...original.draft, attachments: { ...original.draft.attachments, document: ["original", "two", "three"] } } }) } as Response));
+    expect(container.querySelectorAll('[aria-label="Packet order"] li')).toHaveLength(3);
+    expect(button("Continue to step 2").disabled).toBe(false);
+    expect(mocks.generate).not.toHaveBeenCalled(); expect(mocks.refetch).not.toHaveBeenCalled(); expect(mocks.invalidate).not.toHaveBeenCalled();
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+  it("keeps recipient completion in company Step 2 and focuses the recipient panel instead of going back", async () => {
+    mocks.data!.draft.recipients[0].email = "";
+    await company(); await click(button("Continue to step 2"));
+    expect(mocks.field!.disabled).toBe(true);
+    expect(button("Continue to review").disabled).toBe(true);
+    await click(button("Complete recipients & routing"));
+    expect(button("2 · Recipients & fields").getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement).toBe(container.querySelector('[aria-label="Recipients and routing"] input'));
+    await change(container.querySelector<HTMLInputElement>('[aria-label="Recipient 1 email"]')!, "reviewer@example.invalid");
+    expect(mocks.field!.disabled).toBe(false);
+    expect(mocks.field!.suggestFields).toBe(true); expect(mocks.field!.companyWorkspace).toBe(true);
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+  it("does not advance or mutate an empty document through Continue or the Step 2 tab", async () => {
+    mocks.data!.draft.attachments.document = [];
+    mocks.data!.currentVersion = null;
+    await company();
+    expect(button("Continue to step 2").disabled).toBe(true);
+    expect(button("2 · Recipients & fields").disabled).toBe(true);
+    await click(button("Continue to step 2")); await click(button("2 · Recipients & fields"));
+    expect(button("1 · Add document").getAttribute("aria-selected")).toBe("true");
+    expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.generate).not.toHaveBeenCalled(); expect(mocks.send).not.toHaveBeenCalled();
   });
   it("saves uploaded source order, pending fields, contacts and routing into a fresh exact PDF before review and Send", async () => {
     const original = structuredClone(mocks.data!);
@@ -2453,8 +2609,8 @@ describe("company Prepare, Place fields and final PDF sequence", () => {
     await act(async () => { Object.defineProperty(input, "files", { configurable: true, value: [new File(["sample"], "second.pdf", { type: "application/pdf" })] }); input.dispatchEvent(new Event("change", { bubbles: true })); });
     expect(mocks.fetch.mock.calls[0][1].body.get("append")).toBe("true");
     await click(container.querySelector<HTMLButtonElement>('[aria-label="Move second.pdf up"]')!);
-    await click(button("Generate & preview"));
-    expect(button("2 · Place fields").getAttribute("aria-selected")).toBe("true");
+    await click(button("Continue to step 2"));
+    expect(button("2 · Recipients & fields").getAttribute("aria-selected")).toBe("true");
     const fields = [{ ...mocks.field!.fields[0], x: 32, label: "Sample agreement signature" }];
     await act(async () => mocks.field!.onChange(fields));
     await change(container.querySelector<HTMLInputElement>('[aria-label="Recipient 1 full name"]')!, "Example Employee");
@@ -2472,18 +2628,18 @@ describe("company Prepare, Place fields and final PDF sequence", () => {
     await company(); await finalReview();
     await click(button("Send with AvowPrint")); const stale = button("Send signing request");
     await click(button("Cancel"));
-    if (edit === "field") { await click(button("2 · Place fields")); await act(async () => mocks.field!.onChange([{ ...mocks.field!.fields[0], x: 35 }])); }
+    if (edit === "field") { await click(button("2 · Recipients & fields")); await act(async () => mocks.field!.onChange([{ ...mocks.field!.fields[0], x: 35 }])); }
     if (edit === "recipient") await change(container.querySelector<HTMLInputElement>('[aria-label="Recipient 1 full name"]')!, "Changed Example");
     if (edit === "routing") await change(container.querySelector<HTMLSelectElement>('[aria-label="Recipients and routing"] select')!, "parallel");
     await act(async () => stale.click());
     expect(button("Send with AvowPrint").disabled).toBe(true); expect(mocks.send).not.toHaveBeenCalled();
-    await click(button("3 · Review PDF")); expect(review().checked).toBe(false); expect(review().disabled).toBe(true);
+    await click(button("3 · Review & send")); expect(review().checked).toBe(false); expect(review().disabled).toBe(true);
   });
   it("keeps failed field regeneration and PDF render errors fail-closed", async () => {
-    await company(); await click(button("2 · Place fields"));
+    await company(); await click(button("2 · Recipients & fields"));
     mocks.generate.mockRejectedValueOnce(new Error("Synthetic generation unavailable"));
-    await click(button("Save fields & generate final preview"));
-    expect(button("2 · Place fields").getAttribute("aria-selected")).toBe("true");
+    await click(button("Continue to review"));
+    expect(button("2 · Recipients & fields").getAttribute("aria-selected")).toBe("true");
     expect(button("Send with AvowPrint").disabled).toBe(true);
     await finalReview();
     await act(async () => mocks.pdf!.onPreviewError());

@@ -299,6 +299,30 @@ describe("immutable named attachment steps", () => {
   });
 });
 
+describe("compact company source presentation", () => {
+  it("keeps actions and footer in one source card, collapses details only, and leaves validation errors visible", async () => {
+    await render({ compact: true, allowImages: true, allowDocx: true, sourceActions: <button>Write from scratch</button>, children: <button>Continue to step 2</button> });
+    const card = container.querySelector('[aria-label="Document packet sources"]')!;
+    expect(card.textContent).toContain("Add your document");
+    expect(card.contains(button("Write from scratch"))).toBe(true);
+    expect(card.contains(button("Continue to step 2"))).toBe(true);
+    const details = card.querySelector("details")!;
+    expect(details.open).toBe(false);
+    expect(details.querySelector("summary")!.textContent).toBe("File limits and original retention");
+    expect(details.textContent).toContain("server verifies file contents");
+    expect(details.textContent).toContain("Original images stay retained");
+    expect(details.contains(input())).toBe(false);
+    await drop([file("bad.exe", 1, "application/octet-stream")]);
+    const error = card.querySelector('[role="alert"]')!;
+    expect(error.textContent).toContain("nothing was uploaded");
+    expect(details.contains(error)).toBe(false);
+    expect(onUpload).not.toHaveBeenCalled(); expect(onChange).not.toHaveBeenCalled();
+    await render({ compact: false });
+    expect(card.querySelector("details")).toBeNull();
+    expect(card.textContent).toContain("Document attachments");
+  });
+});
+
 describe("explicit multiple append upload", () => {
   it("passes every chosen file once, retains selected IDs, and never auto-selects or generates", async () => {
     await render();

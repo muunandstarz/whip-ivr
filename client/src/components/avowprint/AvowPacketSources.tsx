@@ -17,6 +17,10 @@ export type AvowPacketSourcesProps = {
   ) => void;
   onUpload: (files: File[]) => Promise<void> | void;
   disabled: boolean;
+  /** Compact company preparation; legacy presentation stays unchanged. */
+  compact?: boolean;
+  sourceActions?: React.ReactNode;
+  children?: React.ReactNode;
   /** Company workspace UI only; the server independently verifies native scope. */
   allowImages?: boolean;
   /** Standalone Word sources; the server independently authorizes and converts. */
@@ -60,6 +64,9 @@ export function AvowPacketSources({
   disabled,
   allowImages = false,
   allowDocx = false,
+  compact = false,
+  sourceActions,
+  children,
 }: AvowPacketSourcesProps) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -239,6 +246,16 @@ export function AvowPacketSources({
     }
   }
 
+  const uploadHelp = (<p id={`${id}-help`} className="mt-1 text-sm leading-6 text-slate-600">
+          {`${formatLabel} only.`} Add {plural} or drop multiple files here. Uploads append to the packet,
+          never replace it. Up to 20 selected {plural}, 50 MB per file, 150 MB
+          combined in the packet and 250 total pages including the cover. Each
+          upload request can contain up to 100 MB of incoming files. The server
+          verifies file contents, page counts and final document limits.
+          {allowImages && " Each static image becomes one PDF page when you generate. Original images stay retained. Images must be at most 16 megapixels; animation and other formats are not supported."}
+          {allowDocx && " Word DOC and DOCX files must be at most 20 MB. Word files are converted to PDF with the original retained. Review the converted layout before sending; encrypted files, macros, external content and embedded objects are not supported."}
+        </p>);
+
   return (
     <section
       aria-label={mixedFormats ? "Document packet sources" : "PDF packet sources"}
@@ -246,11 +263,11 @@ export function AvowPacketSources({
       className="space-y-4 rounded-xl border border-blue-100 bg-white p-4 text-slate-900"
     >
       <div>
-        <h2 className="text-base font-semibold">{mixedFormats ? "Document attachments" : "PDF attachments"}</h2>
+        <h2 className="text-base font-semibold">{compact ? "Add your document" : mixedFormats ? "Document attachments" : "PDF attachments"}</h2>
         <p className="mt-1 text-sm leading-6 text-slate-600">
-          Combine these {plural} into one document in the order below. An optional
+          {compact ? "Drop files, select files, write a document, or import from Google Drive. Originals stay retained." : <>Combine these {plural} into one document in the order below. An optional
           cover comes first, before the attachments. Changing the selection
-          never deletes retained originals or signing history.
+          never deletes retained originals or signing history.</>}
         </p>
       </div>
       <div
@@ -276,15 +293,9 @@ export function AvowPacketSources({
         <label htmlFor={`${id}-files`} className="block text-sm font-medium">
           Drag and drop or browse
         </label>
-        <p id={`${id}-help`} className="mt-1 text-sm leading-6 text-slate-600">
-          {`${formatLabel} only.`} Add {plural} or drop multiple files here. Uploads append to the packet,
-          never replace it. Up to 20 selected {plural}, 50 MB per file, 150 MB
-          combined in the packet and 250 total pages including the cover. Each
-          upload request can contain up to 100 MB of incoming files. The server
-          verifies file contents, page counts and final document limits.
-          {allowImages && " Each static image becomes one PDF page when you generate. Original images stay retained. Images must be at most 16 megapixels; animation and other formats are not supported."}
-          {allowDocx && " Word DOC and DOCX files must be at most 20 MB. Word files are converted to PDF with the original retained. Review the converted layout before sending; encrypted files, macros, external content and embedded objects are not supported."}
-        </p>
+        {sourceActions}
+        {compact && <p className="mt-1 text-sm text-slate-600">{formatLabel}. Select files below or drop them here.</p>}
+        {compact ? <details><summary className="mt-2 cursor-pointer text-xs font-medium">File limits and original retention</summary>{uploadHelp}</details> : uploadHelp}
         <input
           ref={input}
           id={`${id}-files`}
@@ -301,6 +312,7 @@ export function AvowPacketSources({
           }}
         />
       </div>
+      {children}
       {uploading && (
         <p role="status" className="text-sm text-blue-700">
           Appending {plural}… Existing selections are kept.

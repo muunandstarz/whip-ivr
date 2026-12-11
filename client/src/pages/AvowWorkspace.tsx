@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useRoute, useSearch } from "wouter";
 import {
   FileSignature,
@@ -22,16 +22,37 @@ import {
   CompanyAvowLibrary,
   COMPANY_VISIBILITY,
 } from "@/components/avowprint/CompanyAvowLibrary";
-import { CompanyAvowReadOnly } from "@/components/avowprint/CompanyAvowReadOnly";
-import { CompanyAvowMembers } from "@/components/avowprint/CompanyAvowMembers";
-import { CompanyAvowTemplates } from "@/components/avowprint/CompanyAvowTemplates";
-import { CompanyAvowWorkflows } from "@/components/avowprint/CompanyAvowWorkflows";
 import { CompanyAvowHome } from "@/components/avowprint/CompanyAvowHome";
 import type { WorkspaceFolder } from "@shared/avowWorkspaceFolders";
 import type { CompanyFolderView } from "@/components/avowprint/CompanyAvowFolders";
-import { AvowEditor } from "./AvowPrint";
 import "./AvowPrint.css";
 import "@/components/avowprint/CompanyAvowWorkspace.css";
+
+// Keep entry and Home independent of editor/PDF code and unvisited sections.
+// Module-scope lazy components retain their identity across workspace renders.
+const AvowEditor = lazy(() =>
+  import("./AvowPrint").then(module => ({ default: module.AvowEditor }))
+);
+const CompanyAvowReadOnly = lazy(() =>
+  import("@/components/avowprint/CompanyAvowReadOnly").then(module => ({
+    default: module.CompanyAvowReadOnly,
+  }))
+);
+const CompanyAvowMembers = lazy(() =>
+  import("@/components/avowprint/CompanyAvowMembers").then(module => ({
+    default: module.CompanyAvowMembers,
+  }))
+);
+const CompanyAvowTemplates = lazy(() =>
+  import("@/components/avowprint/CompanyAvowTemplates").then(module => ({
+    default: module.CompanyAvowTemplates,
+  }))
+);
+const CompanyAvowWorkflows = lazy(() =>
+  import("@/components/avowprint/CompanyAvowWorkflows").then(module => ({
+    default: module.CompanyAvowWorkflows,
+  }))
+);
 
 const ROOT = "/avowprint/workspace";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -631,18 +652,31 @@ function CompanyFile({
       <p className="text-xs leading-5 text-muted-foreground">
         {COMPANY_VISIBILITY}
       </p>
-      {owned ? (
-        <AvowEditor
-          key={id}
-          id={id}
-          onBack={back}
-          nativeAdmin={nativeAdmin}
-          claimsAccess={claimsAccess}
-          companyWorkspace
-        />
-      ) : (
-        <CompanyAvowReadOnly key={id} id={id} onBack={back} />
-      )}
+      <Suspense
+        fallback={
+          <div className="space-y-3">
+            <p role="status">
+              {owned ? "Opening company editor…" : "Opening read-only company file…"}
+            </p>
+            <Button variant="outline" onClick={back}>
+              Back to company files
+            </Button>
+          </div>
+        }
+      >
+        {owned ? (
+          <AvowEditor
+            key={id}
+            id={id}
+            onBack={back}
+            nativeAdmin={nativeAdmin}
+            claimsAccess={claimsAccess}
+            companyWorkspace
+          />
+        ) : (
+          <CompanyAvowReadOnly key={id} id={id} onBack={back} />
+        )}
+      </Suspense>
     </div>
   );
 }
@@ -1000,9 +1034,13 @@ export default function AvowCompanyWorkspace() {
             ) : area === "home" ? (
               <CompanyHome profile={access.profile} onArea={openArea} />
             ) : area === "workflows" ? (
-              <CompanyAvowWorkflows onOpen={id => navigate(`${ROOT}/${id}`)} />
+              <Suspense fallback={<p role="status">Opening company workflows…</p>}>
+                <CompanyAvowWorkflows onOpen={id => navigate(`${ROOT}/${id}`)} />
+              </Suspense>
             ) : area === "templates" ? (
-              <CompanyAvowTemplates onOpen={id => navigate(`${ROOT}/${id}`)} />
+              <Suspense fallback={<p role="status">Opening company templates…</p>}>
+                <CompanyAvowTemplates onOpen={id => navigate(`${ROOT}/${id}`)} />
+              </Suspense>
             ) : area === "profile" ? (
               <WorkspaceProfile
                 key={access.profile.userId}
@@ -1010,11 +1048,13 @@ export default function AvowCompanyWorkspace() {
                 onSaved={() => me.refetch()}
               />
             ) : area === "members" && admin ? (
-              <CompanyAvowMembers
-                owner={access.owner}
-                currentUserId={access.profile.userId}
-                senderReady={senderReadiness.data?.ready === true}
-              />
+              <Suspense fallback={<p role="status">Opening team settings…</p>}>
+                <CompanyAvowMembers
+                  owner={access.owner}
+                  currentUserId={access.profile.userId}
+                  senderReady={senderReadiness.data?.ready === true}
+                />
+              </Suspense>
             ) : null}
             {libraryVisited && !params?.id && (
               <div hidden={area !== "files"}>

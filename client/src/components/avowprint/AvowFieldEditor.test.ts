@@ -394,3 +394,204 @@ describe("AvowFieldEditor precision, keyboard, recipient and page semantics", ()
     await click(button("Remove field")); expect(changes.at(-1)).toEqual([]);
   });
 });
+
+const nativeItem = (str: string, x = 60, y = 700, width = 240) => ({ str, width, height: 12, transform: [12, 0, 0, 12, x, y], dir: "ltr" });
+function textPdf(items: unknown[] = [nativeItem("Signature: ________")], pages = 1, textPromise?: Promise<{ items: unknown[] }>) {
+  const text = vi.fn(() => textPromise ?? Promise.resolve({ items }));
+  const document = { numPages: pages, getPage: vi.fn(async () => ({ getViewport: () => ({ width: 600, height: 800, rotation: 0, transform: [1, 0, 0, -1, 0, 800] }), render: () => ({ promise: Promise.resolve(), cancel: vi.fn() }), getTextContent: text })) };
+  return { document, text };
+}
+async function finishAnalysis() {
+  for (let index = 0; index < 100 && host.textContent?.includes("Analyzing native text only"); index++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 2)); });
+  expect(host.textContent).not.toContain("Analyzing native text only");
+}
+function suggestionSigner(index = 1) { return host.querySelector<HTMLSelectElement>(`[aria-label="Signer for suggestion ${index}"]`)!; }
+async function assignSuggestion(index: number, id: string) { await act(async () => { const target = suggestionSigner(index); target.value = id; target.dispatchEvent(new Event("change", { bubbles: true })); }); }
+
+describe("AvowFieldEditor company side-panel interaction", () => {
+  it("keeps tools and opt-in suggestions on the right in a purple bounded shell with independently scrolling PDF", async () => {
+    const source = textPdf(); mocks.load.mockResolvedValue(task(source.document));
+    await mount({ companyWorkspace: true, suggestFields: true });
+    const section = host.querySelector("section")!;
+    const inspector = host.querySelector("aside")!;
+    expect(section.dataset.companyWorkspace).toBe("true");
+    expect(section.className).toContain("overflow-hidden"); expect(section.className).toContain("bg-violet-950"); expect(section.className).toContain("100dvh");
+    expect(inspector.contains(button("Place Signature field"))).toBe(true);
+    expect(inspector.contains(button("Analyze document"))).toBe(true);
+    const scroller = host.querySelector('[aria-label="Document scroll area"]')!;
+    expect(scroller.className).toContain("overflow-auto"); expect(scroller.className).toContain("min-h-0");
+    expect(inspector.className).toContain("overflow-y-auto");
+    expect(scroller.parentElement!.className).toContain("md:grid-cols-");
+    expect(source.text).not.toHaveBeenCalled(); expect(mocks.fetch).toHaveBeenCalledOnce();
+  });
+  it("creates one selected editable field on click, with visible-page centering, then supports drag, resize and removal", async () => {
+    await mount({ companyWorkspace: true, recipients: [signer, signer2, copy] });
+    vi.spyOn(host.querySelector('[aria-label="Document scroll area"]')!, "getBoundingClientRect").mockReturnValue({ ...rect, height: 400, bottom: 600 });
+    await select("#avow-recipient", signer2.id);
+    const chip = button("Place Date field");
+    await pointer(chip, "pointerdown", 800, 300); await pointer(chip, "pointerup", 800, 300);
+    expect(changes).toHaveLength(0);
+    await click(chip, 800, 300, 1);
+    expect(changes).toHaveLength(1);
+    const created = changes[0][0];
+    expect(created).toMatchObject({ type: "date", recipientId: signer2.id, page: 1, x: 41, y: 22, width: 18, height: 6 });
+    expect(host.querySelector("#avow-inspector-label")).not.toBeNull();
+    expect(host.querySelectorAll('button[aria-label^="Resize"]')).toHaveLength(4);
+    await click(page(), 400, 500, 1); expect(changes).toHaveLength(1);
+    await input("#avow-inspector-label", "Execution date");
+    await drag(button("Execution date, Signer Two"), [400, 400], [460, 480]);
+    expect(changes.at(-1)?.[0]).toMatchObject({ id: created.id, x: 51, y: 32 });
+    await key(button("Resize Execution date bottom right"), "ArrowRight");
+    expect(changes.at(-1)?.[0].width).toBe(19);
+    await click(button("Remove field")); expect(changes.at(-1)).toEqual([]); expectValid();
+  });
+  it.each(["source", "page", "recipient", "cancel"])("rejects a tool activation that crossed the %s boundary after pointerdown", async boundary => {
+    await mount({ companyWorkspace: true, recipients: [signer, signer2] });
+    const chip = button("Place Text field"); await pointer(chip, "pointerdown", 800, 300);
+    if (boundary === "source") await render({ src: "blob:replacement" });
+    if (boundary === "page") await click(button("Next page"));
+    if (boundary === "recipient") await select("#avow-recipient", signer2.id);
+    if (boundary === "cancel") await pointer(chip, "pointercancel", 800, 300);
+    await click(chip, 800, 300, 1); expect(changes).toHaveLength(0);
+  });
+  it("allows keyboard activation without a long drag and clamps fields to the visible page", async () => {
+    await mount({ companyWorkspace: true });
+    await key(button("Place Signature field"), "Enter"); await click(button("Place Signature field"));
+    expect(changes).toHaveLength(1); expect(host.querySelector('[data-field-id]')).not.toBeNull(); expectValid();
+  });
+  it.each(["disabled", "cc", "limit", "unrendered"])("does not create company fields when %s", async mode => {
+    const pending = deferred<void>();
+    if (mode === "unrendered") mocks.load.mockResolvedValue(task(pdf(1, pending.promise)));
+    await mount({ companyWorkspace: true, disabled: mode === "disabled", recipients: mode === "cc" ? [copy] : [signer], fields: mode === "limit" ? Array.from({ length: 200 }, (_, index) => ({ ...baseField(), id: `manual-${index}` })) : [] });
+    const chip = button("Place Signature field"); expect(chip.disabled).toBe(true);
+    await click(chip); expect(changes).toHaveLength(0);
+    if (mode === "unrendered") await act(async () => pending.resolve());
+  });
+});
+
+describe("AvowFieldEditor opt-in native document suggestions", () => {
+  it("defaults off and never scans on startup even when enabled", async () => {
+    const source = textPdf(); mocks.load.mockResolvedValue(task(source.document));
+    await mount(); expect(host.textContent).not.toContain("Suggest fields from this document?");
+    expect(source.text).not.toHaveBeenCalled();
+    await render({ suggestFields: true }); expect(host.textContent).toContain("Suggest fields from this document?");
+    expect(source.text).not.toHaveBeenCalled(); expect(changes).toHaveLength(0); expect(mocks.fetch).toHaveBeenCalledOnce();
+  });
+  it("requires explicit apply, visibly names the single signer, preserves manual fields, and uses the loaded PDF without fetching again", async () => {
+    const source = textPdf(); mocks.load.mockResolvedValue(task(source.document));
+    const manual = { ...baseField(), page: 2, label: "Manual field", required: false };
+    await mount({ suggestFields: true, fields: [manual] }); await click(button("Analyze document")); await finishAnalysis();
+    expect(changes).toHaveLength(0); expect(source.text).toHaveBeenCalledOnce(); expect(mocks.fetch).toHaveBeenCalledOnce(); expect(mocks.load).toHaveBeenCalledOnce();
+    expect(suggestionSigner().value).toBe(signer.id); expect(suggestionSigner().textContent).toContain("Signer One (signer@example.com)"); expect(suggestionSigner().textContent).not.toContain("Copy Only");
+    expect(host.querySelector("[data-suggested-field]")).not.toBeNull();
+    await click(button("Apply approved suggestions"));
+    expect(changes).toHaveLength(1); expect(changes[0][0]).toEqual(manual);
+    expect(changes[0][1]).toMatchObject({ type: "signature", recipientId: signer.id, page: 1, required: true });
+    expect(host.querySelector("[data-suggested-field]")).toBeNull(); expectValid();
+  });
+  it("never silently assigns multiple signers; every included candidate needs an explicit choice or exclusion", async () => {
+    const source = textPdf([nativeItem("Signature: ________"), nativeItem("Date: ________", 60, 650)]); mocks.load.mockResolvedValue(task(source.document));
+    await mount({ suggestFields: true, recipients: [signer, signer2, copy] }); await select("#avow-recipient", signer2.id);
+    await click(button("Analyze document")); await finishAnalysis();
+    expect(suggestionSigner(1).value).toBe(""); expect(suggestionSigner(2).value).toBe("");
+    expect(button("Apply approved suggestions").disabled).toBe(true);
+    await assignSuggestion(1, signer2.id); expect(button("Apply approved suggestions").disabled).toBe(true);
+    await click(host.querySelector('[aria-label="Include suggestion 2"]')!);
+    expect(button("Apply approved suggestions").disabled).toBe(false);
+    await click(button("Apply approved suggestions")); expect(changes.at(-1)).toHaveLength(1); expect(changes.at(-1)?.[0].recipientId).toBe(signer2.id);
+  });
+  it("rechecks current manual fields at apply, avoiding duplicate locations added during review", async () => {
+    const source = textPdf(); mocks.load.mockResolvedValue(task(source.document));
+    await mount({ suggestFields: true }); await click(button("Analyze document")); await finishAnalysis();
+    const candidate = host.querySelector<HTMLElement>("[data-suggested-field]")!;
+    const manual = { ...baseField(), type: "text" as const, x: parseFloat(candidate.style.left), y: parseFloat(candidate.style.top), width: parseFloat(candidate.style.width), height: parseFloat(candidate.style.height), label: "Keep my manual field" };
+    await render({ fields: [manual] }); await click(button("Apply approved suggestions"));
+    expect(changes).toHaveLength(0); expect(host.textContent).toContain("already occupied"); expect(props.fields).toEqual([manual]);
+  });
+  it.each(["source", "identity", "role", "disabled", "opt-out"])("discards a pending scan across a %s change", async boundary => {
+    const pending = deferred<{ items: unknown[] }>(); const source = textPdf([], 1, pending.promise);
+    mocks.load.mockResolvedValueOnce(task(source.document)).mockResolvedValue(task());
+    await mount({ suggestFields: true }); await click(button("Analyze document"));
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 3)); });
+    expect(source.text).toHaveBeenCalledOnce();
+    if (boundary === "source") await render({ src: "blob:new-version" });
+    if (boundary === "identity") await render({ recipients: [{ ...signer, email: "replacement@example.com" }, copy] });
+    if (boundary === "role") await render({ recipients: [{ ...signer, role: "cc" }, copy] });
+    if (boundary === "disabled") await render({ disabled: true });
+    if (boundary === "opt-out") await render({ suggestFields: false });
+    await act(async () => pending.resolve({ items: [nativeItem("Signature: ________")] }));
+    expect(host.querySelector("[data-suggested-field]")).toBeNull(); expect(host.querySelector('[aria-label="Signer for suggestion 1"]')).toBeNull(); expect(changes).toHaveLength(0);
+  });
+  it.each(["source", "identity", "role"])("invalidates completed approval when the %s changes", async boundary => {
+    const source = textPdf(); mocks.load.mockResolvedValue(task(source.document));
+    await mount({ suggestFields: true }); await click(button("Analyze document")); await finishAnalysis();
+    expect(button("Apply approved suggestions").disabled).toBe(false);
+    if (boundary === "source") await render({ src: "blob:new-version" });
+    if (boundary === "identity") await render({ recipients: [{ ...signer, name: "New Signer", email: "new@example.com" }, copy] });
+    if (boundary === "role") await render({ recipients: [{ ...signer, role: "cc" }, copy] });
+    expect(host.querySelector('[aria-label="Signer for suggestion 1"]')).toBeNull(); expect(changes).toHaveLength(0);
+  });
+  it("manual choice cancels a pending scan and late text never adds suggestions", async () => {
+    const pending = deferred<{ items: unknown[] }>(); const source = textPdf([], 1, pending.promise); mocks.load.mockResolvedValue(task(source.document));
+    await mount({ suggestFields: true }); await click(button("Analyze document")); await click(button("Cancel analysis — use manual fields"));
+    await act(async () => pending.resolve({ items: [nativeItem("Signature: ________")] }));
+    expect(host.textContent).toContain("Manual placement selected"); expect(host.querySelector("[data-suggested-field]")).toBeNull(); expect(changes).toHaveLength(0);
+    await click(button("Place Signature field")); await click(page(), 400, 400); expect(changes).toHaveLength(1);
+  });
+  it("scan completion after unmount is ignored and does not emit edits or extra fetches", async () => {
+    const pending = deferred<{ items: unknown[] }>(); const source = textPdf([], 1, pending.promise); mocks.load.mockResolvedValue(task(source.document));
+    await mount({ suggestFields: true }); await click(button("Analyze document"));
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 3)); });
+    await act(async () => root.unmount()); unmounted = true;
+    await act(async () => pending.resolve({ items: [nativeItem("Signature: ________")] }));
+    expect(changes).toHaveLength(0); expect(mocks.fetch).toHaveBeenCalledOnce();
+  });
+  it.each([{ items: [] }, { items: [nativeItem("This agreement was signed by the parties.")] }, { items: [nativeItem("Signature: Alice")] }])("truthfully falls back to manual without inventing fields for %j", async ({ items }) => {
+    const source = textPdf(items); mocks.load.mockResolvedValue(task(source.document));
+    await mount({ suggestFields: true }); await click(button("Analyze document")); await finishAnalysis();
+    expect(host.textContent).toContain("No new reliable labeled blank lines found"); expect(host.textContent).toContain("image-only"); expect(changes).toHaveLength(0);
+  });
+  it("offers manual fallback on native text failure and never scans or assigns copy-only recipients", async () => {
+    const source = textPdf(); source.text.mockRejectedValue(new Error("Native text unavailable")); mocks.load.mockResolvedValue(task(source.document));
+    await mount({ suggestFields: true }); await click(button("Analyze document")); await finishAnalysis();
+    expect(host.textContent).toContain("could not be analyzed reliably"); expect(changes).toHaveLength(0);
+    await render({ recipients: [copy] }); expect(button("Analyze document").disabled).toBe(true);
+  });
+});
+
+
+describe("AvowFieldEditor final suggestion safety boundaries", () => {
+  it("uses company click instructions and leaves the default legacy instructions intact", async () => {
+    await mount({ companyWorkspace: true });
+    expect(host.querySelector("aside")?.textContent).toContain("Click a field tool to add it.");
+    expect(host.querySelector("aside")?.textContent).not.toContain("Drag a field from the palette");
+    await render({ companyWorkspace: false });
+    expect(host.querySelector("aside")?.textContent).toContain("Drag a field from the palette");
+  });
+  it("suppresses existing occupied locations during analysis without changing their signer, type or geometry", async () => {
+    const source = textPdf([nativeItem("Signature:", 60, 700, 80), nativeItem("________", 160, 700, 140)]); mocks.load.mockResolvedValue(task(source.document));
+    const manual = { ...baseField(), type: "text" as const, x: 160 / 600 * 100, y: 9.5, width: 140 / 600 * 100, height: 3, label: "Keep this", required: false };
+    await mount({ suggestFields: true, fields: [manual] }); await click(button("Analyze document")); await finishAnalysis();
+    expect(host.textContent).toContain("No new reliable labeled blank lines found"); expect(props.fields).toEqual([manual]); expect(changes).toHaveLength(0);
+  });
+  it("uses the fresh field count at apply and preserves all 199 manual fields while capping the total at 200", async () => {
+    const source = textPdf([nativeItem("Signature: ________"), nativeItem("Date: ________", 60, 650)]); mocks.load.mockResolvedValue(task(source.document));
+    const fields = Array.from({ length: 199 }, (_, index) => ({ ...baseField(), id: `manual-${index}`, page: 2 }));
+    await mount({ suggestFields: true, fields }); await click(button("Analyze document")); await finishAnalysis();
+    await click(button("Apply approved suggestions"));
+    expect(changes.at(-1)).toHaveLength(200); expect(changes.at(-1)?.slice(0, 199)).toEqual(fields); expectValid();
+  });
+  it("invalidates a pending scan when retry replaces the PDF proxy at the same source URL", async () => {
+    const pending = deferred<{ items: unknown[] }>(); const source = textPdf([], 2, pending.promise);
+    mocks.load.mockResolvedValueOnce(task(source.document)).mockResolvedValueOnce(task(pdf(1)));
+    await mount({ suggestFields: true }); await click(button("Analyze document"));
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 3)); });
+    expect(source.text).toHaveBeenCalledOnce();
+    const failedRender = deferred<void>();
+    source.document.getPage.mockResolvedValueOnce({ getViewport: () => ({ width: 600, height: 800, rotation: 0, transform: [1, 0, 0, -1, 0, 800] }), render: () => ({ promise: failedRender.promise, cancel: vi.fn() }), getTextContent: source.text });
+    await click(button("Next page")); await act(async () => failedRender.reject(new Error("Render failed")));
+    await click(button("Retry preview"));
+    await act(async () => pending.resolve({ items: [nativeItem("Signature: ________")] }));
+    expect(host.textContent).toContain("1 of 1 pages"); expect(host.querySelector("[data-suggested-field]")).toBeNull(); expect(changes).toHaveLength(0);
+  });
+});
