@@ -1,6 +1,7 @@
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { describe, expect, it, vi } from "vitest";
 import { fieldSchema, type AvowField } from "@shared/avowprint";
+import { getAvowSignatureSizeIssue } from "@shared/avowprintFieldSize";
 import { fieldLabel, overlapsSuggestedField, scanPdfFieldSuggestions, suggestPageFields, type SuggestedField } from "./avowFieldSuggestions";
 import { extractPdfHorizontalLines, type PdfHorizontalLine } from "./avowPdfLines";
 import practice from "./__fixtures__/practice-affirmation-native.json";
@@ -407,5 +408,61 @@ describe("V3 painted PDF-line field evidence", () => {
     expect(result).toMatchObject({ lineMatchedFields: 5, approximateFields: 1, geometrySkippedPages: 0, limited: false });
     expect(operators).toHaveBeenCalledTimes(9);
     expect(pdf.getPage).toHaveBeenCalledTimes(9);
+  });
+});
+
+
+describe("company analyzer native signature readability", () => {
+  const small = { width: 600, height: 400, rotation: 0, transform: [1, 0, 0, -1, 0, 400] };
+  const caption = { str: "Signature", width: 70, height: 4, transform: [4, 0, 0, 4, 60, 300], dir: "ltr" };
+  const rule = { left: 60, right: 300, y: 124, thickness: 0.7 };
+  it("grows only an undersized height into verified blank room, preserving actual rule extent and baseline", () => {
+    const [old] = suggestPageFields([caption], small, 1, [], 200, [rule]);
+    expect(old.height * small.height / 100).toBe(8);
+    const [field] = suggestPageFields([caption], small, 1, [], 200, [rule], true);
+    expect(field.width * small.width / 100).toBe(240);
+    expect(field.height * small.height / 100).toBeCloseTo(15.5);
+    expect((field.y + field.height) * small.height / 100).toBeCloseTo(rule.y);
+    expect(field.placement).toBe("line"); expect(field.sizeIssue).toBeUndefined();
+    expect(getAvowSignatureSizeIssue(field, small)).toBeNull();
+  });
+  it("does not widen a too-short real rule or claim it is valid for Apply", () => {
+    const [field] = suggestPageFields([caption], small, 1, [], 200, [{ ...rule, right: 160 }], true);
+    expect(field.placement).toBe("line"); expect(field.width * small.width / 100).toBeCloseTo(100);
+    expect(field.sizeIssue).toContain("blank area is too small");
+    expect(getAvowSignatureSizeIssue(field, small)).not.toBeNull();
+  });
+  it("retains an explicitly invalid candidate rather than growing through occupied native text", () => {
+    const filled = { str: "Nearby text", width: 40, height: 4, transform: [4, 0, 0, 4, 65, 289], dir: "ltr" };
+    const [field] = suggestPageFields([caption, filled], small, 1, [], 200, [rule], true);
+    expect(field.height * small.height / 100).toBe(8);
+    expect((field.y + field.height) * small.height / 100).toBeCloseTo(rule.y);
+    expect(field.sizeIssue).toContain("too small");
+  });
+  it("never grows through its own caption when the actual caption-to-line gap is insufficient", () => {
+    const [field] = suggestPageFields([caption], small, 1, [], 200, [{ ...rule, y: 114 }], true);
+    expect(field.height * small.height / 100).toBe(8);
+    expect(field.sizeIssue).toContain("too small");
+    expect(field.y * small.height / 100).toBeGreaterThanOrEqual(102);
+  });
+  it("uses unscaled point dimensions for a cropped/scaled page rather than viewport pixels", () => {
+    const scaled = { width: 1200, height: 800, rotation: 0, transform: [2, 0, 0, -2, -80, 900] };
+    const scaledRule = { left: 40, right: 520, y: 348, thickness: 1.4 };
+    const [field] = suggestPageFields([caption], scaled, 7, [], 200, [scaledRule], true);
+    expect(field.page).toBe(7);
+    expect(field.width * 600 / 100).toBe(240);
+    expect(field.height * 400 / 100).toBeCloseTo(15.5);
+    expect(getAvowSignatureSizeIssue(field, { width: 600, height: 400 })).toBeNull();
+    expect((field.y + field.height) * 800 / 100).toBeCloseTo(scaledRule.y);
+  });
+  it("keeps exact original Practice signature 504 × 22 points: it is already valid and is not made bigger", () => {
+    const rules = extractPdfHorizontalLines(practice.operators, practice.viewport).lines;
+    const fields = suggestPageFields(practice.items, practice.viewport, 1, [], 200, rules, true);
+    const signature = fields.find(field => field.type === "signature")!;
+    expect(fields).toEqual(nativePracticeFields());
+    expect(signature.width * 612 / 100).toBeCloseTo(504, 6);
+    expect(signature.height * 792 / 100).toBeCloseTo(22, 6);
+    expect(getAvowSignatureSizeIssue(signature, { width: 612, height: 792 })).toBeNull();
+    expect(fields.find(field => field.type === "initials")?.required).toBe(false);
   });
 });

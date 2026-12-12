@@ -3,8 +3,10 @@ import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 import { loadDocgenPdf } from "@/lib/docgenPdfRenderer";
 import { createDocgenPdfTaskDisposer } from "@/lib/disposeDocgenPdfTask";
 import type { AvowField, AvowRecipient } from "@shared/avowprint";
-import { clamp, moveField, resizeField, type FieldCorner, type FieldGeometry } from "./avowFieldGeometry";
+import { getAvowSignatureMinimumPercent, getAvowSignatureSizeIssue, type AvowFieldSizeValidation } from "@shared/avowprintFieldSize";
+import { clamp, enlargeField, moveField, resizeField, type FieldCorner, type FieldGeometry } from "./avowFieldGeometry";
 import { MAX_SUGGESTED_FIELDS, overlapsSuggestedField, scanPdfFieldSuggestions, type SuggestedField } from "./avowFieldSuggestions";
+import { extractPdfHorizontalLines } from "./avowPdfLines";
 import AvowPacketPage, { type PacketPageSnapshot } from "./AvowPacketPage";
 import AvowFieldPageOverlay from "./AvowFieldPageOverlay";
 
@@ -16,6 +18,7 @@ export type AvowFieldEditorProps = {
   disabled?: boolean;
   suggestFields?: boolean;
   companyWorkspace?: boolean;
+  onSizeValidation?: (state: AvowFieldSizeValidation) => void;
 };
 
 type PageSize = { width: number; height: number };
@@ -53,7 +56,7 @@ function release(interaction: Interaction) {
   try { interaction.target.releasePointerCapture?.(interaction.pointerId); } catch { /* Capture may already be lost. */ }
 }
 
-export default function AvowFieldEditor({ src, fields, recipients, onChange, disabled = false, suggestFields = false, companyWorkspace = false }: AvowFieldEditorProps) {
+export default function AvowFieldEditor({ src, fields, recipients, onChange, disabled = false, suggestFields = false, companyWorkspace = false, onSizeValidation }: AvowFieldEditorProps) {
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [pageNumber, setPageNumber] = useState(1);
   const [pageSize, setPageSize] = useState<PageSize>({ width: 612, height: 792 });
@@ -82,6 +85,28 @@ export default function AvowFieldEditor({ src, fields, recipients, onChange, dis
   const scanGeneration = useRef(0);
   const suggestionResultRef = useRef<HTMLDivElement>(null);
   const [suggestions, setSuggestions] = useState<Suggestions>({ status: "idle", choices: [] });
+  const [dimensions, setDimensions] = useState<{ pdf: PDFDocumentProxy; src: string; attempt: number; sizes: Record<number, PageSize>; complete: boolean } | null>(null);
+  const [sizeActionMessage, setSizeActionMessage] = useState<string | null>(null);
+  const [repairing, setRepairing] = useState(false);
+  const repairGeneration = useRef(0);
+  const validationCallback = useRef(onSizeValidation);
+  validationCallback.current = onSizeValidation;
+  const fieldsKey = JSON.stringify(fields);
+  const pageSizes = dimensions?.pdf === pdf && dimensions.src === src && dimensions.attempt === attempt ? dimensions.sizes : {};
+  const dimensionsComplete = dimensions?.pdf === pdf && dimensions.src === src && dimensions.attempt === attempt && dimensions.complete;
+  const sizeValidation = useMemo<AvowFieldSizeValidation>(() => ({
+    src, fieldsKey, pending: !error && (!pdf || loading || !dimensionsComplete),
+    issues: fields.filter(field => field.type === "signature").flatMap(field => {
+      const size = pageSizes[field.page];
+      const message = size ? getAvowSignatureSizeIssue(field, size) : dimensionsComplete || error ? "This signature's PDF page size could not be checked. Retry the preview or choose a valid page before continuing." : null;
+      return message ? [{ fieldId: field.id, page: field.page, message }] : [];
+    }),
+  }), [src, fieldsKey, pdf, loading, error, dimensionsComplete, dimensions]);
+  useEffect(() => { if (companyWorkspace) validationCallback.current?.(sizeValidation); }, [companyWorkspace, sizeValidation]);
+  useEffect(() => {
+    repairGeneration.current++;
+    setRepairing(false); setSizeActionMessage(null);
+  }, [src, attempt, fieldsKey, JSON.stringify(recipients), disabled]);
   useEffect(() => {
     if (!companyWorkspace || !["review", "done", "manual"].includes(suggestions.status)) return;
     const result = suggestionResultRef.current;
@@ -98,14 +123,37 @@ export default function AvowFieldEditor({ src, fields, recipients, onChange, dis
   const paletteRecipientId = signers.find(recipient => recipient.id === selectedRecipientId)?.id ?? signers[0]?.id ?? "";
   const pageCount = pdf?.numPages ?? 0;
   const activeRender = companyWorkspace ? packetRendered[pageNumber] : rendered;
-  const ready = !disabled && !loading && !error && activeRender?.pdf === pdf && activeRender?.src === src && activeRender?.page === pageNumber && activeRender?.attempt === attempt;
-  const latest = useRef({ fields, onChange, ready, src, pageNumber, attempt, signers, paletteRecipientId, pdf, recipientKey, suggestFields, disabled, error, loading, companyWorkspace, packetRendered });
-  latest.current = { fields, onChange, ready, src, pageNumber, attempt, signers, paletteRecipientId, pdf, recipientKey, suggestFields, disabled, error, loading, companyWorkspace, packetRendered };
+  const ready = !disabled && !loading && !error && (!companyWorkspace || !!pageSizes[pageNumber]) && activeRender?.pdf === pdf && activeRender?.src === src && activeRender?.page === pageNumber && activeRender?.attempt === attempt;
+  const latest = useRef({ fields, onChange, ready, src, pageNumber, attempt, signers, paletteRecipientId, pdf, recipientKey, suggestFields, disabled, error, loading, companyWorkspace, packetRendered, pageSizes });
+  latest.current = { fields, onChange, ready, src, pageNumber, attempt, signers, paletteRecipientId, pdf, recipientKey, suggestFields, disabled, error, loading, companyWorkspace, packetRendered, pageSizes };
+  // PDF.js view is the unscaled, unrotated crop rectangle. A viewport may be
+  // scaled/rotated or include UserUnit; never measure physical limits in CSS.
+  useEffect(() => {
+    if (!companyWorkspace || !pdf) return;
+    let disposed = false;
+    const sizes: Record<number, PageSize> = {};
+    const fresh = () => !disposed && latest.current.pdf === pdf && latest.current.src === src && latest.current.attempt === attempt;
+    setDimensions({ pdf, src, attempt, sizes: {}, complete: false });
+    void (async () => {
+      for (let number = 1; number <= pdf.numPages; number++) {
+        try {
+          const page = await pdf.getPage(number);
+          if (!fresh()) return;
+          const view = page.view;
+          const viewport = !view ? page.getViewport({ scale: 1, rotation: 0 }) : null;
+          const size = view ? { width: view[2] - view[0], height: view[3] - view[1] } : { width: viewport!.width / (page.userUnit || 1), height: viewport!.height / (page.userUnit || 1) };
+          if ([size.width, size.height].every(value => Number.isFinite(value) && value > 0)) sizes[number] = size;
+        } catch { /* Missing metadata remains a visible blocking issue, not a guessed Letter page. */ }
+        if (fresh()) setDimensions({ pdf, src, attempt, sizes: { ...sizes }, complete: number === pdf.numPages });
+      }
+    })();
+    return () => { disposed = true; repairGeneration.current++; };
+  }, [companyWorkspace, pdf, src, attempt]);
   const pageReady = useCallback((page: number) => {
     const current = latest.current;
     if (!current.companyWorkspace) return current.ready && page === current.pageNumber;
     const snapshot = current.packetRendered[page];
-    return !current.disabled && !current.loading && !current.error && snapshot?.pdf === current.pdf && snapshot?.src === current.src && snapshot?.attempt === current.attempt;
+    return !current.disabled && !current.loading && !current.error && !!current.pageSizes[page] && snapshot?.pdf === current.pdf && snapshot?.src === current.src && snapshot?.attempt === current.attempt;
   }, []);
   const registerPacketHost = useCallback((page: number, host: HTMLDivElement | null) => {
     if (host) packetHosts.current.set(page, host); else packetHosts.current.delete(page);
@@ -182,7 +230,7 @@ export default function AvowFieldEditor({ src, fields, recipients, onChange, dis
     const cancelled = () => generation !== scanGeneration.current || !freshSuggestions(snapshot);
     setSuggestions({ status: "scanning", choices: [], snapshot });
     try {
-      const result = await scanPdfFieldSuggestions(snapshot.pdf, cancelled);
+      const result = await scanPdfFieldSuggestions(snapshot.pdf, cancelled, { readableSignatures: current.companyWorkspace });
       if (cancelled()) return;
       const choices = result.fields.filter(field => !latest.current.fields.some(other => overlapsSuggestedField(field, other)))
         .map(field => ({ ...field, included: true, recipientId: current.signers.length === 1 ? current.paletteRecipientId : "" }));
@@ -203,8 +251,9 @@ export default function AvowFieldEditor({ src, fields, recipients, onChange, dis
     if (!current.ready || interactionRef.current || !suggestions.snapshot || !freshSuggestions(suggestions.snapshot) || suggestions.status !== "review") return;
     const chosen = suggestions.choices.filter(choice => choice.included);
     if (!chosen.length || chosen.some(choice => !current.signers.some(signer => signer.id === choice.recipientId))) return;
+    if (current.companyWorkspace && chosen.some(choice => choice.sizeIssue || !current.pageSizes[choice.page] || getAvowSignatureSizeIssue(choice, current.pageSizes[choice.page]))) return;
     const added: AvowField[] = [];
-    for (const { included: _included, placement: _placement, ...choice } of chosen) {
+    for (const { included: _included, placement: _placement, sizeIssue: _sizeIssue, ...choice } of chosen) {
       if (current.fields.length + added.length >= MAX_SUGGESTED_FIELDS) break;
       if (![...current.fields, ...added].some(field => overlapsSuggestedField(choice, field))) added.push({ ...choice, id: makeId() });
     }
@@ -297,10 +346,14 @@ export default function AvowFieldEditor({ src, fields, recipients, onChange, dis
     if (active) release(active);
   }, []);
 
-  const newField = (type: AvowField["type"], page = latest.current.pageNumber): AvowField => ({
-    id: makeId(), recipientId: latest.current.paletteRecipientId, type, page,
-    x: 0, y: 0, ...DEFAULT_SIZE[type], required: true, label: `${typeLabel(type)} field`,
-  });
+  const fieldMinimum = (field: Pick<AvowField, "type" | "page">) => latest.current.companyWorkspace && field.type === "signature" ? getAvowSignatureMinimumPercent(latest.current.pageSizes[field.page] ?? { width: 0, height: 0 }) : null;
+  const newField = (type: AvowField["type"], page = latest.current.pageNumber): AvowField => {
+    const minimum = fieldMinimum({ type, page });
+    return {
+      id: makeId(), recipientId: latest.current.paletteRecipientId, type, page,
+      x: 0, y: 0, width: Math.max(DEFAULT_SIZE[type].width, minimum?.width ?? 0), height: Math.max(DEFAULT_SIZE[type].height, minimum?.height ?? 0), required: true, label: `${typeLabel(type)} field`,
+    };
+  };
   const createCompanyField = (type: AvowField["type"]) => {
     const current = latest.current;
     const page = visiblePacketPage();
@@ -317,6 +370,7 @@ export default function AvowFieldEditor({ src, fields, recipients, onChange, dis
     const bottom = Math.min(rect.bottom, scrollRect?.height ? scrollRect.bottom : window.innerHeight);
     if (right <= left || bottom <= top) return;
     const field = newField(type, page);
+    if (field.width > 100 || field.height > 100) { setSizeActionMessage("This PDF page is too small for a readable signature. Use a new source with more room; the field was not added."); return; }
     field.x = clamp(((left + right) / 2 - rect.left) / rect.width * 100 - field.width / 2, 0, 100 - field.width);
     field.y = clamp(((top + bottom) / 2 - rect.top) / rect.height * 100 - field.height / 2, 0, 100 - field.height);
     updateFields([...current.fields, field]);
@@ -330,7 +384,7 @@ export default function AvowFieldEditor({ src, fields, recipients, onChange, dis
     if (active.kind === "place") return placedField(active.field, active.rect, clientX, clientY);
     const dx = (clientX - active.startX) / active.rect.width * 100;
     const dy = (clientY - active.startY) / active.rect.height * 100;
-    return { ...active.field, ...(active.kind === "resize" ? resizeField(active.field, active.corner!, dx, dy) : moveField(active.field, dx, dy)) };
+    return { ...active.field, ...(active.kind === "resize" ? resizeField(active.field, active.corner!, dx, dy, fieldMinimum(active.field) ?? undefined) : moveField(active.field, dx, dy)) };
   };
   const beginInteraction = (event: React.PointerEvent<HTMLButtonElement>, kind: Interaction["kind"], field: AvowField, corner?: FieldCorner) => {
     if (!pageReady(field.page) || interactionRef.current || event.button !== 0 || event.isPrimary === false || (kind === "place" && !latest.current.paletteRecipientId)) return;
@@ -388,7 +442,7 @@ export default function AvowFieldEditor({ src, fields, recipients, onChange, dis
     event.preventDefault(); event.stopPropagation(); setSelectedId(id);
     if (companyWorkspace) setPageNumber(field.page);
     const step = event.shiftKey ? 5 : 1;
-    const geometry = corner ? resizeField(field, corner, direction[0] * step, direction[1] * step) : moveField(field, direction[0] * step, direction[1] * step);
+    const geometry = corner ? resizeField(field, corner, direction[0] * step, direction[1] * step, fieldMinimum(field) ?? undefined) : moveField(field, direction[0] * step, direction[1] * step);
     if (!sameGeometry(field, geometry)) updateField(id, geometry);
   };
   const inputNumber = (field: AvowField, key: "page" | "x" | "y" | "width" | "height", raw: string) => {
@@ -396,12 +450,65 @@ export default function AvowFieldEditor({ src, fields, recipients, onChange, dis
     const value = Number(raw); if (!Number.isFinite(value)) return;
     if (key === "page") updateField(field.id, { page: Math.round(clamp(value, 1, pageCount || 250)) });
     else if (key === "x" || key === "y") updateField(field.id, { [key]: clamp(value, 0, 100 - (key === "x" ? field.width : field.height)) });
-    else updateField(field.id, { [key]: clamp(value, 1, 100 - (key === "width" ? field.x : field.y)) });
+    else {
+      const minimum = Math.max(1, fieldMinimum(field)?.[key] ?? 1);
+      const available = 100 - (key === "width" ? field.x : field.y);
+      if (minimum > available) { setSizeActionMessage("There is not enough room at this position. Move the signature into clear space or use Enlarge signature field; use a new source if the page is too small."); return; }
+      updateField(field.id, { [key]: clamp(value, minimum, available) });
+    }
   };
   const currentFields = fields.filter(field => field.page === pageNumber).map(field => preview?.id === field.id ? preview : field);
   const selectedField = (companyWorkspace ? fields.map(field => preview?.id === field.id ? preview : field) : currentFields).find(field => field.id === selectedId) ?? null;
   const selectedRecipient = signers.find(recipient => recipient.id === selectedField?.recipientId);
-  const inspectorDisabled = (selectedField ? !pageReady(selectedField.page) : !ready) || interacting;
+  const inspectorDisabled = (selectedField ? !pageReady(selectedField.page) : !ready) || interacting || repairing;
+  const selectedSizeIssue = companyWorkspace && selectedField ? sizeValidation.issues.find(issue => issue.fieldId === selectedField.id) : null;
+  const repairSignature = async () => {
+    const current = latest.current;
+    const field = current.fields.find(item => item.id === selectedField?.id);
+    if (!field || !current.companyWorkspace || !current.pdf || !pageReady(field.page) || interactionRef.current || repairing) return;
+    const minimum = fieldMinimum(field);
+    if (!minimum) return;
+    const generation = ++repairGeneration.current;
+    const snapshot = { pdf: current.pdf, src: current.src, attempt: current.attempt, fieldsKey: JSON.stringify(current.fields), recipientKey: current.recipientKey };
+    const fresh = () => generation === repairGeneration.current && latest.current.pdf === snapshot.pdf && latest.current.src === snapshot.src && latest.current.attempt === snapshot.attempt && JSON.stringify(latest.current.fields) === snapshot.fieldsKey && latest.current.recipientKey === snapshot.recipientKey && pageReady(field.page);
+    setRepairing(true); setSizeActionMessage(null);
+    try {
+      const occupied: FieldGeometry[] = current.fields.filter(other => other.id !== field.id && other.page === field.page);
+      const page = await snapshot.pdf.getPage(field.page);
+      if (!fresh()) return;
+      const viewport = page.getViewport({ scale: 1, rotation: 0 });
+      const text = await page.getTextContent();
+      if (!fresh()) return;
+      const [a, b, c, d, ox, oy] = viewport.transform;
+      if (text.items.length > 10_000 || a <= 0 || d >= 0 || Math.abs(b) > 0.001 || Math.abs(c) > 0.001) throw new Error("Unsupported layout");
+      for (const item of text.items) {
+        if (!("str" in item) || !item.str.trim() || /^[_\s]+$/.test(item.str)) continue;
+        const [ta, tb, tc, td, x, y] = item.transform;
+        if (![ta, tb, tc, td, x, y, item.width, item.height].every(Number.isFinite) || Math.abs(tb) > 0.001 || Math.abs(tc) > 0.001 || ta <= 0 || td <= 0) throw new Error("Unsupported text geometry");
+        occupied.push({ x: (a * x + ox) / viewport.width * 100, y: (d * (y + item.height) + oy) / viewport.height * 100, width: a * item.width / viewport.width * 100, height: -d * item.height / viewport.height * 100 });
+      }
+      if (typeof page.getOperatorList === "function") {
+        const operators = await page.getOperatorList();
+        if (!fresh()) return;
+        const extracted = extractPdfHorizontalLines(operators, viewport);
+        if (extracted.limited || extracted.unsupported) throw new Error("Uncertain drawn geometry");
+        for (const rule of extracted.lines) {
+          // The field's existing bottom rule is its baseline, not an obstacle.
+          if (Math.abs(rule.y / viewport.height * 100 - (field.y + field.height)) < 1e-5) continue;
+          occupied.push({ x: rule.left / viewport.width * 100, y: (rule.y - rule.thickness / 2) / viewport.height * 100, width: (rule.right - rule.left) / viewport.width * 100, height: rule.thickness / viewport.height * 100 });
+        }
+      }
+      const geometry = enlargeField(field, minimum, occupied);
+      if (!fresh()) return;
+      if (!geometry) {
+        setSizeActionMessage("There is not enough clear space to enlarge this signature safely. Move it away from nearby text or fields, then try again; use a new source if the page is too small. Nothing was changed.");
+      } else {
+        updateField(field.id, geometry);
+      }
+    } catch {
+      if (fresh()) setSizeActionMessage("The nearby PDF layout could not be checked safely. Reposition and resize the signature in clear space, or use a new source with more room. Nothing was changed.");
+    } finally { if (generation === repairGeneration.current) setRepairing(false); }
+  };
 
   const fieldPalette = <div role="group" aria-label="Field palette" aria-describedby="avow-placement-help" className="flex flex-wrap gap-2">{FIELD_TYPES.map(type => <button key={type} type="button" aria-label={`Place ${typeLabel(type)} field`} aria-pressed={armedType === type} disabled={!ready || !signers.length || (companyWorkspace && fields.length >= MAX_SUGGESTED_FIELDS)}
     onPointerDown={event => { if (!companyWorkspace) beginInteraction(event, "place", newField(type)); else { const current = latest.current; const page = visiblePacketPage(); companyToolPress.current = { src: current.src, page, attempt: current.attempt, recipientKey: current.recipientKey, recipientId: current.paletteRecipientId, pdf: current.pdf, cancelled: !pageReady(page) || event.button !== 0 || event.isPrimary === false }; } }}
@@ -413,7 +520,7 @@ export default function AvowFieldEditor({ src, fields, recipients, onChange, dis
   const reviewCurrent = suggestions.snapshot && freshSuggestions(suggestions.snapshot);
   const includedSuggestions = suggestions.choices.filter(choice => choice.included);
   const canApplySuggestions = ready && !interacting && reviewCurrent && includedSuggestions.length > 0 &&
-    includedSuggestions.every(choice => signers.some(signer => signer.id === choice.recipientId));
+    includedSuggestions.every(choice => signers.some(signer => signer.id === choice.recipientId) && (!companyWorkspace || !choice.sizeIssue && !!pageSizes[choice.page] && !getAvowSignatureSizeIssue(choice, pageSizes[choice.page])));
   const suggestionPanel = suggestFields && <div aria-label="Document field suggestions" className="min-w-0 rounded-lg border border-violet-400/50 bg-violet-950/60 p-3">
     <h3 className="text-sm font-semibold">{companyWorkspace ? "Line-aware field suggestions" : "Suggest fields from this document?"}</h3>
     <p className="mt-1 text-xs text-slate-300">Analyze all {pageCount || "PDF"} pages. Review every suggestion; missed or unclear areas still need manual placement.</p>
@@ -428,10 +535,12 @@ export default function AvowFieldEditor({ src, fields, recipients, onChange, dis
       <p className="text-xs font-medium">Review each candidate; choose its signer or uncheck it to skip. Copy-only recipients are never offered.</p>
       <div className="max-h-64 space-y-2 overflow-y-auto">{suggestions.choices.map((choice, index) => <div key={index} className="rounded border border-violet-400/30 p-2 text-xs">
         <label className="flex items-start gap-2"><input type="checkbox" aria-label={`Include suggestion ${index + 1}`} checked={choice.included} disabled={!ready || interacting} onChange={event => { const included = event.target.checked; setSuggestions(previous => ({ ...previous, choices: previous.choices.map((item, i) => i === index ? { ...item, included } : item) })); }} /><span>{typeLabel(choice.type)} · Page {choice.page} · {choice.required ? "Required" : "Optional"}<br />X {choice.x.toFixed(1)}%, Y {choice.y.toFixed(1)}% · {choice.placement === "line" ? "Line-aligned" : "Approximate"}</span></label>
+        {companyWorkspace && choice.sizeIssue && <p role="alert" className="mt-2 text-amber-100">{choice.sizeIssue}</p>}
         <label className="mt-2 block">Assign suggestion {index + 1} to<select aria-label={`Signer for suggestion ${index + 1}`} value={choice.recipientId} disabled={!ready || interacting || !choice.included} onChange={event => { const id = event.target.value; if (!id || latest.current.signers.some(signer => signer.id === id)) setSuggestions(previous => ({ ...previous, choices: previous.choices.map((item, i) => i === index ? { ...item, recipientId: id } : item) })); }} className={`mt-1 w-full ${control}`}><option value="">Choose signer explicitly</option>{signers.map(signer => <option key={signer.id} value={signer.id}>{signer.name} ({signer.email})</option>)}</select></label>
         <button type="button" onClick={() => viewPage(choice.page)} disabled={disabled} className={`mt-2 ${control}`}>View page {choice.page}</button>
       </div>)}</div>
       {!canApplySuggestions && includedSuggestions.length > 0 && signers.length > 1 && <p className="text-xs text-amber-100">Choose a signer for every included field before applying.</p>}
+      {companyWorkspace && includedSuggestions.some(choice => choice.sizeIssue) && <p className="text-xs text-amber-100">An included signature area is too small. Uncheck it and add a signature manually in clear space, or use a new source with a larger signing area.</p>}
       <button type="button" onClick={applySuggestions} disabled={!canApplySuggestions} className={`w-full border-violet-300 bg-violet-700 ${control}`}>Apply suggested fields</button>
       <button type="button" onClick={useManualFields} disabled={disabled} className={`w-full ${control}`}>Add manually</button>
     </>}
@@ -457,12 +566,17 @@ export default function AvowFieldEditor({ src, fields, recipients, onChange, dis
         {companyWorkspace ? pdf && Array.from({ length: pageCount }, (_, index) => <AvowPacketPage key={`${src}:${attempt}:${index + 1}`} pdf={pdf} page={index + 1} src={src} attempt={attempt} scroller={pageScrollerRef}
           registerHost={registerPacketHost} onReady={packetPageReady} onError={packetPageError} onSelect={setPageNumber}>{pageContents(index + 1)}</AvowPacketPage>) : <div ref={pageHostRef} className="relative mx-auto w-full max-w-[1400px] bg-white shadow-lg" style={{ aspectRatio: `${pageSize.width} / ${pageSize.height}`, cursor: armedType && ready ? "crosshair" : "auto" }} onClick={onPageClick} aria-label={`PDF page ${pageNumber}`} role="application" aria-describedby="avow-placement-help"><canvas ref={canvasRef} className="pointer-events-none block h-full w-full" aria-label={`Source PDF page ${pageNumber}`} role="img" />{pageContents(pageNumber)}</div>}
       </div>
-      <aside className={`min-w-0 rounded-lg border border-slate-700 bg-slate-900 p-3 ${companyWorkspace ? "min-h-0 space-y-3 overflow-y-auto overscroll-contain" : ""}`} aria-label="Field inspector">{companyWorkspace && <><h3 className="text-sm font-semibold">Add fields manually</h3>{fieldPalette}{fields.length >= MAX_SUGGESTED_FIELDS && <p className="text-xs text-amber-200">200-field limit reached. Remove a field before adding another.</p>}{suggestFields && <details className="rounded-lg border border-violet-400/50 p-2"><summary className={`cursor-pointer text-sm font-medium ${focusRing}`}>Analyze document (experimental)</summary><div className="mt-2">{suggestionPanel}</div></details>}</>}{selectedField ? <><h3 className="text-sm font-semibold">Field inspector</h3><p className="mt-1 text-xs text-slate-300">{selectedRecipient?.name || "Choose a signer"} · {selectedField.type}</p><p className="mt-2 text-xs text-slate-400">Drag to move. Pull any corner to resize. Arrow keys adjust the focused field or corner; hold Shift for larger steps.</p>
+      <aside className={`min-w-0 rounded-lg border border-slate-700 bg-slate-900 p-3 ${companyWorkspace ? "min-h-0 space-y-3 overflow-y-auto overscroll-contain" : ""}`} aria-label="Field inspector">{companyWorkspace && <><h3 className="text-sm font-semibold">Add fields manually</h3>{fieldPalette}{fields.length >= MAX_SUGGESTED_FIELDS && <p className="text-xs text-amber-200">200-field limit reached. Remove a field before adding another.</p>}{suggestFields && <details className="rounded-lg border border-violet-400/50 p-2"><summary className={`cursor-pointer text-sm font-medium ${focusRing}`}>Analyze document (experimental)</summary><div className="mt-2">{suggestionPanel}</div></details>}</>}
+        {companyWorkspace && sizeValidation.pending && <p role="status" className="text-xs text-slate-300">Checking signature sizes against actual PDF pages…</p>}
+        {companyWorkspace && sizeValidation.issues.length > 0 && <div role="alert" aria-label="Signature size issues" className="rounded border border-amber-400/60 p-2 text-xs text-amber-100"><p>Adjust undersized signature fields before continuing. Existing fields have not been changed.</p>{sizeValidation.issues.map(issue => <button key={issue.fieldId} type="button" disabled={disabled} className={`mt-2 block text-left underline ${focusRing}`} onClick={() => { setSelectedId(issue.fieldId); viewPage(issue.page); }}>{fields.find(field => field.id === issue.fieldId)?.label || "Signature"} · Page {issue.page}: {issue.message}</button>)}</div>}
+        {sizeActionMessage && <p role="status" className="rounded border border-amber-400/60 p-2 text-xs text-amber-100">{sizeActionMessage}</p>}
+        {selectedField ? <><h3 className="text-sm font-semibold">Field inspector</h3><p className="mt-1 text-xs text-slate-300">{selectedRecipient?.name || "Choose a signer"} · {selectedField.type}</p><p className="mt-2 text-xs text-slate-400">Drag to move. Pull any corner to resize. Arrow keys adjust the focused field or corner; hold Shift for larger steps.</p>
+        {selectedSizeIssue && <div className="mt-2 rounded border border-amber-400/60 p-2 text-xs text-amber-100"><p>{selectedSizeIssue.message} Enlarge in clear space, or reposition it. The original baseline is preserved where possible; review any correction.</p><button type="button" onClick={() => void repairSignature()} disabled={inspectorDisabled} className={`mt-2 w-full ${control}`}>{repairing ? "Checking clear space…" : "Enlarge signature field"}</button></div>}
         <label htmlFor="avow-inspector-label" className="mt-3 block text-xs text-slate-300">Label<input id="avow-inspector-label" value={selectedField.label} disabled={inspectorDisabled} onChange={event => updateField(selectedField.id, { label: event.target.value.slice(0, 256) })} className={`mt-1 w-full ${control}`} /></label>
         <label htmlFor="avow-inspector-type" className="mt-3 block text-xs text-slate-300">Field type<select id="avow-inspector-type" value={selectedField.type} disabled={inspectorDisabled} onChange={event => updateField(selectedField.id, { type: event.target.value as AvowField["type"] })} className={`mt-1 w-full ${control}`}>{FIELD_TYPES.map(type => <option key={type} value={type}>{typeLabel(type)}</option>)}</select></label>
         <label htmlFor="avow-inspector-recipient" className="mt-3 block text-xs text-slate-300">Signer<select id="avow-inspector-recipient" value={selectedRecipient?.id ?? ""} disabled={inspectorDisabled || !signers.length} onChange={event => { if (signers.some(signer => signer.id === event.target.value)) updateField(selectedField.id, { recipientId: event.target.value }); }} className={`mt-1 w-full ${control}`}>{!selectedRecipient && <option value="">Choose signer</option>}{signers.map(recipient => <option key={recipient.id} value={recipient.id}>{recipient.name}</option>)}</select></label>
         <label htmlFor="avow-inspector-required" className="mt-3 flex items-center gap-2 text-xs text-slate-300"><input id="avow-inspector-required" type="checkbox" checked={selectedField.required} disabled={inspectorDisabled} onChange={event => updateField(selectedField.id, { required: event.target.checked })} className={`size-4 accent-violet-500 ${focusRing}`} />Required</label>
-        <details className="mt-4 rounded border border-slate-700 p-2"><summary className={`cursor-pointer text-xs text-slate-300 ${focusRing}`}>Precise position (optional)</summary><div className="mt-3 grid grid-cols-2 gap-2">{([ ["page", "Page", selectedField.page], ["x", "X (%)", selectedField.x], ["y", "Y (%)", selectedField.y], ["width", "Width (%)", selectedField.width], ["height", "Height (%)", selectedField.height] ] as const).map(([key, label, value]) => <label key={key} htmlFor={`avow-${key === "page" ? "position-page" : key}`} className="text-xs text-slate-300">{label}<input id={`avow-${key === "page" ? "position-page" : key}`} type="number" min={key === "page" || key === "width" || key === "height" ? 1 : 0} max={key === "page" ? pageCount || 250 : 100} step={key === "page" ? 1 : "any"} value={value} disabled={inspectorDisabled} onChange={event => inputNumber(selectedField, key, event.target.value)} className={`mt-1 w-full ${control}`} /></label>)}</div></details>
+        <details className="mt-4 rounded border border-slate-700 p-2"><summary className={`cursor-pointer text-xs text-slate-300 ${focusRing}`}>Precise position (optional)</summary><div className="mt-3 grid grid-cols-2 gap-2">{([ ["page", "Page", selectedField.page], ["x", "X (%)", selectedField.x], ["y", "Y (%)", selectedField.y], ["width", "Width (%)", selectedField.width], ["height", "Height (%)", selectedField.height] ] as const).map(([key, label, value]) => <label key={key} htmlFor={`avow-${key === "page" ? "position-page" : key}`} className="text-xs text-slate-300">{label}<input id={`avow-${key === "page" ? "position-page" : key}`} type="number" min={key === "width" || key === "height" ? Math.max(1, fieldMinimum(selectedField)?.[key] ?? 1) : key === "page" ? 1 : 0} max={key === "page" ? pageCount || 250 : 100} step={key === "page" ? 1 : "any"} value={value} disabled={inspectorDisabled} onChange={event => inputNumber(selectedField, key, event.target.value)} className={`mt-1 w-full ${control}`} /></label>)}</div></details>
         <button type="button" onClick={() => { updateFields(latest.current.fields.filter(field => field.id !== selectedField.id)); setSelectedId(null); }} disabled={inspectorDisabled} className={`mt-4 w-full rounded border border-rose-400/70 px-3 py-1.5 text-rose-200 disabled:opacity-50 ${focusRing}`}>Remove field</button>
       </> : <p className="text-sm text-slate-300">{companyWorkspace ? "Click a field tool to add it. Select a field to move, resize, or remove it." : "Drag a field from the palette onto the PDF, or tap a field type and then its position. Select an existing field to move it or resize its corners. Optional numeric controls appear under Precise position."}</p>}</aside>
     </div>}

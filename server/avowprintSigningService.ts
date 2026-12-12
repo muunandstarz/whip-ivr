@@ -8,6 +8,7 @@ import { RENTAL_GMAIL_MAX_PDF_BYTES } from "./rentalHandoffGmail";
 import { buildAvowprintEmail } from "./avowprintEmailTemplate";
 import { AVOW_WORKSPACE_ORIGIN } from "./avowWorkspaceEmail";
 import { avowSigningEmailSubject } from "../shared/avowprintFileTitle";
+import { getAvowSignatureSizeIssue } from "../shared/avowprintFieldSize";
 import {
   avowDraftValidationMessage,
   validateSigningFields,
@@ -1667,11 +1668,7 @@ export function createAvowPrintSigningService(
         }
         for (const f of draft.fields) {
           const page = pdf.getPage(f.page - 1).getCropBox();
-          if (
-            f.type === "signature" &&
-            ((f.width * page.width) / 100 < 150 ||
-              (f.height * page.height) / 100 < 15.5)
-          )
+          if (getAvowSignatureSizeIssue(f, page))
             fail(
               "BAD_REQUEST",
               "Signature fields need at least 150 by 15.5 PDF points for a readable AvowPrint record."

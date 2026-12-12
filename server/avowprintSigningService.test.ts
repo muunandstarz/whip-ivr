@@ -166,11 +166,19 @@ async function fixture(
     cc?: boolean;
     noKey?: boolean;
     dependencies?: Partial<AvowSigningDependencies>;
+    pageSizes?: Array<[number, number]>;
+    cropBoxes?: Record<number, [number, number, number, number]>;
+    fieldGeometry?: Partial<Pick<AvowField, "page" | "x" | "y" | "width" | "height">>;
   } = {}
 ) {
   let now = Date.UTC(2026, 11, 8, 1);
   const pdf = await PDFDocument.create();
-  for (let index = 0; index < (options.pages ?? 1); index++) pdf.addPage([612, 792]);
+  const pageCount = options.pageSizes?.length ?? options.pages ?? 1;
+  for (let index = 0; index < pageCount; index++) {
+    const page = pdf.addPage(options.pageSizes?.[index] ?? [612, 792]);
+    const crop = options.cropBoxes?.[index + 1];
+    if (crop) page.setCropBox(...crop);
+  }
   const original = Buffer.from(await pdf.save());
   const rr: AvowRecipient[] = (options.orders ?? [1]).map((order, i) => ({
     id: `r${i}`,
@@ -202,6 +210,7 @@ async function fixture(
       height: 8,
       required: true,
       label: "Signature",
+      ...options.fieldGeometry,
     }));
   const draft: AvowDraft = {
     tl: null,
@@ -244,7 +253,7 @@ async function fixture(
     filename: "frozen.pdf",
     mimeType: "application/pdf",
     size: original.length,
-    pages: options.pages ?? 1,
+    pages: pageCount,
     sha256: sha256(original),
     storageKey: sourceKey,
     manifest,
@@ -374,6 +383,49 @@ async function fixture(
     now: () => now,
   };
 }
+
+describe("native signature physical-size boundary", () => {
+  it.each([
+    { name: "wide untouched-style suggestion with insufficient height", width: 504, height: 15.49, pageSizes: [[612, 792]] as Array<[number, number]>, page: 1, cropBoxes: undefined },
+    { name: "insufficient width on Letter", width: 149.99, height: 30, pageSizes: [[612, 792]] as Array<[number, number]>, page: 1, cropBoxes: undefined },
+    { name: "insufficient height on a small page", width: 170, height: 15.49, pageSizes: [[300, 400]] as Array<[number, number]>, page: 1, cropBoxes: undefined },
+    { name: "uses the later page rather than the first page", width: 149.99, height: 20, pageSizes: [[612, 792], [300, 400]] as Array<[number, number]>, page: 2, cropBoxes: undefined },
+    { name: "uses the CropBox rather than the MediaBox", width: 149.99, height: 20, pageSizes: [[612, 792]] as Array<[number, number]>, page: 1, cropBoxes: { 1: [40, 50, 300, 400] as [number, number, number, number] } },
+  ])("rejects $name before request, token, event or email retention", async ({ width, height, pageSizes, page, cropBoxes }) => {
+    const [pageWidth, pageHeight] = cropBoxes?.[page]?.slice(2) ?? pageSizes[page - 1];
+    const f = await fixture({ pageSizes, cropBoxes, fieldGeometry: { page, width: width / pageWidth * 100, height: height / pageHeight * 100 } });
+    const before = copy(f.state());
+    const storedBefore = [...f.storage.entries()].map(([key, value]) => [key, value.toString("base64")]);
+    await expect(f.service.send(owner, f.sendInput)).rejects.toThrow("Signature fields need at least 150 by 15.5 PDF points");
+    expect(f.state()).toEqual(before);
+    expect(f.state().requests).toEqual([]);
+    expect(f.state().recipients).toEqual([]);
+    expect(f.state().events).toEqual([]);
+    expect(f.state().deliveries).toEqual([]);
+    expect(f.notify).not.toHaveBeenCalled();
+    expect(f.assemble).not.toHaveBeenCalled();
+    expect([...f.storage.entries()].map(([key, value]) => [key, value.toString("base64")])).toEqual(storedBefore);
+  });
+
+  it.each([
+    { name: "Letter", size: [612, 792] as [number, number], crop: undefined },
+    { name: "A4", size: [595.28, 841.89] as [number, number], crop: undefined },
+    { name: "small page", size: [300, 400] as [number, number], crop: undefined },
+    { name: "cropped page", size: [612, 792] as [number, number], crop: [40, 50, 300, 400] as [number, number, number, number] },
+  ])("accepts the exact native minimum on $name without changing frozen geometry", async ({ size, crop }) => {
+    const [width, height] = crop?.slice(2) ?? size;
+    const f = await fixture({ pageSizes: [size], cropBoxes: crop ? { 1: crop } : undefined, fieldGeometry: { width: 150 / width * 100, height: 15.5 / height * 100 } });
+    const frozenFields = copy(f.doc.draft.fields);
+    const originalHash = sha256(f.original);
+    const sent = await f.service.send(owner, f.sendInput);
+    expect(sent.fields).toEqual(frozenFields);
+    expect(f.state().requests).toHaveLength(1);
+    expect(f.state().recipients).toHaveLength(1);
+    expect(f.notify).toHaveBeenCalledTimes(1);
+    expect(sha256(f.original)).toBe(originalHash);
+    expect(f.assemble).not.toHaveBeenCalled();
+  });
+});
 
 describe("read-only private invitation recovery", () => {
   it("checks an active capability without recording authentication, viewing, signing or delivery", async () => {

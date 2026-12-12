@@ -81,3 +81,11 @@ The owner also now requests producing the company-wide walkthrough immediately. 
 ## Company field-to-review transition
 
 After valid recipients and assigned fields are set, Continue to review must be available and must save the latest recipients, routing and fields, generate the exact immutable preview and open Step 3. A disabled transition must give an immediate, concise and actionable reason beside the button rather than leaving the sender to guess. Do not bypass genuine recipient/source/page/geometry, lock, uncertain-save or exact-version review safeguards, and do not auto-send. Cover manual and suggested-field flows with persistent regressions and isolated non-customer frontend verification.
+
+## Signature field readability and recovery
+
+Company field placement, resizing, analysis suggestions and review readiness must agree with the native signing engine minimum of 150 by 15.5 PDF points, measured against the actual target page. Catch undersized boxes before final review/send and identify the affected field/page. Provide explicit in-place enlargement or repositioning without discarding recipients, source or pending placements; do not silently resize stored/sent fields, lower readability safeguards or alter frozen evidence. A server size rejection must offer Adjust signature fields rather than forcing Reload saved file. Any correction still requires generation and review of the new exact PDF before an explicit Send.
+
+## Shared AvowPrint improvements — company, standalone and Total Loss
+
+Owner directs major company AvowPrint improvements to carry into standalone and Total Loss when applicable and beneficial. Preserve every Total Loss-specific document, option, ownership/representative role, routing/signing order and specialist workflow; shared improvements must not replace these with generic company behavior. Company membership, all-company visibility and overview controls remain company-scoped, not a change to Claims draft privacy. Apply signature sizing/preflight/recovery consistently across the three variants and check prior shared improvements for parity.

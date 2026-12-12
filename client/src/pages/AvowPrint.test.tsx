@@ -11,6 +11,7 @@ import {
 } from "@shared/avowprint";
 import type { AvowNativeReadiness, AvowRequest } from "@shared/avowprintNative";
 import type { TLPacketFormProps } from "@/components/avowprint/TLPacketForm";
+import type { AvowFieldSizeValidation } from "@shared/avowprintFieldSize";
 
 // Fictional metadata and in-memory callbacks only. No backend, database, storage,
 // real PDFs, emails or network. In particular the preview never auto-reports success.
@@ -31,9 +32,11 @@ const mocks = vi.hoisted(() => ({
   readiness: null as AvowNativeReadiness | null,
   tl: null as TLPacketFormProps | null,
   field: null as {
+    src: string;
     fields: AvowField[];
     recipients: AvowDraft["recipients"];
     onChange: (fields: AvowField[]) => void;
+    onSizeValidation?: (state: AvowFieldSizeValidation) => void;
     disabled: boolean;
     suggestFields?: boolean;
     companyWorkspace?: boolean;
@@ -67,6 +70,8 @@ const mocks = vi.hoisted(() => ({
   open: vi.fn(),
   createPending: false,
   realFieldEditor: false,
+  sizeValidationMode: "automatic" as "automatic" | "manual" | "pending" | "unknown",
+  sizePageCrops: {} as Record<string, Array<{ width: number; height: number }>>,
   loadPdf: vi.fn(),
   driveReadiness: vi.fn(),
   drivePickerToken: vi.fn(),
@@ -119,6 +124,22 @@ vi.mock("@/components/avowprint/AvowFieldEditor", async importOriginal => {
   return {
     default: (props: React.ComponentProps<typeof actual.default>) => {
       mocks.field = { ...props, disabled: props.disabled ?? false };
+      const fieldsKey = JSON.stringify(props.fields);
+      const recipientKey = JSON.stringify(props.recipients);
+      React.useEffect(() => {
+        if (mocks.realFieldEditor || ["manual", "unknown"].includes(mocks.sizeValidationMode)) return;
+        // This fixture models actual crop dimensions, not an always-green gate.
+        // Explicit modes let race/pending/error tests control the callback.
+        const crops = mocks.sizePageCrops[props.src] ?? Array.from({ length: 7 }, () => ({ width: 800, height: 1000 }));
+        const issues = props.fields.flatMap(field => {
+          if (field.type !== "signature" || !props.recipients.some(recipient => recipient.id === field.recipientId && recipient.role === "signer")) return [];
+          const crop = crops[field.page - 1];
+          const narrow = !crop || field.width * crop.width / 100 < 150;
+          const short = !crop || field.height * crop.height / 100 < 15.5;
+          return narrow || short ? [{ fieldId: field.id, page: field.page, message: narrow && short ? "This signature field is too narrow and too short. Enlarge it in Place fields." : short ? "This signature field is too short for a readable signature. Enlarge its height in Place fields." : "This signature field is too narrow for a readable signature. Enlarge its width in Place fields." }] : [];
+        });
+        props.onSizeValidation?.({ src: props.src, fieldsKey, pending: mocks.sizeValidationMode === "pending", issues });
+      }, [props.src, fieldsKey, recipientKey, props.onSizeValidation, props.companyWorkspace]);
       return mocks.realFieldEditor ? <actual.default {...props} /> : <div data-testid="field-editor" />;
     },
   };
@@ -459,6 +480,7 @@ async function change(
   });
 }
 async function readyToSend() {
+  await click(button("2 · Place fields"));
   if (mocks.data?.kind === "total_loss") {
     await click(button("2 · Place fields"));
     await click(button("Save fields & generate final preview"));
@@ -496,6 +518,8 @@ beforeEach(() => {
   mocks.field = null;
   mocks.createPending = false;
   mocks.realFieldEditor = false;
+  mocks.sizeValidationMode = "automatic";
+  mocks.sizePageCrops = {};
   mocks.refetch.mockResolvedValue({ data: mocks.data });
   mocks.invalidate.mockResolvedValue(undefined);
   mocks.save.mockImplementation(async input => {
@@ -572,7 +596,7 @@ describe("AvowPrint frozen source review", () => {
     const file = sample(); const firstField = file.draft.fields[0]; file.draft.fields = []; mocks.data = file;
     await render(); await click(button("Generate & preview"));
     expect(mocks.field!.disabled).toBe(false); expect(mocks.field!.fields).toEqual([]);
-    expect(mocks.field!.suggestFields).toBe(false); expect(mocks.field!.companyWorkspace).toBe(false);
+    expect(mocks.field!.suggestFields).toBe(true); expect(mocks.field!.companyWorkspace).toBe(true);
     await act(async () => mocks.field!.onChange([firstField]));
     expect(mocks.field!.fields).toEqual([firstField]);
     expect(button("Send with AvowPrint").disabled).toBe(true);
@@ -614,6 +638,7 @@ describe("AvowPrint frozen source review", () => {
 
   it("sends only the saved exact version/hash after a real preview callback AND explicit review, and reports Gmail acceptance honestly", async () => {
     await render();
+    await click(button("2 · Place fields"));
     await click(button("3 · Review PDF"));
     expect(mocks.pdf!.src).toBe(mocks.data!.currentVersion!.url);
     expect(mocks.pdf!.filename).toBe("synthetic-frozen.pdf");
@@ -2425,7 +2450,7 @@ describe("company Prepare, Place fields and final PDF sequence", () => {
     await act(async () => root.render(<AvowEditor id={ID} onBack={() => {}} nativeAdmin={false} claimsAccess={false} companyWorkspace />));
   }
   const fieldPreparation = () => container.querySelector('[aria-label="Company field preparation"]')!;
-  async function realFields() {
+  async function realFields(companyMode = true) {
     mocks.realFieldEditor = true;
     vi.stubGlobal("IntersectionObserver", class {
       constructor(private callback: (entries: { isIntersecting: boolean }[]) => void) {}
@@ -2433,18 +2458,21 @@ describe("company Prepare, Place fields and final PDF sequence", () => {
       disconnect() {}
     });
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({} as CanvasRenderingContext2D);
+    const width = mocks.data!.kind === "total_loss" ? 800 : 600;
+    const height = mocks.data!.kind === "total_loss" ? 1000 : 800;
     const pdf = {
-      numPages: 2,
+      numPages: mocks.data!.currentVersion!.pages,
       getPage: vi.fn(async () => ({
-        getViewport: () => ({ width: 600, height: 800, rotation: 0, transform: [1, 0, 0, -1, 0, 800] }),
+        view: [0, 0, width, height], userUnit: 1,
+        getViewport: () => ({ width, height, rotation: 0, transform: [1, 0, 0, -1, 0, height] }),
         render: () => ({ promise: Promise.resolve(), cancel: vi.fn() }),
-        getTextContent: async () => ({ items: [{ str: "Signature: ________", width: 240, height: 12, transform: [12, 0, 0, 12, 60, 700], dir: "ltr" }] }),
+        getTextContent: async () => ({ items: [{ str: "Signature: ________", width: 360, height: 12, transform: [12, 0, 0, 12, 60, 700], dir: "ltr" }] }),
       })),
     };
     mocks.loadPdf.mockResolvedValue({ promise: Promise.resolve(pdf), destroy: vi.fn().mockResolvedValue(undefined) });
     mocks.fetch.mockResolvedValue({ ok: true, headers: new Headers(), arrayBuffer: async () => new ArrayBuffer(8) });
-    await company();
-    await click(button("Continue to step 2"));
+    if (companyMode) { await company(); await click(button("Continue to step 2")); }
+    else { await render(); await click(button("2 · Place fields")); }
     for (const element of Array.from(container.querySelectorAll('[role="application"]'))) {
       vi.spyOn(element, "getBoundingClientRect").mockReturnValue({ left: 100, top: 100, right: 700, bottom: 900, width: 600, height: 800 } as DOMRect);
     }
@@ -2491,6 +2519,51 @@ describe("company Prepare, Place fields and final PDF sequence", () => {
     expect(mocks.data!.versions).toContainEqual(initial.currentVersion);
     expect(mocks.data!.assets).toEqual(initial.assets);
     expect(review().disabled).toBe(true); expect(button("Send with AvowPrint").disabled).toBe(true);
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+  it.each([false, true])("shares the actual opt-in Analyze editor with Claims total-loss=%s without replacing native gates", async totalLoss => {
+    mocks.data = sample(totalLoss);
+    mocks.data.draft.fields = [];
+    const sources = structuredClone(mocks.data.draft.attachments);
+    const recipients = structuredClone(mocks.data.draft.recipients);
+    const pdf = await realFields(false);
+    expect(mocks.field!.companyWorkspace).toBe(true); expect(mocks.field!.suggestFields).toBe(true);
+    expect(container.querySelectorAll('[role="application"]')).toHaveLength(pdf.numPages);
+    expect(button("Next")).toBeUndefined();
+    const analysis = Array.from(container.querySelectorAll("details")).find(item => item.querySelector("summary")?.textContent === "Analyze document (experimental)")!;
+    expect(analysis.open).toBe(false);
+    analysis.open = true;
+    await click(button("Analyze document"));
+    for (let count = 0; count < 100 && !button("Apply suggested fields"); count++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 2)); });
+    expect(mocks.field!.fields).toEqual([]);
+    await click(button("Apply suggested fields"));
+    const generic = structuredClone(mocks.field!.fields);
+    expect(generic).toHaveLength(pdf.numPages);
+    expect(generic.every(field => field.type === "signature" && field.recipientId === "signer")).toBe(true);
+    expect(mocks.field!.recipients).toEqual(recipients);
+    expect(mocks.data!.draft.attachments).toEqual(sources);
+    if (totalLoss) {
+      expect(button("Save fields & generate final preview").disabled).toBe(true);
+      expect(container.querySelector("#avow-field-review-status")?.textContent).toContain("Claimant needs a required");
+      await click(button("Add suggested TL signature fields"));
+      expect(generic.every(field => mocks.field!.fields.some(current => current.id === field.id))).toBe(true);
+      expect(button("Save fields & generate final preview").disabled).toBe(false);
+      await click(button("Save fields & generate final preview"));
+      expect(mocks.generate).toHaveBeenCalledWith({ id: ID, revision: 5, finalizeFields: true });
+      expect(button("3 · Review PDF").getAttribute("aria-selected")).toBe("true");
+      expect(mocks.data!.currentVersion!.tlFieldCheckpoint?.versionId).toBe(mocks.data!.currentVersion!.id);
+    } else {
+      const description = button("Generate & preview").getAttribute("aria-describedby");
+      expect(description).toBe("avow-native-field-status");
+      await click(button("Generate & preview"));
+      expect(mocks.generate).toHaveBeenCalledWith({ id: ID, revision: 5 });
+      expect(mocks.data!.currentVersion!.tlFieldCheckpoint).toBeUndefined();
+      await click(button("3 · Review PDF"));
+    }
+    expect(mocks.pdf!.renderPageOverlay).toBeTypeOf("function");
+    expect(review().disabled).toBe(true);
+    await act(async () => mocks.pdf!.onFirstPageRendered()); await click(review());
+    expect(button("Send with AvowPrint").disabled).toBe(false);
     expect(mocks.send).not.toHaveBeenCalled();
   });
   it.each([
@@ -2713,11 +2786,19 @@ describe("company Prepare, Place fields and final PDF sequence", () => {
     expect(mocks.data!.currentVersion).toEqual(frozenVersion);
     expect(mocks.send).not.toHaveBeenCalled();
   });
-  it.each([false, true])("never adds company review overlays to legacy Claims with total-loss=%s", async totalLoss => {
+  it.each([false, true])("shares exact-current read-only review overlays safely with Claims total-loss=%s", async totalLoss => {
     mocks.data = sample(totalLoss);
     await render(); await readyToSend();
+    const overlay = mocks.pdf!.renderPageOverlay!({ pageNumber: 1 }) as React.ReactElement<{ fields: AvowField[]; recipients: AvowDraft["recipients"] }>;
+    expect(React.isValidElement(overlay)).toBe(true);
+    expect(overlay.props.fields).toEqual(mocks.data!.draft.fields);
+    expect(overlay.props.recipients).toEqual(mocks.data!.draft.recipients);
+    expect(container.textContent).toContain("Read-only overlays");
+    const frozen = structuredClone(mocks.data!.currentVersion);
+    await change(container.querySelector<HTMLInputElement>('[aria-label="Recipient 1 full name"]')!, "Changed native signer");
     expect(mocks.pdf!.renderPageOverlay).toBeUndefined();
-    expect(container.textContent).not.toContain("Read-only overlays");
+    expect(review().checked).toBe(false); expect(review().disabled).toBe(true);
+    expect(mocks.data!.currentVersion).toEqual(frozen);
     expect(mocks.send).not.toHaveBeenCalled();
   });
   it("saves a changed draft before generating Step 2, singleflights duplicate Continue clicks, and preserves source order", async () => {
@@ -2855,5 +2936,246 @@ describe("company Prepare, Place fields and final PDF sequence", () => {
     await act(async () => mocks.pdf!.onPreviewError());
     expect(review().checked).toBe(false); expect(review().disabled).toBe(true); expect(button("Send with AvowPrint").disabled).toBe(true);
     expect(mocks.send).not.toHaveBeenCalled();
+  });
+});
+
+
+describe("native signature-size proof and in-place recovery", () => {
+  const minimumError = "AvowPrint: Signature fields need at least 150 by 15.5 PDF points for a readable AvowPrint record.";
+  const proof = (field = mocks.field!): AvowFieldSizeValidation => ({ src: field.src, fieldsKey: JSON.stringify(field.fields), pending: false, issues: [] });
+  const status = () => container.querySelector("#avow-field-review-status")?.textContent ?? container.textContent;
+  async function open(variant: "company" | "standalone" | "total_loss" = "company") {
+    mocks.data = sample(variant === "total_loss");
+    await act(async () => root.render(<AvowEditor id={ID} onBack={() => {}} nativeAdmin={false} claimsAccess={variant !== "company"} companyWorkspace={variant === "company"} />));
+  }
+  async function fields(variant: "company" | "standalone" | "total_loss" = "company") {
+    await click(button(variant === "company" ? "2 · Recipients & fields" : "2 · Place fields"));
+  }
+  async function report(snapshot: AvowFieldSizeValidation) {
+    await act(async () => mocks.field!.onSizeValidation!(snapshot));
+  }
+  async function reviewed(variant: "company" | "standalone" | "total_loss") {
+    await fields(variant);
+    if (variant === "company") await click(button("Continue to review"));
+    else if (variant === "total_loss") await click(button("Save fields & generate final preview"));
+    else await click(button("3 · Review PDF"));
+    await act(async () => mocks.pdf!.onFirstPageRendered());
+    await click(review());
+    expect(button("Send with AvowPrint").disabled).toBe(false);
+  }
+
+  it("blocks unknown, pending and undersized current-PDF states, naming the field/page and height-only repair", async () => {
+    mocks.sizeValidationMode = "unknown";
+    await open(); await fields();
+    expect(button("Continue to review").disabled).toBe(true);
+    expect(status()).toContain("current PDF");
+    await report({ ...proof(), pending: true });
+    expect(button("Continue to review").disabled).toBe(true);
+    expect(status()).toContain("Checking signature sizes");
+    const small = [{ ...mocks.field!.fields[0], page: 2, height: 1, label: "Agreement signature" }];
+    await act(async () => mocks.field!.onChange(small));
+    await report({ ...proof(), issues: [{ fieldId: small[0].id, page: 2, message: "The signature is too short. Enlarge its height in Place fields." }] });
+    expect(button("Continue to review").disabled).toBe(true);
+    expect(status()).toContain("Page 2 · Agreement signature");
+    expect(status()).toContain("Enlarge its height");
+    expect(status()).not.toContain("too narrow");
+    await click(button("Continue to review"));
+    expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.generate).not.toHaveBeenCalled(); expect(mocks.send).not.toHaveBeenCalled();
+  });
+
+  it("does not let stale field callbacks or same-tick old Continue handlers enable a changed field set", async () => {
+    mocks.sizeValidationMode = "manual";
+    await open(); await fields();
+    const oldEditor = mocks.field!;
+    const oldProof = proof(oldEditor);
+    await report(oldProof);
+    const oldContinue = button("Continue to review");
+    expect(oldContinue.disabled).toBe(false);
+    const changed = [{ ...oldEditor.fields[0], height: 1 }];
+    await act(async () => {
+      oldEditor.onChange(changed);
+      oldEditor.onSizeValidation!(oldProof);
+      oldContinue.click();
+    });
+    expect(button("Continue to review").disabled).toBe(true);
+    expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.generate).not.toHaveBeenCalled();
+    await report({ ...proof(), issues: [{ fieldId: changed[0].id, page: 1, message: "Enlarge this signature's height." }] });
+    expect(button("Continue to review").disabled).toBe(true);
+    const repaired = [{ ...changed[0], height: 4 }];
+    await act(async () => mocks.field!.onChange(repaired));
+    expect(button("Continue to review").disabled).toBe(true);
+    await report(proof());
+    expect(button("Continue to review").disabled).toBe(false);
+    mocks.sizeValidationMode = "automatic";
+    await click(button("Continue to review"));
+    expect(mocks.save).toHaveBeenCalledOnce();
+    expect(mocks.save.mock.calls[0][0].draft.fields).toEqual(repaired);
+    expect(mocks.generate).toHaveBeenCalledWith({ id: ID, revision: 5 });
+    expect(button("3 · Review & send").getAttribute("aria-selected")).toBe("true");
+    expect(review().disabled).toBe(true);
+    await act(async () => mocks.pdf!.onFirstPageRendered());
+    await click(review());
+    expect(button("Send with AvowPrint").disabled).toBe(false);
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+
+  it.each(["company", "total_loss"] as const)("checks the generated %s final PDF's actual source before Step 3 and ignores the old source's valid callback", async variant => {
+    mocks.sizeValidationMode = "manual";
+    await open(variant); await fields(variant);
+    const oldEditor = mocks.field!;
+    const oldProof = proof(oldEditor);
+    await report(oldProof);
+    const finalAction = variant === "company" ? "Continue to review" : "Save fields & generate final preview";
+    const fieldTab = variant === "company" ? "2 · Recipients & fields" : "2 · Place fields";
+    const reviewTab = variant === "company" ? "3 · Review & send" : "3 · Review PDF";
+    await click(button(finalAction));
+    expect(mocks.generate).toHaveBeenCalledOnce();
+    expect(mocks.field!.src).not.toBe(oldEditor.src);
+    expect(button(fieldTab).getAttribute("aria-selected")).toBe("true");
+    expect(button(finalAction).disabled).toBe(true);
+    await act(async () => oldEditor.onSizeValidation!(oldProof));
+    expect(button(finalAction).disabled).toBe(true);
+    await report({ ...proof(), pending: true });
+    expect(status()).toContain("Checking signature sizes");
+    await report(proof());
+    expect(button(reviewTab).getAttribute("aria-selected")).toBe("true");
+    expect(mocks.generate).toHaveBeenCalledOnce(); expect(mocks.save).not.toHaveBeenCalled();
+    await act(async () => mocks.pdf!.onFirstPageRendered()); await click(review());
+    expect(button("Send with AvowPrint").disabled).toBe(false);
+    await fields(variant);
+    await click(button(reviewTab));
+    expect(review().checked).toBe(true);
+    expect(button("Send with AvowPrint").disabled).toBe(false);
+    expect(mocks.generate).toHaveBeenCalledOnce();
+  });
+
+  it("blocks an already-open Send and review after a pending callback, and provides a route back from unknown review", async () => {
+    await open(); await reviewed("company");
+    await click(button("Send with AvowPrint"));
+    const staleSend = button("Send signing request");
+    const snapshot = proof();
+    await act(async () => {
+      mocks.field!.onSizeValidation!({ ...snapshot, pending: true });
+      staleSend.click();
+    });
+    expect(mocks.send).not.toHaveBeenCalled();
+    expect(button("Send signing request").disabled).toBe(true);
+    await click(button("Cancel"));
+    expect(review().checked).toBe(false); expect(review().disabled).toBe(true);
+    expect(button("Check signature fields")).toBeTruthy();
+    mocks.sizeValidationMode = "manual";
+    await click(button("Check signature fields"));
+    await report(proof());
+    await click(button("3 · Review & send"));
+    await click(review());
+    expect(button("Send with AvowPrint").disabled).toBe(false);
+    expect(mocks.generate).toHaveBeenCalledOnce();
+  });
+
+  it.each(["company", "standalone", "total_loss"] as const)("blocks %s Send without any matching current-PDF size proof", async variant => {
+    mocks.sizeValidationMode = "unknown";
+    await open(variant);
+    await click(button(variant === "company" ? "3 · Review & send" : "3 · Review PDF"));
+    await act(async () => mocks.pdf!.onFirstPageRendered());
+    expect(review().disabled).toBe(true); expect(button("Send with AvowPrint").disabled).toBe(true);
+    expect(container.textContent).toContain("Visit Place fields");
+    await click(button("Check signature fields"));
+    expect(mocks.field!.onSizeValidation).toBeTypeOf("function");
+    expect(mocks.send).not.toHaveBeenCalled(); expect(mocks.generate).not.toHaveBeenCalled();
+  });
+
+  it.each(["company", "standalone", "total_loss"] as const)("catches an actually undersized %s signature before review/send without auto-enlarging", async variant => {
+    await open(variant);
+    const initial = structuredClone(mocks.data!);
+    if (variant === "total_loss") mocks.sizePageCrops[mocks.data!.currentVersion!.url] = Array.from({ length: 7 }, () => ({ width: 800, height: 388 }));
+    await fields(variant);
+    // A slightly shorter TL box still sits at its mandatory native signing line,
+    // but is physically too short on these actual small-page fixtures.
+    const small = mocks.field!.fields.map(field => field.type === "signature" ? { ...field, height: variant === "total_loss" ? 3.99 : 1 } : field);
+    await act(async () => mocks.field!.onChange(small));
+    if (variant === "company") expect(button("Continue to review").disabled).toBe(true);
+    if (variant === "total_loss") expect(button("Save fields & generate final preview").disabled).toBe(true);
+    expect(container.textContent).toContain("too short");
+    expect(container.textContent).not.toContain("too narrow");
+    expect(mocks.field!.fields).toEqual(small);
+    expect(mocks.data).toEqual(initial);
+    await click(button(variant === "company" ? "3 · Review & send" : "3 · Review PDF"));
+    await act(async () => mocks.pdf!.onFirstPageRendered());
+    expect(review().disabled).toBe(true); expect(button("Send with AvowPrint").disabled).toBe(true);
+    expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.generate).not.toHaveBeenCalled(); expect(mocks.send).not.toHaveBeenCalled();
+  });
+
+  it.each(["company", "standalone", "total_loss"] as const)("recovers a definitive %s size rejection in place, retaining pending recipients/fields without another operation", async variant => {
+    await open(variant); await reviewed(variant);
+    mocks.send.mockRejectedValueOnce(new Error(minimumError));
+    await click(button("Send with AvowPrint")); await click(button("Send signing request"));
+    expect(mocks.send).toHaveBeenCalledOnce();
+    expect(mocks.refetch).not.toHaveBeenCalled(); expect(mocks.invalidate).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("No invitations were sent");
+    expect(container.textContent).not.toContain("uncertain");
+    expect(button("Send with AvowPrint").disabled).toBe(true);
+    const frozen = structuredClone(mocks.data!);
+    const saveCount = mocks.save.mock.calls.length;
+    const generationCount = mocks.generate.mock.calls.length;
+    await change(container.querySelector<HTMLInputElement>('[aria-label="Recipient 1 full name"]')!, "Pending corrected name");
+    await click(button("Adjust signature fields"));
+    const repaired = mocks.field!.fields.map(field => field.type === "signature" ? { ...field, height: field.height + 1 } : field);
+    await act(async () => mocks.field!.onChange(repaired));
+    await click(button("Adjust signature fields"));
+    expect(mocks.field!.fields).toEqual(repaired);
+    expect(mocks.field!.recipients[0].name).toBe("Pending corrected name");
+    expect(container.querySelector<HTMLInputElement>('[aria-label="Recipient 1 full name"]')!.value).toBe("Pending corrected name");
+    expect(mocks.data).toEqual(frozen);
+    expect(mocks.save).toHaveBeenCalledTimes(saveCount); expect(mocks.generate).toHaveBeenCalledTimes(generationCount);
+    expect(mocks.send).toHaveBeenCalledOnce(); expect(mocks.refetch).not.toHaveBeenCalled(); expect(mocks.fetch).not.toHaveBeenCalled();
+    await click(button(variant === "company" ? "3 · Review & send" : "3 · Review PDF"));
+    expect(review().checked).toBe(false); expect(review().disabled).toBe(true);
+    expect(button("Send with AvowPrint").disabled).toBe(true);
+  });
+
+  it("keeps generic network Send failures on the existing uncertain-history path", async () => {
+    await open(); await reviewed("company");
+    mocks.send.mockRejectedValueOnce(new Error("Synthetic network response unavailable"));
+    await click(button("Send with AvowPrint")); await click(button("Send signing request"));
+    expect(mocks.send).toHaveBeenCalledOnce(); expect(mocks.refetch).toHaveBeenCalledOnce();
+    expect(mocks.invalidate).toHaveBeenCalledOnce();
+    expect(button("Adjust signature fields")).toBeUndefined();
+    expect(container.textContent).toContain("Synthetic network response unavailable");
+    expect(container.textContent).not.toContain("No invitations were sent");
+  });
+});
+
+
+describe("native field-step status parity", () => {
+  it("describes the Total Loss final action and gives its own Prepare/Generate recovery after packet changes", async () => {
+    mocks.data = sample(true);
+    await render(); await click(button("2 · Place fields"));
+    const action = button("Save fields & generate final preview");
+    const id = action.getAttribute("aria-describedby");
+    expect(id).toBe("avow-field-review-status");
+    expect(container.querySelector(`#${id}`)?.textContent).toContain("Ready to review");
+    await click(button("1 · Prepare"));
+    await act(async () => mocks.tl!.onChange({ ...mocks.tl!.value, adjustedValue: "3000" }));
+    await click(button("2 · Place fields"));
+    expect(button("Save fields & generate final preview").disabled).toBe(true);
+    const message = container.querySelector("#avow-field-review-status")?.textContent;
+    expect(message).toContain("Return to Prepare");
+    expect(message).toContain("Generate & preview");
+    expect(message).not.toContain("Continue to step 2");
+    expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.generate).not.toHaveBeenCalled(); expect(mocks.send).not.toHaveBeenCalled();
+  });
+  it.each([false, true])("shows the existing persistence-schema blocker in Claims total-loss=%s", async totalLoss => {
+    mocks.data = sample(totalLoss);
+    mocks.data.draft.fields[0].x = 99;
+    await render(); await click(button("2 · Place fields"));
+    const status = container.querySelector(totalLoss ? "#avow-field-review-status" : "#avow-native-field-status");
+    expect(status?.textContent).toContain("Review the signing fields");
+    expect(status?.closest("details")).toBeNull();
+    if (totalLoss) expect(button("Save fields & generate final preview").disabled).toBe(true);
+    await click(button("3 · Review PDF"));
+    await act(async () => mocks.pdf!.onFirstPageRendered());
+    await click(review());
+    expect(button("Send with AvowPrint").disabled).toBe(true);
+    expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.generate).not.toHaveBeenCalled(); expect(mocks.send).not.toHaveBeenCalled();
   });
 });

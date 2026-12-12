@@ -1,8 +1,9 @@
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import type { AvowField } from "@shared/avowprint";
+import { AVOW_SIGNATURE_MIN_HEIGHT_POINTS, getAvowSignatureSizeIssue } from "@shared/avowprintFieldSize";
 import { extractPdfHorizontalLines, type PdfHorizontalLine } from "./avowPdfLines";
 
-export type SuggestedField = Omit<AvowField, "id" | "recipientId"> & { placement?: "line" | "approximate" };
+export type SuggestedField = Omit<AvowField, "id" | "recipientId"> & { placement?: "line" | "approximate"; sizeIssue?: string };
 type NativeText = { str: string; width: number; height: number; transform: number[]; dir?: string };
 type Viewport = { width: number; height: number; rotation?: number; transform: number[] };
 type Box = { left: number; top: number; width: number; height: number };
@@ -104,7 +105,7 @@ function lineScore(line: PdfHorizontalLine, box: Box): number | null {
  * Text-only/underscore placement is always approximate. All results are review
  * candidates, never approved fields or an exhaustive analysis of a PDF.
  */
-export function suggestPageFields(items: unknown[], viewport: Viewport, page: number, existing: readonly AvowField[] = [], limit = MAX_SUGGESTED_FIELDS, horizontalLines?: readonly PdfHorizontalLine[]): SuggestedField[] {
+export function suggestPageFields(items: unknown[], viewport: Viewport, page: number, existing: readonly AvowField[] = [], limit = MAX_SUGGESTED_FIELDS, horizontalLines?: readonly PdfHorizontalLine[], readableSignatures = false): SuggestedField[] {
   if (!supportedViewport(viewport) || !Number.isInteger(page) || page < 1 || page > 250 || !Number.isFinite(limit) || limit <= 0) return [];
   const native = items.slice(0, MAX_TEXT_ITEMS).filter((item): item is NativeText => !!item && typeof item === "object" && "str" in item && typeof item.str === "string");
   const seenEntries = new Set<string>();
@@ -197,12 +198,29 @@ export function suggestPageFields(items: unknown[], viewport: Viewport, page: nu
         blankBox = { left, top: text.includes(":") ? labelBox.top : labelBox.top - gap - labelBox.height, width: availableWidth, height: labelBox.height };
       }
     }
-    const height = lineAligned ? blankBox.height : Math.max(blankBox.height * 2, viewport.height * 0.02);
+    let height = lineAligned ? blankBox.height : Math.max(blankBox.height * 2, viewport.height * 0.02);
+    // Width and baseline remain the actual rule's extent. Only grow upward
+    // within genuinely blank room; a short/narrow rule is not silently widened.
+    if (readableSignatures && label.type === "signature") {
+      const minimumHeight = AVOW_SIGNATURE_MIN_HEIGHT_POINTS * Math.abs(viewport.transform[3]);
+      if (height < minimumHeight) {
+        const grown = { ...blankBox, top: bottom(blankBox) - minimumHeight, height: minimumHeight };
+        const printed = nearby(grown).some(other => !BLANK.test(other.item.str.trim()) && intersects(grown, other.box));
+        const ruleInside = lines.some(rule => rule.y > grown.top + 0.5 && rule.y < bottom(grown) - 0.5 && rule.right > grown.left && rule.left < right(grown));
+        const candidate = { page, x: grown.left / viewport.width * 100, y: grown.top / viewport.height * 100, width: grown.width / viewport.width * 100, height: grown.height / viewport.height * 100 };
+        const occupied = [...existing, ...suggestions].some(other => other.page === page && Math.min(candidate.x + candidate.width, other.x + other.width) > Math.max(candidate.x, other.x) && Math.min(candidate.y + candidate.height, other.y + other.height) > Math.max(candidate.y, other.y));
+        if (grown.top >= 0 && !printed && !ruleInside && !occupied) height = minimumHeight;
+      }
+    }
     const top = bottom(blankBox) - height;
     const target = { ...blankBox, top, height };
     if (blankBox.left < 0 || top < 0 || right(blankBox) > viewport.width || top + height > viewport.height || blankBox.width / viewport.width < 0.01) continue;
     if (nearby(target).some(other => !own(other) && !BLANK.test(other.item.str.trim()) && intersects(target, other.box))) continue;
     const field: SuggestedField = { type: label.type, label: `${label.label}${label.required ? "" : " (optional)"} (suggested)`, page, x: blankBox.left / viewport.width * 100, y: top / viewport.height * 100, width: blankBox.width / viewport.width * 100, height: height / viewport.height * 100, required: label.required, placement: lineAligned ? "line" : "approximate" };
+    if (readableSignatures) {
+      const issue = getAvowSignatureSizeIssue(field, { width: viewport.width / viewport.transform[0], height: viewport.height / Math.abs(viewport.transform[3]) });
+      if (issue) field.sizeIssue = `${issue} This blank area is too small; skip it and place a signature in clear space, or use a new source with more room.`;
+    }
     if (![...existing, ...suggestions].some(other => overlapsSuggestedField(field, other))) suggestions.push(field);
   }
   return suggestions;
@@ -219,7 +237,7 @@ export type PdfFieldSuggestionScan = { fields: SuggestedField[]; skippedPages: n
 const yieldToBrowser = () => new Promise<void>(resolve => setTimeout(resolve, 0));
 
 /** Reuses the caller's PDF proxy; no bytes, providers, OCR, persistence or approval. */
-export async function scanPdfFieldSuggestions(pdf: PDFDocumentProxy, cancelled: () => boolean): Promise<PdfFieldSuggestionScan> {
+export async function scanPdfFieldSuggestions(pdf: PDFDocumentProxy, cancelled: () => boolean, options: { readableSignatures?: boolean } = {}): Promise<PdfFieldSuggestionScan> {
   const fields: SuggestedField[] = [];
   let skippedPages = 0;
   let failedPages = 0;
@@ -271,7 +289,7 @@ export async function scanPdfFieldSuggestions(pdf: PDFDocumentProxy, cancelled: 
       if (cancelled()) return result(true);
       pageItems.push(...text.items.slice(offset, Math.min(offset + 500, MAX_TEXT_ITEMS)));
     }
-    const candidates = suggestPageFields(pageItems, viewport, pageNumber, [], MAX_SUGGESTED_FIELDS - fields.length, lines);
+    const candidates = suggestPageFields(pageItems, viewport, pageNumber, [], MAX_SUGGESTED_FIELDS - fields.length, lines, options.readableSignatures);
     for (const field of candidates) {
       if (fields.some(other => overlapsSuggestedField(field, other))) continue;
       fields.push(field);
