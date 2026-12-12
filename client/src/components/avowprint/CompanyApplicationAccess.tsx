@@ -10,10 +10,21 @@ const RentalHandoffPwa = lazy(() => import("@/components/RentalHandoffPwa"));
 const OwnerPresenter = lazy(
   () => import("@/components/ClaimsAcademyPresenter")
 );
-function NeutralAccess({ children }: { children: React.ReactNode }) {
+function NeutralAccess({
+  children,
+  avowBrand = false,
+}: {
+  children: React.ReactNode;
+  avowBrand?: boolean;
+}) {
   return (
     <main className="min-h-screen bg-background p-6 text-foreground">
-      <AvowBrand />
+      {avowBrand ? <AvowBrand /> : (
+        <div className="flex items-center gap-3">
+          <span className="text-xl font-semibold tracking-tight">Claims Desk</span>
+          <span className="border-l border-border pl-3 text-sm text-muted-foreground">by Whip</span>
+        </div>
+      )}
       <section className="mx-auto mt-12 max-w-xl rounded-xl border border-border bg-card p-6 text-card-foreground">
         {children}
       </section>
@@ -51,7 +62,7 @@ export function CompanyApplicationAccess({
   });
   if (rentalRoute && !rental.isFetchedAfterMount)
     return (
-      <NeutralAccess>
+      <NeutralAccess avowBrand>
         <p role="status">Checking rental session…</p>
       </NeutralAccess>
     );
@@ -63,7 +74,7 @@ export function CompanyApplicationAccess({
     return (
       <Suspense
         fallback={
-          <NeutralAccess>
+          <NeutralAccess avowBrand>
             <p role="status">Opening rental workspace…</p>
           </NeutralAccess>
         }
@@ -136,7 +147,7 @@ export function CompanyApplicationAccess({
     );
   if (access.data?.workspace)
     return (
-      <NeutralAccess>
+      <NeutralAccess avowBrand>
         <h1 className="text-xl font-semibold">
           Your AvowPrint workspace is ready
         </h1>

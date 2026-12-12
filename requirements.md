@@ -81,3 +81,7 @@ The owner also now requests producing the company-wide walkthrough immediately. 
 ## Company field-to-review transition
 
 After valid recipients and assigned fields are set, Continue to review must be available and must save the latest recipients, routing and fields, generate the exact immutable preview and open Step 3. A disabled transition must give an immediate, concise and actionable reason beside the button rather than leaving the sender to guess. Do not bypass genuine recipient/source/page/geometry, lock, uncertain-save or exact-version review safeguards, and do not auto-send. Cover manual and suggested-field flows with persistent regressions and isolated non-customer frontend verification.
+
+## Claims Desk startup presentation
+
+When opening Claims Desk on its own hostname or this Claims Preview, its independent fresh account and Claims admission checks must show Claims Desk branding—not a temporary AvowPrint workspace or logo. Preserve simultaneous checks, fresh-after-mount and cached-grant/error fences; private Claims providers and content still wait for verified admission. A confirmed AvowPrint-only employee retains the explicit company-workspace choice and official AvowPrint branding. Company-host routing, public signing, rental paths and all permissions remain unchanged. This startup repair is saved for Preview review only; it does not authorize publication.

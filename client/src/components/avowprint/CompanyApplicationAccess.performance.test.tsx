@@ -7,9 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { trpc } from "@/lib/trpc";
 import { CompanyApplicationAccess } from "./CompanyApplicationAccess";
 
-vi.mock("wouter", () => ({ useLocation: () => ["/avowprint", vi.fn()] }));
+const route = vi.hoisted(() => ({ location: "/", navigate: vi.fn() }));
+vi.mock("wouter", () => ({ useLocation: () => [route.location, route.navigate] }));
 vi.mock("@/const", () => ({ getLoginUrl: () => "/synthetic-login" }));
-vi.mock("./AvowBrand", () => ({ AvowBrand: () => <span>AvowPrint</span> }));
 
 const user = { id: 41, name: "Synthetic native user", role: "admin", handlerProfileId: null };
 const granted = { claimsDesk: true, workspace: false, workspaceAdmin: false, companyOwner: false };
@@ -62,6 +62,7 @@ function seed() {
 beforeEach(() => {
   vi.useFakeTimers(); vi.setSystemTime(0);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  route.location = "/"; route.navigate.mockReset();
   pending = []; mountTimes = []; mounted = vi.fn();
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
   host = document.createElement("div"); document.body.append(host); root = createRoot(host);
@@ -124,5 +125,49 @@ describe("fresh Claims admission critical path", () => {
     await act(async () => retry.reject()); await flush();
     expect(host.textContent).not.toContain("Admitted Claims content");
     expect(host.textContent).toContain("Could not verify application access");
+  });
+  it.each(["/", "/my-dashboard", "/intake", "/doc-generator", "/avowprint"])("keeps %s Claims-branded while fresh admission is pending", async path => {
+    route.location = path;
+    await render();
+    expect(host.textContent).toContain("Claims Desk");
+    expect(host.textContent).toContain("Checking application access…");
+    expect(host.querySelector('img[alt="AvowPrint"]')).toBeNull();
+    expect(host.textContent).not.toContain("Your AvowPrint workspace is ready");
+    expect(mounted).not.toHaveBeenCalled();
+    await resolve("auth.me", user);
+    expect(host.textContent).toContain("Claims Desk");
+    expect(host.querySelector('img[alt="AvowPrint"]')).toBeNull();
+    expect(mounted).not.toHaveBeenCalled();
+    await resolve("auth.access", { ...granted, workspace: true });
+    expect(host.textContent).toContain("Admitted Claims content");
+    expect(host.querySelector('img[alt="AvowPrint"]')).toBeNull();
+    expect(route.navigate).not.toHaveBeenCalled();
+  });
+  it.each(["auth.me", "auth.access"])("does not flash a cached workspace-only result when %s finishes first", async first => {
+    queryClient.setQueryData([["auth", "me"], { type: "query" }], user);
+    queryClient.setQueryData([["auth", "access"], { type: "query" }], { ...denied, workspace: true });
+    await render();
+    expect(host.textContent).toContain("Claims Desk");
+    expect(host.querySelector('img[alt="AvowPrint"]')).toBeNull();
+    await resolve(first, first === "auth.me" ? user : granted);
+    expect(host.textContent).toContain("Checking application access…");
+    expect(host.querySelector('img[alt="AvowPrint"]')).toBeNull();
+    expect(mounted).not.toHaveBeenCalled();
+    await resolve(first === "auth.me" ? "auth.access" : "auth.me", first === "auth.me" ? granted : user);
+    expect(mounted).toHaveBeenCalledOnce();
+    expect(host.querySelector('img[alt="AvowPrint"]')).toBeNull();
+  });
+  it("keeps AvowPrint branding and explicit navigation only after fresh workspace-only verification", async () => {
+    await render();
+    expect(host.querySelector('img[alt="AvowPrint"]')).toBeNull();
+    await resolve("auth.me", user);
+    await resolve("auth.access", { ...denied, workspace: true });
+    expect(host.querySelector('img[alt="AvowPrint"]')).not.toBeNull();
+    expect(host.textContent).toContain("Your AvowPrint workspace is ready");
+    expect(mounted).not.toHaveBeenCalled();
+    expect(route.navigate).not.toHaveBeenCalled();
+    await act(async () => host.querySelector("button")!.click());
+    expect(route.navigate).toHaveBeenCalledOnce();
+    expect(route.navigate).toHaveBeenCalledWith("/avowprint/workspace");
   });
 });
