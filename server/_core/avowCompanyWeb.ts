@@ -2,6 +2,7 @@ import type { Request, RequestHandler } from "express";
 import { isCompanyAvowDevelopmentPreview } from "./avowCompanyPreview";
 import { AVOW_COMPANY_FAVICON } from "../../shared/avowCompanyBrand";
 import { AVOW_COMPANY_HEAD_BACKUP, AVOW_COMPANY_INSTALL_META, AVOW_COMPANY_MANIFEST, AVOW_COMPANY_PWA_ASSETS, AVOW_COMPANY_TITLE, AVOW_COMPANY_TOUCH_ICON, AVOW_WORKSPACE_MANIFEST, companyAvowManifestForSurface } from "../../shared/avowCompanyPwa";
+import { isAvowUploadTransportRoute } from "./avowUploadRoutes";
 
 const COMPANY_HOST = "avowprint.drivewhip.com";
 const COMPANY_ORIGIN = `https://${COMPANY_HOST}`;
@@ -105,6 +106,7 @@ export function companyAvowApiAllowed(method: string, rawPath: string): boolean 
   if (read && ["/api/oauth/callback", "/api/avowprint/google/company-start", "/api/avowprint/google/callback", "/api/avowprint/drive/readiness", "/api/avowprint/drive/callback", "/api/avowprint/seal/certificate"].includes(path)) return true;
   if (method === "POST" && ["/api/avowprint/sign/document", "/api/avowprint/drive/start", "/api/avowprint/drive/picker-token", "/api/avowprint/drive/download", "/api/avowprint/drive/disconnect"].includes(path)) return true;
   if (method === "POST" && /^\/api\/avowprint\/documents\/[a-f0-9-]{36}\/assets$/.test(path)) return true;
+  if (isAvowUploadTransportRoute(method, rawPath)) return true;
   return read && (/^\/api\/avowprint\/artifacts\/[a-f0-9-]{36}$/.test(path) || /^\/api\/avowprint\/requests\/[a-f0-9-]{36}\/(completed|audit)$/.test(path));
 }
 

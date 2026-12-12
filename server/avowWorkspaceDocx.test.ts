@@ -458,6 +458,102 @@ describe("bounded DOCX archive and XML admission", () => {
     }) as unknown as typeof spawn);
     await reject(await bytes());
   });
+  it.each([
+    ["lstat", "ENOENT"],
+    ["readdir", "ENOENT"],
+    ["lstat", "EACCES"],
+    ["readdir", "EACCES"],
+    ["lstat", "EIO"],
+    ["readdir", "EIO"],
+  ] as const)("live disk monitor handles %s %s without weakening other errors", async (boundary, code) => {
+    const input = await bytes(), pdf = await PDFDocument.create();
+    pdf.addPage([612, 792]);
+    const output = Buffer.from(await pdf.save());
+    const actualReaddir = fs.readdir.bind(fs), actualLstat = fs.lstat.bind(fs);
+    let root = "", target = "", removed = false, ready = false;
+    let observedError: unknown, setupError: unknown;
+    let child: EventEmitter | undefined;
+    // Exercise the production traversal through its live 500 ms monitor. The
+    // ENOENTs below come from real deletion between readdir/lstat or lstat/readdir,
+    // not a replacement implementation of tempBytes or a fabricated ENOENT.
+    vi.spyOn(fs, "readdir").mockImplementation((async (...args: Parameters<typeof fs.readdir>) => {
+      try {
+        if (String(args[0]) === target && boundary === "readdir" && code !== "ENOENT")
+          throw Object.assign(new Error("synthetic traversal failure"), { code });
+        const entries = await actualReaddir(...args);
+        if (ready && String(args[0]) === root && boundary === "lstat" && !removed) {
+          if (code === "ENOENT") await fs.unlink(target);
+          removed = true;
+        }
+        return entries;
+      } catch (error) {
+        if (String(args[0]) === target) observedError = error;
+        throw error;
+      }
+    }) as typeof fs.readdir);
+    vi.spyOn(fs, "lstat").mockImplementation((async (...args: Parameters<typeof fs.lstat>) => {
+      try {
+        if (String(args[0]) === target && boundary === "lstat" && code !== "ENOENT")
+          throw Object.assign(new Error("synthetic traversal failure"), { code });
+        const stat = await actualLstat(...args);
+        if (String(args[0]) === target && boundary === "readdir" && !removed) {
+          if (code === "ENOENT") await fs.rmdir(target);
+          removed = true;
+        }
+        return stat;
+      } catch (error) {
+        if (String(args[0]) === target) observedError = error;
+        throw error;
+      }
+    }) as typeof fs.lstat);
+    vi.mocked(spawn).mockImplementationOnce(((...args: Parameters<typeof spawn>) => {
+      child = Object.assign(new EventEmitter(), {
+        pid: 123456789,
+        stdout: new PassThrough(),
+        stderr: new PassThrough(),
+      });
+      const list = args[1] as string[];
+      root = list[0];
+      target = path.join(root, "OSL_PIPE_synthetic");
+      void (async () => {
+        await fs.writeFile(path.join(list[list.indexOf("--outdir") + 1], "original.pdf"), output);
+        if (boundary === "readdir") await fs.mkdir(target);
+        else await fs.writeFile(target, "transient IPC entry");
+        ready = true;
+      })().catch(error => { setupError = error; child?.emit("close", 1); });
+      return child;
+    }) as unknown as typeof spawn);
+    const kill = vi.spyOn(process, "kill").mockImplementation(() => {
+      queueMicrotask(() => child?.emit("close", null));
+      return true;
+    });
+    const result = workspaceDocxPdf(input, WORKSPACE_DOCX_MIME).then(
+      value => ({ value, error: undefined }),
+      error => ({ value: undefined, error })
+    );
+    try {
+      await vi.waitFor(() => {
+        expect(setupError).toBeUndefined();
+        expect(observedError).toMatchObject({ code });
+      }, { timeout: 3000 });
+      if (code === "ENOENT") {
+        expect(removed).toBe(true);
+        expect(kill).not.toHaveBeenCalled();
+        child!.emit("close", 0);
+        const generated = await result;
+        expect(generated.error).toBeUndefined();
+        expect(generated.value?.pages).toBe(1);
+        expect(await validateAvowSignablePdf(generated.value!.bytes)).toEqual({ pages: 1 });
+      } else {
+        expect((await result).error).toMatchObject({ code: "BAD_REQUEST" });
+        expect(kill).toHaveBeenCalledWith(-123456789, "SIGKILL");
+      }
+      await expect(fs.access(root)).rejects.toMatchObject({ code: "ENOENT" });
+    } finally {
+      child?.emit("close", 1);
+      await result;
+    }
+  });
   it("kills only the owned process group on timeout and cleans its private directory", async () => {
     const input = await bytes();
     let child: EventEmitter | undefined;

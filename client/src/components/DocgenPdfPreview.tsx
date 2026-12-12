@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { loadDocgenPdf } from "@/lib/docgenPdfRenderer";
 import { createDocgenPdfTaskDisposer } from "@/lib/disposeDocgenPdfTask";
+import { fetchAvowPdfBytes, isAvowArtifactUrl } from "@/lib/avowArtifactBytes";
 
 /** CSS-pixel dimensions of the successfully rendered page, including zoom. */
 export type DocgenPdfPageOverlayContext = {
@@ -186,9 +187,14 @@ export default function DocgenPdfPreview({
   const [zoom, setZoom] = useState(1);
   const [printing, setPrinting] = useState(false);
   const [printError, setPrintError] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState(false);
   const [width, setWidth] = useState(0);
   const scroll = useRef<HTMLDivElement>(null);
   const printWindow = useRef<Window | null>(null);
+  const downloadRequest = useRef<AbortController | null>(null);
+  const downloadSource = useRef({ src, allowDownload });
+  downloadSource.current = { src, allowDownload };
   const pdf = loaded?.src === src ? loaded.document : null;
   const fail = React.useCallback(() => setError(true), []);
   useEffect(() => {
@@ -210,16 +216,17 @@ export default function DocgenPdfPreview({
     setError(false);
     setPrintError(false);
     setPrinting(false);
+    setDownloading(false);
+    setDownloadError(false);
     setZoom(1);
     scroll.current?.scrollTo?.(0, 0);
     void (async () => {
-      // Preserve the source's existing same-origin/private fetch semantics. Never proxy/upload.
-      const response = await fetch(src, {
+      // Native AvowPrint artifacts use bounded authenticated read-only ranges.
+      const buffer = await fetchAvowPdfBytes(src, {
         signal: abort.signal,
         credentials: "same-origin",
       });
-      if (!response.ok) throw new Error("PDF unavailable");
-      const bytes = new Uint8Array(await response.arrayBuffer());
+      const bytes = new Uint8Array(buffer);
       if (disposed) return;
       const task = await loadDocgenPdf(bytes);
       disposeTask = createDocgenPdfTaskDisposer(task);
@@ -235,11 +242,39 @@ export default function DocgenPdfPreview({
     return () => {
       disposed = true;
       abort.abort();
+      downloadRequest.current?.abort();
+      downloadRequest.current = null;
       disposeTask?.();
       printWindow.current?.close();
       printWindow.current = null;
     };
   }, [src, attempt]);
+
+  async function download(event: React.MouseEvent<HTMLAnchorElement>) {
+    if (!isAvowArtifactUrl(src)) return;
+    event.preventDefault();
+    if (downloadRequest.current || !allowDownload) return;
+    const controller = new AbortController();
+    downloadRequest.current = controller;
+    setDownloading(true); setDownloadError(false);
+    try {
+      // Reauthorize each read rather than downloading a cached private source.
+      const bytes = await fetchAvowPdfBytes(src, { signal: controller.signal });
+      if (controller.signal.aborted || downloadSource.current.src !== src || !downloadSource.current.allowDownload) return;
+      const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+      const link = document.createElement("a");
+      link.href = url; link.download = filename || "document.pdf";
+      document.body.append(link); link.click(); link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      if (!controller.signal.aborted && downloadSource.current.src === src) setDownloadError(true);
+    } finally {
+      if (downloadRequest.current === controller) {
+        downloadRequest.current = null;
+        setDownloading(false);
+      }
+    }
+  }
 
   const print = async () => {
     if (!pdf) return;
@@ -369,14 +404,17 @@ export default function DocgenPdfPreview({
             <a
               href={src}
               download={filename || "document.pdf"}
+              onClick={event => void download(event)}
+              aria-disabled={downloading}
               className="inline-flex items-center gap-1 rounded border px-2 py-1 focus-visible:ring-2"
             >
               <Download className="h-3.5 w-3.5" />
-              Download PDF
+              {downloading ? "Preparing download…" : "Download PDF"}
             </a>
           </>
         )}
       </div>
+      {downloadError && <p role="alert" className="px-3 py-2 text-xs text-red-700 dark:text-red-300">The private PDF download could not be completed. Refresh access and try again.</p>}
       {printError && (
         <p role="alert" className="bg-background p-3 text-xs">
           Printing could not open. Allow pop-ups for this app and try again, or
@@ -411,9 +449,11 @@ export default function DocgenPdfPreview({
                 <a
                   href={src}
                   download={filename || "document.pdf"}
+                  onClick={event => void download(event)}
+                  aria-disabled={downloading}
                   className="underline"
                 >
-                  Download the original PDF instead
+                  {downloading ? "Preparing download…" : "Download the original PDF instead"}
                 </a>
               </p>
             )}

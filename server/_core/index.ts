@@ -1,5 +1,5 @@
 import "dotenv/config";
-import express, { type RequestHandler } from "express";
+import express, { type Express, type RequestHandler } from "express";
 import { createServer } from "http";
 import net from "net";
 import { createHash, timingSafeEqual } from "node:crypto";
@@ -35,7 +35,7 @@ import { analyzeCarrierRebuttalUpload } from "../carrierRebuttalAnalysis";
 import { registerInsuranceDirectDvApi } from "../insuranceDirectDvApi";
 import { registerKlutchPolicyApi } from "../klutchPolicyApi";
 import { registerRentalRemindersApi } from "../rentalRemindersApi";
-import { registerAvowPrintApi } from "../avowprintApi";
+import { registerAvowPrintApi, type AvowApiDependencies } from "../avowprintApi";
 import { registerAvowPrintSigningApi } from "../avowprintSigningApi";
 import { registerAvowWorkspaceDriveApi } from "../avowWorkspaceDrive";
 import { avowprintSigningReminderHandler } from "../avowprintRemindersApi";
@@ -67,6 +67,7 @@ import { assertClaimsAccess, getApplicationAccess } from "../avowWorkspaceAccess
 import { begin as beginAvowGoogle, finish as finishAvowGoogle, beginCompany as beginAvowCompanyGoogle, finishCompany as finishAvowCompanyGoogle, isAvowGoogleState } from "../avowGoogleAuth";
 import { createCompanyAvowApiGate } from "./avowCompanyWeb";
 import { isCompanyAvowDevelopmentPreview } from "./avowCompanyPreview";
+import { isAvowUploadTransportRoute } from "./avowUploadRoutes";
 
 export type HttpApplicationPolicy = "public" | "procedure" | "avow" | "claims" | "scheduled" | "aircallProvider" | "independent" | "static";
 const SCHEDULED_CALLBACKS = new Set([
@@ -115,6 +116,7 @@ export function classifyHttpApplicationAccess(method: string, rawPath: string): 
   if (read && path === "/api/rental-handoff/gmail/callback") return "independent";
   if (verb === "POST" && /^\/api\/rental-handoff\/sms\/textline\/webhook\/[a-z0-9_-]+$/.test(path)) return "independent";
   if (read && /^\/api\/academy-presenter\/[a-z0-9_-]{43}\/(index\.html|img\/[^/]+)$/.test(path)) return "independent";
+  if (isAvowUploadTransportRoute(verb, rawPath)) return "avow";
   if ((read || verb === "POST") && AVOW_HTTP_PATTERNS.some(pattern => pattern.test(path))) return "avow";
   // Every current or future raw API/storage route is Claims-only by default.
   // In particular: upload, Mailroom proxies/OAuth, Aircall, and unknown callbacks.
@@ -277,6 +279,14 @@ async function findAvailablePort(startPort: number = 3000): Promise<number> {
   throw new Error(`No available port found starting from ${startPort}`);
 }
 
+/** Shared with integration tests so production cannot accidentally restore the
+ * general parser BEFORE native upload authentication/bounded local parsers. */
+export function registerAvowTransportBeforeGeneralParsers(app: Express, overrides?: Partial<AvowApiDependencies>) {
+  registerAvowPrintApi(app, overrides);
+  app.use(express.json({ limit: "50mb" }));
+  app.use(express.urlencoded({ limit: "50mb", extended: true }));
+}
+
 async function startServer() {
   const app = express();
   const server = createServer(app);
@@ -308,15 +318,14 @@ async function startServer() {
   // Drive checks the actual company identity and exact origin before its own
   // 2 KiB JSON parser, rather than consuming a general-purpose upload body.
   registerAvowWorkspaceDriveApi(app);
-
-  // Configure body parser with larger size limit for file uploads
-  app.use(express.json({ limit: "50mb" }));
-  app.use(express.urlencoded({ limit: "50mb", extended: true }));
+  // Native transport similarly owns its bounded manifest/raw/multipart parsers.
+  // Admission, exact origin, persisted principal and document WRITE ACL must all
+  // run before a general parser can consume incoming document/staging data.
+  registerAvowTransportBeforeGeneralParsers(app);
 
   registerStorageProxy(app);
   registerOAuthRoutes(app);
   registerKlutchPolicyApi(app);
-  registerAvowPrintApi(app);
   registerAvowPrintSigningApi(app);
   app.get("/api/avowprint/google/start", (req, res) => { void beginAvowGoogle(req, res); });
   app.get("/api/avowprint/google/company-start", (req, res) => { void beginAvowCompanyGoogle(req, res); });

@@ -123,6 +123,7 @@ function freeze(snapshot: WorkflowSnapshot) {
   return snapshot;
 }
 beforeEach(() => {
+  for (const key of ["DATABASE_URL", "DRIZZLE_DATABASE_URL", "TEST_DATABASE_URL", "MYSQL_URL", "DB_URL"]) vi.stubEnv(key, "");
   vi.resetAllMocks();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("fetch", network);
@@ -144,6 +145,7 @@ afterEach(async () => {
   if (mounted) await act(async () => root.unmount());
   container.remove();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   expect(network).not.toHaveBeenCalled();
 });
 
@@ -691,5 +693,47 @@ describe("explicit company DOCX sources", () => {
     expect(onUpload).toHaveBeenCalledOnce(); expect(onUpload).toHaveBeenCalledWith([original]); expect(onChange).not.toHaveBeenCalled();
     onUpload.mockClear(); await render({ allowDocx: false, allowImages: false });
     await choose([original]); expect(onUpload).not.toHaveBeenCalled(); expect(input().accept).not.toContain(".doc");
+  });
+});
+
+
+describe("compact mobile document preparation", () => {
+  it("uses a short icon Upload action that opens the same native multi-file picker without uploading automatically", async () => {
+    await render({ compact: true, allowImages: true, allowDocx: true });
+    const upload = button("Choose files to upload");
+    expect(upload.textContent?.trim()).toBe("Upload");
+    expect(upload.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    expect(upload.className).toContain("min-h-11");
+    expect(input().multiple).toBe(true);
+    expect(input().accept).toContain(".docx"); expect(input().accept).toContain("image/jpeg");
+    const picker = vi.spyOn(input(), "click");
+    await act(async () => upload.click());
+    expect(picker).toHaveBeenCalledOnce();
+    expect(onUpload).not.toHaveBeenCalled(); expect(onChange).not.toHaveBeenCalled();
+    const original = file("selected-original.pdf"); await choose([original]);
+    expect(onUpload).toHaveBeenCalledOnce(); expect(onUpload).toHaveBeenCalledWith([original]);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+  it("keeps alternatives outside the drop target and Continue after actual packet order", async () => {
+    await render({ compact: true, allowDocx: true, assets: [asset("first")], sourceActions: <div data-source-alternatives><button>Write</button><button>Drive</button></div>, footer: <section aria-label="Preparation footer"><button>Continue</button></section> });
+    const card = container.querySelector(".company-preparation__sources")!;
+    const dropzone = container.querySelector(".company-preparation__dropzone")!;
+    const alternatives = container.querySelector("[data-source-alternatives]")!;
+    const footer = container.querySelector('[aria-label="Preparation footer"]')!;
+    expect(dropzone.contains(alternatives)).toBe(false);
+    expect(card.contains(alternatives)).toBe(true);
+    expect(packet().compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(card.textContent).toContain("Combine sources in the order below.");
+    expect(container.querySelector('[aria-label="Retained files"]')).toBeNull();
+    expect(packet().textContent).toContain("first.pdf");
+    expect(onUpload).not.toHaveBeenCalled(); expect(onChange).not.toHaveBeenCalled();
+  });
+  it("blocks the visible Upload control and native picker while the document is busy", async () => {
+    await render({ compact: true, disabled: true });
+    expect(button("Choose files to upload").disabled).toBe(true);
+    expect(input().disabled).toBe(true);
+    const picker = vi.spyOn(input(), "click");
+    await click("Choose files to upload"); expect(picker).not.toHaveBeenCalled();
+    expect(onUpload).not.toHaveBeenCalled();
   });
 });

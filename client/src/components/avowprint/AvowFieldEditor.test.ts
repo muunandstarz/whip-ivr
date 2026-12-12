@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fieldSchema, type AvowField, type AvowRecipient } from "@shared/avowprint";
 import { getAvowSignatureSizeIssue, type AvowFieldSizeValidation } from "@shared/avowprintFieldSize";
+import { AVOW_ARTIFACT_RANGE_BYTES } from "@shared/avowArtifactTransport";
 import practice from "./__fixtures__/practice-affirmation-native.json";
 
 const mocks = vi.hoisted(() => ({ load: vi.fn(), fetch: vi.fn() }));
@@ -342,7 +343,7 @@ describe("AvowFieldEditor cancellation and lifecycle", () => {
     expect(loadingTask.destroy).toHaveBeenCalled(); expect(host.querySelector('[role="alert"]')).not.toBeNull(); expect(changes).toHaveLength(0);
   });
   it("rejects a source larger than the existing byte bound before PDF parsing", async () => {
-    mocks.fetch.mockResolvedValue({ ok: true, headers: new Headers({ "content-length": String(101 * 1024 * 1024) }), arrayBuffer: vi.fn() }); await mount();
+    mocks.fetch.mockResolvedValue({ ok: true, headers: new Headers({ "content-length": String(101 * 1024 * 1024) }), arrayBuffer: async () => new ArrayBuffer(101 * 1024 * 1024) }); await mount();
     expect(mocks.load).not.toHaveBeenCalled(); expect(host.querySelector('[role="alert"]')).not.toBeNull(); expect(changes).toHaveLength(0);
   });
 });
@@ -1076,5 +1077,86 @@ describe("compact signature default and persisted-field preservation", () => {
     expect(states.at(-1)).toMatchObject({ src: "blob:new-exact-preview", pending: false, issues: [] });
     expect(changes).toHaveLength(0); expect(props.fields).toEqual([field]);
     expect(props.recipients).toEqual([signer, signer2]);
+  });
+});
+
+
+describe("optional shared new-field signer selection", () => {
+  it("uses the controlled signer only for new fields and preserves all existing assignments", async () => {
+    const existing = baseField();
+    const selected = vi.fn();
+    await mount({ recipients: [signer, signer2, copy], fields: [existing], selectedRecipientId: signer2.id, onSelectedRecipientChange: selected });
+    expect(host.querySelector<HTMLSelectElement>("#avow-recipient")?.value).toBe(signer2.id);
+    await click(button("Place Initials field")); await click(page(), 250, 450);
+    expect(props.fields[0]).toEqual(existing);
+    expect(props.fields[1]).toMatchObject({ type: "initials", recipientId: signer2.id });
+    await select("#avow-recipient", signer.id);
+    expect(selected).toHaveBeenCalledWith(signer.id);
+    expect(host.querySelector<HTMLSelectElement>("#avow-recipient")?.value).toBe(signer2.id);
+    await render({ selectedRecipientId: signer.id });
+    expect(host.querySelector<HTMLSelectElement>("#avow-recipient")?.value).toBe(signer.id);
+    expect(props.fields[0]).toEqual(existing);
+    expect(props.fields[1].recipientId).toBe(signer2.id);
+  });
+
+  it("retires a pending placement when the sidebar changes signer before release", async () => {
+    await mount({ recipients: [signer, signer2], selectedRecipientId: signer.id });
+    const palette = button("Place Initials field");
+    await pointer(palette, "pointerdown", 40, 50, 20);
+    await pointer(palette, "pointermove", 300, 500, 20);
+    expect(host.querySelector("[data-placement-preview]")).not.toBeNull();
+    await render({ selectedRecipientId: signer2.id });
+    expect(host.querySelector("[data-placement-preview]")).toBeNull();
+    await pointer(palette, "pointerup", 300, 500, 20);
+    expect(changes).toHaveLength(0);
+    expect(palette.releasePointerCapture).toHaveBeenCalledWith(20);
+  });
+
+  it("falls back by valid stable signer ID after removal or a change to copy-only, never reassigning existing fields", async () => {
+    const existing = baseField();
+    await mount({ recipients: [signer, signer2, copy], fields: [existing], selectedRecipientId: signer2.id });
+    await render({ recipients: [signer, { ...signer2, role: "cc" }, copy] });
+    expect(host.querySelector<HTMLSelectElement>("#avow-recipient")?.value).toBe(signer.id);
+    expect(changes).toHaveLength(0);
+    await click(button("Place Initials field")); await click(page(), 250, 450);
+    expect(props.fields[0]).toEqual(existing);
+    expect(props.fields[1].recipientId).toBe(signer.id);
+    await render({ recipients: [copy], fields: [] });
+    expect(host.querySelector<HTMLSelectElement>("#avow-recipient")?.value).toBe("");
+    expect(button("Place Initials field").disabled).toBe(true);
+  });
+
+  it("retains local selection for callers supplying only an optional change observer", async () => {
+    const selected = vi.fn();
+    await mount({ recipients: [signer, signer2], onSelectedRecipientChange: selected });
+    await select("#avow-recipient", signer2.id);
+    expect(selected).toHaveBeenCalledWith(signer2.id);
+    expect(host.querySelector<HTMLSelectElement>("#avow-recipient")?.value).toBe(signer2.id);
+    await click(button("Place Initials field")); await click(page(), 250, 450);
+    expect(props.fields[0].recipientId).toBe(signer2.id);
+  });
+});
+
+
+describe("field editor private artifact byte integration", () => {
+  it("assembles same-origin native artifact ranges before PDF parsing without changing saved fields", async () => {
+    const chunk = AVOW_ARTIFACT_RANGE_BYTES;
+    const total = chunk + 16;
+    const first = new Uint8Array(chunk); first[0] = 37;
+    const last = new Uint8Array(16); last[15] = 70;
+    mocks.fetch.mockReset();
+    mocks.fetch.mockResolvedValueOnce({ ok: true, status: 206, headers: new Headers({ "content-range": `bytes 0-${chunk - 1}/${total}`, etag: '"frozen"' }), arrayBuffer: async () => first.buffer });
+    mocks.fetch.mockResolvedValueOnce({ ok: true, status: 206, headers: new Headers({ "content-range": `bytes ${chunk}-${total - 1}/${total}`, etag: '"frozen"' }), arrayBuffer: async () => last.buffer });
+    const existing = baseField();
+    await mount({ src: "/api/avowprint/artifacts/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", fields: [existing] });
+    expect(mocks.fetch).toHaveBeenCalledTimes(2);
+    const requests = mocks.fetch.mock.calls.map(call => call[1] as RequestInit);
+    expect(new Headers(requests[0].headers).get("Range")).toBe(`bytes=0-${chunk - 1}`);
+    expect(new Headers(requests[1].headers).get("Range")).toBe(`bytes=${chunk}-${total - 1}`);
+    expect(requests.every(request => request.credentials === "same-origin" && request.signal instanceof AbortSignal)).toBe(true);
+    const parsed = mocks.load.mock.calls[0][0] as Uint8Array;
+    expect(parsed.byteLength).toBe(total); expect(parsed[0]).toBe(37); expect(parsed[total - 1]).toBe(70);
+    expect(props.fields).toEqual([existing]); expect(changes).toHaveLength(0);
+    expect(host.querySelector('[role="alert"]')).toBeNull();
   });
 });

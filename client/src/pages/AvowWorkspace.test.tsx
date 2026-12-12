@@ -73,6 +73,13 @@ const m = vi.hoisted(() => ({
   create: vi.fn(),
   createMutationOptions: vi.fn(),
   profile: vi.fn(),
+  privacy: { confidential: false, revision: 2, canChange: true, available: false },
+  privacyPreference: { confidentialByDefault: false, revision: 3, available: false },
+  privacyQuery: vi.fn(),
+  setPrivacy: vi.fn(),
+  setPrivacyPreference: vi.fn(),
+  privacyRead: vi.fn(),
+  preferenceRead: vi.fn(),
   change: vi.fn(),
   revoke: vi.fn(),
   logout: vi.fn(),
@@ -149,14 +156,14 @@ vi.mock("@/components/avowprint/CompanyAvowWorkflows", () => ({
   ),
 }));
 vi.mock("@/lib/trpc", () => {
-  const query = (data: () => any, fetched = () => true) => ({
+  const query = (data: () => any, fetched = () => true, refetch = m.refetch) => ({
     useQuery: () => ({
       data: data(),
       isFetchedAfterMount: fetched(),
       isLoading: false,
       isFetching: false,
       error: null,
-      refetch: m.refetch,
+      refetch,
     }),
   });
   const mutation = (fn: any) => ({
@@ -254,6 +261,10 @@ vi.mock("@/lib/trpc", () => {
         removeFolder: mutation(m.removeFolder),
         moveFile: mutation(m.moveFile),
         profile: mutation(m.profile),
+        privacy: query(() => { m.privacyQuery(); return m.privacy; }, () => true, m.privacyRead),
+        privacyPreferences: query(() => m.privacyPreference, () => true, m.preferenceRead),
+        setPrivacy: mutation(m.setPrivacy),
+        setPrivacyPreferences: mutation(m.setPrivacyPreference),
         members: query(() => m.members),
         invitations: query(() => []),
         preview: {
@@ -276,6 +287,11 @@ vi.mock("@/lib/trpc", () => {
         auth: { me: { setData: vi.fn() } },
         avowWorkspace: {
           files: { invalidate: m.invalidate },
+          dashboard: { invalidate: m.invalidate },
+          document: { invalidate: m.invalidate },
+          privacy: { invalidate: m.invalidate },
+          folders: { invalidate: m.invalidate },
+          privacyPreferences: { invalidate: m.invalidate },
           me: { invalidate: m.invalidate, setData: vi.fn() },
           invalidate: m.invalidate,
         },
@@ -338,6 +354,15 @@ let host: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
   vi.clearAllMocks();
+  for (const key of ["DATABASE_URL", "DRIZZLE_DATABASE_URL", "TEST_DATABASE_URL", "MYSQL_URL", "DB_URL"]) vi.stubEnv(key, "");
+  m.privacy = { confidential: false, revision: 2, canChange: true, available: false };
+  m.privacyPreference = { confidentialByDefault: false, revision: 3, available: false };
+  m.privacyRead.mockImplementation(async () => ({ data: m.privacy }));
+  m.preferenceRead.mockImplementation(async () => ({ data: m.privacyPreference }));
+  m.setPrivacyPreference.mockImplementation(async input => {
+    m.privacyPreference = { ...m.privacyPreference, confidentialByDefault: input.confidentialByDefault, revision: input.revision + 1 };
+    return m.privacyPreference;
+  });
   (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
   m.path = "/avowprint/workspace";
   m.fileId = null;
@@ -408,6 +433,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
+  vi.unstubAllEnvs();
 });
 async function render(node: React.ReactNode) {
   await act(async () => root.render(node));
@@ -714,7 +740,7 @@ describe("company workspace access and sender controls", () => {
     ).toBeNull();
     expect(host.querySelector('a[href="/rental-handoff"]')).toBeNull();
     expect(host.textContent).toContain(
-      "Company members can view all drafts, original uploads, previews and completed copies."
+      "Company-visible files are shared; confidential files are visible only to their creator."
     );
     expect(host.textContent).toContain("Only the sender can edit, send or manage signing requests");
     expect(host.querySelector("h1")?.textContent).toBe("Documents");
@@ -1963,4 +1989,39 @@ it("refreshes current company records when the same Home category is selected ag
     expect(host.querySelector('input[placeholder="Search title or reference"]')).toBe(input);
   }
   expect(m.create).not.toHaveBeenCalled();
+});
+
+
+describe("company privacy integration", () => {
+  it("saves the future-only default separately without auto-saving edited profile fields", async () => {
+    m.privacyPreference.available = true;
+    await render(<AvowCompanyWorkspace />); await click("Profile");
+    const name = Array.from(host.querySelectorAll("label")).find(node => node.textContent?.startsWith("Display name"))!.querySelector<HTMLInputElement>("input")!;
+    await fill(name, "Unsaved display name");
+    const preference = host.querySelector<HTMLInputElement>("[data-company-privacy]")!;
+    await act(async () => preference.click());
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Existing files will not change.");
+    await dialogClick("Save preference");
+    expect(m.setPrivacyPreference).toHaveBeenCalledOnce();
+    expect(m.setPrivacyPreference).toHaveBeenCalledWith({ confidentialByDefault: true, revision: 3, confirmed: true });
+    expect(m.profile).not.toHaveBeenCalled(); expect(name.value).toBe("Unsaved display name");
+    expect(m.setPrivacy).not.toHaveBeenCalled(); expect(m.create).not.toHaveBeenCalled();
+    await click("Save profile");
+    expect(m.profile).toHaveBeenCalledWith({ name: "Unsaved display name", title: "Reviewer" });
+    expect(m.setPrivacyPreference).toHaveBeenCalledOnce();
+  });
+  it("badges only owner rows with returned confidentiality metadata, without per-row privacy queries", async () => {
+    m.files = [
+      { ...file({ title: "Owned confidential" }), confidential: true },
+      { ...file({ id: FOLDER_ID, title: "Other owner", ownerUserId: 88 }), confidential: true },
+      file({ id: SECOND_FOLDER_ID, title: "Legacy missing metadata" }),
+    ] as typeof m.files;
+    await render(<AvowCompanyWorkspace />);
+    const rows = Array.from(host.querySelectorAll("article"));
+    expect(rows[0].textContent).toContain("Confidential");
+    expect(rows[1].textContent).not.toContain("Confidential");
+    expect(rows[2].textContent).not.toContain("Confidential");
+    expect(m.privacyQuery).not.toHaveBeenCalled();
+    expect(m.filesQuery).toHaveBeenLastCalledWith({ mine: false, query: undefined });
+  });
 });

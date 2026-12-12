@@ -651,3 +651,190 @@
     }
   }
 }
+
+/* Bounded company document preparation; no masthead, native TL or print changes. */
+@media screen {
+  .company-editor {
+    min-width: 0;
+  }
+  .company-editor .company-editor__toolbar > div {
+    min-width: 0;
+  }
+  .company-editor .company-editor__toolbar button,
+  .company-preparation button,
+  .company-preparation summary {
+    min-height: 44px;
+  }
+  .company-editor [hidden] {
+    display: none !important;
+  }
+  .company-editor__metadata {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+  }
+  .company-editor__metadata > label > input {
+    min-height: 44px;
+    margin-top: 6px;
+  }
+  .company-editor [aria-label="Company file visibility"] {
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+  .company-workspace__profile input[data-company-privacy] {
+    min-height: 16px;
+  }
+  .company-preparation__steps {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .company-preparation__steps > button {
+    min-width: 0;
+    min-height: 48px;
+    white-space: normal;
+    line-height: 1.4;
+  }
+  .company-preparation__sources {
+    background: var(--card);
+    border-color: var(--border);
+    color: var(--foreground);
+  }
+  .company-preparation__sources .text-slate-600,
+  .company-preparation__sources .text-slate-700 {
+    color: var(--muted-foreground);
+  }
+  .company-preparation__dropzone {
+    text-align: center;
+    padding: 18px 12px;
+  }
+  .company-preparation__dropzone > details {
+    margin-top: 8px;
+    text-align: left;
+  }
+  .company-preparation__dropzone > details > summary {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-top: 0;
+  }
+  .company-preparation__upload {
+    min-width: 132px;
+    background: var(--card);
+    color: var(--foreground);
+  }
+  .company-preparation__alternatives {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 8px;
+  }
+  .company-preparation__alternatives > button,
+  .company-preparation__drive > summary {
+    width: 100%;
+  }
+  .company-preparation__drive > summary {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    list-style: none;
+  }
+  .company-preparation__drive > summary::-webkit-details-marker {
+    display: none;
+  }
+  .company-preparation__drive[open],
+  .company-preparation__remove {
+    grid-column: 1 / -1;
+  }
+  .company-preparation__drive[open] .company-preparation__chevron {
+    transform: rotate(90deg);
+  }
+  .company-preparation__drive > summary:focus-visible,
+  .company-preparation button:focus-visible {
+    outline: 2px solid #2457dc;
+    outline-offset: 3px;
+  }
+  .company-preparation__continue {
+    border-top: 1px solid var(--border);
+    padding-top: 16px;
+  }
+  .dark .company-preparation__dropzone {
+    background: #142742;
+    border-color: #355183;
+  }
+  @media (max-width: 600px) {
+    .company-editor .company-editor__toolbar {
+      gap: 10px;
+    }
+    .company-editor .company-editor__actions {
+      width: auto;
+      margin-left: auto;
+    }
+    .company-preparation__steps > button {
+      padding: 9px 6px;
+      font-size: 12px;
+      overflow-wrap: anywhere;
+    }
+    .company-preparation__sources {
+      padding: 12px;
+    }
+    .company-preparation__continue > button {
+      width: 100%;
+    }
+    .company-preparation__continue > p {
+      font-size: 12px;
+      line-height: 1.6;
+    }
+  }
+  @media (forced-colors: active) {
+    .company-preparation__dropzone,
+    .company-preparation__drive > summary {
+      border-color: CanvasText;
+    }
+    .company-preparation__drive > summary:focus-visible,
+    .company-preparation button:focus-visible {
+      outline-color: Highlight;
+    }
+  }
+}
+
+@media screen and (max-width: 600px) {
+  .company-preparation__drive > summary {
+    gap: 6px;
+    padding-inline: 8px;
+    font-size: 12px;
+  }
+}
+@media screen and (max-width: 420px) {
+  .company-preparation__drive .company-preparation__chevron {
+    display: none;
+  }
+}
+
+@media screen {
+  .company-editor__metadata [aria-label="Company file visibility"] {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 4px 10px;
+  }
+  .company-editor__metadata [aria-label="Company file visibility"] > label {
+    grid-column: 1;
+    grid-row: 1;
+    padding-left: 0;
+    margin: 0;
+  }
+  .company-editor__metadata [aria-label="Company file visibility"] > p,
+  .company-editor__metadata [aria-label="Company file visibility"] > button {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+  .company-editor__metadata [aria-label="Company file visibility"] > [data-privacy-unavailable] {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: center;
+    text-align: right;
+    line-height: 1.4;
+  }
+}

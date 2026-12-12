@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { useDocgenPdfUrl } from "@/hooks/useDocgenPdfUrl";
+import { AVOW_ARTIFACT_RANGE_BYTES } from "@shared/avowArtifactTransport";
 const mocks = vi.hoisted(() => ({ load: vi.fn(), fetch: vi.fn() }));
 vi.mock("@/lib/docgenPdfRenderer", () => ({ loadDocgenPdf: mocks.load }));
 import DocgenPdfPreview, {
@@ -103,6 +104,50 @@ describe("same-app PDF preview lifecycle", () => {
     expect(host.querySelector<HTMLAnchorElement>("a[download]")!.href).toBe(
       "blob:fictional"
     );
+  });
+  it("loads and freshly authorizes native artifact downloads using bounded ranges with single-flight protection", async () => {
+    const source = "/api/avowprint/artifacts/10000000-0000-4000-8000-000000000001";
+    const response = () => new Response(new Uint8Array([1, 2, 3]), { status: 206, headers: { "Content-Range": "bytes 0-2/3", ETag: '"immutable"' } });
+    mocks.fetch.mockImplementation(async () => response());
+    const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:native-download");
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    await mount(source);
+    expect(new Headers(mocks.fetch.mock.calls[0][1].headers).get("Range")).toBe(`bytes=0-${AVOW_ARTIFACT_RANGE_BYTES - 1}`);
+    const delayed = deferred<Response>(); mocks.fetch.mockReturnValueOnce(delayed.promise);
+    await act(async () => {
+      host.querySelector<HTMLAnchorElement>("a[download]")!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+      host.querySelector<HTMLAnchorElement>("a[download]")!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    });
+    expect(mocks.fetch).toHaveBeenCalledTimes(2);
+    expect(host.textContent).toContain("Preparing download");
+    await act(async () => delayed.resolve(response()));
+    expect(create).toHaveBeenCalledOnce(); expect(click).toHaveBeenCalledOnce();
+    expect((create.mock.calls[0][0] as Blob).type).toBe("application/pdf");
+  });
+  it("does not release a stale native download after changing document source", async () => {
+    const source = "/api/avowprint/artifacts/10000000-0000-4000-8000-000000000001";
+    mocks.fetch.mockResolvedValueOnce(new Response(new Uint8Array([1]), { status: 206, headers: { "Content-Range": "bytes 0-0/1" } }));
+    const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:never");
+    await mount(source);
+    const delayed = deferred<Response>(); mocks.fetch.mockReturnValueOnce(delayed.promise);
+    await act(async () => host.querySelector<HTMLAnchorElement>("a[download]")!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })));
+    const signal = mocks.fetch.mock.calls[1][1].signal;
+    mocks.fetch.mockResolvedValue({ ok: true, arrayBuffer: async () => new ArrayBuffer(1) });
+    await mount("blob:new"); expect(signal.aborted).toBe(true);
+    await act(async () => delayed.resolve(new Response(new Uint8Array([1]), { status: 206, headers: { "Content-Range": "bytes 0-0/1" } })));
+    expect(create).not.toHaveBeenCalled();
+    expect(host.querySelector<HTMLAnchorElement>("a[download]")!.href).toBe("blob:new");
+  });
+  it("shows a safe native download failure without opening a partial blob or exposing transport details", async () => {
+    const source = "/api/avowprint/artifacts/10000000-0000-4000-8000-000000000001";
+    mocks.fetch.mockResolvedValueOnce(new Response(new Uint8Array([1]), { status: 206, headers: { "Content-Range": "bytes 0-0/1" } }));
+    const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:never");
+    await mount(source);
+    mocks.fetch.mockResolvedValueOnce(new Response("<html>private gateway</html>", { status: 502 }));
+    await act(async () => host.querySelector<HTMLAnchorElement>("a[download]")!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })));
+    expect(host.textContent).toContain("private PDF download could not be completed");
+    expect(host.textContent).not.toContain("private gateway"); expect(create).not.toHaveBeenCalled();
+    expect(mocks.fetch).toHaveBeenCalledTimes(2);
   });
   it("provides error, retry and original-byte download fallback without logging private URLs", async () => {
     mocks.fetch.mockRejectedValueOnce(

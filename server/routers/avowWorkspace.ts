@@ -11,6 +11,7 @@ import { workflowCreateInput, workflowUpdateInput, workflowRemoveInput, workflow
 import { compositionSchema, templateCreateInput, templateUpdateInput, templateRemoveInput, templateUseInput } from "../../shared/avowWorkspaceTemplates";
 import { workspaceInviteInput, workspaceMemberInput, workspaceProfileInput, workspaceTokenInput } from "../../shared/avowWorkspace";
 import { COMPANY_AVOW_DASHBOARD_CATEGORIES } from "../../shared/avowWorkspaceDashboard";
+import { workspacePrivacyInput, workspaceSetPrivacyInput, workspaceSetPrivacyPreferencesInput } from "../avowWorkspacePrivacy";
 const mutation = publicProcedure.use(({ ctx, next }) => { assertAvowSameOrigin(ctx.req); return next(); });
 const id = z.object({ id: z.string().uuid() }).strict();
 export const avowWorkspaceRouter = router({
@@ -42,6 +43,10 @@ export const avowWorkspaceRouter = router({
   document: publicProcedure.input(id).query(({ ctx, input }) => avowWorkspaceService.document(ctx, input)),
   create: mutation.input(z.object({ title: z.string().trim().max(256).optional(), folderId: z.string().uuid().transform(value => value.toLowerCase()).optional(), composition: compositionSchema.optional() }).strict()).mutation(({ ctx, input }) => avowWorkspaceService.create(ctx, input)),
   profile: mutation.input(workspaceProfileInput).mutation(({ ctx, input }) => avowWorkspaceService.profile(ctx, input)),
+  privacy: publicProcedure.input(workspacePrivacyInput).query(({ ctx, input }) => avowWorkspaceService.privacy(ctx, input)),
+  setPrivacy: mutation.input(workspaceSetPrivacyInput).mutation(({ ctx, input }) => avowWorkspaceService.setPrivacy(ctx, input)),
+  privacyPreferences: publicProcedure.input(z.void()).query(({ ctx }) => avowWorkspaceService.privacyPreferences(ctx)),
+  setPrivacyPreferences: mutation.input(workspaceSetPrivacyPreferencesInput).mutation(({ ctx, input }) => avowWorkspaceService.setPrivacyPreferences(ctx, input)),
   members: publicProcedure.query(({ ctx }) => avowWorkspaceService.members(ctx)),
   changeMember: mutation.input(workspaceMemberInput).mutation(({ ctx, input }) => avowWorkspaceService.changeMember(ctx, input)),
   invitations: publicProcedure.query(({ ctx }) => avowWorkspaceService.invitations(ctx)),

@@ -31,7 +31,7 @@ function context(workspaceUser: unknown = google, user: unknown = null, headers 
   } as any;
 }
 
-type Doc = { id: string; currentVersionId?: string | null; ownerUserId?: number; updatedAt?: number; kind?: string; registered?: boolean; registryOwner?: number; deleted?: boolean; title?: string };
+type Doc = { id: string; currentVersionId?: string | null; ownerUserId?: number; updatedAt?: number; kind?: string; registered?: boolean; registryOwner?: number; deleted?: boolean; title?: string; confidential?: boolean; privacyOwner?: number };
 type Request = CompanyAvowDashboardLatestRequest & { id: string; documentId: string; createdAt: number; completedAt?: number };
 const databases: import("node:sqlite").DatabaseSync[] = [];
 function fixture(docs: Doc[] = [], requests: Request[] = []) {
@@ -41,6 +41,7 @@ function fixture(docs: Doc[] = [], requests: Request[] = []) {
   sqlite.exec(`
     create table avowprint_documents (id text primary key, title text not null, owner_user_id integer not null, kind text not null, current_version_id text, updated_at integer not null);
     create table avowprint_workspace_documents (document_id text primary key, owner_user_id integer not null, created_at integer not null);
+    create table avowprint_workspace_document_privacy (document_id text primary key, owner_user_id integer not null, confidential integer not null, revision integer not null, updated_at integer not null);
     create table avowprint_events (id text primary key, document_id text not null, type text not null, occurred_at integer not null);
     create table avowprint_signing_requests (id text primary key, document_id text not null, version_id text not null, status text not null, created_at integer not null, expires_at integer not null, completed_at integer);
     create table avowprint_workspace_members (user_id integer primary key, claims_access integer not null, workspace_role text not null, active integer not null, profile_name text not null, title text not null, revision integer not null, created_at integer not null, updated_at integer not null);
@@ -52,6 +53,7 @@ function fixture(docs: Doc[] = [], requests: Request[] = []) {
     const owner = doc.ownerUserId ?? 8;
     sqlite.prepare("insert into avowprint_documents values (?, ?, ?, ?, ?, ?)").run(doc.id, doc.title ?? `Synthetic ${doc.id}`, owner, doc.kind ?? "standalone", doc.currentVersionId ?? null, doc.updatedAt ?? 500);
     if (doc.registered !== false) sqlite.prepare("insert into avowprint_workspace_documents values (?, ?, ?)").run(doc.id, doc.registryOwner ?? owner, 1);
+    if (doc.confidential !== undefined) sqlite.prepare("insert into avowprint_workspace_document_privacy values (?, ?, ?, 1, 1)").run(doc.id, doc.privacyOwner ?? owner, Number(doc.confidential));
     if (doc.deleted) sqlite.prepare("insert into avowprint_events values (?, ?, ?, ?)").run(`tombstone-${doc.id}`, doc.id, "draft_deleted", 2);
   }
   for (const request of requests) sqlite.prepare("insert into avowprint_signing_requests values (?, ?, ?, ?, ?, ?, ?)").run(request.id, request.documentId, request.versionId, request.status, request.createdAt, request.expiresAt, request.completedAt ?? null);
@@ -273,6 +275,29 @@ describe("shared mutually exclusive company dashboard definitions", () => {
 });
 
 describe("bounded SELECT-only native company dashboard", () => {
+  it("excludes others' confidential files from aggregates and BEFORE recent LIMIT, even for the workspace administrator", async () => {
+    const visible = Array.from({ length: 10 }, (_, i) => ({ id: `public-${i}`, updatedAt: i, confidential: i === 0 ? false : undefined }));
+    const hidden = Array.from({ length: 12 }, (_, i) => ({ id: `hidden-${i}`, title: `Secret title ${i}`, updatedAt: 900 + i, confidential: true, currentVersionId: `version-hidden-${i}` }));
+    const f = driverFixture([...visible, ...hidden, { id: "own-private", ownerUserId: 7, confidential: true, updatedAt: 500 }], hidden.map(doc => request(doc.id, "completed")));
+    const result = await app.createCaller(context()).avowWorkspace.dashboard();
+    expect(result.stats).toEqual({ totalDocuments: 11, drafts: 11, awaitingSignatures: 0, completed: 0, attention: 0 });
+    expect(result.recentDocuments).toHaveLength(8);
+    expect(result.recentDocuments.map(row => row.id)).toEqual(["own-private", "public-9", "public-8", "public-7", "public-6", "public-5", "public-4", "public-3"]);
+    expect(JSON.stringify(result)).not.toMatch(/hidden|Secret title/);
+    for (const statement of f.statements.filter(sql => sql.startsWith("select ") && !sql.includes("workspace_members"))) {
+      expect(statement).toContain("avowprint_workspace_document_privacy");
+      expect(statement).toContain("`avowprint_documents`.`owner_user_id` = ?");
+      expect(statement).toMatch(/confidential` = true/);
+    }
+  });
+
+  it("rejects inconsistent privacy ownership and fails closed when the privacy table cannot be read", async () => {
+    const f = fixture([{ id: "forged-public", confidential: false, privacyOwner: 7 }, { id: "mine-forged", ownerUserId: 7, confidential: true, privacyOwner: 8 }]);
+    expect((await f.service.dashboard(context())).stats.totalDocuments).toBe(0);
+    f.sqlite.exec("drop table avowprint_workspace_document_privacy");
+    await expect(f.service.dashboard(context())).rejects.toMatchObject({ code: "INTERNAL_SERVER_ERROR", message: "Company dashboard data is unavailable. Please try again." });
+  });
+
   it("uses the inherited company namespace policy, with a real zero only for an empty successful aggregate", async () => {
     const f = fixture(); const ctx = context();
     const result = await app.createCaller(ctx).avowWorkspace.dashboard();

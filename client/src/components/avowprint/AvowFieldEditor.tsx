@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 import { loadDocgenPdf } from "@/lib/docgenPdfRenderer";
 import { createDocgenPdfTaskDisposer } from "@/lib/disposeDocgenPdfTask";
+import { fetchAvowPdfBytes } from "@/lib/avowArtifactBytes";
 import type { AvowField, AvowRecipient } from "@shared/avowprint";
 import { getAvowSignatureMinimumPercent, getAvowSignatureSizeIssue, type AvowFieldSizeValidation } from "@shared/avowprintFieldSize";
 import { clamp, enlargeField, moveField, newSignatureSize, resizeField, type FieldCorner, type FieldGeometry } from "./avowFieldGeometry";
@@ -19,6 +20,8 @@ export type AvowFieldEditorProps = {
   suggestFields?: boolean;
   companyWorkspace?: boolean;
   onSizeValidation?: (state: AvowFieldSizeValidation) => void;
+  selectedRecipientId?: string;
+  onSelectedRecipientChange?: (id: string) => void;
 };
 
 type PageSize = { width: number; height: number };
@@ -56,7 +59,7 @@ function release(interaction: Interaction) {
   try { interaction.target.releasePointerCapture?.(interaction.pointerId); } catch { /* Capture may already be lost. */ }
 }
 
-export default function AvowFieldEditor({ src, fields, recipients, onChange, disabled = false, suggestFields = false, companyWorkspace = false, onSizeValidation }: AvowFieldEditorProps) {
+export default function AvowFieldEditor({ src, fields, recipients, onChange, disabled = false, suggestFields = false, companyWorkspace = false, onSizeValidation, selectedRecipientId, onSelectedRecipientChange }: AvowFieldEditorProps) {
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [pageNumber, setPageNumber] = useState(1);
   const [pageSize, setPageSize] = useState<PageSize>({ width: 612, height: 792 });
@@ -66,7 +69,7 @@ export default function AvowFieldEditor({ src, fields, recipients, onChange, dis
   const [rendered, setRendered] = useState<{ pdf: PDFDocumentProxy; page: number; src: string; attempt: number } | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedType, setSelectedType] = useState<AvowField["type"]>("signature");
-  const [selectedRecipientId, setSelectedRecipientId] = useState("");
+  const [localRecipientId, setLocalRecipientId] = useState("");
   const [armedType, setArmedType] = useState<AvowField["type"] | null>(null);
   const [preview, setPreview] = useState<AvowField | null>(null);
   const [interacting, setInteracting] = useState(false);
@@ -120,7 +123,12 @@ export default function AvowFieldEditor({ src, fields, recipients, onChange, dis
   const recipientKey = JSON.stringify(recipients);
   const signers = useMemo(() => recipients.filter(recipient => recipient.role === "signer"), [recipients]);
   // A removed signer (or one changed to CC) must never remain the palette assignee.
-  const paletteRecipientId = signers.find(recipient => recipient.id === selectedRecipientId)?.id ?? signers[0]?.id ?? "";
+  const paletteRecipientId = signers.find(recipient => recipient.id === (selectedRecipientId ?? localRecipientId))?.id ?? signers[0]?.id ?? "";
+  const selectPaletteRecipient = (id: string) => {
+    if (!signers.some(recipient => recipient.id === id)) return;
+    if (selectedRecipientId === undefined) setLocalRecipientId(id);
+    onSelectedRecipientChange?.(id);
+  };
   const pageCount = pdf?.numPages ?? 0;
   const activeRender = companyWorkspace ? packetRendered[pageNumber] : rendered;
   const ready = !disabled && !loading && !error && (!companyWorkspace || !!pageSizes[pageNumber]) && activeRender?.pdf === pdf && activeRender?.src === src && activeRender?.page === pageNumber && activeRender?.attempt === attempt;
@@ -280,11 +288,7 @@ export default function AvowFieldEditor({ src, fields, recipients, onChange, dis
     setPdf(null); setRendered(null); setError(false); setLoading(true); setPageNumber(1); setPageSize({ width: 612, height: 792 }); setSelectedId(null); setArmedType(null);
     renderTask.current?.cancel(); renderTask.current = undefined;
     void (async () => {
-      const response = await fetch(src, { signal: abort.signal, credentials: "same-origin" });
-      if (!response.ok) throw new Error("PDF unavailable");
-      const length = Number(response.headers.get("content-length") || 0);
-      if (length > MAX_BYTES) throw new Error("PDF is larger than 100 MiB");
-      const buffer = await response.arrayBuffer();
+      const buffer = await fetchAvowPdfBytes(src, { signal: abort.signal, credentials: "same-origin" });
       if (buffer.byteLength > MAX_BYTES) throw new Error("PDF is larger than 100 MiB");
       if (disposed || generation !== loadGeneration.current) return;
       const task = await loadDocgenPdf(new Uint8Array(buffer));
@@ -332,14 +336,14 @@ export default function AvowFieldEditor({ src, fields, recipients, onChange, dis
     const current = latest.current;
     return pageReady(active.page) && current.src === active.src && (current.companyWorkspace || current.pageNumber === active.page) && current.attempt === active.attempt &&
       current.pdf === active.pdf && current.recipientKey === active.recipientKey &&
-      (active.kind === "place" ? current.signers.some(signer => signer.id === active.field.recipientId) : current.fields.some(field => field.id === active.field.id && field.page === active.page));
+      (active.kind === "place" ? current.paletteRecipientId === active.field.recipientId && current.signers.some(signer => signer.id === active.field.recipientId) : current.fields.some(field => field.id === active.field.id && field.page === active.page));
   }, [pageReady]);
   useEffect(() => {
     const active = interactionRef.current;
     if (active && !validInteraction(active)) cancelInteraction();
     if (selectedId && !fields.some(field => field.id === selectedId && (companyWorkspace || field.page === pageNumber))) setSelectedId(null);
     if (!ready) setArmedType(null);
-  }, [fields, pageNumber, ready, src, attempt, signers, selectedId, validInteraction, cancelInteraction, companyWorkspace, packetRendered]);
+  }, [fields, pageNumber, ready, src, attempt, signers, selectedId, validInteraction, cancelInteraction, companyWorkspace, packetRendered, paletteRecipientId]);
   useEffect(() => () => {
     const active = interactionRef.current;
     interactionRef.current = null;
@@ -559,7 +563,7 @@ export default function AvowFieldEditor({ src, fields, recipients, onChange, dis
     onClickCapture={event => { if (event.detail !== 0 && Date.now() < suppressClickUntil.current && suppressClickTarget.current?.contains(event.target as Node)) { event.preventDefault(); event.stopPropagation(); } }}>
     <header className="flex min-w-0 flex-wrap items-start gap-3 border-b border-slate-800 pb-3">
       <div className="min-w-0 flex-1"><h2 className="text-base font-semibold">Place signing fields</h2><p id="avow-placement-help" className="mt-1 text-xs leading-relaxed text-slate-300">{companyWorkspace ? "Click a tool in the side panel to add an editable field on the visible page. Drag its body to move it, then pull a corner to resize." : "Drag a field onto the PDF. Drag its body to move it, then pull a corner to resize. You can also tap a field type, then tap the PDF to place it."}</p><p className="mt-1 text-xs text-slate-400">Tagging only — no signatures are collected and no certification preview is created.</p></div>
-      <label htmlFor="avow-recipient" className="text-xs text-slate-300">Assign new fields to<select id="avow-recipient" value={paletteRecipientId} onChange={event => { if (signers.some(signer => signer.id === event.target.value)) setSelectedRecipientId(event.target.value); }} disabled={!ready || !signers.length || interacting} className={`mt-1 block max-w-[12rem] ${control}`}>{!signers.length && <option value="">Choose signer</option>}{signers.map(recipient => <option key={recipient.id} value={recipient.id}>{recipient.name}</option>)}</select></label>
+      <label htmlFor="avow-recipient" className="text-xs text-slate-300">Assign new fields to<select id="avow-recipient" value={paletteRecipientId} onChange={event => selectPaletteRecipient(event.target.value)} disabled={!ready || !signers.length || interacting} className={`mt-1 block max-w-[12rem] ${control}`}>{!signers.length && <option value="">Choose signer</option>}{signers.map(recipient => <option key={recipient.id} value={recipient.id}>{recipient.name}</option>)}</select></label>
     </header>
     {!companyWorkspace && <>{fieldPalette}{suggestionPanel}</>}
     {!companyWorkspace && <p role="status" className="text-xs text-slate-300">{interacting ? "Release on the PDF to finish. Press Escape to cancel." : armedType ? `Tap the PDF to place ${typeLabel(armedType).toLowerCase()}.` : `${typeLabel(selectedType)} and other fields are ready to drag when the preview is loaded.`}</p>}

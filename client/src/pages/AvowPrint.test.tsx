@@ -40,6 +40,8 @@ const mocks = vi.hoisted(() => ({
     disabled: boolean;
     suggestFields?: boolean;
     companyWorkspace?: boolean;
+    selectedRecipientId?: string;
+    onSelectedRecipientChange?: (id: string) => void;
   } | null,
   pdf: null as {
     src: string;
@@ -54,6 +56,10 @@ const mocks = vi.hoisted(() => ({
     readiness: vi.fn(),
     requests: vi.fn(),
   },
+  privacy: { confidential: false, revision: 2, canChange: true, available: false },
+  privacyQuery: vi.fn(),
+  privacySave: vi.fn(),
+  privacyRead: vi.fn(),
   save: vi.fn(),
   generate: vi.fn(),
   create: vi.fn(),
@@ -174,8 +180,20 @@ vi.mock("@/lib/trpc", () => {
     trpc: {
       useUtils: () => ({
         avowprint: { list: { invalidate: mocks.invalidate } },
+        avowWorkspace: {
+          files: { invalidate: mocks.invalidate }, dashboard: { invalidate: mocks.invalidate },
+          document: { invalidate: mocks.invalidate }, privacy: { invalidate: mocks.invalidate },
+          folders: { invalidate: mocks.invalidate },
+        },
         avowprintSigning: { requests: { invalidate: mocks.invalidate } },
       }),
+      avowWorkspace: {
+        privacy: { useQuery: (input: unknown, options: unknown) => {
+          mocks.privacyQuery(input, options);
+          return { data: mocks.privacy, isFetchedAfterMount: true, isFetching: false, error: null, refetch: mocks.privacyRead };
+        } },
+        setPrivacy: mutation(mocks.privacySave),
+      },
       avowprint: {
         get: query(
           "get",
@@ -436,14 +454,14 @@ let container: HTMLDivElement;
 let selected: string | null;
 const button = (text: string) =>
   Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find(
-    e => e.textContent?.trim() === text || (text === "2 · Place fields" && e.textContent?.trim() === "2 · Place fields · Required")
+    e => e.getAttribute("aria-label") === text || e.textContent?.trim() === text || (text === "2 · Place fields" && e.textContent?.trim() === "2 · Place fields · Required")
   )!;
 const labelInput = (text: string) =>
   Array.from(container.querySelectorAll("label"))
     .find(e => e.textContent?.startsWith(text))!
     .querySelector<HTMLInputElement>("input")!;
 const review = () =>
-  container.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+  container.querySelector<HTMLInputElement>('input[type="checkbox"]:not([data-company-privacy])')!;
 async function render(id = selected) {
   selected = id;
   await act(async () =>
@@ -493,6 +511,13 @@ async function readyToSend() {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  for (const key of ["DATABASE_URL", "DRIZZLE_DATABASE_URL", "TEST_DATABASE_URL", "MYSQL_URL", "DB_URL"]) vi.stubEnv(key, "");
+  mocks.privacy = { confidential: false, revision: 2, canChange: true, available: false };
+  mocks.privacyRead.mockImplementation(async () => ({ data: mocks.privacy }));
+  mocks.privacySave.mockImplementation(async input => {
+    mocks.privacy = { ...mocks.privacy, confidential: input.confidential, revision: input.revision + 1 };
+    return mocks.privacy;
+  });
   vi.stubGlobal("React", React);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("fetch", mocks.fetch);
@@ -553,6 +578,7 @@ afterEach(async () => {
   container.remove();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 describe("AvowPrint frozen source review", () => {
@@ -2732,7 +2758,7 @@ describe("company Prepare, Place fields and final PDF sequence", () => {
     expect(button("Save draft").disabled).toBe(true);
     expect(container.querySelector('[aria-label="Recipients and routing"]')).toBeNull();
     expect(container.textContent).not.toContain("Before sending");
-    expect(container.textContent).toContain("No separate Save or Generate action is required");
+    expect(container.textContent).toContain("Continue saves changes and prepares your PDF.");
     expect(mocks.generate).not.toHaveBeenCalled(); expect(mocks.save).not.toHaveBeenCalled();
     await click(button("Continue to step 2"));
     expect(button("2 · Recipients & fields").getAttribute("aria-selected")).toBe("true");
@@ -3184,6 +3210,165 @@ describe("native field-step status parity", () => {
     await act(async () => mocks.pdf!.onFirstPageRendered());
     await click(review());
     expect(button("Send with AvowPrint").disabled).toBe(true);
+    expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.generate).not.toHaveBeenCalled(); expect(mocks.send).not.toHaveBeenCalled();
+  });
+});
+
+
+describe("company access metadata stays outside document editing", () => {
+  async function company() {
+    await act(async () => root.render(<AvowEditor id={ID} onBack={() => {}} nativeAdmin={false} companyWorkspace companyUserId={7} />));
+  }
+  const privacy = () => container.querySelector<HTMLInputElement>("[data-company-privacy]")!;
+  it("confirms confidentiality without auto-saving unsaved title, sources, recipients or fields", async () => {
+    mocks.privacy.available = true;
+    const saved = structuredClone(mocks.data!);
+    await company(); await change(labelInput("File title"), "Unsaved company title");
+    await click(privacy()); await click(button("Make confidential"));
+    expect(mocks.privacySave).toHaveBeenCalledWith({ id: ID, confidential: true, revision: 2, confirmed: true });
+    expect(labelInput("File title").value).toBe("Unsaved company title");
+    expect(container.textContent).toContain("Unsaved changes");
+    expect(mocks.data).toEqual(saved);
+    expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.generate).not.toHaveBeenCalled();
+    expect(mocks.send).not.toHaveBeenCalled(); expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+  it("preserves an exact reviewed PDF and enabled Send across a separate privacy change", async () => {
+    mocks.privacy.available = true;
+    await company(); await click(button("Continue to step 2")); await click(button("Continue to review"));
+    await act(async () => mocks.pdf!.onFirstPageRendered()); await click(review());
+    expect(button("Send with AvowPrint").disabled).toBe(false);
+    const frozen = structuredClone(mocks.data!);
+    mocks.save.mockClear(); mocks.generate.mockClear();
+    await click(privacy()); await click(button("Make confidential"));
+    expect(review().checked).toBe(true); expect(button("Send with AvowPrint").disabled).toBe(false);
+    expect(mocks.data).toEqual(frozen);
+    expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.generate).not.toHaveBeenCalled();
+    expect(mocks.send).not.toHaveBeenCalled(); expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+  it("does not mount company privacy on Claims standalone or Total Loss files", async () => {
+    for (const totalLoss of [false, true]) {
+      mocks.data = { ...sample(totalLoss), id: totalLoss ? OTHER : ID };
+      await render(mocks.data.id);
+      expect(privacy()).toBeNull();
+      expect(container.querySelector('[aria-label="Company file visibility"]')).toBeNull();
+    }
+    expect(mocks.privacyQuery).not.toHaveBeenCalled();
+  });
+});
+
+describe("concise send confirmation presentation", () => {
+  it("shows the exact version and recipients while keeping technical detail collapsed and attachment warning visible", async () => {
+    await render(); await readyToSend(); await click(button("Send with AvowPrint"));
+    const modal = document.querySelector<HTMLElement>('[role="dialog"]')!;
+    expect(modal.querySelector('[data-slot="dialog-title"]')?.textContent).toBe("Ready to send?");
+    expect(modal.querySelector('[aria-label="Version to send"]')?.textContent).toContain(mocks.data!.title);
+    const version = mocks.data!.currentVersion!;
+    expect(modal.querySelector('[aria-label="Version to send"]')?.textContent).toContain(`Version ${version.number} · ${version.pages} ${version.pages === 1 ? "page" : "pages"} ·`);
+    expect(modal.querySelector('[aria-label="Recipients to notify"]')?.textContent).toContain("claimant@example.invalid");
+    const technical = modal.querySelector("details")!;
+    expect(technical.open).toBe(false);
+    expect(technical.textContent).toContain(mocks.data!.currentVersion!.sha256);
+    expect(technical.textContent).toContain("no-changes-allowed digital certification");
+    const warning = modal.querySelector('[role="note"]')!;
+    expect(warning.textContent).toContain("20 MB");
+    expect(warning.textContent).toContain("saved for download");
+    expect(warning.textContent).toContain("email-delivery error");
+    expect(warning.closest("details")).toBeNull();
+    expect(button("Send signing request").disabled).toBe(false);
+    expect(mocks.send).not.toHaveBeenCalled();
+    await click(button("Cancel")); expect(mocks.send).not.toHaveBeenCalled();
+  });
+  it("keeps the reviewed revision and source CAS payload and singleflights repeated Send clicks", async () => {
+    await render(); await readyToSend(); await click(button("Send with AvowPrint"));
+    const expected = { id: ID, revision: mocks.data!.revision, versionId: mocks.data!.currentVersion!.id, sha256: mocks.data!.currentVersion!.sha256 };
+    const pending = deferred<{ avowId: string }>(); mocks.send.mockReturnValueOnce(pending.promise);
+    const send = button("Send signing request");
+    await act(async () => { send.click(); send.click(); });
+    expect(mocks.send).toHaveBeenCalledOnce(); expect(mocks.send).toHaveBeenCalledWith(expected);
+    expect(button("Cancel").disabled).toBe(true);
+    expect(document.querySelector('[role="dialog"] [data-slot="dialog-close"]')).toBeNull();
+    await act(async () => pending.resolve({ avowId: "AVOW-FICTIONAL" }));
+    expect(mocks.send).toHaveBeenCalledOnce();
+  });
+});
+
+
+describe("company preparation guidance and source choices", () => {
+  it("keeps three defined steps and explains disabled Continue at the action", async () => {
+    mocks.data!.draft.attachments.document = [];
+    mocks.data!.currentVersion = null;
+    await act(async () => root.render(<AvowEditor id={ID} onBack={() => {}} nativeAdmin={false} companyWorkspace companyUserId={7} />));
+    const steps = container.querySelector(".company-preparation__steps")!;
+    expect(steps.querySelectorAll('[role="tab"]')).toHaveLength(3);
+    expect(steps.querySelector('[aria-current="step"]')?.textContent).toBe("1 · Add document");
+    const next = button("Continue to step 2");
+    expect(next.disabled).toBe(true);
+    expect(next.getAttribute("aria-describedby")).toBe("avow-company-prepare-status");
+    expect(container.querySelector("#avow-company-prepare-status")?.textContent).toContain("Upload files, choose Write, or import from Drive to continue.");
+    expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.generate).not.toHaveBeenCalled(); expect(mocks.send).not.toHaveBeenCalled();
+  });
+  it("offers recognizable short Upload, Write and authentic Google Drive actions with accessible labels", async () => {
+    await act(async () => root.render(<AvowEditor id={ID} onBack={() => {}} nativeAdmin={false} companyWorkspace companyUserId={7} />));
+    const upload = button("Choose files to upload");
+    const write = button("Write from scratch");
+    expect(upload.textContent?.trim()).toBe("Upload"); expect(write.textContent?.trim()).toBe("Write");
+    expect(upload.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    expect(write.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    const drive = container.querySelector('summary[aria-label="Import from Google Drive"]')!;
+    expect(drive.getAttribute("title")).toBe("Import from Google Drive");
+    expect(drive.querySelector("img")?.getAttribute("src")).toBe("/avowprint-google-drive.png");
+    expect(drive.textContent).toBe("Google Drive");
+    await click(write);
+    expect(container.querySelector("#avow-company-prepare-status")?.textContent).toContain("Write your document text, or remove the written cover to continue.");
+    expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.generate).not.toHaveBeenCalled(); expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+});
+
+
+describe("company compact preparation header and recipient rail", () => {
+  async function company() {
+    await act(async () => root.render(<AvowEditor id={ID} onBack={() => {}} nativeAdmin={false} companyWorkspace companyUserId={7} />));
+  }
+  it("keeps title/privacy above the steps, hides competing preparation actions and retains accessible draft deletion", async () => {
+    mocks.data!.canDeleteDraft = true;
+    await company();
+    const metadata = container.querySelector('[aria-label="Company document details"]')!;
+    const title = labelInput("File title");
+    expect(metadata.contains(title)).toBe(true);
+    expect(metadata.querySelector('[aria-label="Company file visibility"]')).not.toBeNull();
+    expect(metadata.compareDocumentPosition(container.querySelector(".company-preparation__steps")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(button("Send with AvowPrint").hidden).toBe(true);
+    expect(button("Save draft").hidden).toBe(true);
+    const remove = button("Delete draft");
+    expect(remove.getAttribute("aria-label")).toBe("Delete draft");
+    expect(remove.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    await click(remove); expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Delete this draft?");
+    await click(button("Cancel")); expect(mocks.deleteDraft).not.toHaveBeenCalled();
+    await click(button("Continue to step 2"));
+    expect(labelInput("File title")).toBe(title);
+    expect(button("Send with AvowPrint").hidden).toBe(true);
+    await click(button("Continue to review"));
+    expect(button("Send with AvowPrint").hidden).toBe(false);
+    expect(button("Send with AvowPrint").disabled).toBe(true);
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+  it("puts mobile recipients before fields and synchronizes only the future-field signer selection", async () => {
+    mocks.data!.draft.recipients.push({ id: "second", name: "Second signer", email: "second@example.invalid", role: "signer", order: 2, authentication: "email" });
+    await company(); await click(button("Continue to step 2"));
+    const sidebar = container.querySelector(".company-avow-recipient-rail")!;
+    const fields = container.querySelector('[data-testid="field-editor"]')!;
+    const steps = container.querySelector(".company-preparation__steps")!;
+    expect(steps.compareDocumentPosition(sidebar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(sidebar.compareDocumentPosition(fields) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(sidebar.className).toContain("xl:col-start-2");
+    await click(button("Expand recipients"));
+    const frozen = structuredClone(mocks.data!);
+    await click(button("Assign new fields to Second signer"));
+    expect(mocks.field!.selectedRecipientId).toBe("second");
+    expect(mocks.data).toEqual(frozen);
+    await act(async () => mocks.field!.onSelectedRecipientChange!("signer"));
+    expect(button("Assign new fields to Synthetic Claimant").getAttribute("aria-pressed")).toBe("true");
+    expect(mocks.data).toEqual(frozen);
     expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.generate).not.toHaveBeenCalled(); expect(mocks.send).not.toHaveBeenCalled();
   });
 });

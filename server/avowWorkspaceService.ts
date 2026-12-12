@@ -13,6 +13,7 @@ import { assertWorkspaceAccess, resolveApplicationAccess, resolveEffectiveApplic
 import { ENV } from "./_core/env";
 import { getAvowNotificationReadiness, sendAvowNotification } from "./avowprintNotifications";
 import { renderWorkspaceInvitation } from "./avowWorkspaceEmail";
+import { companyDocumentVisibleToSql, createAvowWorkspacePrivacyService } from "./avowWorkspacePrivacy";
 
 export const invitationHash = (token: string) => createHash("sha256").update(token).digest("hex");
 const error = (code: "FORBIDDEN" | "CONFLICT" | "BAD_REQUEST" | "NOT_FOUND", message: string): never => { throw new TRPCError({ code, message }); };
@@ -28,6 +29,8 @@ export function invitationCanBeAccepted(row: { status: string; expiresAt: number
 export function createAvowWorkspaceService(overrides: Partial<{
   database: typeof workspaceDb; now: () => number; id: () => string; token: () => string;
   notify: typeof sendAvowNotification; readiness: typeof getAvowNotificationReadiness;
+  /** Construction-only override for isolated tests; never router input. */
+  privacyWritesReady: boolean;
 }> = {}) {
   const deps = { database: workspaceDb, now: Date.now, id: randomUUID, token: () => randomBytes(32).toString("base64url"), notify: sendAvowNotification, readiness: getAvowNotificationReadiness, ...overrides };
   async function append(db: any, actorId: number, targetId: string, action: string, description: string) {
@@ -48,6 +51,7 @@ export function createAvowWorkspaceService(overrides: Partial<{
     return access;
   }
   return {
+    ...createAvowWorkspacePrivacyService({ database: deps.database, now: deps.now, id: deps.id, privacyWritesReady: deps.privacyWritesReady }),
     async senderReadiness(context: AvowContext) {
       const actor = assertAvowActor(context); const access = await assertWorkspaceAccess(actor);
       if (!access.workspaceAdmin) error("FORBIDDEN", "Workspace administrator access is required.");
@@ -186,7 +190,7 @@ export function createAvowWorkspaceService(overrides: Partial<{
         // Filter here, never after a truncated client list. One fresh timestamp
         // and snapshot keep current-version/latest-request/expiry rules aligned.
         const asOf = deps.now();
-        const conditions = [eq(avowDocuments.kind, "standalone"), sql`not exists (select 1 from ${avowEvents} where ${avowEvents.documentId} = ${avowDocuments.id} and ${avowEvents.type} = 'draft_deleted')`];
+        const conditions = [eq(avowDocuments.kind, "standalone"), companyDocumentVisibleToSql(actor.id), sql`not exists (select 1 from ${avowEvents} where ${avowEvents.documentId} = ${avowDocuments.id} and ${avowEvents.type} = 'draft_deleted')`];
         if (input.mine) conditions.push(eq(avowDocuments.ownerUserId, actor.id));
         if (input.folderId === null) conditions.push(sql`${avowWorkspaceFolders.id} is null`);
         else if (input.folderId !== undefined) conditions.push(eq(avowWorkspaceFolders.id, input.folderId));
@@ -203,9 +207,9 @@ export function createAvowWorkspaceService(overrides: Partial<{
           return [{ id: doc.id, ownerUserId: doc.ownerUserId, folderId: doc.folderId ?? null, folderName: doc.folderName ?? null, avowId: doc.avowId, kind: doc.kind, title: doc.title, claimNumber: doc.claimNumber, revision: doc.revision, createdAt: doc.createdAt, updatedAt: doc.updatedAt, status: doc.currentVersionId ? "preview_ready" as const : "draft" as const, ...(input.dashboardCategory ? { dashboardStatus: classification.status } : {}), ownerName: doc.ownerName || "Member", canDeleteDraft: actor.id === doc.ownerUserId && doc.canDeleteDraft, signing: { awaitingSignatures: history.some(r => r.status === "active" && r.expiresAt > asOf), ...(latest ? { latestRequest: { id: latest.id, versionNumber: latest.versionNumber, status: latest.status, createdAt: latest.createdAt, expiresAt: latest.expiresAt, isCurrentVersion: latest.versionId === doc.currentVersionId } } : {}), ...(completed ? { latestCompleted: { id: completed.id, versionNumber: completed.versionNumber, ...(completed.completedAt ? { completedAt: completed.completedAt } : {}), ...(completed.hasCompleted ? { completedUrl: `/api/avowprint/requests/${completed.id}/completed` } : {}), ...(completed.hasAudit ? { auditUrl: `/api/avowprint/requests/${completed.id}/audit` } : {}) } } : {}) } }];
         });
       };
-      return input.dashboardCategory
-        ? db.transaction(tx => read(tx), { isolationLevel: "repeatable read", withConsistentSnapshot: true })
-        : read(db);
+      // Ordinary/search/folder reads need the SAME boundary as category reads:
+      // never combine an initially public row with newer private request history.
+      return db.transaction(tx => read(tx), { isolationLevel: "repeatable read", withConsistentSnapshot: true });
     },
   };
 }

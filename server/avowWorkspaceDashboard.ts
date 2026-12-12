@@ -16,6 +16,7 @@ import type { TrpcContext } from "./_core/context";
 import { publicProcedure } from "./_core/trpc";
 import { assertAvowActor, type AvowContext } from "./avowprintService";
 import { assertWorkspaceAccess, workspaceDb } from "./avowWorkspaceAccess";
+import { companyDocumentVisibleToSql } from "./avowWorkspacePrivacy";
 
 const latest = alias(avowSigningRequests, "dashboard_latest_request");
 const unavailable = (): never => {
@@ -87,6 +88,8 @@ export function createAvowWorkspaceDashboardService(overrides: Partial<{
                 and (${latest.createdAt} > ${avowSigningRequests.createdAt}
                   or (${latest.createdAt} = ${avowSigningRequests.createdAt} and ${latest.id} > ${avowSigningRequests.id})))`,
               eq(avowDocuments.kind, "standalone"),
+              // Filter the source before BOTH aggregate counts and recent LIMIT.
+              companyDocumentVisibleToSql(actor.id),
               sql`not exists (select 1 from ${avowEvents}
                 where ${avowEvents.documentId} = ${avowDocuments.id}
                 and ${avowEvents.type} = ${"draft_deleted"})`,

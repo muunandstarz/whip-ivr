@@ -39,11 +39,14 @@ function fixture() {
           const params = plan.where?.params ?? [];
           let rows: any[] = [];
           if (plan.table === avowWorkspaceMembers) rows = members.has(params[0] as number) ? [members.get(params[0] as number)] : [];
-          else if (plan.table === avowWorkspaceDocuments) rows = scopes.has(params[0] as string) ? [{ id: params[0], documentId: params[0] }] : [];
+          else if (plan.table === avowWorkspaceDocuments) rows = scopes.has(params[0] as string) ? [{ id: params[0], documentId: params[0], ownerUserId: documents.find(doc => doc.id === params[0])?.ownerUserId }] : [];
           else if (plan.table === avowDocuments) {
             if (plan.joins.some(join => join.table === avowWorkspaceDocuments)) {
               rows = documents.filter(doc => scopes.has(doc.id) && doc.kind === "standalone" && !events.some(event => event.documentId === doc.id && event.type === "draft_deleted"));
-              if (plan.where?.sql.includes("`avowprint_documents`.`owner_user_id` = ?")) rows = rows.filter(doc => params.includes(doc.ownerUserId));
+              // One owner equality belongs to the privacy OR, not mine=true.
+              // This public-only fixture models the additional top-level mine
+              // equality; real confidentiality SQL is executed in the ACL suite.
+              if ((plan.where?.sql.match(/`avowprint_documents`\.`owner_user_id` = \?/g)?.length ?? 0) > 1) rows = rows.filter(doc => params.includes(doc.ownerUserId));
               rows = rows.map(doc => ({ ...doc, ownerName: "Synthetic sender", canDeleteDraft: !requests.some(row => row.documentId === doc.id) }));
             } else rows = documents.filter(doc => doc.id === params[0]);
           } else if (plan.table === avowSigningRequests) rows = requests.filter(row => params.includes(row.documentId));
@@ -55,6 +58,7 @@ function fixture() {
     insert: vi.fn(() => { throw new Error("Unexpected real SQL write"); }),
     update: vi.fn(() => { throw new Error("Unexpected real SQL write"); }),
     delete: vi.fn(() => { throw new Error("Unexpected real SQL write"); }),
+    transaction: vi.fn(async fn => fn(db)),
   };
   h.getDb.mockResolvedValue(db);
   const repo: AvowRepository = {
@@ -120,7 +124,8 @@ describe("all verified company users can read at every stage (synthetic persiste
     expect(rows.map(row => row.id)).not.toContain(legacy.id); expect(rows.map(row => row.id)).not.toContain(deleted.id);
     const plan = f.plans.find(plan => plan.table === avowDocuments)!;
     expect(plan.joins[0].table).toBe(avowWorkspaceDocuments); expect(plan.joins[0].sql).toContain("owner_user_id");
-    expect(plan.where?.sql.includes("`avowprint_documents`.`owner_user_id` = ?")).toBe(mine === true);
+    expect(plan.where?.sql).toContain("avowprint_workspace_document_privacy");
+    expect(plan.where?.sql.match(/`avowprint_documents`\.`owner_user_id` = \?/g)).toHaveLength(mine === true ? 2 : 1);
     expect(plan.where?.params).toContain("standalone"); expect(plan.where?.sql).toContain("draft_deleted");
     expect(plan.where?.sql).not.toContain("current_version_id"); expect(plan.where?.sql).not.toContain("status");
     if (!mine) {

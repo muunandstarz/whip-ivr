@@ -75,7 +75,7 @@ describe("typed company home", () => {
     expect(host.querySelector("#company-start-title")?.textContent).toBe("Create document");
     expect(host.querySelector("#company-recent-title")?.textContent).toBe("Recent documents");
     expect(host.textContent).toContain("Review before sending.");
-    expect(host.textContent).toContain("Company members can view all drafts, original uploads, previews and completed copies.");
+    expect(host.textContent).toContain("Company-visible files are shared; confidential files are visible only to their creator.");
     expect(host.textContent).not.toMatch(
       /YOUR COMPANY WORKSPACE|Prepare your next document|Start something new|Choose how to prepare your draft|native editor|Visible to all verified company users/
     );

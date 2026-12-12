@@ -47,7 +47,7 @@ describe("request access is proof-bound, while durable entitlement remains indep
     expect(await getApplicationAccess(google)).toMatchObject({ claimsDesk: false, workspace: true, workspaceAdmin: true });
   });
   it.each(["read", "write"] as const)("denies Manus-only company %s", async mode => {
-    h.database.mockResolvedValue(database([[{ ownerUserId: 1 }], [member], [{ id: "company-document" }]]));
+    h.database.mockResolvedValue(database([[{ ownerUserId: 1 }], [member], [{ ownerUserId: 1 }]]));
     await expect(checkAvowResourceAccess(owner, "company-document", mode)).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
   it.each(["read", "write"] as const)("denies Google-only legacy %s, including linked owner IDs", async mode => {
@@ -56,13 +56,13 @@ describe("request access is proof-bound, while durable entitlement remains indep
   });
   it("admits a Google company reader but never another sender's mutations", async () => {
     const reader = { ...google, id: 2, openId: "reader" };
-    h.database.mockResolvedValue(database([[{ ownerUserId: 1 }], [member], [{ id: "company-document" }]]));
+    h.database.mockResolvedValue(database([[{ ownerUserId: 1 }], [member], [{ ownerUserId: 1 }], [{ id: "company-document" }]]));
     await expect(checkAvowResourceAccess(reader, "company-document", "read")).resolves.toBeUndefined();
-    h.database.mockResolvedValue(database([[{ ownerUserId: 1 }], [member], [{ id: "company-document" }]]));
+    h.database.mockResolvedValue(database([[{ ownerUserId: 1 }], [member], [{ ownerUserId: 1 }], [{ id: "company-document" }]]));
     await expect(checkAvowResourceAccess(reader, "company-document", "write")).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
   it("inactive Google metadata does not bar ordinary company reads", async () => {
-    h.database.mockResolvedValue(database([[{ ownerUserId: 2 }], [{ ...member, active: false }], [{ id: "company-document" }]]));
+    h.database.mockResolvedValue(database([[{ ownerUserId: 2 }], [{ ...member, active: false }], [{ ownerUserId: 2 }], [{ id: "company-document" }]]));
     await expect(checkAvowResourceAccess({ ...google, id: 2, openId: "reader" }, "company-document", "read")).resolves.toBeUndefined();
   });
   it.each([[], [{ ...member, role: "none" }], [{ ...member, active: false }]].map(rows => [rows]))("admits valid Google users without active membership but never restores admin rights: %j", async rows => {

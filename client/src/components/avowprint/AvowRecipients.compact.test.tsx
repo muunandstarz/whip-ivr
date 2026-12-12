@@ -25,6 +25,14 @@ describe("company concise recipients and routing", () => {
     expect(html).toContain("Changing these draft fields affects");
     expect(html).toContain("You can save or preview with unfinished contacts");
   });
+  it("routes only company compact presentation through the defined sidebar and optional selection", () => {
+    const value: AvowDraft = { ...draft, recipients: [{ id: "one", name: "Example Signer", email: "signer@example.test", role: "signer", order: 1, authentication: "email" }] };
+    const html = renderToStaticMarkup(<AvowRecipients draft={value} onChange={() => {}} disabled={false} compact selectedRecipientId="one" onSelectedRecipientChange={() => {}} />);
+    expect(html).toContain('class="company-recipients"');
+    expect(html).toContain("Selected for new fields");
+    expect(html).toContain('aria-pressed="true"');
+    expect(render(value, false)).not.toContain('class="company-recipients"');
+  });
   it("preserves contact, role, order and validation controls", () => {
     const html = render({ ...draft, recipients: [{ id: "one", name: "Example Signer", email: "not-an-email", role: "signer", order: 1, authentication: "email" }] });
     expect(html).toContain("Recipient 1 full name");

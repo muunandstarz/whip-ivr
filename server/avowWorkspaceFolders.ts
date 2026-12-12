@@ -9,6 +9,7 @@ import { folderCreateInput, folderRenameInput, folderRemoveInput, folderMoveInpu
 import { assertAvowActor, type AvowActor, type AvowContext } from "./avowprintService";
 import { assertWorkspaceAccess, resolveApplicationAccess, workspaceDb } from "./avowWorkspaceAccess";
 import { ENV } from "./_core/env";
+import { companyDocumentVisibleToSql } from "./avowWorkspacePrivacy";
 
 type FolderRow = typeof avowWorkspaceFolders.$inferSelect;
 type FolderDeps = {
@@ -25,12 +26,13 @@ function parse<S extends z.ZodType>(schema: S, input: unknown): z.output<S> {
   return result.data;
 }
 /** Only native, live company files contribute to shared folder occupancy. */
-function liveCompanyAssignment() {
+function liveCompanyAssignment(actorId?: number) {
   return sql`exists (select 1 from ${avowDocuments}
     inner join ${avowWorkspaceDocuments} on ${avowWorkspaceDocuments.documentId} = ${avowDocuments.id}
       and ${avowWorkspaceDocuments.ownerUserId} = ${avowDocuments.ownerUserId}
     where ${avowDocuments.id} = ${avowWorkspaceFileFolders.documentId}
       and ${avowDocuments.kind} = 'standalone'
+      ${actorId === undefined ? sql`` : sql`and ${companyDocumentVisibleToSql(actorId)}`}
       and not exists (select 1 from ${avowEvents} where ${avowEvents.documentId} = ${avowDocuments.id}
         and ${avowEvents.type} = 'draft_deleted'))`;
 }
@@ -103,7 +105,7 @@ export function createAvowWorkspaceFolderService(overrides: Partial<FolderDeps> 
         createdAt: avowWorkspaceFolders.createdAt, updatedAt: avowWorkspaceFolders.updatedAt,
         documentCount: sql<number>`(select count(*) from ${avowWorkspaceFileFolders}
           where ${avowWorkspaceFileFolders.folderId} = ${avowWorkspaceFolders.id}
-          and ${liveCompanyAssignment()})`.mapWith(Number),
+          and ${liveCompanyAssignment(actor.id)})`.mapWith(Number),
       }).from(avowWorkspaceFolders).orderBy(asc(avowWorkspaceFolders.name), asc(avowWorkspaceFolders.id));
       return rows.map(row => ({ ...row, documentCount: Number(row.documentCount), canManage: row.ownerUserId === actor.id || access.workspaceAdmin }));
     },
@@ -135,6 +137,9 @@ export function createAvowWorkspaceFolderService(overrides: Partial<FolderDeps> 
         // folder lock. It sees all committed moves preceding that lock. Do NOT
         // lock native-document rows here: moves lock document then folders then
         // assignment, and inverse native locking would create a deadlock.
+        // Unlike display counts, include confidential assignments in this guard:
+        // removal must not silently unfile somebody else's file. The generic
+        // conflict exposes no hidden document IDs, titles, or counts.
         const occupied = await tx.select({ documentId: avowWorkspaceFileFolders.documentId }).from(avowWorkspaceFileFolders)
           .where(and(eq(avowWorkspaceFileFolders.folderId, folder.id), liveCompanyAssignment())).limit(1);
         if (occupied.length) fail("CONFLICT", "This folder is not empty. Its senders must move all files to another folder or Unfiled before it can be removed. No files were deleted.");

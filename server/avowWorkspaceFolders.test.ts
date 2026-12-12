@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createRequire } from "node:module";
 import { getTableName } from "drizzle-orm";
-import { MySqlDialect } from "drizzle-orm/mysql-core";
+import { MySqlDialect, QueryBuilder } from "drizzle-orm/mysql-core";
 import { createAvowWorkspaceFolderService, assignWorkspaceFolderOnCreate } from "./avowWorkspaceFolders";
 import { folderCreateInput, folderRenameInput, folderRemoveInput, folderMoveInput } from "../shared/avowWorkspaceFolders";
 import { avowWorkspaceFolders as folders, avowWorkspaceFileFolders as assignments } from "../drizzle/avowWorkspaceFolderSchema";
 import { avowWorkspaceDocuments as scopes, avowWorkspaceMembers as members, avowWorkspaceEvents as activity } from "../drizzle/avowWorkspaceSchema";
 import { avowDocuments as documents, avowEvents as events } from "../drizzle/avowprintSchema";
+import { avowWorkspaceDocumentPrivacy as privacy } from "../drizzle/avowWorkspacePrivacySchema";
 import { eq } from "drizzle-orm";
 
 const auth = vi.hoisted(() => ({ access: vi.fn() }));
@@ -26,11 +28,11 @@ const deferred = () => { let resolve!: () => void; const promise = new Promise<v
  * repeatable-read snapshots without opening any DB/network connection. */
 function memoryDatabase() {
   const dialect = new MySqlDialect();
-  const names = { folders: getTableName(folders), assignments: getTableName(assignments), documents: getTableName(documents), scopes: getTableName(scopes), members: getTableName(members), events: getTableName(events), activity: getTableName(activity) };
+  const names = { folders: getTableName(folders), assignments: getTableName(assignments), documents: getTableName(documents), scopes: getTableName(scopes), members: getTableName(members), events: getTableName(events), activity: getTableName(activity), privacy: getTableName(privacy) };
   type State = Map<string, Map<string, any>>;
   const state: State = new Map(Object.values(names).map(n => [n, new Map()]));
   const copy = (s: State): State => new Map([...s].map(([table, rows]) => [table, new Map([...rows].map(([id, value]) => [id, structuredClone(value)]))]));
-  const key = (table: string, value: any) => String(table === names.assignments || table === names.scopes ? value.documentId : table === names.members ? value.userId : value.id);
+  const key = (table: string, value: any) => String(table === names.assignments || table === names.scopes || table === names.privacy ? value.documentId : table === names.members ? value.userId : value.id);
   const locks = new Map<string, { owner: number; release: ReturnType<typeof deferred> }>();
   const operations: { tx: number; kind: string; table: string; id?: string; patch?: any }[] = [];
   let nextTx = 0;
@@ -70,15 +72,22 @@ function memoryDatabase() {
             } else if (table === names.events) result = result.filter(r => r.documentId === id && r.type === "draft_deleted");
             else result = result.filter(r => key(table, r) === String(id));
           }
-          if (table === names.folders && projection?.documentCount) result = result.map(r => ({ ...r, documentCount: [...s.get(names.assignments)!.values()].filter(a => a.folderId === r.id && live(s, a.documentId)).length })).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+          if (table === names.folders && projection?.documentCount) {
+            const visibility = dialect.sqlToQuery(projection.documentCount);
+            expect(visibility.sql).toContain("avowprint_workspace_document_privacy");
+            const actorId = Number(visibility.params[0]);
+            result = result.map(r => ({ ...r, documentCount: [...s.get(names.assignments)!.values()].filter(a => a.folderId === r.id && live(s, a.documentId, actorId)).length })).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+          }
           if (cap !== undefined) result = result.slice(0, cap);
           return structuredClone(result);
         })().then(resolve, reject); },
       }; return q;
     }
-    function live(s: State, id: string) {
+    function live(s: State, id: string, actorId?: number) {
       const d = s.get(names.documents)!.get(id), scope = s.get(names.scopes)!.get(id);
-      return !!d && d.kind === "standalone" && scope?.ownerUserId === d.ownerUserId && ![...s.get(names.events)!.values()].some(e => e.documentId === id && e.type === "draft_deleted");
+      const state = s.get(names.privacy)!.get(id);
+      const visible = actorId === undefined || !state || (state.ownerUserId === d?.ownerUserId && (!state.confidential || d?.ownerUserId === actorId));
+      return !!d && visible && d.kind === "standalone" && scope?.ownerUserId === d.ownerUserId && ![...s.get(names.events)!.values()].some(e => e.documentId === id && e.type === "draft_deleted");
     }
     const db: any = {
       select: query,
@@ -290,6 +299,24 @@ describe("atomic create-in-folder hook", () => {
 });
 
 describe("additional folder safety regressions", () => {
+  it("hides confidential file counts from other members/admins but retains the actual nonempty-folder guard without titles or IDs", async () => {
+    const f = fixture({ owner: 8 });
+    f.seed(privacy, [{ documentId: D, ownerUserId: 8, confidential: true, revision: 1, updatedAt: 100 }]);
+    for (const workspaceAdmin of [false, true]) {
+      auth.access.mockResolvedValue({ workspace: true, workspaceAdmin });
+      const result = await f.service.list(context);
+      expect(result[0].documentCount).toBe(0);
+      expect(JSON.stringify(result)).not.toContain("Immutable source");
+      expect(JSON.stringify(result)).not.toContain(D);
+      const rejection = await f.service.remove(context, { id: A, revision: 1 }).catch(error => error);
+      expect(rejection).toMatchObject({ code: "CONFLICT" });
+      expect(rejection.message).not.toMatch(/Immutable source|00000000-0000-4000-8000-000000000003|1 file/);
+    }
+    expect((await f.service.list({ user: { ...user, id: 8 } }))[0].documentCount).toBe(1);
+    expect(f.rows(assignments)).toHaveLength(1); expect(f.rows(documents)).toHaveLength(1);
+    expect(f.rows(activity)).toHaveLength(0);
+  });
+
   it("list counts exclude legacy and mismatched company-owner sidecars", async () => {
     for (const mode of ["legacy", "mismatched"]) {
       const f = fixture({ company: false });
@@ -335,5 +362,49 @@ describe("UUID lock-order canonicalization", () => {
     expect(folderRenameInput.parse({ id: upper, name: "Folder", revision: 1 }).id).toBe(lower);
     expect(folderRemoveInput.parse({ id: upper, revision: 1 }).id).toBe(lower);
     expect(folderMoveInput.parse({ documentId: upper, folderId: upper, expectedFolderId: upper })).toEqual({ documentId: lower, folderId: lower, expectedFolderId: lower });
+  });
+});
+
+describe("folder visible-count SQL execution, not a filtered DTO mock", () => {
+  it("counts only public and native-creator confidential assignments; admin gets no extra visibility", async () => {
+    const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite") as typeof import("node:sqlite");
+    const sqlite = new DatabaseSync(":memory:");
+    try {
+      sqlite.exec(`
+        create table avowprint_workspace_folders (id text primary key, name text, owner_user_id integer, revision integer, created_at integer, updated_at integer);
+        create table avowprint_workspace_file_folders (document_id text primary key, folder_id text);
+        create table avowprint_documents (id text primary key, owner_user_id integer, kind text);
+        create table avowprint_workspace_documents (document_id text primary key, owner_user_id integer);
+        create table avowprint_workspace_document_privacy (document_id text primary key, owner_user_id integer, confidential integer, revision integer, updated_at integer);
+        create table avowprint_events (document_id text, type text);
+        insert into avowprint_workspace_folders values ('shared', 'Shared', 7, 1, 1, 1);
+        insert into avowprint_documents values ('public', 8, 'standalone'), ('private', 8, 'standalone'), ('mine-private', 7, 'standalone'), ('forged', 8, 'standalone'), ('deleted-private', 7, 'standalone'), ('legacy', 7, 'standalone');
+        insert into avowprint_workspace_documents values ('public', 8), ('private', 8), ('mine-private', 7), ('forged', 8), ('deleted-private', 7);
+        insert into avowprint_workspace_document_privacy values ('private', 8, 1, 1, 1), ('mine-private', 7, 1, 1, 1), ('forged', 7, 0, 1, 1), ('deleted-private', 7, 1, 1, 1);
+        insert into avowprint_events values ('deleted-private', 'draft_deleted');
+        insert into avowprint_workspace_file_folders values ('public', 'shared'), ('private', 'shared'), ('mine-private', 'shared'), ('forged', 'shared'), ('deleted-private', 'shared'), ('legacy', 'shared');
+      `);
+      const compiled: { sql: string; params: unknown[] }[] = [];
+      const db: any = { select(fields: any) { return { from(table: any) { return { async orderBy(...order: any[]) {
+        const query = new MySqlDialect().sqlToQuery(new QueryBuilder().select(fields).from(table).orderBy(...order).getSQL());
+        compiled.push(query);
+        const statement = sqlite.prepare(query.sql); statement.setReturnArrays(true);
+        return statement.all(...query.params as any[]).map(row => Object.fromEntries(Object.keys(fields).map((key, index) => [key, (row as unknown as unknown[])[index]])));
+      } }; } }; } };
+      const service = createAvowWorkspaceFolderService({ database: async () => db });
+      for (const workspaceAdmin of [false, true]) {
+        auth.access.mockResolvedValue({ workspace: true, workspaceAdmin });
+        expect((await service.list(context))[0].documentCount).toBe(2);
+      }
+      expect((await service.list({ user: { ...user, id: 8 } }))[0].documentCount).toBe(2);
+      for (const query of compiled) {
+        expect(query.sql).toContain("avowprint_workspace_document_privacy");
+        expect(query.sql).toContain("count(*)");
+        expect(query.sql).not.toMatch(/title|draft`|storage_key|snapshot/);
+        expect(query.params).toHaveLength(1);
+      }
+      sqlite.exec("drop table avowprint_workspace_document_privacy");
+      await expect(service.list(context)).rejects.toThrow();
+    } finally { sqlite.close(); }
   });
 });

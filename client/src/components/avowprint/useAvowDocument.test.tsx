@@ -473,6 +473,21 @@ describe("useAvowDocument operation safety", () => {
   });
 });
 
+describe("shared upload transport hook regressions", () => {
+  it("keeps retained sources and clears processing state after a single uncertain HTML gateway failure", async () => {
+    await render(); const original = structuredClone(state.document!); const gate = deferred<Response>();
+    mocks.fetch.mockReturnValueOnce(gate.promise); const file = new File(["synthetic"], "synthetic.pdf", { type: "application/pdf" });
+    let operation!: Promise<void>, caught: unknown;
+    await act(async () => { operation = state.upload("document", [file], { append: true, throwOnError: true }).catch(error => { caught = error; }); });
+    expect(state.busy).toBe(true); expect(state.uploadProgress).toMatchObject({ phase: "uploading", totalBytes: 9, uploadedBytes: 0 });
+    await act(async () => { await state.upload("document", [file]); }); expect(mocks.fetch).toHaveBeenCalledOnce();
+    await act(async () => { gate.resolve({ ok: false, status: 500, json: async () => { throw new SyntaxError("Unexpected token <, <!html> not JSON"); } } as unknown as Response); await operation; });
+    expect(state.error).toContain("unreadable response (HTTP 500)"); expect(state.error).not.toMatch(/Unexpected token|<!html>/);
+    expect((caught as Error).message).toBe(state.error); expect(state.document).toEqual(original); expect(state.draft!.attachments).toEqual(original.draft.attachments);
+    expect(state.busy).toBe(false); expect(state.uploadProgress).toBeNull(); expect(mocks.fetch).toHaveBeenCalledOnce(); expect(mocks.generate).not.toHaveBeenCalled();
+  });
+});
+
 describe("total-loss money review freshness", () => {
   it("invalidates a previously reviewed Send version immediately when adjustments change", async () => {
     const versionId = "33333333-3333-4333-8333-333333333333";

@@ -201,3 +201,27 @@ describe("company visibility before and after PDF generation", () => {
     expect(host.querySelector('a[href="/api/avowprint/assets/asset/file"]')).not.toBeNull();
   });
 });
+
+describe("versioned saved wording stays separate from frozen company evidence", () => {
+  it("renders only the supported safe subset without changing the saved source or PDF", async () => {
+    const frozen = { id: "frozen", number: 2, sha256: "frozen-hash", size: 1, pages: 1, filename: "frozen.pdf", url: "/api/avowprint/versions/frozen/file", revision: 1, createdAt: 1, build: "synthetic" };
+    const current: AvowDocument = { ...file, currentVersion: frozen, versions: [frozen], draft: { ...file.draft, composition: { format: "formatted-v1", body: "# Saved heading\nExact **bold** text\n- One\n7. Seven\n<script>inert()</script>" } } };
+    const retained = JSON.stringify(current);
+    await act(async () => root.render(<CompanyAvowReadOnlyContent file={current} requests={[]} onBack={vi.fn()} />));
+    const wording = host.querySelector('[aria-label="Saved draft text"]')!;
+    expect(wording.querySelector("h2.font-bold")?.textContent).toBe("Saved heading");
+    expect(wording.querySelector("strong")?.textContent).toBe("bold");
+    expect(wording.querySelector("ul li")?.textContent).toBe("One");
+    expect(wording.querySelector("ol li")?.getAttribute("value")).toBe("7");
+    expect(wording.textContent).toContain("<script>inert()</script>");
+    expect(wording.textContent).toContain("not the frozen PDF");
+    expect(host.querySelector("script,textarea,input,[contenteditable]")).toBeNull();
+    expect(host.querySelector('[data-pdf-source]')?.getAttribute("data-pdf-source")).toBe(frozen.url);
+    expect(JSON.stringify(current)).toBe(retained);
+  });
+  it("fails closed on unknown saved formats instead of rendering guessed markup", async () => {
+    await act(async () => root.render(<CompanyAvowReadOnlyContent file={{ ...file, draft: { ...file.draft, composition: { body: "# Saved", format: "future" as any } } }} requests={[]} onBack={vi.fn()} />));
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("unsupported composition format");
+    expect(host.querySelector("textarea,input,[contenteditable]")).toBeNull();
+  });
+});

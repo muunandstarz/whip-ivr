@@ -58,6 +58,8 @@ vi.mock("@/lib/trpc", () => {
           ...query(m.document), isFetchedAfterMount: m.documentFetched,
           error: m.documentError,
         }) },
+        privacy: { useQuery: () => query({ confidential: false, revision: 0, canChange: false, available: false }) },
+        setPrivacy: mutation,
         senderReadiness: { useQuery: () => query({ ready: false }) },
         dashboard: { useQuery: () => query({ stats: {}, recentDocuments: [] }) },
         folders: { useQuery: () => query([]) },
@@ -124,6 +126,7 @@ let host: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
   vi.clearAllMocks();
+  for (const key of ["DATABASE_URL", "DRIZZLE_DATABASE_URL", "TEST_DATABASE_URL", "MYSQL_URL", "DB_URL"]) vi.stubEnv(key, "");
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   m.search = ""; m.id = null; m.fetched = true; m.accessError = null;
   m.google = true; m.authorized = true; m.admin = false;
@@ -131,7 +134,7 @@ beforeEach(() => {
   host = document.createElement("div"); document.body.append(host); root = createRoot(host);
 });
 afterEach(async () => {
-  await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals();
+  await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); vi.unstubAllEnvs();
 });
 async function render(node: React.ReactNode = <AvowCompanyWorkspace />) {
   await act(async () => root.render(node));

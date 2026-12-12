@@ -1,7 +1,8 @@
 import { z } from "zod";
+import { AVOW_COMPOSITION_BODY_MAX, AVOW_COMPOSITION_FORMAT } from "./avowCompositionFormat";
 
 /** Optional native draft source; unfinished/blank text is valid on draft save. */
-export const compositionSchema = z.object({ body: z.string().max(30_000) }).strict();
+export const compositionSchema = z.object({ body: z.string().max(AVOW_COMPOSITION_BODY_MAX), format: z.literal(AVOW_COMPOSITION_FORMAT).optional() }).strict();
 
 /** Shared company wording only; using a template copies it, never links a draft. */
 export type WorkspaceTemplate = {

@@ -4,6 +4,7 @@ import { getDb } from "./db";
 import { ENV } from "./_core/env";
 import { avowDocuments } from "../drizzle/avowprintSchema";
 import { avowWorkspaceDocuments, avowWorkspaceMembers } from "../drizzle/avowWorkspaceSchema";
+import { companyDocumentVisibleToSql, initializeWorkspaceDocumentPrivacy } from "./avowWorkspacePrivacy";
 
 export type AppAccess = { claimsDesk: boolean; workspace: boolean; workspaceAdmin: boolean; companyOwner: boolean };
 export type AccessActor = { id: number; openId?: string; role?: string; isCron?: boolean; avowGoogleVerified?: true };
@@ -54,6 +55,10 @@ export async function getWorkspaceDocumentScope(documentId: string): Promise<boo
 }
 export async function registerWorkspaceDocument(dbOrTx: any, documentId: string, ownerUserId: number, folderId?: string): Promise<void> {
   await dbOrTx.insert(avowWorkspaceDocuments).values({ documentId, ownerUserId, createdAt: Date.now() });
+  // Same native-create transaction: never commit a company-visible document
+  // before inheriting its creator's current default. Failure rolls everything
+  // back, including workflow/template/composition source and folder sidecars.
+  await initializeWorkspaceDocumentPrivacy(dbOrTx, documentId, ownerUserId);
   if (folderId) {
     const { assignWorkspaceFolderOnCreate } = await import("./avowWorkspaceFolders");
     await assignWorkspaceFolderOnCreate(dbOrTx, documentId, ownerUserId, folderId);
@@ -67,13 +72,21 @@ export async function checkAvowResourceAccess(actor: AccessActor, documentId: st
   const db = await workspaceDb();
   const [doc] = await db.select({ ownerUserId: avowDocuments.ownerUserId }).from(avowDocuments).where(eq(avowDocuments.id, documentId)).limit(1);
   const access = await getApplicationAccess(actor);
-  const company = await getWorkspaceDocumentScope(documentId);
+  const [scope] = await db.select({ ownerUserId: avowWorkspaceDocuments.ownerUserId }).from(avowWorkspaceDocuments)
+    .where(eq(avowWorkspaceDocuments.documentId, documentId)).limit(1);
+  const company = !!scope;
   // Company files require verified organizational Google proof, and the sender for
-  // writes. Legacy files require an actual Manus Claims admission.
-  const trustedCompany = company && actor.avowGoogleVerified === true && access.workspace;
+  // writes. A mismatched registry never confers company or legacy admission.
+  // Confidential reads require the NATIVE creator, not an administrator, company
+  // owner, folder owner, browser scope marker, or signing request owner sidecar.
+  // Storage errors deliberately propagate: missing privacy is public, failed
+  // privacy lookup is never public (including for the native owner).
+  const trustedCompany = company && !!doc && scope.ownerUserId === doc.ownerUserId && actor.avowGoogleVerified === true && access.workspace;
+  const visibleCompany = trustedCompany && (await db.select({ id: avowDocuments.id }).from(avowDocuments)
+    .where(and(eq(avowDocuments.id, documentId), companyDocumentVisibleToSql(actor.id))).limit(1)).length > 0;
   const trustedLegacy = !company && actor.avowGoogleVerified !== true && access.claimsDesk;
   const allowed = !!doc && (company
-    ? trustedCompany && (mode === "read" || (actor.id === doc.ownerUserId && canWriteAvowResource(access, true, actor, doc.ownerUserId)))
+    ? visibleCompany && (mode === "read" || (actor.id === doc.ownerUserId && canWriteAvowResource(access, true, actor, doc.ownerUserId)))
     : trustedLegacy && (mode === "read" || canWriteAvowResource(access, false, actor, doc.ownerUserId)));
   if (!allowed) throw new TRPCError({ code: "NOT_FOUND", message: "AvowPrint file not found." });
 }

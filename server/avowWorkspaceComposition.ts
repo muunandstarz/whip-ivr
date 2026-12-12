@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import fontkit from "@pdf-lib/fontkit";
 import { TRPCError } from "@trpc/server";
 import { compositionSchema } from "../shared/avowWorkspaceTemplates";
+import { parseComposition, type AvowComposition, type CompositionRun } from "../shared/avowCompositionFormat";
 import { PDFDocument, PDFFont, PDFName, PDFPage, StandardFonts, rgb } from "pdf-lib";
 import { z } from "zod";
 
@@ -88,18 +89,67 @@ function wrap(font: PDFFont, text: string, size: number): string[] {
   return result;
 }
 
+type FontRun = { text: string; font: PDFFont };
+/** Same non-lossy wrapping as the plain renderer, with actual bold font metrics
+ * and a narrower measure for hanging list indents. Never wrap raw syntax. */
+function wrapFormatted(runs: CompositionRun[], regular: PDFFont, bold: PDFFont, size: number, width: number, heading = false): FontRun[][] {
+  const characters: { text: string; font: PDFFont; width: number }[] = [];
+  const segmenter = new Intl.Segmenter("en", { granularity: "grapheme" });
+  const metrics = new Map<string, number>();
+  for (const run of runs) {
+    const font = heading || run.bold ? bold : regular;
+    supported(font, run.text, "Document body");
+    for (const { segment } of Array.from(segmenter.segment(run.text))) {
+      const key = `${font.ref}:${segment}`;
+      let advance = metrics.get(key);
+      if (advance === undefined) { advance = font.widthOfTextAtSize(segment, size); metrics.set(key, advance); }
+      characters.push({ text: segment, font, width: advance });
+    }
+  }
+  const lines: FontRun[][] = [];
+  function parts(start: number, end: number) {
+    const result: FontRun[] = [];
+    for (let index = start; index < end; index++) {
+      const character = characters[index], previous = result[result.length - 1];
+      if (previous?.font === character.font) previous.text += character.text;
+      else result.push({ text: character.text, font: character.font });
+    }
+    return result;
+  }
+  function measure(line: FontRun[]) { return line.reduce((sum, run) => sum + run.font.widthOfTextAtSize(run.text, size), 0); }
+  for (let start = 0; start < characters.length;) {
+    let end = start, advance = 0, breakAt = -1;
+    while (end < characters.length && advance + characters[end].width <= width) {
+      advance += characters[end].width;
+      if (characters[end].text === " ") breakAt = end + 1;
+      end++;
+    }
+    if (end === start) throw bad("A text character cannot fit within the document margins. No text was truncated.");
+    if (end < characters.length && breakAt > start) end = breakAt;
+    let line = parts(start, end);
+    while (measure(line) > width + 0.01 && end > start + 1) { end--; line = parts(start, end); }
+    if (measure(line) > width + 0.01) throw bad("Text cannot fit within the document margins. No text was truncated.");
+    lines.push(line); start = end;
+    if (lines.length > MAX_LOGICAL_LINES) throw bad("Document has too many rendered lines. Shorten it; no text was truncated.");
+  }
+  return lines.length ? lines : [[]];
+}
+
 /** Pure native source renderer: fixed local fonts, no HTML, external assets,
  * database, native document writes, legal text, forms, annotations or actions.
  * Draft saves may retain unfinished text; rendering requires a nonblank body. */
-export async function renderWorkspaceComposition(title: string, composition: { body: string }): Promise<{ bytes: Uint8Array; pages: number; suggestedFields: [] }> {
+export async function renderWorkspaceComposition(title: string, composition: AvowComposition): Promise<{ bytes: Uint8Array; pages: number; suggestedFields: [] }> {
   const parsedTitle = titleInput.safeParse(title), parsed = compositionInput.safeParse(composition);
   if (!parsedTitle.success) throw bad("Enter a document title of 1–256 characters before rendering.");
-  if (!parsed.success) throw bad("Document composition must contain only body text, up to 30,000 characters.");
+  if (!parsed.success) throw bad("Document composition must contain body text up to 30,000 characters and only an optional supported format (formatted-v1).");
   const body = parsed.data.body, documentTitle = parsedTitle.data;
   if (!body.trim()) throw bad("Enter document body text before rendering the preview.");
   controls(documentTitle, "Document title"); controls(body, "Document body");
   if (body.replace(/\r\n?/g, "\n").split("\n").length > MAX_LOGICAL_LINES)
     throw bad("Document has too many paragraph lines. Shorten it; no text was truncated.");
+  const formattedBlocks = parsed.data.format ? parseComposition(body, parsed.data.format) : null;
+  if (formattedBlocks && !formattedBlocks.some(block => block.runs.some(run => run.text.trim())))
+    throw bad("Enter document body text before rendering the preview.");
   const pdf = await PDFDocument.create();
   const available = await fontBytes();
   let regular: PDFFont, bold: PDFFont;
@@ -110,7 +160,7 @@ export async function renderWorkspaceComposition(title: string, composition: { b
     [regular, bold] = await Promise.all([pdf.embedFont(StandardFonts.Helvetica), pdf.embedFont(StandardFonts.HelveticaBold)]);
   }
   supported(regular, body, "Document body"); supported(bold, documentTitle, "Document title");
-  const titleLines = wrap(bold, documentTitle, TITLE_SIZE), bodyLines = wrap(regular, body, BODY_SIZE);
+  const titleLines = wrap(bold, documentTitle, TITLE_SIZE), bodyLines = formattedBlocks ? [] : wrap(regular, body, BODY_SIZE);
   pdf.setTitle(documentTitle);
   pdf.setCreator("AvowPrint by Whip");
   pdf.setProducer("AvowPrint native document composer");
@@ -131,7 +181,34 @@ export async function renderWorkspaceComposition(title: string, composition: { b
   addPage();
   for (const line of titleLines) draw(line, bold, TITLE_SIZE, TITLE_LEADING);
   y! -= 10;
-  for (const line of bodyLines) draw(line, regular, BODY_SIZE, BODY_LEADING);
+  if (!formattedBlocks) {
+    // Do not reinterpret or alter the historical plain-text rendering path.
+    for (const line of bodyLines) draw(line, regular, BODY_SIZE, BODY_LEADING);
+  } else {
+    let renderedLines = 0;
+    for (const block of formattedBlocks) {
+      const heading = block.kind === "heading";
+      const size = heading ? (block.level === 1 ? 16 : block.level === 2 ? 14 : 12) : BODY_SIZE;
+      const leading = heading ? size + 6 : BODY_LEADING;
+      const marker = block.kind === "bullet" ? "•" : block.kind === "numbered" ? `${block.number}.` : "";
+      if (marker) supported(regular, marker, "List marker");
+      const indent = marker ? Math.max(18, regular.widthOfTextAtSize(marker, size) + 8) : 0;
+      const lines = wrapFormatted(block.runs, regular, bold, size, TEXT_WIDTH - indent, heading);
+      if (heading) y! -= 6;
+      for (const [index, line] of Array.from(lines.entries())) {
+        if (++renderedLines > MAX_LOGICAL_LINES) throw bad("Document has too many rendered lines. Shorten it; no text was truncated.");
+        if (y! < BOTTOM) addPage();
+        if (index === 0 && marker) page!.drawText(marker, { x: MARGIN, y: y!, font: regular, size, color: BLACK });
+        let x = MARGIN + indent;
+        for (const run of line) {
+          page!.drawText(run.text, { x, y: y!, font: run.font, size, color: BLACK });
+          x += run.font.widthOfTextAtSize(run.text, size);
+        }
+        y! -= leading;
+      }
+      if (heading) y! -= 3;
+    }
+  }
   const pages = pdf.getPageCount();
   for (const [index, current] of Array.from(pdf.getPages().entries())) {
     const text = `${index + 1} / ${pages}`;

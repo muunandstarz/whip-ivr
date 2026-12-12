@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { COMPANY_VISIBILITY } from "./CompanyAvowLibrary";
+import { CompanyAvowInstall } from "./CompanyAvowInstall";
 import type {
   CompanyAvowDashboardStats,
   CompanyAvowDashboardRecentDocument,
@@ -155,6 +156,8 @@ export function CompanyAvowHome({
           <span>Review before sending.</span>
         </div>
       </section>
+
+      <CompanyAvowInstall />
 
       {(error || createError) && (
         <div role="alert" className={`company-home__error${error && !createError ? " company-home__error--overview" : ""}`}>

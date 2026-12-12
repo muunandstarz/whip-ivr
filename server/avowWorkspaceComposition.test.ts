@@ -112,3 +112,99 @@ describe("native static workspace composition PDF", () => {
     await expect(fallback.renderWorkspaceComposition("Fallback", { body: "Unsupported Ж" })).rejects.toMatchObject({ code: "BAD_REQUEST", message: expect.stringMatching(/unsupported character/) });
   });
 });
+
+describe("versioned formatted native composition PDF", () => {
+  const format = "formatted-v1" as const;
+  it("draws headings, inline bold and flat lists as PDF typography rather than literal source markers", async () => {
+    const result = await renderWorkspaceComposition("Existing page title", { format, body: "# First heading\n## Second heading\n### Third heading\nOnly **important** words.\n- Bullet wording\n7. Number wording" });
+    const extracted = text(result.bytes, true), pdf = await PDFDocument.load(result.bytes), content = streams(pdf);
+    for (const phrase of ["First heading", "Second heading", "Third heading", "Only important words.", "• Bullet wording", "7. Number wording"]) expect(extracted).toContain(phrase);
+    expect(extracted).not.toMatch(/\*\*|# First|## Second|### Third|- Bullet/);
+    expect((extracted.match(/Existing page title/g) ?? []).length).toBe(1);
+    for (const size of [18, 16, 14, 12, 11]) expect(content).toMatch(new RegExp(`/LiberationSans-Bold-\\d+ ${size} Tf`));
+    expect(result.suggestedFields).toEqual([]);
+    expect(pdf.catalog.has(PDFName.of("AcroForm"))).toBe(false);
+    expect(pdf.getPages()[0].node.has(PDFName.of("Annots"))).toBe(false);
+  });
+  it("keeps absent-format markup completely literal in the historical plain body path", async () => {
+    const body = "# Literal heading\n**literal bold**\n- Literal bullet\n7. Literal number";
+    const result = await renderWorkspaceComposition("Historical document", { body });
+    const extracted = text(result.bytes), content = streams(await PDFDocument.load(result.bytes));
+    for (const phrase of body.split("\n")) expect(extracted).toContain(phrase);
+    expect(content).not.toContain(" 16 Tf");
+    expect(content).not.toMatch(/\/LiberationSans-Bold-\d+ 11 Tf/);
+  });
+  it("preserves visible historic wording when explicitly escaped for formatting opt-in", async () => {
+    const { escapeCompositionPlainText } = await import("../shared/avowCompositionFormat");
+    const body = "# Literal title\n**not bold**\n- Literal bullet\n8. Literal number\nA \\ path.  Exact wording.";
+    const source = { body: escapeCompositionPlainText(body), format };
+    const retained = JSON.stringify(source);
+    const result = await renderWorkspaceComposition("Opt-in", source);
+    for (const line of body.split("\n")) expect(text(result.bytes, true)).toContain(line.replace(/  /g, " "));
+    expect(JSON.stringify(source)).toBe(retained);
+  });
+  it("wraps a maximum-length bold bullet with a hanging indent, losing no wording or margin bounds", async () => {
+    const count = 29_994;
+    const result = await renderWorkspaceComposition("Bounded bullet", { body: `- **${"Q".repeat(count)}**`, format });
+    const extracted = text(result.bytes);
+    expect((extracted.match(/Q/g) ?? []).length).toBe(count);
+    expect((extracted.match(/•/g) ?? []).length).toBe(1);
+    expect(result.pages).toBeGreaterThan(1);
+    const bbox = execFileSync("pdftotext", ["-bbox", file(result.bytes), "-"], { encoding: "utf8" });
+    const words = Array.from(bbox.matchAll(/<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">Q+/g));
+    expect(words.length).toBeGreaterThan(400);
+    for (const word of words) { expect(Number(word[1])).toBeGreaterThanOrEqual(72); expect(Number(word[3])).toBeLessThanOrEqual(558.1); expect(Number(word[4])).toBeLessThan(730); }
+  });
+  it("wraps mixed fonts and wide explicit list numbers inside Letter page margins", async () => {
+    const body = `999999. Start **${"Wide wording ".repeat(30)}**end.\n# ${"Heading wording ".repeat(20)}\nAfter heading.`;
+    const result = await renderWorkspaceComposition("Mixed widths", { body, format });
+    const extracted = text(result.bytes), compact = extracted.replace(/\s+/g, " ");
+    expect(compact).toContain("999999. Start"); expect(compact).toContain("end."); expect(compact).toContain("After heading.");
+    expect((compact.match(/Wide wording/g) ?? []).length).toBe(30);
+    expect((compact.match(/Heading wording/g) ?? []).length).toBe(20);
+    const bbox = execFileSync("pdftotext", ["-bbox", file(result.bytes), "-"], { encoding: "utf8" });
+    for (const match of Array.from(bbox.matchAll(/<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">/g))) {
+      expect(Number(match[1])).toBeGreaterThanOrEqual(54); expect(Number(match[3])).toBeLessThanOrEqual(558.1); expect(Number(match[4])).toBeLessThan(760);
+    }
+  });
+  it("paginates headings and list items through the final word with stable page numbering", async () => {
+    const body = Array.from({ length: 140 }, (_, index) => index % 5 === 0 ? `## Heading ${index}` : `${index + 1}. Exact **wording** ${index}`).join("\n");
+    const result = await renderWorkspaceComposition("Formatted pages", { body, format }), extracted = text(result.bytes);
+    expect(result.pages).toBeGreaterThan(3);
+    expect(extracted).toContain("Exact wording 139");
+    expect((extracted.match(/Exact wording/g) ?? []).length).toBe(112);
+    expect((extracted.match(/Heading \d/g) ?? []).length).toBe(28);
+    for (let page = 1; page <= result.pages; page++) expect(extracted).toMatch(new RegExp(`${page}\\s*/\\s*${result.pages}`));
+  });
+  it("treats unsupported syntax and HTML as literal wording and creates no links or actions", async () => {
+    const body = "<script>fictional()</script> [x](javascript:fictional)\n![image](https://example.invalid)\n#### literal\n+ literal bullet\n**unfinished";
+    const result = await renderWorkspaceComposition("Inert formatted wording", { body, format }), extracted = text(result.bytes);
+    for (const line of body.split("\n")) expect(extracted).toContain(line);
+    const pdf = await PDFDocument.load(result.bytes);
+    for (const key of ["AcroForm", "OpenAction", "AA", "Names"]) expect(pdf.catalog.has(PDFName.of(key))).toBe(false);
+    expect(pdf.getPages()[0].node.has(PDFName.of("Annots"))).toBe(false);
+  });
+  it("rejects unknown formats and format-only blank lines before returning any PDF", async () => {
+    for (const unknown of ["formatted-v2", "markdown", null, false]) await expect(renderWorkspaceComposition("Title", { body: "# text", format: unknown as any })).rejects.toMatchObject({ code: "BAD_REQUEST", message: expect.stringMatching(/supported format/) });
+    for (const body of ["# ", "- ", "1. ", "# \n\n- "]) await expect(renderWorkspaceComposition("Title", { body, format })).rejects.toMatchObject({ code: "BAD_REQUEST", message: expect.stringMatching(/body text/) });
+  });
+  it("retains explicit unsupported-control, glyph, line and page overflow failures in formatted mode", async () => {
+    await expect(renderWorkspaceComposition("Title", { body: "**bad\u202e**", format })).rejects.toMatchObject({ code: "BAD_REQUEST", message: expect.stringMatching(/unsupported control/) });
+    await expect(renderWorkspaceComposition("Title", { body: "**🦄**", format })).rejects.toMatchObject({ code: "BAD_REQUEST", message: expect.stringMatching(/unsupported character/) });
+    await expect(renderWorkspaceComposition("Title", { body: "x" + "\n".repeat(12_000), format })).rejects.toMatchObject({ code: "BAD_REQUEST", message: expect.stringMatching(/too many paragraph lines/) });
+    await expect(renderWorkspaceComposition("Title", { body: "x" + "\n".repeat(11_200), format })).rejects.toMatchObject({ code: "BAD_REQUEST", message: expect.stringMatching(/250 Letter pages/) });
+  });
+  it("uses the same native no-network boundary for formatted content", async () => {
+    const network = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("network prohibited"));
+    try { await expect(renderWorkspaceComposition("Offline", { body: "# Heading\n**Exact** wording\n- Local", format })).resolves.toMatchObject({ pages: 1, suggestedFields: [] }); expect(network).not.toHaveBeenCalled(); }
+    finally { network.mockRestore(); }
+  });
+  it("renders bold, list markers and headings with checked standard fonts when local fonts are absent", async () => {
+    vi.resetModules();
+    vi.doMock("node:fs/promises", () => ({ readFile: vi.fn().mockRejectedValue(new Error("synthetic missing local font")) }));
+    const fallback = await import("./avowWorkspaceComposition");
+    const result = await fallback.renderWorkspaceComposition("Fallback", { body: "# Heading\n**Exact** wording\n- Bullet", format });
+    const extracted = text(result.bytes); expect(extracted).toContain("Heading"); expect(extracted).toContain("Exact wording"); expect(extracted).toContain("• Bullet");
+    await expect(fallback.renderWorkspaceComposition("Fallback", { body: "**Ж**", format })).rejects.toMatchObject({ code: "BAD_REQUEST", message: expect.stringMatching(/unsupported character/) });
+  });
+});

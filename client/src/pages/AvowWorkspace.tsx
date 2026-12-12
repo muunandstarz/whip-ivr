@@ -15,6 +15,7 @@ import { getLoginUrl } from "@/const";
 import { companyGoogleError, getCompanyGoogleLoginUrl } from "@/lib/avowGoogle";
 import { CompanyAvowIntro } from "@/components/avowprint/CompanyAvowIntro";
 import { CompanyAvowBeta } from "@/components/avowprint/CompanyAvowBeta";
+import { CompanyAvowPrivacy, CompanyAvowPrivacyPreferences } from "@/components/avowprint/CompanyAvowPrivacy";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AvowBrand } from "@/components/avowprint/AvowBrand";
@@ -213,6 +214,9 @@ function WorkspaceProfile({
           {save.isPending ? "Saving…" : "Save profile"}
         </Button>
       </form>
+      <div className="mt-6 border-t border-border pt-5">
+        <CompanyAvowPrivacyPreferences currentUserId={profile.userId} />
+      </div>
     </section>
   );
 }
@@ -679,12 +683,11 @@ function CompanyFile({
   const owned = file.ownerUserId === currentUserId && file.canWrite === true;
   return (
     <div className="space-y-4">
-      <p className="text-xs leading-5 text-muted-foreground">
-        {COMPANY_VISIBILITY}
-      </p>
+      {!owned && <CompanyAvowPrivacy id={id} currentUserId={currentUserId} title={file.title} readOnly />}
       <Suspense
         fallback={
           <div className="space-y-3">
+            <p className="text-xs leading-5 text-muted-foreground">{COMPANY_VISIBILITY}</p>
             <p role="status">
               {owned ? "Opening company editor…" : "Opening read-only company file…"}
             </p>
@@ -702,6 +705,7 @@ function CompanyFile({
             nativeAdmin={nativeAdmin}
             claimsAccess={claimsAccess}
             companyWorkspace
+            companyUserId={currentUserId}
           />
         ) : (
           <CompanyAvowReadOnly key={id} id={id} onBack={back} />
@@ -816,8 +820,8 @@ export function AvowWorkspaceJoin() {
               Signed in as {me.data.profile.email}
             </p>
             <p className="text-xs leading-5 text-muted-foreground">
-              All company files are visible to every verified company Google
-              user. To accept this optional invitation, use its matching work
+              Company-visible files are shared; confidential files are visible
+              only to their creator. To accept this optional invitation, use its matching work
               email. This action records acceptance only; no email is sent.
             </p>
             {error && (

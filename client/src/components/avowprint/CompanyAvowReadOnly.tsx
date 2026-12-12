@@ -8,6 +8,7 @@ import type { AvowRequest } from "@shared/avowprintNative";
 import { VersionHistory } from "./AvowSigningPanel";
 import { AvowSignerProgress } from "./AvowSignerProgress";
 import { nativeCopyUrl } from "./CompanyAvowLibrary";
+import { AvowCompositionPreview } from "./AvowCompositionEditor";
 
 export function CompanyAvowReadOnlyContent({
   file,
@@ -52,10 +53,9 @@ export function CompanyAvowReadOnlyContent({
           <p className="text-xs text-muted-foreground">
             Current saved wording. Frozen previews and sent versions below stay unchanged.
           </p>
+          {file.draft.composition.format && <p className="text-xs text-muted-foreground">Authoring layout only — not the frozen PDF or signature placement.</p>}
           {file.draft.composition.body ? (
-            <div className="whitespace-pre-wrap break-words text-sm leading-6">
-              {file.draft.composition.body}
-            </div>
+            <AvowCompositionPreview body={file.draft.composition.body} format={file.draft.composition.format} />
           ) : (
             <p className="text-sm text-muted-foreground">No document text saved yet.</p>
           )}

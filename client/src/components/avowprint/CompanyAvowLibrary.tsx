@@ -24,11 +24,12 @@ import {
 } from "@/components/ui/dialog";
 
 export const COMPANY_VISIBILITY =
-  "Company members can view all drafts, original uploads, previews and completed copies.";
+  "Company-visible files are shared; confidential files are visible only to their creator.";
 export type CompanyLibraryFile = AvowSummary & {
   ownerUserId: number;
   folderId: string | null;
   folderName: string | null;
+  confidential?: boolean;
   dashboardStatus?: CompanyAvowDashboardStatus;
 };
 const dashboardCategoryLabels: Record<CompanyAvowDashboardCategory, string> = {
@@ -341,6 +342,9 @@ export function CompanyAvowLibrary({
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div className="min-w-0 flex-1">
                     <h2 className="break-words font-semibold">{file.title}</h2>
+                    {file.ownerUserId === currentUserId && file.confidential === true && (
+                      <span className="mt-2 inline-flex rounded-md border border-border bg-muted px-2 py-1 text-xs font-medium">Confidential</span>
+                    )}
                     <p className="mt-1 break-all text-xs text-muted-foreground">
                       {file.avowId}
                       {file.ownerName ? ` · ${file.ownerName}` : ""}

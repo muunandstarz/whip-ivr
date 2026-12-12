@@ -1529,12 +1529,16 @@ export function createAvowPrintSigningService(
       const repo = await deps.repository();
       const doc = await repo.document(input.documentId);
       await documentAccess(actor, doc, "read");
-      return Promise.all((await repo.requests(input.documentId)).map(async row => {
+      const result = await Promise.all((await repo.requests(input.documentId)).map(async row => {
         await requestAccess(actor, row, "read");
         const dto = await requestDto(repo, row, actor);
         await permissions?.resource(actor, row.documentId, "read");
         return dto;
       }));
+      // A privacy change during a slow history read must also deny empty lists;
+      // per-request checks alone do not run when the history has no rows.
+      await permissions?.resource(actor, input.documentId, "read");
+      return result;
     },
     async send(
       context: AvowContext,

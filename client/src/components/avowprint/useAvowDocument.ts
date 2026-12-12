@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { trpc } from "@/lib/trpc";
 import type { AttachmentSlot, AvowDocument, AvowDraft } from "@shared/avowprint";
 import { avowDraftValidationMessage, workspaceDraftSchema } from "@shared/avowprint";
+import { uploadAvowAssets } from "@/lib/avowUpload";
+import type { AvowUploadProgress } from "@shared/avowUpload";
 
 export function useAvowDocument(id: string) {
   const query = trpc.avowprint.get.useQuery({ id }, { retry: false, refetchOnWindowFocus: false });
@@ -14,6 +16,7 @@ export function useAvowDocument(id: string) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reviewedId, setReviewedState] = useState<string | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<AvowUploadProgress | null>(null);
   const reviewed = useRef<string | null>(null);
   const setReviewedId = useCallback((next: string | null) => { reviewed.current = next; setReviewedState(next); }, []);
   const live = useRef(true);
@@ -73,20 +76,20 @@ export function useAvowDocument(id: string) {
       try {
         const saved = await persist();
         if (!live.current) return;
-        const body = new FormData(); body.set("slot", slot); body.set("revision", String(saved.revision)); files.forEach(file => body.append("files", file));
-        if (options?.append !== undefined && slot === "document") body.set("append", String(options.append));
-        const response = await fetch(`/api/avowprint/documents/${encodeURIComponent(id)}/assets`, { method: "POST", credentials: "same-origin", body });
-        const value = await response.json();
-        if (!response.ok) throw new Error(value.message || "Upload failed. Your original files are retained.");
-        accept(value as AvowDocument);
+        const next = await uploadAvowAssets({ id, revision: saved.revision, slot, files,
+          ...(options?.append !== undefined && slot === "document" ? { append: options.append } : {}),
+          onProgress(progress) { if (live.current) setUploadProgress(progress); },
+        });
+        accept(next);
       } catch (error) { failure = error; throw error; }
+      finally { if (live.current) setUploadProgress(null); }
     });
     // Packet controls retain their local missing-source flag after failure.
     // Standalone callers keep the existing handled-error behavior.
     if (options?.throwOnError && failure && live.current) throw failure;
   }
   return {
-    query, document, draft, title, claimNumber, dirty, busy, error, reviewedId,
+    query, document, draft, title, claimNumber, dirty, busy, error, reviewedId, uploadProgress,
     change, changeTitle, changeClaim, setReviewedId, run,
     isCurrentReview: (versionId: string) => live.current && reviewed.current === versionId && state.current.document?.currentVersion?.id === versionId && !isDirty(),
     save: () => run(persist), upload,

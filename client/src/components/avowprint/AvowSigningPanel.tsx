@@ -10,9 +10,11 @@ import type { AvowRequest } from "@shared/avowprintNative";
 import AvowRecipientCorrection, { restoreAvowHistoryFocus } from "./AvowRecipientCorrection";
 import { AvowSignerProgress } from "./AvowSignerProgress";
 import { AvowSignerReminder } from "./AvowSignerReminder";
+import CompanyAvowRecipientsSidebar, { type CompanyAvowRecipientsSidebarProps } from "./CompanyAvowRecipientsSidebar";
 
-export function AvowRecipients({ draft, onChange, disabled, compact = false }: { draft: AvowDraft; onChange: (next: AvowDraft) => void; disabled: boolean; compact?: boolean }) {
+export function AvowRecipients({ draft, onChange, disabled, compact = false, selectedRecipientId, onSelectedRecipientChange }: CompanyAvowRecipientsSidebarProps & { compact?: boolean }) {
   const update = (id: string, patch: Partial<AvowDraft["recipients"][number]>) => onChange({ ...draft, recipients: draft.recipients.map(r => r.id === id ? { ...r, ...patch } : r) });
+  if (compact) return <CompanyAvowRecipientsSidebar draft={draft} onChange={onChange} disabled={disabled} selectedRecipientId={selectedRecipientId} onSelectedRecipientChange={onSelectedRecipientChange} />;
   return <section className="rounded-xl border border-border bg-card p-4 text-card-foreground space-y-4" aria-label="Recipients and routing">
     <div className="flex flex-wrap items-center justify-between gap-3"><div><h3 className="font-semibold">Recipients & routing</h3>{!compact && <p className="text-xs text-muted-foreground">A separate private link for each recipient. No Whip account needed.</p>}</div><Button size="sm" variant="outline" disabled={disabled || draft.recipients.length >= 30} onClick={() => onChange({ ...draft, recipients: [...draft.recipients, { id: crypto.randomUUID(), name: "", email: "", role: "signer", order: draft.recipients.filter(r => r.role === "signer").length + 1, authentication: "email" }] })}><Plus className="h-4 w-4" />Add recipient</Button></div>
     {compact ? <p className="text-sm text-muted-foreground">Add each signer’s name and email, then choose who signs first.</p> : <>

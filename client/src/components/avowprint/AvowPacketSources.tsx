@@ -6,6 +6,7 @@ import {
   validateWorkflowAttachments,
 } from "@shared/avowWorkspaceWorkflows";
 import { Button } from "@/components/ui/button";
+import { UploadCloud } from "lucide-react";
 
 export type AvowPacketSourcesProps = {
   assets: AvowAsset[];
@@ -21,6 +22,7 @@ export type AvowPacketSourcesProps = {
   compact?: boolean;
   sourceActions?: React.ReactNode;
   children?: React.ReactNode;
+  footer?: React.ReactNode;
   /** Company workspace UI only; the server independently verifies native scope. */
   allowImages?: boolean;
   /** Standalone Word sources; the server independently authorizes and converts. */
@@ -67,6 +69,7 @@ export function AvowPacketSources({
   compact = false,
   sourceActions,
   children,
+  footer,
 }: AvowPacketSourcesProps) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -260,18 +263,18 @@ export function AvowPacketSources({
     <section
       aria-label={mixedFormats ? "Document packet sources" : "PDF packet sources"}
       aria-busy={uploading}
-      className="space-y-4 rounded-xl border border-blue-100 bg-white p-4 text-slate-900"
+      className={`space-y-4 rounded-xl border border-blue-100 bg-white p-4 text-slate-900${compact ? " company-preparation__sources" : ""}`}
     >
       <div>
         <h2 className="text-base font-semibold">{compact ? "Add your document" : mixedFormats ? "Document attachments" : "PDF attachments"}</h2>
         <p className="mt-1 text-sm leading-6 text-slate-600">
-          {compact ? "Drop files, select files, write a document, or import from Google Drive. Originals stay retained." : <>Combine these {plural} into one document in the order below. An optional
+          {compact ? "Upload, write or import. Combine sources in the order below." : <>Combine these {plural} into one document in the order below. An optional
           cover comes first, before the attachments. Changing the selection
           never deletes retained originals or signing history.</>}
         </p>
       </div>
       <div
-        className={`rounded-lg border-2 border-dashed p-4 ${dragging && !blocked ? "border-blue-500 bg-blue-50" : "border-blue-200 bg-blue-50/40"} ${blocked ? "opacity-60" : ""}`}
+        className={`${compact ? "company-preparation__dropzone " : ""}rounded-lg border-2 border-dashed p-4 ${dragging && !blocked ? "border-blue-500 bg-blue-50" : "border-blue-200 bg-blue-50/40"} ${blocked ? "opacity-60" : ""}`}
         onDragEnter={event => {
           event.preventDefault();
           if (!blocked) setDragging(true);
@@ -291,10 +294,11 @@ export function AvowPacketSources({
         }}
       >
         <label htmlFor={`${id}-files`} className="block text-sm font-medium">
-          Drag and drop or browse
+          {compact ? "Drop files here" : "Drag and drop or browse"}
         </label>
-        {sourceActions}
-        {compact && <p className="mt-1 text-sm text-slate-600">{formatLabel}. Select files below or drop them here.</p>}
+        {!compact && sourceActions}
+        {compact && <Button type="button" variant="outline" className="company-preparation__upload mt-3 min-h-11 gap-2" disabled={blocked} aria-label="Choose files to upload" title="Upload documents from your device" onClick={() => input.current?.click()}><UploadCloud aria-hidden="true" className="h-5 w-5" />Upload</Button>}
+        {compact && <p className="mt-2 text-xs text-slate-600">{formatLabel}</p>}
         {compact ? <details><summary className="mt-2 cursor-pointer text-xs font-medium">File limits and original retention</summary>{uploadHelp}</details> : uploadHelp}
         <input
           ref={input}
@@ -304,7 +308,8 @@ export function AvowPacketSources({
           multiple
           disabled={blocked}
           aria-describedby={`${id}-help${error ? ` ${id}-error` : ""}`}
-          className="mt-3 block w-full min-w-0 text-sm text-slate-700 file:mr-2 file:rounded-md file:border file:border-blue-200 file:bg-white file:px-3 file:py-3 file:font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed"
+          tabIndex={compact ? -1 : undefined}
+          className={compact ? "sr-only" : "mt-3 block w-full min-w-0 text-sm text-slate-700 file:mr-2 file:rounded-md file:border file:border-blue-200 file:bg-white file:px-3 file:py-3 file:font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed"}
           onChange={event => {
             const files = Array.from(event.target.files || []);
             event.target.value = "";
@@ -312,6 +317,7 @@ export function AvowPacketSources({
           }}
         />
       </div>
+      {compact && sourceActions}
       {children}
       {uploading && (
         <p role="status" className="text-sm text-blue-700">
@@ -349,7 +355,7 @@ export function AvowPacketSources({
         </p>
         {!selectedIds.length && (
           <p className="mt-2 text-sm text-slate-600">
-            No {plural} selected. Add {plural} below or choose retained originals.
+            {compact ? `No ${plural} selected yet. Upload or import files, or write a document.` : `No ${plural} selected. Add ${plural} below or choose retained originals.`}
           </p>
         )}
         <ol className="mt-3 space-y-3">
@@ -465,7 +471,7 @@ export function AvowPacketSources({
           )}
         </div>
       )}
-      <div
+      {(!compact || retained.length > 0) && <div
         aria-label={mixedFormats ? "Retained files" : "Retained PDFs"}
         className="space-y-2 border-t border-blue-100 pt-3"
       >
@@ -502,7 +508,8 @@ export function AvowPacketSources({
             </li>
           ))}
         </ul>
-      </div>
+      </div>}
+      {footer}
     </section>
   );
 }

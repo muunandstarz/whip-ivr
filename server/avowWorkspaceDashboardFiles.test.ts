@@ -32,6 +32,7 @@ function fixture(docs: Doc[] = [], requests: Request[] = []) {
   sqlite.exec(`
     create table avowprint_documents (id text primary key, avow_id text, kind text, title text, claim_number text, revision integer, current_version_id text, owner_user_id integer, created_at integer, updated_at integer);
     create table avowprint_workspace_documents (document_id text primary key, owner_user_id integer, created_at integer);
+    create table avowprint_workspace_document_privacy (document_id text primary key, owner_user_id integer, confidential integer, revision integer, updated_at integer);
     create table avowprint_events (id text primary key, document_id text, type text, occurred_at integer);
     create table avowprint_signing_requests (id text primary key, document_id text, version_id text, status text, created_at integer, expires_at integer, completed_at integer, snapshot text, completed text, audit text);
     create table avowprint_workspace_members (user_id integer primary key, claims_access integer, workspace_role text, active integer, profile_name text, title text, revision integer, created_at integer, updated_at integer);

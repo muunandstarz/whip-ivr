@@ -472,9 +472,11 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
     const [assets, versions, events] = await Promise.all([repo.assets(doc.id), repo.versions(doc.id), repo.events(doc.id)]);
     const dtoVersions = versions.map(versionDto);
     const company = !!permissions && await permissions.scope(doc.id);
+    const canDeleteDraft = !!actor && await deletable(repo, doc, actor);
+    // Recheck after every async metadata read, not before eligibility/history.
     if (actor) await permissions?.resource(actor, doc.id, "read");
     const canWrite = !!actor && (doc.ownerUserId === actor.id || (!company && actor.role === "admin"));
-    return { ...summary(doc), ownerUserId: doc.ownerUserId, readOnly: !canWrite, canWrite, canDeleteDraft: !!actor && await deletable(repo, doc, actor), draft: clone(doc.draft), assets: assets.map(a => ({ id: a.id, slot: a.slot, filename: a.filename, mimeType: a.mimeType, size: a.size, pages: a.pages, sha256: a.sha256, url: artifactUrl(a.id), createdAt: a.createdAt })), versions: dtoVersions, currentVersion: dtoVersions.find(v => v.id === doc.currentVersionId) ?? null, events: events.map(e => ({ id: e.id, type: e.type, description: e.description, occurredAt: e.occurredAt, actorName: e.actorName })) };
+    return { ...summary(doc), ownerUserId: doc.ownerUserId, readOnly: !canWrite, canWrite, canDeleteDraft, draft: clone(doc.draft), assets: assets.map(a => ({ id: a.id, slot: a.slot, filename: a.filename, mimeType: a.mimeType, size: a.size, pages: a.pages, sha256: a.sha256, url: artifactUrl(a.id), createdAt: a.createdAt })), versions: dtoVersions, currentVersion: dtoVersions.find(v => v.id === doc.currentVersionId) ?? null, events: events.map(e => ({ id: e.id, type: e.type, description: e.description, occurredAt: e.occurredAt, actorName: e.actorName })) };
   }
   async function writeBytes(id: string, bytes: Buffer) {
     const container = encryptAvowBytes(bytes, id, deps.secret());
@@ -658,7 +660,7 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
           if (context.workspaceFolderId) await tx.registerWorkspaceDocument!(doc.id, actor.id, context.workspaceFolderId);
           else await tx.registerWorkspaceDocument!(doc.id, actor.id);
         }
-        await tx.event(event(doc, actor, "created", context.workspace ? "Company-wide workspace file created. All verified company Google users may read; only the sender may modify it." : "Local user-owned file created. Claim references are metadata only; no claim lookup or signing occurred."));
+        await tx.event(event(doc, actor, "created", context.workspace ? "Company workspace file created. Visibility follows its confidentiality setting; only the creator may modify it." : "Local user-owned file created. Claim references are metadata only; no claim lookup or signing occurred."));
       });
       return detail(repo, doc, actor);
     },

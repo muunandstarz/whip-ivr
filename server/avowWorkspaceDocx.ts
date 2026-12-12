@@ -655,10 +655,20 @@ async function tempBytes(
 ): Promise<number> {
   let total = 0,
     entries = 0;
-  for (const entry of await fs.readdir(directory, { withFileTypes: true })) {
+  // LibreOffice removes transient IPC entries/directories while this scan runs.
+  // Only ENOENT means absent; permissions, I/O errors and limits still fail closed.
+  const children = await fs.readdir(directory, { withFileTypes: true }).catch(error => {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  });
+  for (const entry of children) {
     check(++entries <= 4096);
     const file = path.join(directory, entry.name),
-      stat = await fs.lstat(file);
+      stat = await fs.lstat(file).catch(error => {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+        throw error;
+      });
+    if (!stat) continue;
     if (stat.isDirectory()) total += await tempBytes(file, budget - total);
     else if (stat.isFile()) total += stat.size;
     else check(!stat.isSymbolicLink());

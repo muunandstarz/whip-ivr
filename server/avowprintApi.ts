@@ -1,4 +1,4 @@
-import type { Express, Request, Response } from "express";
+import express, { type Express, type Request, type Response } from "express";
 import multer from "multer";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
@@ -6,13 +6,18 @@ import { attachmentSlots } from "../shared/avowprint";
 import { assertAvowActor, avowPrintService, MAX_FILE_BYTES, MAX_UPLOAD_BYTES, type AvowActor, type AvowContext } from "./avowprintService";
 import { registerWalkthroughApi } from "./avowprintWalkthroughApi";
 import { resolveAvowPrincipal, resolveAvowPrincipalForResource } from "./avowPrincipal";
+import { AVOW_UPLOAD_CHUNK_BYTES, avowUploadHash, avowUploadManifestSchema } from "../shared/avowUpload";
+import { createAvowUploadStaging, type AvowUploadStaging } from "./avowprintUploads";
+import { AVOW_ARTIFACT_RANGE_BYTES } from "../shared/avowArtifactTransport";
 
 const idSchema = z.string().uuid();
 const multipartSchema = z.object({ slot: z.enum(attachmentSlots), revision: z.string().regex(/^[1-9]\d*$/).transform(Number).refine(n => Number.isSafeInteger(n) && n <= 2_147_483_646), append: z.enum(["true", "false"]).transform(value => value === "true").optional() }).strict().refine(input => input.append === undefined || input.slot === "document", "Appending is available for document sources only.");
-const statuses: Record<string, number> = { UNAUTHORIZED: 401, FORBIDDEN: 403, NOT_FOUND: 404, CONFLICT: 409, BAD_REQUEST: 400, PRECONDITION_FAILED: 412 };
+const statuses: Record<string, number> = { UNAUTHORIZED: 401, FORBIDDEN: 403, NOT_FOUND: 404, CONFLICT: 409, BAD_REQUEST: 400, PRECONDITION_FAILED: 412, TOO_MANY_REQUESTS: 429 };
 function apiError(res: Response, error: unknown) {
   if (error instanceof TRPCError) { res.status(statuses[error.code] ?? 500).json({ error: error.code, message: error.message }); return; }
   if (error instanceof multer.MulterError) { res.status(error.code === "LIMIT_FILE_SIZE" ? 413 : 400).json({ error: "UPLOAD_LIMIT", message: "Upload accepts at most 20 files, 50 MB per file and 100 MB combined, with slot, revision and an optional document-only append field." }); return; }
+  if (error && typeof error === "object" && "type" in error && error.type === "entity.too.large") { res.status(413).json({ error: "UPLOAD_LIMIT", message: "Upload chunk or manifest exceeds its bounded request limit. No document was changed." }); return; }
+  if (error && typeof error === "object" && "type" in error && error.type === "entity.parse.failed") { res.status(400).json({ error: "BAD_REQUEST", message: "Upload metadata must be valid JSON." }); return; }
   if (error instanceof z.ZodError) { res.status(400).json({ error: "BAD_REQUEST", message: "Invalid document ID, slot, revision or append option. Only files, slot, revision and one optional document-only append=true/false field are accepted." }); return; }
   // Never reflect storage URLs, object keys, parser internals or key material.
   res.status(500).json({ error: "INTERNAL_SERVER_ERROR", message: "AvowPrint could not complete this request. No signing or sending occurred." });
@@ -85,12 +90,13 @@ function boundedMemoryStorage(): multer.StorageEngine {
 export type AvowApiDependencies = {
   authenticate(req: Request): Promise<AvowActor | null>;
   service: typeof avowPrintService;
+  staging: AvowUploadStaging;
 };
 export function registerAvowPrintApi(app: Express, overrides: Partial<AvowApiDependencies> = {}) {
   registerWalkthroughApi(app);
   const deps: AvowApiDependencies = {
     async authenticate(req) { const { sdk } = await import("./_core/sdk"); return sdk.authenticateRequest(req).catch(() => null); },
-    service: avowPrintService, ...overrides,
+    service: avowPrintService, staging: createAvowUploadStaging(), ...overrides,
   };
   const upload = multer({ storage: boundedMemoryStorage(), limits: { fileSize: MAX_FILE_BYTES, files: 20, fields: 3, fieldSize: 256, fieldNameSize: 32, parts: 23 } }).array("files", 20);
   async function context(req: Request, documentId?: string): Promise<AvowContext> {
@@ -113,6 +119,73 @@ export function registerAvowPrintApi(app: Express, overrides: Partial<AvowApiDep
       res.setHeader("Cache-Control", "private, no-store"); res.json(doc);
     } catch (error) { apiError(res, error); }
   });
+  // Every staging operation repeats the existing exact-origin, persisted scope,
+  // principal and WRITE authorization BEFORE consuming incoming private bytes.
+  const stagingBase = "/api/avowprint/documents/:id/uploads";
+  async function uploadContext(req: Request, res: Response, readOnly = false) {
+    res.setHeader("Cache-Control", "private, no-store");
+    // Browsers omit Origin on same-origin GET. Status discloses metadata only,
+    // like artifact GET; all writes keep the strict original CSRF policy.
+    if (readOnly) {
+      if (req.headers["sec-fetch-site"] === "cross-site") throw new TRPCError({ code: "FORBIDDEN", message: "Cross-site upload status requests are not accepted." });
+    } else assertAvowSameOrigin(req);
+    const id = idSchema.parse(req.params.id); const ctx = await context(req, id);
+    await deps.service.authorize(ctx, id);
+    return { id, ctx };
+  }
+  function parseBody(req: Request, res: Response, parser: express.RequestHandler) {
+    return new Promise<void>((resolve, reject) => parser(req, res, error => error ? reject(error) : resolve()));
+  }
+  app.post(stagingBase, async (req, res) => {
+    try {
+      const { id, ctx } = await uploadContext(req, res);
+      await parseBody(req, res, express.json({ limit: "16kb", strict: true }));
+      const manifest = avowUploadManifestSchema.parse(req.body);
+      res.status(201).json(await deps.staging.create(ctx, id, manifest));
+    } catch (error) { apiError(res, error); }
+  });
+  app.put(`${stagingBase}/:sessionId/chunks/:index`, async (req, res) => {
+    try {
+      const { id, ctx } = await uploadContext(req, res);
+      const sessionId = idSchema.parse(req.params.sessionId);
+      const index = z.string().regex(/^(?:0|[1-9]\d?)$/).transform(Number).parse(req.params.index);
+      const digest = avowUploadHash.parse(req.headers["x-avow-chunk-sha256"]);
+      // Check the session binding before accepting a body, including cancellation,
+      // expiry and actor realm. The state is checked again atomically when stored.
+      const state = await deps.staging.status(ctx, id, sessionId);
+      if (state.status !== "staging") throw new TRPCError({ code: "CONFLICT", message: "This upload has already been submitted. Refresh before uploading again." });
+      if (!req.is("application/octet-stream")) throw new TRPCError({ code: "BAD_REQUEST", message: "Upload chunks require private binary bytes." });
+      await parseBody(req, res, express.raw({ type: "application/octet-stream", limit: AVOW_UPLOAD_CHUNK_BYTES }));
+      if (!Buffer.isBuffer(req.body)) throw new TRPCError({ code: "BAD_REQUEST", message: "Upload chunk bytes are missing." });
+      res.json(await deps.staging.put(ctx, id, sessionId, index, req.body, digest));
+    } catch (error) { apiError(res, error); }
+  });
+  app.post(`${stagingBase}/:sessionId/commit`, async (req, res) => {
+    try {
+      const { id, ctx } = await uploadContext(req, res);
+      const sessionId = idSchema.parse(req.params.sessionId);
+      const claimed = await deps.staging.claim(ctx, id, sessionId);
+      let doc;
+      try { doc = await deps.service.upload(ctx, { id, ...claimed.manifest, files: claimed.files }); }
+      catch (error) {
+        // Failure may itself be uncertain; final claims are never reset/replayed.
+        await deps.staging.finish(ctx, id, sessionId).catch(() => undefined);
+        throw error;
+      }
+      // A cleanup outage must not turn a confirmed normal-service result into
+      // a retryable mutation. The claimed session remains locked until TTL.
+      await deps.staging.finish(ctx, id, sessionId, doc.revision).catch(() => undefined);
+      res.json(doc);
+    } catch (error) { apiError(res, error); }
+  });
+  app.get(`${stagingBase}/:sessionId`, async (req, res) => {
+    try { const { id, ctx } = await uploadContext(req, res, true); res.json(await deps.staging.status(ctx, id, idSchema.parse(req.params.sessionId))); }
+    catch (error) { apiError(res, error); }
+  });
+  app.delete(`${stagingBase}/:sessionId`, async (req, res) => {
+    try { const { id, ctx } = await uploadContext(req, res); res.json(await deps.staging.cancel(ctx, id, idSchema.parse(req.params.sessionId))); }
+    catch (error) { apiError(res, error); }
+  });
   app.get("/api/avowprint/artifacts/:id", async (req, res) => {
     try {
       if (req.headers["sec-fetch-site"] === "cross-site") throw new TRPCError({ code: "FORBIDDEN", message: "Cross-site artifact requests are not accepted." });
@@ -122,7 +195,25 @@ export function registerAvowPrintApi(app: Express, overrides: Partial<AvowApiDep
       const artifact = await deps.service.artifact(ctx, { id });
       if (res.destroyed) return;
       const name = artifact.filename.replace(/[^a-zA-Z0-9._ -]/g, "_").slice(0, 240) || "document";
-      res.set({ "Cache-Control": "private, no-store, max-age=0", "Pragma": "no-cache", "X-Content-Type-Options": "nosniff", "Cross-Origin-Resource-Policy": "same-origin", "Referrer-Policy": "no-referrer", "Content-Security-Policy": "default-src 'none'; sandbox", "Content-Type": artifact.mimeType, "Content-Disposition": `inline; filename="${name}"`, "Content-Length": String(artifact.bytes.length) });
+      // The native service has already authorized, decrypted and verified ALL
+      // bytes (and rechecked current ACL after decryption). Range is transport
+      // only, never an alternate source/integrity or public storage boundary.
+      res.set({ "Cache-Control": "private, no-store, max-age=0", "Pragma": "no-cache", "X-Content-Type-Options": "nosniff", "Cross-Origin-Resource-Policy": "same-origin", "Referrer-Policy": "no-referrer", "Content-Security-Policy": "default-src 'none'; sandbox", "Content-Type": artifact.mimeType, "Content-Disposition": `inline; filename="${name}"`, "Accept-Ranges": "bytes", "X-Avow-SHA256": artifact.sha256, "ETag": `"${artifact.sha256}"` });
+      const range = req.headers.range;
+      if (range !== undefined) {
+        // One explicit byte interval only: no suffix/multipart/overflow or
+        // unbounded response. A longer requested interval is safely clamped.
+        const match = /^bytes=(0|[1-9]\d*)-(0|[1-9]\d*)$/.exec(range);
+        const start = match ? Number(match[1]) : NaN, requestedEnd = match ? Number(match[2]) : NaN;
+        if (!Number.isSafeInteger(start) || !Number.isSafeInteger(requestedEnd) || start >= artifact.bytes.length || requestedEnd < start) {
+          res.set({ "Content-Range": `bytes */${artifact.bytes.length}`, "Content-Length": "0" }); res.status(416).end(); return;
+        }
+        const end = Math.min(requestedEnd, artifact.bytes.length - 1, start + AVOW_ARTIFACT_RANGE_BYTES - 1);
+        const bytes = artifact.bytes.subarray(start, end + 1);
+        res.set({ "Content-Range": `bytes ${start}-${end}/${artifact.bytes.length}`, "Content-Length": String(bytes.length) });
+        res.status(206).end(bytes); return;
+      }
+      res.setHeader("Content-Length", String(artifact.bytes.length));
       res.status(200).end(artifact.bytes);
     } catch (error) { apiError(res, error); }
   });
