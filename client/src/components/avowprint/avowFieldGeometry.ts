@@ -1,8 +1,19 @@
 import type { AvowField } from "@shared/avowprint";
+import { getAvowSignatureMinimumPercent, type AvowPageSize } from "@shared/avowprintFieldSize";
 
 export type FieldGeometry = Pick<AvowField, "x" | "y" | "width" | "height">;
 export type FieldCorner = "nw" | "ne" | "sw" | "se";
 export const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+
+/** Only for explicit new placement: never normalize or resize existing fields. */
+export function newSignatureSize(pageSize: AvowPageSize): AvowPageSize | null {
+  const minimum = getAvowSignatureMinimumPercent(pageSize);
+  if (!minimum || minimum.width > 100 || minimum.height > 100) return null;
+  return {
+    width: Math.max(minimum.width, Math.min(100, 120 / pageSize.width * 100)),
+    height: Math.max(minimum.height, Math.min(100, 24 / pageSize.height * 100)),
+  };
+}
 
 /** Deltas are percentages from the pointer's start, not from the field's origin. */
 export function moveField(start: FieldGeometry, dx: number, dy: number): FieldGeometry {

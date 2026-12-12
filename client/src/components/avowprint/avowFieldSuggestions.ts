@@ -199,9 +199,11 @@ export function suggestPageFields(items: unknown[], viewport: Viewport, page: nu
       }
     }
     let height = lineAligned ? blankBox.height : Math.max(blankBox.height * 2, viewport.height * 0.02);
-    // Width and baseline remain the actual rule's extent. Only grow upward
-    // within genuinely blank room; a short/narrow rule is not silently widened.
+    // A compact signature may occupy a bounded subset of the same real rule.
+    // Preserve its actual left edge and baseline, never widen a short rule, and
+    // leave non-signature line extents unchanged. Apply never modifies old fields.
     if (readableSignatures && label.type === "signature") {
+      blankBox = { ...blankBox, width: Math.min(blankBox.width, 180 * viewport.transform[0]) };
       const minimumHeight = AVOW_SIGNATURE_MIN_HEIGHT_POINTS * Math.abs(viewport.transform[3]);
       if (height < minimumHeight) {
         const grown = { ...blankBox, top: bottom(blankBox) - minimumHeight, height: minimumHeight };

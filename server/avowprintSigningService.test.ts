@@ -386,17 +386,17 @@ async function fixture(
 
 describe("native signature physical-size boundary", () => {
   it.each([
-    { name: "wide untouched-style suggestion with insufficient height", width: 504, height: 15.49, pageSizes: [[612, 792]] as Array<[number, number]>, page: 1, cropBoxes: undefined },
-    { name: "insufficient width on Letter", width: 149.99, height: 30, pageSizes: [[612, 792]] as Array<[number, number]>, page: 1, cropBoxes: undefined },
-    { name: "insufficient height on a small page", width: 170, height: 15.49, pageSizes: [[300, 400]] as Array<[number, number]>, page: 1, cropBoxes: undefined },
-    { name: "uses the later page rather than the first page", width: 149.99, height: 20, pageSizes: [[612, 792], [300, 400]] as Array<[number, number]>, page: 2, cropBoxes: undefined },
-    { name: "uses the CropBox rather than the MediaBox", width: 149.99, height: 20, pageSizes: [[612, 792]] as Array<[number, number]>, page: 1, cropBoxes: { 1: [40, 50, 300, 400] as [number, number, number, number] } },
+    { name: "wide untouched-style suggestion with insufficient height", width: 504, height: 11.99, pageSizes: [[612, 792]] as Array<[number, number]>, page: 1, cropBoxes: undefined },
+    { name: "insufficient width on Letter", width: 59.99, height: 30, pageSizes: [[612, 792]] as Array<[number, number]>, page: 1, cropBoxes: undefined },
+    { name: "insufficient height on a small page", width: 170, height: 11.99, pageSizes: [[300, 400]] as Array<[number, number]>, page: 1, cropBoxes: undefined },
+    { name: "uses the later page rather than the first page", width: 59.99, height: 20, pageSizes: [[612, 792], [300, 400]] as Array<[number, number]>, page: 2, cropBoxes: undefined },
+    { name: "uses the CropBox rather than the MediaBox", width: 59.99, height: 20, pageSizes: [[612, 792]] as Array<[number, number]>, page: 1, cropBoxes: { 1: [40, 50, 300, 400] as [number, number, number, number] } },
   ])("rejects $name before request, token, event or email retention", async ({ width, height, pageSizes, page, cropBoxes }) => {
     const [pageWidth, pageHeight] = cropBoxes?.[page]?.slice(2) ?? pageSizes[page - 1];
     const f = await fixture({ pageSizes, cropBoxes, fieldGeometry: { page, width: width / pageWidth * 100, height: height / pageHeight * 100 } });
     const before = copy(f.state());
     const storedBefore = [...f.storage.entries()].map(([key, value]) => [key, value.toString("base64")]);
-    await expect(f.service.send(owner, f.sendInput)).rejects.toThrow("Signature fields need at least 150 by 15.5 PDF points");
+    await expect(f.service.send(owner, f.sendInput)).rejects.toThrow("Signature fields need at least 60 by 12 PDF points");
     expect(f.state()).toEqual(before);
     expect(f.state().requests).toEqual([]);
     expect(f.state().recipients).toEqual([]);
@@ -414,13 +414,14 @@ describe("native signature physical-size boundary", () => {
     { name: "cropped page", size: [612, 792] as [number, number], crop: [40, 50, 300, 400] as [number, number, number, number] },
   ])("accepts the exact native minimum on $name without changing frozen geometry", async ({ size, crop }) => {
     const [width, height] = crop?.slice(2) ?? size;
-    const f = await fixture({ pageSizes: [size], cropBoxes: crop ? { 1: crop } : undefined, fieldGeometry: { width: 150 / width * 100, height: 15.5 / height * 100 } });
+    const f = await fixture({ pageSizes: [size], cropBoxes: crop ? { 1: crop } : undefined, fieldGeometry: { width: 60 / width * 100, height: 12 / height * 100 } });
     const frozenFields = copy(f.doc.draft.fields);
     const originalHash = sha256(f.original);
     const sent = await f.service.send(owner, f.sendInput);
     expect(sent.fields).toEqual(frozenFields);
     expect(f.state().requests).toHaveLength(1);
     expect(f.state().recipients).toHaveLength(1);
+    expect(f.state().requests[0].snapshot.signatureAppearance).toBe("compact-v2");
     expect(f.notify).toHaveBeenCalledTimes(1);
     expect(sha256(f.original)).toBe(originalHash);
     expect(f.assemble).not.toHaveBeenCalled();
@@ -1065,6 +1066,7 @@ describe("completed packet email attachments", () => {
     const sent = await f.service.send(context, f.sendInput);
     const snapshot = copy(f.state().requests[0].snapshot), version = copy(f.state().versions[0]);
     expect(snapshot.senderEmail).toBe(frozenEmail);
+    expect(snapshot.signatureAppearance).toBe("compact-v2");
     expect(snapshot.recipients.every(r => r.role === "signer" && r.email !== frozenEmail)).toBe(true);
     expect(f.state().requests[0].ownerUserId).toBe(owner.user.id);
     expect(f.notify.mock.calls.every(([message]) => !message.pdfAttachment)).toBe(true);
@@ -1999,7 +2001,12 @@ describe("native Maryland POA representative completion on synthetic pages", () 
       expect(result).toContain("Signature is Valid"); expect(result).toContain("Total document signed");
       const pages = execFileSync("pdftotext", ["-layout", path, "-"], { encoding: "utf8" }).split("\f");
       expect(pages[2]).toContain("Samantha Stone"); expect(pages[2]).toContain("Title Clerk");
-      expect(pages[2].match(/Electronically signed via AvowPrint/g)).toHaveLength(3);
+      expect(pages[2]).not.toContain("Electronically signed via AvowPrint");
+      const certificate = pages.slice(3).join(" ").replace(/\s+/g, " ");
+      expect(certificate).toContain("Signature appearance: compact-v2");
+      expect(certificate).toContain("Recipient: Samantha Stone");
+      expect(certificate).toContain("Complete adopted typed mark: Samantha Stone");
+      expect(certificate.match(/Signature field:/g)).toHaveLength(7);
       expect(pages[0]).not.toContain("Samantha Stone");
     } finally { rmSync(temp, { recursive: true, force: true }); }
   }, 30000);
@@ -2044,10 +2051,14 @@ describe("real co-owner packet completion", () => {
       const pages = execFileSync("pdftotext", ["-layout", file, "-"], { encoding: "utf8" }).split("\f");
       for (const page of pages.slice(0, 3)) {
         expect(page).toContain("Taylor Example"); expect(page).toContain("Casey Example");
-        expect(page.match(/Electronically signed via AvowPrint/g)).toHaveLength(2);
+        expect(page).not.toContain("Electronically signed via AvowPrint");
       }
       expect(pages.slice(7).join(" ")).toContain("Certificate of Completion");
       expect(pages.slice(7).join(" ")).toContain("by Whip");
+      const certificate = pages.slice(7).join(" ").replace(/\s+/g, " ");
+      expect(certificate).toContain("Complete adopted typed mark: Taylor Example");
+      expect(certificate).toContain("Complete adopted typed mark: Casey Example");
+      expect(certificate.match(/Signature field:/g)).toHaveLength(6);
       if (process.env.AVOW_COOWNER_REVIEW_DIR) {
         const out = process.env.AVOW_COOWNER_REVIEW_DIR; mkdirSync(out, { recursive: true });
         writeFileSync(join(out, "co-owner-completed.pdf"), completed.bytes);
@@ -2712,10 +2723,16 @@ describe("real narrow Total Loss fields with ordinary-length signer names", () =
       const pages = execFileSync("pdftotext", ["-layout", path, "-"], { encoding: "utf8" }).split("\f");
       for (const page of pages.slice(0, 3)) {
         for (const name of names) expect(page).toContain(name);
-        expect(page.match(/Electronically signed via AvowPrint/g)).toHaveLength(2);
-        expect(page.match(new RegExp(`ID: ${sent.avowId}`, "g"))).toHaveLength(2);
-        expect(page.match(/2026-12-08 01:00:00\.000 UTC/g)).toHaveLength(2);
+        expect(page).not.toContain("Electronically signed via AvowPrint");
+        expect(page).not.toContain(`ID: ${sent.avowId}`);
+        expect(page).not.toContain("2026-12-08 01:00:00.000 UTC");
       }
+      const certificate = pages.slice(originalVersion.pages).join(" ").replace(/\s+/g, " ");
+      for (const name of names) expect(certificate).toContain(`Recipient: ${name}`);
+      expect(certificate).toContain(`AvowPrint ID: ${sent.avowId}`);
+      expect(certificate).toContain("2026-12-08 01:00:00.000 UTC");
+      expect(certificate.match(/Signature field:/g)).toHaveLength(6);
+      expect(certificate).toContain(method === "draw" ? "hand-drawn vector ink" : "Complete adopted typed mark:");
     } finally { rmSync(temp, { recursive: true, force: true }); }
   }, 30000);
 });
@@ -2736,5 +2753,116 @@ describe("new request completion certificate capacity", () => {
     const f = await fixture({ pages: 210 }); const before = copy(f.state().versions);
     await expect(f.service.send(owner, f.sendInput)).resolves.toMatchObject({ status: "active" });
     expect(f.state().versions).toEqual(before); expect(f.state().submissions).toEqual([]); expect(f.notify).toHaveBeenCalledOnce();
+  });
+});
+
+
+describe("frozen compact-v2 native request policy", () => {
+  it("sets the server-owned marker on Send and carries it unchanged to preflight, final assembly and audit", async () => {
+    const crypto = await import("./avowprintSeal");
+    const validateValues = vi.fn(crypto.validateAvowFieldValues);
+    const f = await fixture({ fieldGeometry: { width: 60 / 612 * 100, height: 12 / 792 * 100 }, dependencies: { validateValues } });
+    const request = await f.service.send(owner, f.sendInput);
+    const frozen = copy(f.state().requests[0].snapshot);
+    expect(frozen.signatureAppearance).toBe("compact-v2");
+    expect(frozen.fields).toEqual(f.doc.draft.fields);
+    // A long invitation identity does not force itself into the mark's small box.
+    f.state().recipients[0].signer.name = "Alexandria Catherine Jasmine-Lane Acosta-Montgomery Worthington-Smythe";
+    const payload = f.submit("r0", { signature0: "Jasmine Lane Acosta" });
+    await expect(f.service.submit(access, payload)).resolves.toMatchObject({ status: "completed" });
+    expect(validateValues).toHaveBeenCalledOnce();
+    expect(validateValues.mock.calls[0][0]).toMatchObject({ signatureAppearance: "compact-v2", consent: frozen.consent, values: { signature0: "Jasmine Lane Acosta" } });
+    expect(f.assemble).toHaveBeenCalledOnce();
+    expect(f.assemble.mock.calls[0][0]).toMatchObject({ signatureAppearance: "compact-v2", consent: frozen.consent, fields: frozen.fields });
+    const artifact = await f.service.ownerArtifact(owner, { id: request.id, kind: "audit" });
+    const audit = JSON.parse(artifact.bytes.toString("utf8"));
+    expect(audit.signatureAppearance).toBe("compact-v2");
+    expect(audit.consent).toEqual(frozen.consent);
+    expect(audit.fields).toEqual(frozen.fields);
+    expect(audit.recipients[0].name).toBe(f.state().recipients[0].signer.name);
+    expect(audit.submissions[0].evidence.values.signature0).toBe("Jasmine Lane Acosta");
+    const retained = copy(f.state()), bytes = Buffer.from(f.sealed);
+    await f.service.send(owner, f.sendInput);
+    await f.service.submit(access, payload);
+    await f.service.retryDelivery(owner, { id: request.id });
+    expect(f.state()).toEqual(retained);
+    expect(f.assemble).toHaveBeenCalledOnce();
+    expect((await f.service.ownerArtifact(owner, { id: request.id, kind: "completed" })).bytes).toEqual(bytes);
+  });
+
+  it("keeps missing-policy in-progress requests on historical inline rendering through completion and replay", async () => {
+    const crypto = await import("./avowprintSeal");
+    const assemble = vi.fn(crypto.assembleAvowCompletion), validateValues = vi.fn(crypto.validateAvowFieldValues);
+    const f = await fixture({ noKey: true, dependencies: { makeCertificate: crypto.makeSelfIssuedAvowCertificate, validatePdf: crypto.validateAvowSignablePdf, assemble, validateValues } });
+    await f.service.initializeSeal(admin, { confirm: true });
+    const request = await f.service.send(owner, f.sendInput);
+    // Synthetic historical row: the absent marker must remain absent, not get
+    // upgraded on a duplicate Send, submission, completion or delivery retry.
+    delete f.state().requests[0].snapshot.signatureAppearance;
+    const snapshot = copy(f.state().requests[0].snapshot);
+    await f.service.send(owner, f.sendInput);
+    await expect(f.service.submit(access, f.submit("r0"))).resolves.toMatchObject({ status: "completed" });
+    expect(validateValues.mock.calls[0][0].signatureAppearance).toBeUndefined();
+    expect(assemble.mock.calls[0][0].signatureAppearance).toBeUndefined();
+    const artifact = await f.service.ownerArtifact(owner, { id: request.id, kind: "completed" });
+    const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs"), { tmpdir } = await import("node:os"), { join } = await import("node:path"), { execFileSync } = await import("node:child_process");
+    const temp = mkdtempSync(join(tmpdir(), "avow-legacy-policy-"));
+    try {
+      const path = join(temp, "legacy.pdf"); writeFileSync(path, artifact.bytes);
+      const source = execFileSync("pdftotext", ["-f", "1", "-l", "1", path, "-"], { encoding: "utf8" });
+      expect(source).toContain("Electronically signed via AvowPrint");
+      expect(source).toContain(`ID: ${request.avowId}`);
+      const certificate = execFileSync("pdftotext", ["-f", "2", path, "-"], { encoding: "utf8" });
+      expect(certificate).not.toContain("Signature appearance:");
+      expect(certificate).not.toContain("Complete adopted typed mark:");
+    } finally { rmSync(temp, { recursive: true, force: true }); }
+    await f.service.retryDelivery(owner, { id: request.id });
+    await f.service.submit(access, f.submit("r0"));
+    expect(assemble).toHaveBeenCalledOnce();
+    expect(f.state().requests[0].snapshot).toEqual(snapshot);
+    expect((await f.service.ownerArtifact(owner, { id: request.id, kind: "completed" })).bytes).toEqual(artifact.bytes);
+    const audit = await f.service.ownerArtifact(owner, { id: request.id, kind: "audit" });
+    expect(JSON.parse(audit.bytes.toString())).not.toHaveProperty("signatureAppearance");
+  }, 30_000);
+
+  it("retains the original 150 × 15.5 guard for a missing-policy request instead of inheriting new compact minima", async () => {
+    const f = await fixture({ fieldGeometry: { width: 149.99 / 612 * 100, height: 30 / 792 * 100 } });
+    await f.service.send(owner, f.sendInput);
+    delete f.state().requests[0].snapshot.signatureAppearance;
+    const before = copy(f.state());
+    await expect(f.service.submit(access, f.submit("r0"))).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(f.state()).toEqual(before);
+    expect(f.state().submissions).toEqual([]);
+    expect(f.assemble).not.toHaveBeenCalled();
+  });
+
+  it.each(["compact-v3", "legacy", "", null])("fails closed for unknown stored policy %s before immutable evidence, duplicate Send or seal", async policy => {
+    const f = await fixture();
+    await f.service.send(owner, f.sendInput);
+    (f.state().requests[0].snapshot as any).signatureAppearance = policy;
+    const before = copy(f.state());
+    await expect(f.service.submit(access, f.submit("r0"))).rejects.toThrow(/Unsupported signature appearance policy/);
+    await expect(f.service.send(owner, f.sendInput)).rejects.toThrow(/Unsupported signature appearance policy/);
+    expect(f.state()).toEqual(before);
+    expect(f.assemble).not.toHaveBeenCalled();
+  });
+
+  it("refuses an unrecognized policy at finalization even if every submission already exists", async () => {
+    const assemble = vi.fn(async () => { throw new Error("isolated assembly unavailable"); });
+    const f = await fixture({ dependencies: { assemble } });
+    const request = await f.service.send(owner, f.sendInput);
+    await f.service.submit(access, f.submit("r0"));
+    expect(f.state().submissions).toHaveLength(1);
+    expect(assemble).toHaveBeenCalledOnce();
+    assemble.mockClear();
+    (f.state().requests[0].snapshot as any).signatureAppearance = "compact-v3";
+    const immutable = copy(f.state().submissions);
+    // Explicit owner retry may log the safe completion failure, but it cannot
+    // render using either an inferred compact or historical default policy.
+    await f.service.retryDelivery(owner, { id: request.id });
+    expect(f.state().requests[0].completed).toBeNull();
+    expect(f.state().requests[0].audit).toBeNull();
+    expect(f.state().submissions).toEqual(immutable);
+    expect(assemble).not.toHaveBeenCalled();
   });
 });

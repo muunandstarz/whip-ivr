@@ -9,6 +9,7 @@ import { buildAvowprintEmail } from "./avowprintEmailTemplate";
 import { AVOW_WORKSPACE_ORIGIN } from "./avowWorkspaceEmail";
 import { avowSigningEmailSubject } from "../shared/avowprintFileTitle";
 import { getAvowSignatureSizeIssue } from "../shared/avowprintFieldSize";
+import { assertAvowSignatureAppearance, type AvowSignatureAppearance } from "./avowprintSignatureAppearance";
 import {
   avowDraftValidationMessage,
   validateSigningFields,
@@ -230,6 +231,8 @@ export type AvowSealInput = {
   title: string;
   sourceSha256: string;
   completedAt: number;
+  signatureAppearance?: AvowSignatureAppearance;
+  consent?: { version: string; text: string; sha256: string };
   recipients: {
     id: string;
     name: string;
@@ -278,6 +281,8 @@ export interface AvowSigningDependencies {
   validateValues(input: {
     original: Uint8Array;
     avowId: string;
+    signatureAppearance?: AvowSignatureAppearance;
+    consent?: AvowSealInput["consent"];
     recipient: AvowSealInput["recipients"][number];
     fields: AvowField[];
     values: Record<string, string | boolean>;
@@ -1208,6 +1213,7 @@ export function createAvowPrintSigningService(
         fingerprint: string;
       };
       try {
+        assertAvowSignatureAppearance(row.snapshot.signatureAppearance);
         const key = await tx.key(row.keyId);
         if (!key || key.expiresAt <= deps.now())
           fail(
@@ -1255,6 +1261,8 @@ export function createAvowPrintSigningService(
         const output = await deps.assemble({
           original,
           avowId: row.snapshot.avowId,
+          signatureAppearance: row.snapshot.signatureAppearance,
+          consent: clone(row.snapshot.consent),
           title: row.snapshot.title,
           sourceSha256: row.snapshot.source.sha256,
           completedAt,
@@ -1293,6 +1301,7 @@ export function createAvowPrintSigningService(
               requestId: row.id,
               documentId: row.documentId,
               avowId: row.snapshot.avowId,
+              signatureAppearance: row.snapshot.signatureAppearance,
               title: row.snapshot.title,
               source: {
                 versionId: row.versionId,
@@ -1540,6 +1549,7 @@ export function createAvowPrintSigningService(
         // original request only, never adopts newer configuration or dispatches.
         const prior = await tx.forVersion(doc.id, input.versionId);
         if (prior) {
+          assertAvowSignatureAppearance(prior.snapshot.signatureAppearance);
           if (
             prior.snapshot.source.sha256 !== input.sha256 ||
             prior.snapshot.source.revision !== input.revision
@@ -1619,6 +1629,7 @@ export function createAvowPrintSigningService(
           ownerUserId: doc.ownerUserId,
           snapshot: {
             avowId: compactAvowId,
+            signatureAppearance: "compact-v2",
             title: source.manifest.title,
             claimNumber: source.manifest.claimNumber,
             source: clone(source),
@@ -1661,17 +1672,18 @@ export function createAvowPrintSigningService(
           fail("BAD_REQUEST", "The 250-page completion limit includes the Certificate of Completion. Shorten this source, generate and review a new version before sending. No invitations were sent.");
         if (pdf.getPageCount() > 100) {
           let reserved: number;
-          try { reserved = await reserveAvowCompletionPages({ avowId: compactAvowId, title: source.manifest.title, recipients: draft.recipients, fields: draft.fields }); }
+          try { reserved = await reserveAvowCompletionPages({ avowId: compactAvowId, title: source.manifest.title, recipients: draft.recipients, fields: draft.fields, signatureAppearance: row.snapshot.signatureAppearance, consent: row.snapshot.consent }); }
           catch { return fail("BAD_REQUEST", "The required completion certificate could not fit or render for this source. Shorten the document, review recipient details and generate a new version. No invitations were sent."); }
           if (pdf.getPageCount() + reserved > AVOW_SEAL_MAX_PAGES)
             fail("BAD_REQUEST", `This source needs room for ${reserved} completion certificate pages within the 250-page final limit. Shorten the source, generate and review a new version. No invitations were sent.`);
         }
         for (const f of draft.fields) {
           const page = pdf.getPage(f.page - 1).getCropBox();
-          if (getAvowSignatureSizeIssue(f, page))
+          const signatureSizeIssue = getAvowSignatureSizeIssue(f, page);
+          if (signatureSizeIssue)
             fail(
               "BAD_REQUEST",
-              "Signature fields need at least 150 by 15.5 PDF points for a readable AvowPrint record."
+              signatureSizeIssue
             );
           if (f.x + f.width > 100 || f.y + f.height > 100)
             fail(
@@ -1782,6 +1794,7 @@ export function createAvowPrintSigningService(
       const repo = await deps.repository();
       const result = await repo.transaction(async tx => {
         const { row, recipient } = await resolveToken(tx, input.token);
+        assertAvowSignatureAppearance(row.snapshot.signatureAppearance);
         if (input.sourceSha256 !== row.snapshot.source.sha256)
           return fail(
             "CONFLICT",
@@ -1849,6 +1862,8 @@ export function createAvowPrintSigningService(
           await deps.validateValues({
             original: await readSource(row),
             avowId: row.snapshot.avowId,
+            signatureAppearance: row.snapshot.signatureAppearance,
+            consent: clone(row.snapshot.consent),
             recipient: {
               id: recipient.signer.id,
               name: recipient.signer.name,
@@ -1866,7 +1881,9 @@ export function createAvowPrintSigningService(
         } catch {
           return fail(
             "BAD_REQUEST",
-            "These entries cannot fit the frozen signing fields or use unsupported characters. Shorten the text/signature, or ask the sender to void and correct the field layout. No signature was recorded."
+            row.snapshot.signatureAppearance === "compact-v2"
+              ? "These entries cannot fit the frozen signing fields or use unsupported characters. Adopt a shorter supported signature mark, draw it, or ask the sender to void and provide a larger box. No signature was recorded."
+              : "These entries cannot fit the frozen signing fields or use unsupported characters. Shorten the text/signature, or ask the sender to void and correct the field layout. No signature was recorded."
           );
         }
         const access = accessEvidence(context);

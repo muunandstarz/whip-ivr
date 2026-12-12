@@ -416,31 +416,32 @@ describe("company analyzer native signature readability", () => {
   const small = { width: 600, height: 400, rotation: 0, transform: [1, 0, 0, -1, 0, 400] };
   const caption = { str: "Signature", width: 70, height: 4, transform: [4, 0, 0, 4, 60, 300], dir: "ltr" };
   const rule = { left: 60, right: 300, y: 124, thickness: 0.7 };
-  it("grows only an undersized height into verified blank room, preserving actual rule extent and baseline", () => {
+  it("grows only undersized height into blank room and uses a bounded portion of the actual rule", () => {
     const [old] = suggestPageFields([caption], small, 1, [], 200, [rule]);
     expect(old.height * small.height / 100).toBe(8);
     const [field] = suggestPageFields([caption], small, 1, [], 200, [rule], true);
-    expect(field.width * small.width / 100).toBe(240);
-    expect(field.height * small.height / 100).toBeCloseTo(15.5);
+    expect(field.x * small.width / 100).toBe(rule.left);
+    expect(field.width * small.width / 100).toBe(180);
+    expect(field.height * small.height / 100).toBeCloseTo(12);
     expect((field.y + field.height) * small.height / 100).toBeCloseTo(rule.y);
     expect(field.placement).toBe("line"); expect(field.sizeIssue).toBeUndefined();
     expect(getAvowSignatureSizeIssue(field, small)).toBeNull();
   });
   it("does not widen a too-short real rule or claim it is valid for Apply", () => {
-    const [field] = suggestPageFields([caption], small, 1, [], 200, [{ ...rule, right: 160 }], true);
-    expect(field.placement).toBe("line"); expect(field.width * small.width / 100).toBeCloseTo(100);
+    const [field] = suggestPageFields([caption], small, 1, [], 200, [{ ...rule, right: 119.99 }], true);
+    expect(field.placement).toBe("line"); expect(field.width * small.width / 100).toBeCloseTo(59.99);
     expect(field.sizeIssue).toContain("blank area is too small");
     expect(getAvowSignatureSizeIssue(field, small)).not.toBeNull();
   });
   it("retains an explicitly invalid candidate rather than growing through occupied native text", () => {
-    const filled = { str: "Nearby text", width: 40, height: 4, transform: [4, 0, 0, 4, 65, 289], dir: "ltr" };
+    const filled = { str: "Nearby text", width: 40, height: 4, transform: [4, 0, 0, 4, 65, 285], dir: "ltr" };
     const [field] = suggestPageFields([caption, filled], small, 1, [], 200, [rule], true);
     expect(field.height * small.height / 100).toBe(8);
     expect((field.y + field.height) * small.height / 100).toBeCloseTo(rule.y);
     expect(field.sizeIssue).toContain("too small");
   });
   it("never grows through its own caption when the actual caption-to-line gap is insufficient", () => {
-    const [field] = suggestPageFields([caption], small, 1, [], 200, [{ ...rule, y: 114 }], true);
+    const [field] = suggestPageFields([caption], small, 1, [], 200, [{ ...rule, y: 110 }], true);
     expect(field.height * small.height / 100).toBe(8);
     expect(field.sizeIssue).toContain("too small");
     expect(field.y * small.height / 100).toBeGreaterThanOrEqual(102);
@@ -450,19 +451,49 @@ describe("company analyzer native signature readability", () => {
     const scaledRule = { left: 40, right: 520, y: 348, thickness: 1.4 };
     const [field] = suggestPageFields([caption], scaled, 7, [], 200, [scaledRule], true);
     expect(field.page).toBe(7);
-    expect(field.width * 600 / 100).toBe(240);
-    expect(field.height * 400 / 100).toBeCloseTo(15.5);
+    expect(field.width * 600 / 100).toBe(180);
+    expect(field.height * 400 / 100).toBeCloseTo(12);
     expect(getAvowSignatureSizeIssue(field, { width: 600, height: 400 })).toBeNull();
     expect((field.y + field.height) * 800 / 100).toBeCloseTo(scaledRule.y);
   });
-  it("keeps exact original Practice signature 504 × 22 points: it is already valid and is not made bigger", () => {
+  it("revises new Practice signatures to 180 × 22 points at the same left and baseline, leaving other fields unchanged", () => {
     const rules = extractPdfHorizontalLines(practice.operators, practice.viewport).lines;
     const fields = suggestPageFields(practice.items, practice.viewport, 1, [], 200, rules, true);
     const signature = fields.find(field => field.type === "signature")!;
-    expect(fields).toEqual(nativePracticeFields());
-    expect(signature.width * 612 / 100).toBeCloseTo(504, 6);
+    const fullLine = nativePracticeFields();
+    expect(fields.filter(field => field.type !== "signature")).toEqual(fullLine.filter(field => field.type !== "signature"));
+    expect(signature).toEqual({ ...fullLine.find(field => field.type === "signature"), width: 180 / 612 * 100 });
+    expect(signature.x * 612 / 100).toBeCloseTo(54, 6);
+    expect(signature.width * 612 / 100).toBeCloseTo(180, 6);
     expect(signature.height * 792 / 100).toBeCloseTo(22, 6);
+    expect((signature.y + signature.height) * 792 / 100).toBeCloseTo(401.02255, 5);
     expect(getAvowSignatureSizeIssue(signature, { width: 612, height: 792 })).toBeNull();
     expect(fields.find(field => field.type === "initials")?.required).toBe(false);
+  });
+});
+
+describe("compact signature Analyze contract", () => {
+  it.each([60, 100, 179.99, 180, 504])("uses at most 180 points of a %s-point actual rule without moving its baseline", width => {
+    const rule = line(60, 60 + width, 130);
+    const [field] = suggestPageFields([item("Signature", 60, 700, 70)], viewport, 9, [], 200, [rule], true);
+    expect(field).toMatchObject({ type: "signature", page: 9, placement: "line" });
+    expect(field.x * 600 / 100).toBeCloseTo(rule.left, 8);
+    expect(field.width * 600 / 100).toBeCloseTo(Math.min(180, width), 8);
+    expect((field.y + field.height) * 800 / 100).toBeCloseTo(rule.y, 8);
+    expect(getAvowSignatureSizeIssue(field, { width: 600, height: 800 })).toBeNull();
+  });
+  it("never grows a shallow candidate into an existing field or another printed rule", () => {
+    const small = { width: 600, height: 400, rotation: 0, transform: [1, 0, 0, -1, 0, 400] };
+    const caption = { str: "Signature", width: 70, height: 4, transform: [4, 0, 0, 4, 60, 300], dir: "ltr" };
+    const rule = { left: 60, right: 300, y: 124, thickness: 0.7 };
+    const occupied = manual({ x: 15, y: 28, width: 2, height: 0.5 });
+    const [blockedByField] = suggestPageFields([caption], small, 1, [occupied], 200, [rule], true);
+    expect(blockedByField.height * 400 / 100).toBe(8);
+    expect(blockedByField.sizeIssue).toContain("too small");
+    // This stroke intersects only the proposed growth and is not itself a
+    // plausible caption target (its left edge belongs to another column).
+    const [blockedByRule] = suggestPageFields([caption], small, 1, [], 200, [rule, { left: 150, right: 250, y: 114, thickness: 0.7 }], true);
+    expect(blockedByRule.height * 400 / 100).toBe(8);
+    expect(blockedByRule.sizeIssue).toContain("too small");
   });
 });

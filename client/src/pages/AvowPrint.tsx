@@ -32,7 +32,7 @@ import "./AvowPrint.css";
 
 type Kind = "total_loss" | "standalone";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const signatureSizeError = (message: string) => /Signature fields need at least 150 by 15\.5 PDF points for a readable AvowPrint record\./.test(message);
+const signatureSizeError = (message: string) => /Signature fields need at least (?:150 by 15\.5|60 by 12) PDF points for a readable AvowPrint record\./.test(message);
 
 function AvowList({ kind, onOpen }: { kind: Kind; onOpen: (id: string) => void }) {
   const [query, setQuery] = useState("");

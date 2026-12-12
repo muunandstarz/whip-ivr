@@ -16,7 +16,8 @@ import RentalHandoffPwa from "./components/RentalHandoffPwa";
 import { CompanyApplicationAccess } from "./components/avowprint/CompanyApplicationAccess";
 import { isAvowPrintCompanySurface } from "./lib/avowCompanyHost";
 import { preloadClaimsDeskRoute } from "./lib/claimsDeskRoutePreload";
-import { AVOW_COMPANY_FAVICON } from "@shared/avowCompanyBrand";
+import { companyAvowManifestForSurface } from "@shared/avowCompanyPwa";
+import { applyCompanyAvowPwaHead } from "./lib/avowCompanyPwa";
 
 // Stable module-scope components defer unvisited pages without resetting state.
 const IntakeDetail = lazy(() => import("./pages/IntakeDetail"));
@@ -211,24 +212,11 @@ function AppInner() {
 function App() {
   const [location] = useLocation();
   const companyHost = isAvowPrintCompanySurface();
+  const companyManifest = companyAvowManifestForSurface(companyHost, location);
   useEffect(() => {
-    if (!companyHost) return;
-    const previousTitle = document.title;
-    document.title = "AvowPrint by Whip";
-    const previousIcons = Array.from(document.head.querySelectorAll<HTMLLinkElement>('link[rel~="icon"]'));
-    previousIcons.forEach(icon => icon.remove());
-    const icon = document.createElement("link");
-    icon.rel = "icon";
-    icon.type = "image/png";
-    icon.setAttribute("sizes", "256x256");
-    icon.href = AVOW_COMPANY_FAVICON;
-    document.head.append(icon);
-    return () => {
-      document.title = previousTitle;
-      icon.remove();
-      previousIcons.forEach(previous => document.head.append(previous));
-    };
-  }, [companyHost]);
+    if (!companyManifest) return;
+    return applyCompanyAvowPwaHead(document, companyManifest);
+  }, [companyManifest]);
   useEffect(() => {
     if (companyHost || location === "/avowprint/sign" || location === "/avowprint/join" || location === "/avowprint/workspace" || location.startsWith("/avowprint/workspace/")) return;
     // Download only this route's code while fresh auth/admission checks run.

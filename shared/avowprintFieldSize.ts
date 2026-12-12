@@ -1,7 +1,9 @@
 import type { AvowField } from "./avowprint";
 
-export const AVOW_SIGNATURE_MIN_WIDTH_POINTS = 150;
-export const AVOW_SIGNATURE_MIN_HEIGHT_POINTS = 15.5;
+// New placements use the compact, mark-only appearance. Historical requests
+// retain their frozen appearance policy in the native signing engine.
+export const AVOW_SIGNATURE_MIN_WIDTH_POINTS = 60;
+export const AVOW_SIGNATURE_MIN_HEIGHT_POINTS = 12;
 // Percent -> points can lose a few binary ulps at an exact minimum. This is
 // numerical noise only (one billionth of a point), not a readability allowance.
 const POINT_ROUND_TRIP_EPSILON = 1e-9;
@@ -13,7 +15,7 @@ export type AvowFieldSizeValidation = {
   issues: Array<{ fieldId: string; page: number; message: string }>;
 };
 
-/** Match native signing's actual crop-box point check; never change a saved field. */
+/** Match new compact requests' crop-box point check; never change a saved field. */
 export function getAvowSignatureSizeIssue(
   field: Pick<AvowField, "type" | "width" | "height">,
   pageSize: AvowPageSize,

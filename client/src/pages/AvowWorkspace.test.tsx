@@ -2,6 +2,8 @@
 import React, { act, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { parse as parseCss } from "postcss";
 import type { AvowSummary, AvowSummaryRequest } from "@shared/avowprint";
 import type { WorkspaceFolder } from "@shared/avowWorkspaceFolders";
 
@@ -468,6 +470,107 @@ describe("company workspace access and sender controls", () => {
       expect(badge.className).toContain("dark:text-blue-200");
       expect(badge.className).not.toMatch(/animate-|transition/);
     }
+  });
+  it("keeps the signout icon and official Whip logo together in the company header's second column", async () => {
+    m.files = [file()];
+    for (const fileId of [null, ID]) {
+      m.fileId = fileId;
+      await render(<AvowCompanyWorkspace />);
+      const header = host.querySelector("header.avow-masthead--company")!;
+      const brand = header.querySelector(".company-masthead__brand")!;
+      const actions = header.querySelector(".company-masthead__actions")!;
+      const signout = actions.querySelector<HTMLButtonElement>(
+        'button[aria-label="Sign out of AvowPrint"]'
+      )!;
+      const whip = actions.querySelector('img[alt="Whip"]')!;
+      expect(Array.from(header.children)).toEqual([brand, actions]);
+      expect(Array.from(actions.children)).toEqual([signout, whip]);
+      expect(actions.classList.contains("flex-wrap")).toBe(false);
+      expect(signout.classList.contains("company-workspace__signout")).toBe(true);
+      expect(signout.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+      expect(whip.getAttribute("src")).toBe(
+        "/manus-storage/public/whip-official-email_e2c32253.png"
+      );
+      expect(brand.querySelector('.avow-brand img[alt="AvowPrint"]')).not.toBeNull();
+      expect(brand.querySelector(".avow-brand > span")?.textContent).toBe("byWhip");
+      expect(brand.querySelector('[aria-label="Beta — pilot testing"]')).not.toBeNull();
+      signout.focus();
+      expect(document.activeElement).toBe(signout);
+    }
+  });
+  it("keeps denied-account signout in the same accessible company action group", async () => {
+    m.access.authorized = false;
+    await render(<AvowCompanyWorkspace />);
+    const signout = host.querySelector<HTMLButtonElement>(
+      '.company-masthead__actions button[aria-label="Sign out of AvowPrint"]'
+    )!;
+    expect(signout.classList.contains("company-workspace__signout")).toBe(true);
+    expect(signout.nextElementSibling?.getAttribute("alt")).toBe("Whip");
+    await act(async () => signout.click());
+    expect(m.logout).toHaveBeenCalledOnce();
+    expect(m.claimsLogout).not.toHaveBeenCalled();
+  });
+  it("persists scoped two-column, no-wrap action, phone-brand and accessible target styles", () => {
+    // DOM emulation cannot prove geometry; these guard the layout contract for
+    // real-browser checks at 320/360/390/768/1440px, not measured positions.
+    const stylesheet = parseCss(readFileSync(
+      "client/src/components/avowprint/CompanyAvowWorkspace.css",
+      "utf8"
+    ));
+    const declarations = (selector: string, media = "screen") => {
+      const values: Record<string, string> = {};
+      stylesheet.walkRules(rule => {
+        const parent = rule.parent;
+        if (
+          !rule.selectors.includes(selector) ||
+          parent?.type !== "atrule" ||
+          parent.name !== "media" ||
+          parent.params !== media
+        ) return;
+        rule.walkDecls(declaration => {
+          values[declaration.prop] = declaration.value;
+        });
+      });
+      return values;
+    };
+    expect(declarations(".avow-masthead.avow-masthead--company")).toMatchObject({
+      display: "grid",
+      "grid-template-columns": "minmax(0, 1fr) max-content",
+      "align-items": "start",
+    });
+    expect(declarations(".avow-masthead--company .company-masthead__brand")).toMatchObject({
+      "min-width": "0",
+      "flex-wrap": "wrap",
+    });
+    expect(declarations(".avow-masthead--company .company-masthead__actions")).toMatchObject({
+      display: "flex",
+      "flex-wrap": "nowrap",
+      "align-self": "start",
+      "justify-self": "end",
+    });
+    expect(declarations(".avow-masthead--company .avow-brand > img")).toMatchObject({
+      "min-width": "0",
+      "max-width": "100%",
+      "flex-shrink": "1",
+    });
+    expect(declarations(".avow-masthead--company .avow-brand > img", "(max-width: 600px)")).toMatchObject({
+      width: "128px",
+    });
+    expect(declarations(".avow-masthead--company .company-masthead__whip", "(max-width: 600px)")).toMatchObject({
+      width: "48px",
+      height: "24px",
+    });
+    expect(declarations(".company-workspace__signout")).toMatchObject({
+      "min-width": "44px",
+      "min-height": "44px",
+    });
+    expect(declarations(".company-workspace__signout:focus-visible")).toMatchObject({
+      outline: "2px solid #2457dc",
+      "outline-offset": "3px",
+    });
+    expect(declarations(".company-workspace__signout:focus-visible", "(forced-colors: active)")).toMatchObject({
+      "outline-color": "Highlight",
+    });
   });
   it("offers the current provider login when logged out", async () => {
     m.user = null;

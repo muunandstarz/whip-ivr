@@ -100,21 +100,21 @@ function CompanyShell({
       >
         Skip to workspace
       </a>
-      <header className="avow-masthead">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <header className="avow-masthead avow-masthead--company">
+        <div className="company-masthead__brand">
           <Link href={ROOT} aria-label="AvowPrint company workspace">
             <AvowBrand />
           </Link>
           <CompanyAvowBeta />
         </div>
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="company-masthead__actions">
           {actions}
           <img
             src="/manus-storage/public/whip-official-email_e2c32253.png"
             alt="Whip"
             width={64}
             height={28}
-            className="h-7 w-16 object-contain dark:invert"
+            className="company-masthead__whip h-7 w-16 object-contain dark:invert"
           />
         </div>
       </header>
@@ -953,6 +953,8 @@ export default function AvowCompanyWorkspace() {
           <Button
             variant="ghost"
             size="sm"
+            className="company-workspace__signout"
+            aria-label="Sign out of AvowPrint"
             disabled={logout.isPending}
             onClick={() => void signOut()}
           >

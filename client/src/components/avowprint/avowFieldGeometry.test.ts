@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { enlargeField, moveField, resizeField, type FieldCorner } from "./avowFieldGeometry";
+import { getAvowSignatureMinimumPercent, getAvowSignatureSizeIssue } from "@shared/avowprintFieldSize";
+import { enlargeField, moveField, newSignatureSize, resizeField, type FieldCorner } from "./avowFieldGeometry";
 
 const start = { x: 12.3456789, y: 23.4567891, width: 27.8912345, height: 9.8765432 };
 const corners: FieldCorner[] = ["nw", "ne", "sw", "se"];
@@ -66,5 +67,37 @@ describe("explicit signature enlargement geometry", () => {
   it("refuses a too-small page or expansion crossing occupied fields/text", () => {
     expect(enlargeField({ x: 0, y: 0, width: 10, height: 1 }, { width: 101, height: 2 })).toBeNull();
     expect(enlargeField({ x: 20, y: 40, width: 10, height: 1 }, minimum, [{ x: 31, y: 39, width: 10, height: 3 }])).toBeNull();
+  });
+});
+
+describe("compact new signature point geometry", () => {
+  const pages = [{ width: 612, height: 792 }, { width: 595.28, height: 841.89 }, { width: 300, height: 400 }, { width: 275.125, height: 405.875 }];
+  it.each(pages)("starts at 120 × 24 PDF points on a $width × $height crop, not a fixed percentage", page => {
+    const size = newSignatureSize(page)!;
+    expect(size.width * page.width / 100).toBeCloseTo(120, 8);
+    expect(size.height * page.height / 100).toBeCloseTo(24, 8);
+    expect(size.width).not.toBe(28); expect(size.height).not.toBe(7);
+    expect(getAvowSignatureSizeIssue({ ...size, type: "signature" }, page)).toBeNull();
+  });
+  it.each([{ width: 80, height: 20 }, { width: 60, height: 12 }])("fits a small valid $width × $height crop without exceeding it", page => {
+    const size = newSignatureSize(page)!;
+    expect(size).toEqual({ width: 100, height: 100 });
+    expect(getAvowSignatureSizeIssue({ ...size, type: "signature" }, page)).toBeNull();
+  });
+  it.each([{ width: 59.99, height: 100 }, { width: 100, height: 11.99 }, { width: NaN, height: 200 }, { width: 0, height: 0 }])("refuses an impossible or unknown $width × $height crop", page => {
+    expect(newSignatureSize(page)).toBeNull();
+  });
+  it.each(pages)("allows every corner to reach 60 × 12 points on a $width × $height crop without requiring an oversized box", page => {
+    const size = newSignatureSize(page)!;
+    const minimum = getAvowSignatureMinimumPercent(page)!;
+    const field = { x: 20, y: 20, ...size };
+    for (const corner of corners) {
+      const resized = resizeField(field, corner, corner.endsWith("w") ? 1000 : -1000, corner.startsWith("n") ? 1000 : -1000, minimum);
+      expect(resized.width * page.width / 100).toBeCloseTo(60, 6);
+      expect(resized.height * page.height / 100).toBeCloseTo(12, 6);
+      expect(getAvowSignatureSizeIssue({ ...resized, type: "signature" }, page)).toBeNull();
+      expect(resized.x + resized.width).toBeLessThanOrEqual(100);
+      expect(resized.y + resized.height).toBeLessThanOrEqual(100);
+    }
   });
 });

@@ -4,6 +4,7 @@ import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { AVOW_COMPANY_MANIFEST, AVOW_COMPANY_TOUCH_ICON } from "../../shared/avowCompanyPwa";
 
 const template = fs.readFileSync("client/index.html", "utf8");
 let server: Server | undefined;
@@ -29,7 +30,11 @@ describe("task-only company Preview HTTP surface", () => {
   it("brands local root and exposes only company pages and route JSON without bypassing authorization", async () => {
     const s = await surface("development", true);
     const root = await fetch(s.base + "/");
-    expect(root.status).toBe(200); expect(await root.text()).toContain("<title>AvowPrint by Whip</title>");
+    expect(root.status).toBe(200);
+    const html = await root.text();
+    expect(html).toContain("<title>AvowPrint by Whip</title>");
+    expect(html).toContain(`<link rel="manifest" href="${AVOW_COMPANY_MANIFEST}" />`);
+    expect(html).toContain(`<link rel="apple-touch-icon" sizes="180x180" href="${AVOW_COMPANY_TOUCH_ICON}" />`);
     const routes = await fetch(s.base + "/manus-routes.json");
     expect(routes.status).toBe(200); expect(await routes.json()).toEqual(s.COMPANY_AVOW_ROUTES);
     for (const path of ["/claims-workspace", "/training", "/avowprint", "/missing.js"]) {

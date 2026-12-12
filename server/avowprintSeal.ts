@@ -37,10 +37,13 @@ import { P12Signer } from "@signpdf/signer-p12";
 import { SignPdf } from "@signpdf/signpdf";
 import { fieldSchema, type AvowField } from "../shared/avowprint";
 import { AVOWPRINT_WORDMARK_PNG_BASE64 } from "./avowprintBrandAsset";
+import { getAvowSignatureSizeIssue } from "../shared/avowprintFieldSize";
+import { assertAvowSignatureAppearance, type AvowSignatureAppearance } from "./avowprintSignatureAppearance";
 import {
   createAvowTypedSignatureMeasurer,
   embedAvowTypedSignatureFont,
   planAvowTypedSignatureAppearance,
+  planAvowCompactTypedSignature,
   type AvowTypedSignatureAppearance,
 } from "./avowprintTypedSignature";
 import {
@@ -52,7 +55,7 @@ import {
 
 export const AVOW_SEAL_MAX_BYTES = 150 * 1024 * 1024;
 export const AVOW_SEAL_MAX_PAGES = 250;
-/** Points, not percentages. Wrapped names/IDs can require more height. */
+/** Historical inline-metadata appearance ONLY. Do not lower these legacy guards. */
 export const AVOW_SIGNATURE_MIN_WIDTH_PT = 150;
 export const AVOW_SIGNATURE_MIN_HEIGHT_PT = 15.5;
 const MAX_PNG_BYTES = 256 * 1024;
@@ -83,6 +86,8 @@ export type AvowCompletionInput = {
   title: string;
   sourceSha256: string;
   completedAt: number;
+  signatureAppearance?: AvowSignatureAppearance;
+  consent?: { version: string; text: string; sha256: string };
   recipients: AvowCompletionRecipient[];
   fields: AvowField[];
   submissions: {
@@ -1161,6 +1166,28 @@ async function renderFields(
         });
       }
     } else if (field.type === "signature") {
+      if (input.signatureAppearance === "compact-v2") {
+        const issue = getAvowSignatureSizeIssue(field, page.getCropBox());
+        if (issue) fail(`Signature ${field.id}: ${issue}`);
+        const mark = value as string;
+        if (isAvowDrawnSignature(mark)) {
+          // The full field is available to ink; the same uniform fit and stroke
+          // inset keep all vector edges inside the frozen rectangle.
+          renderDrawnSignature(page, parseAvowDrawnSignature(mark), box);
+        } else {
+          if (mark.startsWith("data:"))
+            fail("Retained PNG signatures require their historical appearance policy, not compact-v2.");
+          const plan = planAvowCompactTypedSignature({ value: mark, width: box.width, height: box.height, fieldId: field.id });
+          page.drawText(mark, {
+            x: box.x + plan.x,
+            y: box.y + plan.y,
+            font: await embedAvowTypedSignatureFont(doc),
+            size: plan.size,
+            color: rgb(0, 0, 0),
+          });
+        }
+        continue;
+      }
       if (
         box.width < AVOW_SIGNATURE_MIN_WIDTH_PT - 0.001 ||
         box.height < AVOW_SIGNATURE_MIN_HEIGHT_PT - 0.001
@@ -1410,6 +1437,15 @@ async function addCertificate(
   paragraph(`Title: ${input.title}`);
   paragraph(`Completed: ${utc(input.completedAt)}`);
   paragraph(`Frozen original SHA-256: ${input.sourceSha256.toLowerCase()}`);
+  if (input.signatureAppearance === "compact-v2") {
+    paragraph("Signature appearance: compact-v2 (mark-only fields; complete signing details below).");
+    paragraph("Electronic-record consent", true);
+    if (input.consent) {
+      paragraph(`Consent version: ${input.consent.version}`);
+      paragraph(`Consent disclosure: ${input.consent.text}`);
+      paragraph(`Consent disclosure SHA-256: ${input.consent.sha256}`);
+    } else paragraph("Upstream consent disclosure: unavailable; no disclosure wording inferred.");
+  }
   paragraph("Seal and identity limitations", true);
   paragraph(
     "The visible human signatures are electronic signature records, not individual PKI certificates. One organizational PKCS7 seal covers the assembled document and every page of this completion certificate. The retained frozen original and immutable signer submissions are held separately upstream; this completed PDF is a derived artifact."
@@ -1461,6 +1497,25 @@ async function addCertificate(
         .map(f => f.id)
         .join(", ")}`
     );
+    if (input.signatureAppearance === "compact-v2") {
+      for (const field of input.fields.filter(f => f.recipientId === recipient.id && f.type === "signature")) {
+        paragraph(`Signature field: ${field.id} | Page: ${field.page}`, true);
+        paragraph(`Frozen rectangle (% of page CropBox, top-left origin): x=${field.x}, y=${field.y}, width=${field.width}, height=${field.height}`);
+        const value = submission.values[field.id];
+        if (typeof value !== "string" || !value) {
+          paragraph("Optional signature field: not applied.");
+          continue;
+        }
+        paragraph(`Signed: ${utc(submission.signedAt)}`);
+        if (isAvowDrawnSignature(value)) {
+          paragraph("Adopted mark kind: hand-drawn vector ink.");
+          paragraph(`Retained drawn mark SHA-256: ${sha(Buffer.from(value))}`);
+        } else {
+          paragraph("Adopted mark kind: typed signature.");
+          paragraph(`Complete adopted typed mark: ${value}`);
+        }
+      }
+    }
   }
   paragraph("Recorded event history (UTC)", true);
   if (!input.events.length) paragraph("No upstream events supplied.");
@@ -1488,7 +1543,8 @@ async function addCertificate(
  * evidence or modifies a frozen PDF. Reserve a conservative routine event budget
  * and one extra continuation page; repeated later administrative history remains
  * subject to the existing final 250-page limit. */
-export async function reserveAvowCompletionPages(input: Pick<AvowCompletionInput, "avowId" | "title" | "recipients" | "fields">): Promise<number> {
+export async function reserveAvowCompletionPages(input: Pick<AvowCompletionInput, "avowId" | "title" | "recipients" | "fields" | "signatureAppearance" | "consent">): Promise<number> {
+  assertAvowSignatureAppearance(input.signatureAppearance);
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.Helvetica), bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const at = Date.UTC(2026, 0, 1);
@@ -1497,7 +1553,18 @@ export async function reserveAvowCompletionPages(input: Pick<AvowCompletionInput
     original: new Uint8Array(), avowId: input.avowId, title: input.title,
     sourceSha256: "f".repeat(64), completedAt: at, recipients,
     fields: input.fields.map(field => ({ ...field })),
-    submissions: recipients.filter(recipient => recipient.role === "signer").map(recipient => ({ recipientId: recipient.id, values: {}, signedAt: at, receiptSha256: "f".repeat(64) })),
+    signatureAppearance: input.signatureAppearance,
+    consent: input.consent ? { ...input.consent } : undefined,
+    submissions: recipients.filter(recipient => recipient.role === "signer").map(recipient => ({
+      recipientId: recipient.id,
+      // Unknown future marks must NOT be budgeted as empty. Sixteen wide-word
+      // lines conservatively exceed a 256-character mark's advances AND worst
+      // word-wrap overhead at 9 pt, and also cover the shorter drawn hash record.
+      values: input.signatureAppearance === "compact-v2" ? Object.fromEntries(input.fields
+        .filter(field => field.recipientId === recipient.id && field.type === "signature")
+        .map(field => [field.id, ("W".repeat(40) + " ").repeat(16)])) : {},
+      signedAt: at, receiptSha256: "f".repeat(64),
+    })),
     // Bounded layout budget only, not actual audit events or signing records.
     events: recipients.flatMap(() => Array.from({ length: 12 }, () => ({ type: "recipient_signing_event", occurredAt: at, description: "W".repeat(400) }))),
     p12: new Uint8Array(), passphrase: "", certificatePem: "", trust: "self-issued",
@@ -1507,6 +1574,7 @@ export async function reserveAvowCompletionPages(input: Pick<AvowCompletionInput
 }
 
 function validateRecords(input: AvowCompletionInput, doc: PDFDocument) {
+  assertAvowSignatureAppearance(input.signatureAppearance);
   text(input.avowId, "AvowPrint ID", 128);
   text(input.title, "Title", 1000);
   timestamp(input.completedAt, "Completion time");
@@ -1684,15 +1752,16 @@ function validateRecords(input: AvowCompletionInput, doc: PDFDocument) {
  * Exact pre-commit appearance check for ONE recipient. The lifecycle must call
  * this with its frozen original/fields/ID and proposed values BEFORE retaining
  * the immutable submission. No keys, storage or network access are involved.
- * It uses the same renderer as final assembly, including 8 pt minimum signer
- * name, full three-line metadata (5 pt by default, 4 pt minimum fallback)
- * and bounded PNG appearances. Long names
- * and PNGs cannot universally fit a frozen 160.6 × 15.84 pt source rectangle;
- * reject at submit instead of discovering overflow after the last signer.
+ * It uses the same frozen appearance policy/planner as final assembly. Missing
+ * policy preserves the historical 8 pt/inline-metadata and PNG capacity guards;
+ * compact-v2 fits only complete ink at >=6 pt and checks readable certificate
+ * records too. Reject at submit, never after retaining an impossible mark.
  */
 export async function validateAvowFieldValues(raw: {
   original: Uint8Array;
   avowId: string;
+  signatureAppearance?: AvowSignatureAppearance;
+  consent?: AvowCompletionInput["consent"];
   recipient: AvowCompletionRecipient;
   fields: AvowField[];
   values: Record<string, string | boolean>;
@@ -1711,6 +1780,8 @@ export async function validateAvowFieldValues(raw: {
   const input: AvowCompletionInput = {
     original,
     avowId: raw.avowId,
+    signatureAppearance: raw.signatureAppearance,
+    consent: raw.consent ? { ...raw.consent } : undefined,
     title: "Appearance preflight only",
     sourceSha256: sha(original),
     completedAt: raw.signedAt,
@@ -1736,6 +1807,8 @@ export async function validateAvowFieldValues(raw: {
   validateRecords(input, doc);
   const font = await doc.embedFont(StandardFonts.Helvetica);
   await renderFields(doc, font, input);
+  if (input.signatureAppearance === "compact-v2")
+    await addCertificate(doc, font, await doc.embedFont(StandardFonts.HelveticaBold), input, "f".repeat(64));
 }
 
 /** Native no-change certification, applied ONLY to the unsigned placeholder.
@@ -1839,6 +1912,7 @@ export async function assembleAvowCompletion(
     fields: raw.fields.map(f => ({ ...f })),
     submissions: raw.submissions.map(s => ({ ...s, values: { ...s.values } })),
     events: raw.events.map(e => ({ ...e })),
+    consent: raw.consent ? { ...raw.consent } : undefined,
   };
   if (input.original.length > AVOW_SEAL_MAX_BYTES)
     fail("Original PDF exceeds 150 MB.");

@@ -26,6 +26,8 @@ export type AvowSigningSnapshot = {
   fields: AvowField[];
   routing: "sequential" | "parallel" | "mixed";
   senderEmail: string;
+  /** Absent on historical requests: preserve their inline-metadata rendering. */
+  signatureAppearance?: "compact-v2";
   consent: { version: string; text: string; sha256: string };
 };
 export type AvowStoredArtifact = {

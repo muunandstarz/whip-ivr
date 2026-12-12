@@ -29,7 +29,8 @@ vi.mock("@/pages/ClaimsWorkspace", () => {
 });
 vi.mock("@/pages/AvowSign", () => ({ default: () => <div>Public signer fixture</div> }));
 vi.mock("@/pages/AvowWorkspace", () => ({ default: () => <div>Company workspace fixture</div>, AvowWorkspaceJoin: () => <div>Company join fixture</div> }));
-vi.mock("@/lib/avowCompanyHost", () => ({ isAvowPrintCompanyHost: () => state.company }));
+vi.mock("@/pages/RentalHandoff", () => ({ default: () => <div>Rental workspace fixture</div> }));
+vi.mock("@/lib/avowCompanyHost", () => ({ isAvowPrintCompanyHost: () => state.company, isAvowPrintCompanySurface: () => state.company }));
 vi.mock("@/pages/NotFound", () => ({ default: () => <div>Not found fixture</div> }));
 vi.mock("@/components/ui/sonner", () => ({ Toaster: () => null }));
 vi.mock("@/components/ui/tooltip", () => ({ TooltipProvider: ({ children }: { children: React.ReactNode }) => children }));
@@ -48,13 +49,13 @@ vi.mock("@/components/FloatingSoftphone", () => ({ default: () => null }));
 vi.mock("@/components/PolicyLookupTooltip", () => ({ PolicyLookupTooltip: () => null }));
 vi.mock("@/hooks/useErrorReporter", () => ({ useErrorReporter: () => {} }));
 vi.mock("@/components/MailFeaturePaused", () => ({ default: () => <div>Mail paused fixture</div> }));
-vi.mock("@/components/RentalHandoffPwa", () => ({ default: ({ children }: { children: React.ReactNode }) => children }));
 vi.mock("@/lib/trpc", () => ({ trpc: { settings: { getMailFeatureControls: { useQuery: () => ({ data: null }) } } } }));
 
 let root: Root; let host: HTMLDivElement;
 beforeEach(() => {
   vi.resetModules(); state.admitted = false; state.company = false; state.imported = []; state.mounted = [];
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("React", React);
   host = document.createElement("div"); document.body.append(host); root = createRoot(host);
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
@@ -108,6 +109,36 @@ describe("code-only Claims route preload", () => {
   it("does not preload Claims home on a company hostname root", async () => {
     state.company = true; const { preload } = await render("/"); expect(preload).not.toHaveBeenCalled(); expect(state.imported).toEqual([]); expect(state.mounted).toEqual([]);
     expect(host.textContent).toContain("Company workspace fixture");
+  });
+  it("switches from AvowPrint to Claims and Rental install metadata without leaking AvowPrint identity", async () => {
+    document.title = "Claims Desk";
+    const claimsManifest = document.createElement("link"); claimsManifest.rel = "manifest"; claimsManifest.href = "/__manus/pwa/manifest.webmanifest";
+    document.head.append(claimsManifest);
+    try {
+      const { App } = await render("/avowprint/workspace");
+      expect(document.title).toBe("AvowPrint by Whip");
+      expect(document.head.querySelectorAll('link[rel="manifest"]')).toHaveLength(1);
+      expect(document.head.querySelector('link[rel="manifest"]')?.getAttribute("href")).toBe("/avowprint-workspace.webmanifest");
+      await act(async () => { window.history.pushState(null, "", "/"); root.render(<App />); });
+      expect(document.title).toBe("Claims Desk");
+      expect(document.head.querySelector('link[rel="manifest"]')).toBe(claimsManifest);
+      expect(document.head.querySelectorAll('link[href^="/avowprint"]')).toHaveLength(0);
+      await act(async () => { window.history.pushState(null, "", "/avowprint/join"); root.render(<App />); });
+      expect(document.title).toBe("AvowPrint by Whip");
+      state.admitted = true;
+      await act(async () => { window.history.pushState(null, "", "/rental-handoff"); root.render(<App />); });
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+      expect(host.textContent).toContain("Rental workspace fixture");
+      expect(document.title).toBe("MetroCars Rental Handoff");
+      expect(document.head.querySelector('link[href="/rental-handoff.webmanifest"]')).not.toBeNull();
+      expect(document.head.querySelector('link[rel="apple-touch-icon"]')?.getAttribute("href")).toBe("/manus-storage/metrocars-actual-icon-192_59bbbf43.png");
+      expect(document.head.querySelectorAll('link[href^="/avowprint"]')).toHaveLength(0);
+      await act(async () => { window.history.pushState(null, "", "/"); root.render(<App />); });
+      expect(document.title).toBe("Claims Desk");
+      expect(document.head.querySelectorAll('link[rel="manifest"]')).toHaveLength(1);
+      expect(document.head.querySelector('link[rel="manifest"]')).toBe(claimsManifest);
+      expect(document.head.querySelector('link[rel="apple-touch-icon"]')).toBeNull();
+    } finally { claimsManifest.remove(); }
   });
   it.each(["/avowprint/workspace/extra/nested", "/intake/new", "/mailroom", "/training/presenter"])("does not guess a chunk or eagerly load unrelated pages for %s", async path => {
     const { preload } = await render(path); expect(preload.mock.results.every(result => result.value === undefined)).toBe(true); expect(state.imported).toEqual([]); expect(state.mounted).toEqual([]);

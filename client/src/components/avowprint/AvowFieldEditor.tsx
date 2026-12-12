@@ -4,7 +4,7 @@ import { loadDocgenPdf } from "@/lib/docgenPdfRenderer";
 import { createDocgenPdfTaskDisposer } from "@/lib/disposeDocgenPdfTask";
 import type { AvowField, AvowRecipient } from "@shared/avowprint";
 import { getAvowSignatureMinimumPercent, getAvowSignatureSizeIssue, type AvowFieldSizeValidation } from "@shared/avowprintFieldSize";
-import { clamp, enlargeField, moveField, resizeField, type FieldCorner, type FieldGeometry } from "./avowFieldGeometry";
+import { clamp, enlargeField, moveField, newSignatureSize, resizeField, type FieldCorner, type FieldGeometry } from "./avowFieldGeometry";
 import { MAX_SUGGESTED_FIELDS, overlapsSuggestedField, scanPdfFieldSuggestions, type SuggestedField } from "./avowFieldSuggestions";
 import { extractPdfHorizontalLines } from "./avowPdfLines";
 import AvowPacketPage, { type PacketPageSnapshot } from "./AvowPacketPage";
@@ -349,9 +349,12 @@ export default function AvowFieldEditor({ src, fields, recipients, onChange, dis
   const fieldMinimum = (field: Pick<AvowField, "type" | "page">) => latest.current.companyWorkspace && field.type === "signature" ? getAvowSignatureMinimumPercent(latest.current.pageSizes[field.page] ?? { width: 0, height: 0 }) : null;
   const newField = (type: AvowField["type"], page = latest.current.pageNumber): AvowField => {
     const minimum = fieldMinimum({ type, page });
+    const size = latest.current.companyWorkspace && type === "signature"
+      ? newSignatureSize(latest.current.pageSizes[page] ?? { width: 0, height: 0 }) ?? { width: 101, height: 101 }
+      : DEFAULT_SIZE[type];
     return {
       id: makeId(), recipientId: latest.current.paletteRecipientId, type, page,
-      x: 0, y: 0, width: Math.max(DEFAULT_SIZE[type].width, minimum?.width ?? 0), height: Math.max(DEFAULT_SIZE[type].height, minimum?.height ?? 0), required: true, label: `${typeLabel(type)} field`,
+      x: 0, y: 0, width: Math.max(size.width, minimum?.width ?? 0), height: Math.max(size.height, minimum?.height ?? 0), required: true, label: `${typeLabel(type)} field`,
     };
   };
   const createCompanyField = (type: AvowField["type"]) => {
@@ -524,7 +527,7 @@ export default function AvowFieldEditor({ src, fields, recipients, onChange, dis
   const suggestionPanel = suggestFields && <div aria-label="Document field suggestions" className="min-w-0 rounded-lg border border-violet-400/50 bg-violet-950/60 p-3">
     <h3 className="text-sm font-semibold">{companyWorkspace ? "Line-aware field suggestions" : "Suggest fields from this document?"}</h3>
     <p className="mt-1 text-xs text-slate-300">Analyze all {pageCount || "PDF"} pages. Review every suggestion; missed or unclear areas still need manual placement.</p>
-    <details className="mt-2 text-xs text-slate-300"><summary className={`cursor-pointer ${focusRing}`}>How suggestions work</summary><p className="mt-1">Suggestions match selectable PDF labels to drawn blank lines where possible, not external AI. Line-aligned and approximate placements are marked separately. Scanned, image-only, rotated or unclear areas may need manual placement. Nothing is added until you approve.</p></details>
+    <details className="mt-2 text-xs text-slate-300"><summary className={`cursor-pointer ${focusRing}`}>How suggestions work</summary><p className="mt-1">Suggestions match selectable PDF labels to drawn blank lines where possible, not external AI. Line-aligned signatures may use a compact portion of a longer line, keeping its left edge and baseline. Approximate placements are marked separately. Scanned, image-only, rotated or unclear areas may need manual placement. Nothing is added until you approve.</p></details>
     <div className="mt-2 flex flex-wrap gap-2"><button type="button" onClick={() => void analyzeFields()} disabled={!ready || interacting || !signers.length || suggestions.status === "scanning" || fields.length >= MAX_SUGGESTED_FIELDS} className={control}>{suggestions.status === "scanning" ? "Analyzing…" : "Analyze document"}</button>{suggestions.status !== "review" && <button type="button" onClick={useManualFields} disabled={disabled} className={control}>Add manually</button>}</div>
     {suggestions.status === "scanning" && <p role="status" className="mt-2 text-xs">Analyzing PDF labels and drawn lines across the packet. Add manually cancels analysis; your fields stay unchanged.</p>}
     {(suggestions.status === "review" && reviewCurrent || suggestions.message) && <div ref={suggestionResultRef} tabIndex={-1} role="region" aria-label="Analysis result" className={`mt-3 space-y-2 rounded-lg border-2 border-violet-300 bg-violet-900 p-3 ${focusRing}`}>
@@ -571,6 +574,7 @@ export default function AvowFieldEditor({ src, fields, recipients, onChange, dis
         {companyWorkspace && sizeValidation.issues.length > 0 && <div role="alert" aria-label="Signature size issues" className="rounded border border-amber-400/60 p-2 text-xs text-amber-100"><p>Adjust undersized signature fields before continuing. Existing fields have not been changed.</p>{sizeValidation.issues.map(issue => <button key={issue.fieldId} type="button" disabled={disabled} className={`mt-2 block text-left underline ${focusRing}`} onClick={() => { setSelectedId(issue.fieldId); viewPage(issue.page); }}>{fields.find(field => field.id === issue.fieldId)?.label || "Signature"} · Page {issue.page}: {issue.message}</button>)}</div>}
         {sizeActionMessage && <p role="status" className="rounded border border-amber-400/60 p-2 text-xs text-amber-100">{sizeActionMessage}</p>}
         {selectedField ? <><h3 className="text-sm font-semibold">Field inspector</h3><p className="mt-1 text-xs text-slate-300">{selectedRecipient?.name || "Choose a signer"} · {selectedField.type}</p><p className="mt-2 text-xs text-slate-400">Drag to move. Pull any corner to resize. Arrow keys adjust the focused field or corner; hold Shift for larger steps.</p>
+        {companyWorkspace && selectedField.type === "signature" && <p className="mt-2 text-sm text-slate-300">Only the signature goes here; full name and signing details are kept in the completion certificate.</p>}
         {selectedSizeIssue && <div className="mt-2 rounded border border-amber-400/60 p-2 text-xs text-amber-100"><p>{selectedSizeIssue.message} Enlarge in clear space, or reposition it. The original baseline is preserved where possible; review any correction.</p><button type="button" onClick={() => void repairSignature()} disabled={inspectorDisabled} className={`mt-2 w-full ${control}`}>{repairing ? "Checking clear space…" : "Enlarge signature field"}</button></div>}
         <label htmlFor="avow-inspector-label" className="mt-3 block text-xs text-slate-300">Label<input id="avow-inspector-label" value={selectedField.label} disabled={inspectorDisabled} onChange={event => updateField(selectedField.id, { label: event.target.value.slice(0, 256) })} className={`mt-1 w-full ${control}`} /></label>
         <label htmlFor="avow-inspector-type" className="mt-3 block text-xs text-slate-300">Field type<select id="avow-inspector-type" value={selectedField.type} disabled={inspectorDisabled} onChange={event => updateField(selectedField.id, { type: event.target.value as AvowField["type"] })} className={`mt-1 w-full ${control}`}>{FIELD_TYPES.map(type => <option key={type} value={type}>{typeLabel(type)}</option>)}</select></label>

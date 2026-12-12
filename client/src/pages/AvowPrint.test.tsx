@@ -134,8 +134,8 @@ vi.mock("@/components/avowprint/AvowFieldEditor", async importOriginal => {
         const issues = props.fields.flatMap(field => {
           if (field.type !== "signature" || !props.recipients.some(recipient => recipient.id === field.recipientId && recipient.role === "signer")) return [];
           const crop = crops[field.page - 1];
-          const narrow = !crop || field.width * crop.width / 100 < 150;
-          const short = !crop || field.height * crop.height / 100 < 15.5;
+          const narrow = !crop || field.width * crop.width / 100 < 60;
+          const short = !crop || field.height * crop.height / 100 < 12;
           return narrow || short ? [{ fieldId: field.id, page: field.page, message: narrow && short ? "This signature field is too narrow and too short. Enlarge it in Place fields." : short ? "This signature field is too short for a readable signature. Enlarge its height in Place fields." : "This signature field is too narrow for a readable signature. Enlarge its width in Place fields." }] : [];
         });
         props.onSizeValidation?.({ src: props.src, fieldsKey, pending: mocks.sizeValidationMode === "pending", issues });
@@ -2941,7 +2941,10 @@ describe("company Prepare, Place fields and final PDF sequence", () => {
 
 
 describe("native signature-size proof and in-place recovery", () => {
-  const minimumError = "AvowPrint: Signature fields need at least 150 by 15.5 PDF points for a readable AvowPrint record.";
+  const minimumErrors = [
+    "AvowPrint: Signature fields need at least 150 by 15.5 PDF points for a readable AvowPrint record.",
+    "AvowPrint: Signature fields need at least 60 by 12 PDF points for a readable AvowPrint record.",
+  ];
   const proof = (field = mocks.field!): AvowFieldSizeValidation => ({ src: field.src, fieldsKey: JSON.stringify(field.fields), pending: false, issues: [] });
   const status = () => container.querySelector("#avow-field-review-status")?.textContent ?? container.textContent;
   async function open(variant: "company" | "standalone" | "total_loss" = "company") {
@@ -3087,7 +3090,7 @@ describe("native signature-size proof and in-place recovery", () => {
   it.each(["company", "standalone", "total_loss"] as const)("catches an actually undersized %s signature before review/send without auto-enlarging", async variant => {
     await open(variant);
     const initial = structuredClone(mocks.data!);
-    if (variant === "total_loss") mocks.sizePageCrops[mocks.data!.currentVersion!.url] = Array.from({ length: 7 }, () => ({ width: 800, height: 388 }));
+    if (variant === "total_loss") mocks.sizePageCrops[mocks.data!.currentVersion!.url] = Array.from({ length: 7 }, () => ({ width: 800, height: 300 }));
     await fields(variant);
     // A slightly shorter TL box still sits at its mandatory native signing line,
     // but is physically too short on these actual small-page fixtures.
@@ -3105,7 +3108,7 @@ describe("native signature-size proof and in-place recovery", () => {
     expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.generate).not.toHaveBeenCalled(); expect(mocks.send).not.toHaveBeenCalled();
   });
 
-  it.each(["company", "standalone", "total_loss"] as const)("recovers a definitive %s size rejection in place, retaining pending recipients/fields without another operation", async variant => {
+  it.each((["company", "standalone", "total_loss"] as const).flatMap(variant => minimumErrors.map(minimumError => ({ variant, minimumError }))))("recovers definitive $variant rejection '$minimumError' in place, retaining pending recipients/fields without another operation", async ({ variant, minimumError }) => {
     await open(variant); await reviewed(variant);
     mocks.send.mockRejectedValueOnce(new Error(minimumError));
     await click(button("Send with AvowPrint")); await click(button("Send signing request"));
@@ -3133,14 +3136,19 @@ describe("native signature-size proof and in-place recovery", () => {
     expect(button("Send with AvowPrint").disabled).toBe(true);
   });
 
-  it("keeps generic network Send failures on the existing uncertain-history path", async () => {
+  it.each([
+    "Synthetic network response unavailable",
+    "Signature fields need at least 150 by 12 PDF points for a readable AvowPrint record.",
+    "Signature fields need at least 60 by 15.5 PDF points for a readable AvowPrint record.",
+    "Signature fields need at least 61 by 12 PDF points for a readable AvowPrint record.",
+  ])("keeps unknown Send failure '%s' on the existing uncertain-history path", async message => {
     await open(); await reviewed("company");
-    mocks.send.mockRejectedValueOnce(new Error("Synthetic network response unavailable"));
+    mocks.send.mockRejectedValueOnce(new Error(message));
     await click(button("Send with AvowPrint")); await click(button("Send signing request"));
     expect(mocks.send).toHaveBeenCalledOnce(); expect(mocks.refetch).toHaveBeenCalledOnce();
     expect(mocks.invalidate).toHaveBeenCalledOnce();
     expect(button("Adjust signature fields")).toBeUndefined();
-    expect(container.textContent).toContain("Synthetic network response unavailable");
+    expect(container.textContent).toContain(message);
     expect(container.textContent).not.toContain("No invitations were sent");
   });
 });

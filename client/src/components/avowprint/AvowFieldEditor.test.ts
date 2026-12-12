@@ -662,14 +662,14 @@ describe("AvowFieldEditor continuous company packet", () => {
     const inspector = host.querySelector("aside")!;
     await click(button("Place Signature field"));
     const created = changes.at(-1)![1];
-    expect(created).toMatchObject({ page: 3, x: 36, y: 26.5, recipientId: signer.id });
+    expect(created).toMatchObject({ page: 3, x: 40, y: 28.5, width: 20, height: 3, recipientId: signer.id });
     expect(page(3).querySelector(`[data-field-id="${created.id}"]`)).not.toBeNull();
     expect(page(1).querySelector(`[data-field-id="${created.id}"]`)).toBeNull();
     await drag(button("Signature field, Signer One"), [300, 450], [340, 550]);
-    expect(changes.at(-1)![1]).toMatchObject({ page: 3, x: 46, y: 36.5 });
+    expect(changes.at(-1)![1]).toMatchObject({ page: 3, x: 50, y: 38.5 });
     await key(button("Signature field, Signer One"), "ArrowDown", true);
     await key(button("Resize Signature field bottom right"), "ArrowRight");
-    expect(changes.at(-1)![1]).toMatchObject({ page: 3, x: 46, y: 41.5, width: 29 });
+    expect(changes.at(-1)![1]).toMatchObject({ page: 3, x: 50, y: 43.5, width: 21 });
     expect(changes.at(-1)![0]).toEqual(untouched);
     expect(host.querySelector("aside")).toBe(inspector); expect(inspector.contains(button("Place Signature field"))).toBe(true);
     expectValid();
@@ -775,7 +775,7 @@ describe("AvowFieldEditor V3 evidence and optionality", () => {
     const candidates = [...host.querySelectorAll<HTMLElement>("[data-suggested-field]")];
     expect(candidates).toHaveLength(2);
     expect(parseFloat(candidates[0].style.left)).toBeCloseTo(10);
-    expect(parseFloat(candidates[0].style.width)).toBeCloseTo(50);
+    expect(parseFloat(candidates[0].style.width)).toBeCloseTo(30);
     expect((parseFloat(candidates[0].style.top) + parseFloat(candidates[0].style.height)) * 8).toBeCloseTo(132);
     await click(button("Apply suggested fields"));
     expect(changes).toHaveLength(1); expect(changes[0][0]).toEqual(manual);
@@ -841,18 +841,20 @@ function physicalPdf(sizes: Array<{ width: number; height: number }> = [{ width:
 }
 
 describe("company physical signature sizing and explicit repair", () => {
-  it.each([{ width: 612, height: 792 }, { width: 595.28, height: 841.89 }, { width: 300, height: 200 }])("creates signatures at least native minimum on actual $width × $height crop", async size => {
+  it.each([{ width: 612, height: 792 }, { width: 595.28, height: 841.89 }, { width: 300, height: 200 }])("creates 120 × 24-point signatures on actual $width × $height crop, not viewport or fixed percentages", async size => {
     mocks.load.mockResolvedValue(task(physicalPdf([size]) as never));
     await mount({ companyWorkspace: true }); await click(button("Place Signature field"));
     expect(changes).toHaveLength(1);
     const field = changes[0][0];
+    expect(field.width * size.width / 100).toBeCloseTo(120, 8);
+    expect(field.height * size.height / 100).toBeCloseTo(24, 8);
     expect(getAvowSignatureSizeIssue(field, size)).toBeNull();
     expect(field.x + field.width).toBeLessThanOrEqual(100);
     expect(field.y + field.height).toBeLessThanOrEqual(100);
     expectValid();
   });
   it("explains a crop too small to hold the minimum without adding or clipping a field", async () => {
-    mocks.load.mockResolvedValue(task(physicalPdf([{ width: 140, height: 200 }]) as never));
+    mocks.load.mockResolvedValue(task(physicalPdf([{ width: 59.99, height: 200 }]) as never));
     await mount({ companyWorkspace: true }); await click(button("Place Signature field"));
     expect(changes).toHaveLength(0); expect(host.textContent).toContain("page is too small"); expect(host.textContent).toContain("new source");
   });
@@ -865,8 +867,8 @@ describe("company physical signature sizing and explicit repair", () => {
     await drag(handle, [300, 500], [corner.endsWith("left") ? 10000 : -10000, corner.startsWith("top") ? 10000 : -10000]);
     expect(getAvowSignatureSizeIssue(props.fields[0], size)).toBeNull();
     const dragged = { ...props.fields[0] };
-    expect(dragged.width).toBeCloseTo(25);
-    expect(dragged.height).toBeCloseTo(15.5 / 800 * 100);
+    expect(dragged.width * size.width / 100).toBeCloseTo(60, 6);
+    expect(dragged.height * size.height / 100).toBeCloseTo(12, 6);
     await key(handle, corner.endsWith("left") ? "ArrowRight" : "ArrowLeft", true);
     await key(handle, corner.startsWith("top") ? "ArrowDown" : "ArrowUp", true);
     expect(getAvowSignatureSizeIssue(props.fields[0], size)).toBeNull(); expectValid();
@@ -877,6 +879,8 @@ describe("company physical signature sizing and explicit repair", () => {
     await mount({ companyWorkspace: true, fields: [{ ...baseField(), width: 30, height: 5 }] }); await click(body());
     await input("#avow-width", "1"); await input("#avow-height", "0.5");
     expect(getAvowSignatureSizeIssue(props.fields[0], size)).toBeNull();
+    expect(props.fields[0].width * size.width / 100).toBeCloseTo(60, 6);
+    expect(props.fields[0].height * size.height / 100).toBeCloseTo(12, 6);
     const invalid = { ...baseField(), x: 95, width: 4, height: 1 };
     await render({ fields: [invalid] }); await input("#avow-width", "1");
     expect(props.fields).toEqual([invalid]); expect(host.textContent).toContain("Move the signature into clear space");
@@ -893,13 +897,14 @@ describe("company physical signature sizing and explicit repair", () => {
     await click(body()); await click(button("Enlarge signature field"));
     const repaired = props.fields[0];
     expect(changes).toHaveLength(1); expect(getAvowSignatureSizeIssue(repaired, size)).toBeNull();
+    expect(repaired.width).toBe(original.width);
     expect(repaired.x).toBe(original.x); expect(repaired.y + repaired.height).toBeCloseTo(original.y + original.height);
     expect(repaired.required).toBe(false); expect(repaired.recipientId).toBe(original.recipientId); expect(repaired.label).toBe(original.label);
     expect(states.at(-1)?.issues).toEqual([]);
   });
   it("refuses explicit repair through a neighboring field, retains all inputs and explains repositioning", async () => {
     const original = { ...baseField(), width: 20, height: 1, y: 40 };
-    const neighbor = { ...baseField(), id: "neighbor", type: "text" as const, label: "Nearby text", x: 30.5, y: 39, width: 10, height: 3 };
+    const neighbor = { ...baseField(), id: "neighbor", type: "text" as const, label: "Nearby text", x: 15, y: 39.3, width: 10, height: 0.5 };
     mocks.load.mockResolvedValue(task(physicalPdf() as never));
     await mount({ companyWorkspace: true, fields: [original, neighbor] }); await click(body()); await click(button("Enlarge signature field"));
     expect(changes).toHaveLength(0); expect(props.fields).toEqual([original, neighbor]);
@@ -907,8 +912,9 @@ describe("company physical signature sizing and explicit repair", () => {
   });
   it("checks nearby native printed text before repair rather than silently enlarging through it", async () => {
     const original = { ...baseField(), x: 10, y: 40, width: 20, height: 1 };
-    // Raw text at x=230 maps to x=31.67% of the offset crop, in the added width.
-    mocks.load.mockResolvedValue(task(physicalPdf(undefined, [{ str: "Occupied", width: 40, height: 10, transform: [10, 0, 0, 10, 230, 524] }]) as never));
+    // Raw text at x=130 maps to x=15% of the offset crop and occupies
+    // the newly added height. Compact repair no longer requires extra width.
+    mocks.load.mockResolvedValue(task(physicalPdf(undefined, [{ str: "Occupied", width: 40, height: 10, transform: [10, 0, 0, 10, 130, 524] }]) as never));
     await mount({ companyWorkspace: true, fields: [original] }); await click(body()); await click(button("Enlarge signature field"));
     expect(changes).toHaveLength(0); expect(host.textContent).toContain("not enough clear space");
   });
@@ -926,7 +932,7 @@ describe("company physical signature sizing and explicit repair", () => {
       observe(target: HTMLElement) { this.callback([{ isIntersecting: target.dataset.packetPage === "1" }]); }
       disconnect() {}
     });
-    const later = { ...baseField(), page: 3, width: 30, height: 3 };
+    const later = { ...baseField(), page: 3, width: 30, height: 2.99 };
     const states: AvowFieldSizeValidation[] = [];
     const source = physicalPdf([{ width: 612, height: 792 }, { width: 612, height: 792 }, { width: 300, height: 400 }]);
     mocks.load.mockResolvedValue(task(source as never));
@@ -942,7 +948,7 @@ describe("company physical signature sizing and explicit repair", () => {
     const old = physicalPdf(); old.getPage.mockReturnValue(late.promise);
     const states: AvowFieldSizeValidation[] = [];
     mocks.load.mockResolvedValueOnce(task(old as never)).mockResolvedValueOnce(task(physicalPdf([{ width: 300, height: 400 }]) as never));
-    await mount({ companyWorkspace: true, fields: [{ ...baseField(), width: 30, height: 3 }], onSizeValidation: state => states.push(state) });
+    await mount({ companyWorkspace: true, fields: [{ ...baseField(), width: 30, height: 2.99 }], onSizeValidation: state => states.push(state) });
     expect(states.at(-1)?.pending).toBe(true);
     await render({ src: "blob:replacement" });
     expect(states.at(-1)).toMatchObject({ src: "blob:replacement", pending: false, issues: [{ fieldId: "existing", page: 1 }] });
@@ -960,10 +966,12 @@ describe("company physical signature sizing and explicit repair", () => {
     await mount({ companyWorkspace: true, suggestFields: true }); await click(button("Analyze document")); await finishAnalysis();
     expect(button("Apply suggested fields").disabled).toBe(false); expect(changes).toHaveLength(0);
     const before = [...host.querySelectorAll<HTMLElement>("[data-suggested-field]")].find(element => element.textContent?.includes("Signature"))!;
-    expect(parseFloat(before.style.width) * 612 / 100).toBeCloseTo(504);
+    expect(parseFloat(before.style.left) * 612 / 100).toBeCloseTo(54);
+    expect(parseFloat(before.style.width) * 612 / 100).toBeCloseTo(180);
     expect(parseFloat(before.style.height) * 792 / 100).toBeCloseTo(22);
     await click(button("Apply suggested fields"));
     const signature = props.fields.find(field => field.type === "signature")!;
+    expect(signature.width * 612 / 100).toBeCloseTo(180);
     expect(getAvowSignatureSizeIssue(signature, { width: 612, height: 792 })).toBeNull();
     expect((signature.y + signature.height) * 792 / 100).toBeCloseTo(401.02255, 5);
     expect(props.fields.find(field => field.type === "initials")?.required).toBe(false);
@@ -971,7 +979,7 @@ describe("company physical signature sizing and explicit repair", () => {
   });
   it("visibly blocks approval of a too-short suggestion instead of silently widening a real line", async () => {
     const source = textPdf([nativeItem("Signature:", 60, 700, 70)]);
-    source.document.getPage.mockImplementation(async () => ({ getViewport: () => ({ width: 600, height: 800, rotation: 0, transform: [1, 0, 0, -1, 0, 800] }), getTextContent: source.text, getOperatorList: async () => ({ fnArray: [2, 91], argsArray: [[0.7], [20, [[0, 145, 700, 1, 245, 700]], [145, 700, 245, 700]]] }), render: () => ({ promise: Promise.resolve(), cancel: vi.fn() }) }));
+    source.document.getPage.mockImplementation(async () => ({ getViewport: () => ({ width: 600, height: 800, rotation: 0, transform: [1, 0, 0, -1, 0, 800] }), getTextContent: source.text, getOperatorList: async () => ({ fnArray: [2, 91], argsArray: [[0.7], [20, [[0, 145, 700, 1, 204.99, 700]], [145, 700, 204.99, 700]]] }), render: () => ({ promise: Promise.resolve(), cancel: vi.fn() }) }));
     mocks.load.mockResolvedValue(task(source.document));
     await mount({ companyWorkspace: true, suggestFields: true }); await click(button("Analyze document")); await finishAnalysis();
     expect(host.textContent).toContain("blank area is too small"); expect(button("Apply suggested fields").disabled).toBe(true);
@@ -1019,9 +1027,54 @@ describe("signature enlargement async safety", () => {
     mocks.load.mockResolvedValue(task(source as never));
     await mount({ companyWorkspace: true, fields: [original] }); await click(body());
     const originalPage = await source.getPage(1);
-    const withRules = { ...originalPage, getOperatorList: async () => ({ fnArray: [2, 91], argsArray: [[0.7], [20, [[0, 100, 535, 1, 280, 535]], [100, 535, 280, 535]]] }) };
+    const withRules = { ...originalPage, getOperatorList: async () => ({ fnArray: [2, 91], argsArray: [[0.7], [20, [[0, 100, 532, 1, 280, 532]], [100, 532, 280, 532]]] }) };
     source.getPage.mockResolvedValueOnce(withRules);
     await click(button("Enlarge signature field"));
     expect(changes).toHaveLength(0); expect(host.textContent).toContain("not enough clear space");
+  });
+});
+
+describe("compact signature default and persisted-field preservation", () => {
+  it("uses actual later-page unscaled bounds for a new 120 × 24-point signature", async () => {
+    const sizes = [{ width: 612, height: 792 }, { width: 595.28, height: 841.89 }, { width: 275.125, height: 405.875 }];
+    mocks.load.mockResolvedValue(task(physicalPdf(sizes) as never));
+    const stored = { ...baseField(), width: 504 / 612 * 100, height: 22 / 792 * 100, required: false };
+    await mount({ companyWorkspace: true, fields: [stored], recipients: [signer, signer2] });
+    const scroller = host.querySelector('[aria-label="Document scroll area"]')!;
+    vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue({ ...rect, height: 400, bottom: 600 });
+    for (let number = 1; number <= 3; number++) {
+      const top = number === 3 ? 200 : -number * 1000;
+      vi.spyOn(page(number), "getBoundingClientRect").mockReturnValue({ ...rect, top, bottom: top + rect.height });
+    }
+    await act(async () => scroller.dispatchEvent(new Event("scroll", { bubbles: false })));
+    await select("#avow-recipient", signer2.id);
+    await click(button("Place Signature field"));
+    expect(props.fields[0]).toEqual(stored);
+    const created = props.fields[1];
+    expect(created).toMatchObject({ page: 3, recipientId: signer2.id, required: true });
+    expect(created.width * sizes[2].width / 100).toBeCloseTo(120, 8);
+    expect(created.height * sizes[2].height / 100).toBeCloseTo(24, 8);
+    expect(getAvowSignatureSizeIssue(created, sizes[2])).toBeNull();
+    expect(mocks.fetch).toHaveBeenCalledOnce(); expectValid();
+  });
+  it.each([{ width: 80, height: 20 }, { width: 60, height: 12 }])("fits a valid small $width × $height crop without an oversized default", async size => {
+    mocks.load.mockResolvedValue(task(physicalPdf([size]) as never));
+    await mount({ companyWorkspace: true }); await click(button("Place Signature field"));
+    expect(props.fields).toHaveLength(1);
+    expect(props.fields[0]).toMatchObject({ x: 0, y: 0, width: 100, height: 100 });
+    expect(getAvowSignatureSizeIssue(props.fields[0], size)).toBeNull(); expectValid();
+  });
+  it("does not silently shrink, move or reassign a placed full-line signature on load or source revalidation", async () => {
+    const field = { ...baseField(), x: 54 / 612 * 100, y: (401.02255 - 22) / 792 * 100, width: 504 / 612 * 100, height: 22 / 792 * 100, required: false, recipientId: signer2.id };
+    const states: AvowFieldSizeValidation[] = [];
+    mocks.load.mockResolvedValue(task(physicalPdf([{ width: 612, height: 792 }]) as never));
+    await mount({ companyWorkspace: true, fields: [field], recipients: [signer, signer2], onSizeValidation: state => states.push(state) });
+    expect(changes).toHaveLength(0); expect(props.fields).toEqual([field]);
+    await click(button("Signature, Signer Two"));
+    expect(host.querySelector("aside")?.textContent).toContain("Only the signature goes here; full name and signing details are kept in the completion certificate.");
+    await render({ src: "blob:new-exact-preview" });
+    expect(states.at(-1)).toMatchObject({ src: "blob:new-exact-preview", pending: false, issues: [] });
+    expect(changes).toHaveLength(0); expect(props.fields).toEqual([field]);
+    expect(props.recipients).toEqual([signer, signer2]);
   });
 });

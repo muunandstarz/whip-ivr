@@ -174,3 +174,38 @@ export function planAvowTypedSignatureAppearance(options: {
   }
   return undefined;
 }
+
+/** Mark-only appearance for explicitly versioned NEW requests. One font size
+ * scales every glyph uniformly; no wrapping, ellipsis, horizontal distortion or
+ * assumptions about ascenders/descenders. Keep the legacy planner above intact. */
+export function planAvowCompactTypedSignature(options: {
+  value: string;
+  width: number;
+  height: number;
+  fieldId: string;
+}) {
+  const inset = 0.25;
+  const metrics = measureAvowTypedSignature(options.value);
+  const fittedSize = Math.min(
+    32,
+    (options.width - 2 * inset) / metrics.width,
+    (options.height - 2 * inset) / metrics.height
+  );
+  if (
+    !Number.isFinite(fittedSize) ||
+    metrics.width <= 0 ||
+    metrics.height <= 0 ||
+    fittedSize < 6 - 1e-9
+  )
+    throw new Error(
+      `AvowPrint: Signature ${options.fieldId} cannot fit its complete adopted mark at 6 pt. Adopt a shorter supported signature mark or ask the sender for a larger box; nothing was clipped or shortened.`
+    );
+  const size = Math.max(6, fittedSize);
+  return {
+    size,
+    metrics,
+    // Relative text origin: compensate for overhang and center the complete ink.
+    x: (options.width - metrics.width * size) / 2 - metrics.minX * size,
+    y: (options.height - metrics.height * size) / 2 - metrics.minY * size,
+  };
+}
