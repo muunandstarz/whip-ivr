@@ -70,7 +70,7 @@ function RecipientCard({ recipient, index, routing, fieldCount, selected, select
   </article>;
 }
 
-/** Company-only compact presentation. Legacy and Total Loss keep the specialist recipient form. */
+/** Shared compact presentation for company, standalone and Total Loss; no permission or workspace boundary. */
 export default function CompanyAvowRecipientsSidebar({ draft, onChange, disabled, selectedRecipientId, onSelectedRecipientChange }: CompanyAvowRecipientsSidebarProps) {
   const [desktop, setDesktop] = useState(false);
   const [expanded, setExpanded] = useState(() => !draft.recipients.length || draft.recipients.some((recipient, index) => validateRecipientForSend(recipient, index).length > 0));

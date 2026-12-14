@@ -93,7 +93,7 @@ describe.each(["total_loss", "standalone"] as const)("%s sent-file delete guard"
     expect(rows()).toHaveLength(1);
     expect(rows()[0].querySelector('[aria-label^="Delete draft:"]')).toBeNull();
     expect(Array.from(rows()[0].querySelectorAll("button")).some(button => button.textContent === "Delete draft")).toBe(false);
-    expect(rows()[0].textContent).toContain("Retained file: signing requests and sent-file history cannot be deleted.");
+    expect(rows()[0].textContent).toContain("Sent-file history is retained; this file cannot be deleted.");
     await act(async () => rows()[0].querySelector<HTMLButtonElement>('[aria-label^="Open file:"]')!.click());
     expect(defaults.onOpen).toHaveBeenCalledWith("protected");
     expect(onDeleteDraft).not.toHaveBeenCalled();
@@ -121,15 +121,13 @@ describe.each(["total_loss", "standalone"] as const)("%s sent-file delete guard"
 });
 
 describe("Total Loss file library", () => {
-  it("names the TL library and explains how to reopen signed settlements and releases", async () => {
+  it("preserves the specialist TL library title without repeated setup copy", async () => {
     await render({ files: [] });
     expect(host.querySelector("h1")?.textContent).toBe(
       "Total Loss file library"
     );
-    expect(host.textContent).toContain(
-      "saved settlements, releases and signed packets"
-    );
-    expect(host.textContent).toContain("complete signing history");
+    expect(host.textContent).toContain("Settlements, releases and signed packets.");
+    expect(host.textContent).not.toContain("complete signing history; never-sent files open setup");
     expect(host.querySelector('a[href="/avowprint"]')).not.toBeNull();
   });
   it("keeps old signed downloads obvious beside an honest newer draft and declined latest request", async () => {
@@ -360,7 +358,10 @@ describe("Team completed library scope", () => {
   it.each(["total_loss", "standalone"] as const)("makes shared access prominent and scope explicit in %s", async kind => {
     const onScope = vi.fn();
     await render({ kind, files: [], onScope });
-    expect(host.textContent).toContain("Completed signed PDFs and audit records are available to all native AvowPrint handlers and admins");
+    expect(host.textContent).toContain("Drafts stay private in My files.");
+    expect(host.textContent).toContain("Team files shares read-only sent requests");
+    expect(host.textContent).toContain("Team completed shares signed PDFs and audit records with native handlers and admins");
+    expect(host.textContent).toContain("Company workspace files are excluded.");
     const scope = host.querySelector('[aria-label="File library scope"]')!;
     expect(scope.querySelector('[aria-pressed="true"]')?.textContent).toBe("My files");
     await click("Team completed");
@@ -404,5 +405,41 @@ describe("Team completed library scope", () => {
     await render({ scope: "team_completed", files: [], error: "Team query unavailable" });
     expect(host.querySelector('[role="alert"]')?.textContent).toContain("Team query unavailable");
     expect(host.querySelector(".avow-empty")).toBeNull();
+  });
+});
+
+describe("simplified native library presentation", () => {
+  it("uses the standalone slogan without the repeated introductory workflow", async () => {
+    await render({ kind: "standalone", files: [file("clean")] });
+    expect(host.querySelector("h1")?.textContent).toBe("AvowPrint");
+    expect(host.querySelector("h2")?.textContent).toBe("Big plans. Neat paperwork.");
+    expect(host.querySelector(".avow-intro__workflow")).toBeNull();
+    expect(host.textContent).not.toContain("From document");
+    expect(host.textContent).not.toContain("Linked to a claim, or entirely on its own");
+    expect(rows()[0].textContent).not.toContain("AVOW-clean");
+    expect(host.querySelector<HTMLInputElement>('[aria-label="Search saved files"]')?.placeholder).toBe("Search title, claim or AvowPrint ID");
+  });
+
+  it.each(["total_loss", "standalone"] as const)("keeps %s refresh, deletion and retained downloads labeled with 44px icon targets", async kind => {
+    const onDeleteDraft = vi.fn();
+    await render({ kind, onDeleteDraft, files: [file("unsent", { canDeleteDraft: true }), file("retained", { signing: { awaitingSignatures: false, latestCompleted: completion } })] });
+    const actions = [
+      host.querySelector<HTMLElement>('[aria-label="Refresh files"]')!,
+      host.querySelector<HTMLElement>('[aria-label="Delete draft: Synthetic unsent"]')!,
+      host.querySelector<HTMLElement>('a[href$="/completed"]')!,
+      host.querySelector<HTMLElement>('a[href$="/audit"]')!,
+    ];
+    for (const action of actions) {
+      expect(action.title).toBe(action.getAttribute("aria-label"));
+      expect(action.classList.contains("h-11")).toBe(true);
+      expect(action.classList.contains("w-11")).toBe(true);
+      expect(action.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+      expect(action.querySelector(".sr-only")?.textContent).toBeTruthy();
+    }
+    await act(async () => actions[0].click());
+    expect(defaults.onRetry).toHaveBeenCalledOnce();
+    expect(defaults.onOpen).not.toHaveBeenCalled();
+    expect(onDeleteDraft).not.toHaveBeenCalled();
+    for (const row of rows()) expect(row.textContent).not.toMatch(/AVOW-/);
   });
 });

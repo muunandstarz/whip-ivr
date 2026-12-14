@@ -1,0 +1,232 @@
+/* Shared editor presentation only. No company shell, authorization, PDF or print rules.
+   Company retains its existing matching preparation rules; native variants use
+   the same leaf class names inside this explicit, bounded editor scope. */
+@media screen {
+  .avow-compact-editor {
+    min-width: 0;
+  }
+  .avow-compact-editor [hidden] {
+    display: none !important;
+  }
+  .avow-compact-editor .avow-editor__toolbar > div {
+    min-width: 0;
+  }
+  .avow-compact-editor--native .avow-editor__toolbar {
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--card);
+    padding: 16px 20px 20px;
+  }
+  .avow-compact-editor--native .avow-stepper {
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--card);
+    padding: 6px;
+  }
+  .avow-compact-editor .avow-editor__toolbar button,
+  .avow-compact-editor .company-preparation button,
+  .avow-compact-editor .company-preparation summary,
+  .avow-compact-editor .company-field-next button {
+    min-height: 44px;
+  }
+  .avow-compact-editor .avow-compact-recipient-rail {
+    min-width: 0;
+    align-self: start;
+  }
+  .avow-compact-editor .avow-compact-setup > section {
+    margin-top: 8px;
+    padding: 8px 0 0;
+    border: 0;
+    border-top: 1px solid var(--border);
+    border-radius: 0;
+    background: transparent;
+  }
+  .avow-compact-editor--native .company-editor__metadata {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+  }
+  .avow-compact-editor--native .company-editor__metadata > label > input {
+    min-height: 44px;
+    margin-top: 6px;
+  }
+  .avow-compact-editor--native .company-preparation__steps {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .avow-compact-editor--native .company-preparation__steps > button {
+    min-width: 0;
+    min-height: 48px;
+    padding: 11px 13px;
+    white-space: normal;
+    line-height: 1.4;
+  }
+  .avow-compact-editor--native .company-preparation__sources {
+    background: var(--card);
+    border-color: var(--border);
+    color: var(--foreground);
+  }
+  .avow-compact-editor--native .company-preparation__sources .text-slate-600,
+  .avow-compact-editor--native .company-preparation__sources .text-slate-700 {
+    color: var(--muted-foreground);
+  }
+  .avow-compact-editor--native .company-preparation__dropzone {
+    text-align: center;
+    padding: 18px 12px;
+  }
+  .avow-compact-editor--native .company-preparation__dropzone > details {
+    margin-top: 8px;
+    text-align: left;
+  }
+  .avow-compact-editor--native .company-preparation__dropzone > details > summary {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-top: 0;
+  }
+  .avow-compact-editor--native .company-preparation__choices {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 8px;
+    max-width: 400px;
+    margin-inline: auto;
+  }
+  .avow-compact-editor--native .company-preparation__alternatives {
+    display: contents;
+  }
+  .avow-compact-editor--native .company-preparation__upload {
+    min-width: 0;
+    width: 100%;
+    padding-inline: 8px;
+    background: var(--card);
+    color: var(--foreground);
+  }
+  .avow-compact-editor--native .company-preparation__remove {
+    grid-column: 1 / -1;
+    width: 44px;
+    justify-self: end;
+  }
+  .avow-compact-editor--native .company-preparation__continue {
+    border-top: 1px solid var(--border);
+    padding-top: 16px;
+  }
+  .avow-compact-editor--native .company-preparation button:focus-visible {
+    outline: 2px solid #2457dc;
+    outline-offset: 3px;
+  }
+  .dark .avow-compact-editor--native .company-preparation__dropzone {
+    background: #142742;
+    border-color: #355183;
+  }
+
+  /* Keep every specialist option and source control; only shorten spacing.
+     Source IDs remain in retained metadata/evidence, not in the visible editor. */
+  .avow-compact-editor [aria-label="File title and signing email subject"],
+  .avow-compact-editor [aria-label="Total loss packet form"] > section {
+    padding: 12px;
+    background: var(--card);
+    border-color: var(--border);
+    color: var(--card-foreground);
+    box-shadow: none;
+  }
+  .avow-compact-editor [aria-label="Total loss packet form"] .text-slate-800,
+  .avow-compact-editor [aria-label="Total loss packet form"] .text-slate-700 {
+    color: var(--foreground);
+  }
+  .avow-compact-editor [aria-label="Total loss packet form"] .text-slate-600,
+  .avow-compact-editor [aria-label="Total loss packet form"] .text-slate-500 {
+    color: var(--muted-foreground);
+  }
+  .avow-compact-editor [aria-label="Total loss packet form"] > section > .mb-4 {
+    margin-bottom: 8px;
+  }
+  .avow-compact-editor [aria-label="Total loss packet form"] [aria-label="Packet attachment uploads"] {
+    gap: 8px;
+  }
+  .avow-compact-editor [aria-label="Total loss packet form"] [aria-label$=" upload"],
+  .avow-compact-editor [aria-label="Total loss packet form"] [data-upload-slot] {
+    padding: 12px;
+    background: var(--card);
+    border-color: var(--border);
+  }
+  .avow-compact-editor [aria-label="Total loss packet form"] input:not([type="checkbox"]),
+  .avow-compact-editor [aria-label="Total loss packet form"] select,
+  .avow-compact-editor [aria-label="Total loss packet form"] textarea {
+    background: var(--background);
+    border-color: var(--border);
+    color: var(--foreground);
+  }
+  .avow-compact-editor [aria-label="Total loss packet form"] .font-mono {
+    display: none;
+  }
+  .avow-compact-editor [aria-label="Total loss packet form"] button,
+  .avow-compact-editor [aria-label="Total loss packet form"] summary {
+    min-height: 44px;
+  }
+  .avow-compact-editor [aria-label="Total loss packet form"] input:not([type="checkbox"]),
+  .avow-compact-editor [aria-label="Total loss packet form"] select {
+    min-height: 44px;
+  }
+  .avow-compact-editor [aria-label="Total loss packet form"] input[type="checkbox"] {
+    flex-shrink: 0;
+  }
+  @media (min-width: 640px) {
+    .avow-compact-editor--native .company-editor__metadata {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @media (max-width: 600px) {
+    .avow-compact-editor .avow-editor__toolbar {
+      gap: 10px;
+    }
+    .avow-compact-editor--native .avow-editor__toolbar {
+      padding: 12px 14px 16px;
+    }
+    .avow-compact-editor .company-editor__actions {
+      width: auto;
+      margin-left: auto;
+    }
+    .avow-compact-editor--native .company-preparation__steps > button {
+      padding: 9px 6px;
+      font-size: 12px;
+      overflow-wrap: anywhere;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .avow-compact-editor--native .company-preparation__sources {
+      padding: 12px;
+    }
+    .avow-compact-editor--native .company-preparation__choices {
+      gap: 6px;
+    }
+    .avow-compact-editor--native .company-preparation__choices button {
+      padding-inline: 6px;
+      gap: 4px;
+      font-size: 12px;
+    }
+    .avow-compact-editor--native .company-preparation__continue > button {
+      width: 100%;
+    }
+    .avow-compact-editor--native .company-preparation__continue > p {
+      font-size: 12px;
+      line-height: 1.6;
+    }
+    .avow-compact-editor .company-field-next {
+      align-items: stretch;
+      flex-direction: column;
+    }
+    .avow-compact-editor .company-field-next > button {
+      width: 100%;
+    }
+  }
+  @media (forced-colors: active) {
+    .avow-compact-editor--native .company-preparation__dropzone {
+      border-color: CanvasText;
+    }
+    .avow-compact-editor--native .company-preparation button:focus-visible {
+      outline-color: Highlight;
+    }
+  }
+}

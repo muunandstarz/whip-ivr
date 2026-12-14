@@ -85,6 +85,42 @@ describe("dedicated team signing viewer", () => {
     value.recipients[1].declinedAt = NOW - 5;
     await render(<AvowTeamSigningDetails request={value} />); expect(host.textContent).toContain("Declined ·");
   });
+
+  it("keeps IDs and source hashes in closed details, with role and signing order available", async () => {
+    await render(<AvowTeamSigningView id={ID} onBack={vi.fn()} />);
+    const section = host.querySelector('[aria-label="Exact sent PDF"]')!;
+    const details = section.querySelector("details")!;
+    expect(details.open).toBe(false);
+    expect(details.textContent).toContain("AvowPrint ID: AVOW-SYNTHETIC");
+    expect(details.textContent).toContain("Source SHA-256: " + "a".repeat(64));
+    expect(host.querySelector("h3")?.parentElement?.textContent).not.toContain("AVOW-SYNTHETIC");
+    expect(host.textContent).toContain("Signer · Order 2");
+    const source = section.querySelector<HTMLAnchorElement>('a[href$="/source"]')!;
+    const refresh = host.querySelector<HTMLButtonElement>('[aria-label="Refresh signing status"]')!;
+    for (const action of [source, refresh]) {
+      expect(action.title).toBe(action.getAttribute("aria-label"));
+      expect(action.classList.contains("h-11")).toBe(true);
+      expect(action.classList.contains("w-11")).toBe(true);
+      expect(action.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+      expect(action.querySelector(".sr-only")).not.toBeNull();
+    }
+    expect(host.querySelectorAll("button")).toHaveLength(2);
+  });
+
+  it("labels completed and audit icon downloads without introducing sender actions", async () => {
+    await render(<AvowTeamSigningDetails request={request({ status: "completed", completedUrl: `/api/avowprint/requests/${ID}/completed`, auditUrl: `/api/avowprint/requests/${ID}/audit` })} />);
+    for (const kind of ["completed", "audit"]) {
+      const link = host.querySelector<HTMLAnchorElement>(`a[href$="/${kind}"]`)!;
+      expect(link.title).toBe(link.getAttribute("aria-label"));
+      expect(link.getAttribute("aria-label")).toContain("version 2");
+      expect(link.classList.contains("h-11")).toBe(true);
+      expect(link.classList.contains("w-11")).toBe(true);
+      expect(link.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+      expect(link.download).toBe("");
+      expect(link.rel).toBe("noopener noreferrer");
+    }
+    expect(host.querySelector("button, input, textarea")).toBeNull();
+  });
 });
 
 describe("team and incoming library read-only opening", () => {
