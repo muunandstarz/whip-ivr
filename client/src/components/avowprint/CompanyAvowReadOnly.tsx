@@ -36,7 +36,7 @@ export function CompanyAvowReadOnlyContent({
           {file.title}
         </h1>
         <p className="mt-2 break-all text-xs text-muted-foreground">
-          {file.avowId} · Revision {file.revision} ·{" "}
+          Revision {file.revision} ·{" "}
           {file.status === "preview_ready" ? "Preview ready" : "Draft"}
         </p>
       </header>
@@ -88,7 +88,7 @@ export function CompanyAvowReadOnlyContent({
             >
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <h3 className="font-semibold">{request.avowId}</h3>
+                  <h3 className="font-semibold">Signing request · Version {request.versionNumber}</h3>
                   <p className="mt-1 text-xs text-muted-foreground">
                     Version {request.versionNumber} · Sent{" "}
                     {new Date(request.createdAt).toLocaleString()}

@@ -96,10 +96,35 @@ function deferred<T>() {
 }
 
 describe("company file access metadata", () => {
+  it.each([false, true])("shows only the concise confirmed privacy status for confidential=%s", async confidential => {
+    m.file.confidential = confidential;
+    await render();
+    const status = document.getElementById(checkbox().getAttribute("aria-describedby")!)!;
+    expect(status.textContent).toBe(confidential ? "Confidential · Only you" : "Company-visible");
+    expect(host.textContent).not.toContain("visible to authorized company workspace members");
+    expect(host.textContent).not.toContain("Invited signers can still");
+    expect(m.save).not.toHaveBeenCalled();
+  });
+
+  it("does not present unavailable or unauthenticated data as confirmed visibility", async () => {
+    m.file.available = false; m.file.confidential = true;
+    await render();
+    expect(host.textContent).toContain("This Preview cannot verify live access restrictions");
+    expect(host.textContent).not.toContain("Confidential · Only you");
+    props.currentUserId = undefined;
+    await render();
+    expect(checkbox()).toBeNull();
+    expect(host.textContent).not.toContain("Confidential · Only you");
+    expect(host.textContent).not.toContain("Company-visible");
+    expect(m.query).toHaveBeenLastCalledWith({ id: ID }, expect.objectContaining({ enabled: false, retry: false }));
+    expect(m.save).not.toHaveBeenCalled();
+  });
+
   it("opens a confirmation, focuses Cancel and cancels without any mutation or changed visibility", async () => {
     await render();
     expect(checkbox().checked).toBe(false);
-    expect(host.textContent).toContain("Company-visible — visible to authorized company workspace members");
+    expect(host.querySelector(`p#${checkbox().getAttribute("aria-describedby")}`)?.textContent).toBe("Company-visible");
+    expect(host.textContent).not.toContain("visible to authorized company workspace members");
     checkbox().focus(); await click(checkbox());
     expect(dialog()?.textContent).toContain("Make this file confidential?");
     expect(dialog()?.textContent).toContain("Fictional company document");
@@ -126,7 +151,8 @@ describe("company file access metadata", () => {
     await act(async () => pending.resolve(m.file));
     await render();
     expect(dialog()).toBeNull(); expect(checkbox().checked).toBe(true);
-    expect(host.textContent).toContain("Confidential — only you can view this file in the company workspace.");
+    expect(host.querySelector(`p#${checkbox().getAttribute("aria-describedby")}`)?.textContent).toBe("Confidential · Only you");
+    expect(host.textContent).not.toContain("only you can view this file in the company workspace");
     expect(host.textContent).toContain("File visibility saved.");
     expect(m.read).toHaveBeenCalledOnce();
     for (const invalidate of invalidations()) expect(invalidate).toHaveBeenCalledOnce();
@@ -151,7 +177,7 @@ describe("company file access metadata", () => {
     await render();
     expect(dialog()).toBeNull(); expect(checkbox()).toBeNull();
     expect(host.textContent).not.toContain("Company-visible");
-    expect(host.textContent).not.toContain("Confidential —");
+    expect(host.textContent).not.toContain("Confidential · Only you");
     expect(m.save).not.toHaveBeenCalled();
   });
   it("makes unavailable Preview controls non-actionable without asserting live privacy", async () => {
@@ -161,7 +187,7 @@ describe("company file access metadata", () => {
     expect(checkbox().disabled).toBe(true); expect(checkbox().checked).toBe(true); expect(dialog()).toBeNull();
     await click(checkbox());
     expect(dialog()).toBeNull();
-    expect(host.textContent).not.toContain("Confidential —");
+    expect(host.textContent).not.toContain("Confidential · Only you");
     expect(host.textContent).not.toContain("Company-visible");
     expect(m.save).not.toHaveBeenCalled();
   });

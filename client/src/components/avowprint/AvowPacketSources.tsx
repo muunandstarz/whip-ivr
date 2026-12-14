@@ -6,7 +6,7 @@ import {
   validateWorkflowAttachments,
 } from "@shared/avowWorkspaceWorkflows";
 import { Button } from "@/components/ui/button";
-import { UploadCloud } from "lucide-react";
+import { ArrowDown, ArrowUp, Info, Plus, UploadCloud, X } from "lucide-react";
 
 export type AvowPacketSourcesProps = {
   assets: AvowAsset[];
@@ -236,7 +236,7 @@ export function AvowPacketSources({
       await onUpload([...files]);
       if (live.current)
         setNotice(
-          `${mixedFormats ? "File" : "PDF"} upload finished. Existing selections were not replaced. Review the packet order and assign attachment steps.`
+          compact ? "Upload finished." : `${mixedFormats ? "File" : "PDF"} upload finished. Existing selections were not replaced. Review the packet order and assign attachment steps.`
         );
     } catch (failure) {
       if (live.current)
@@ -263,15 +263,15 @@ export function AvowPacketSources({
     <section
       aria-label={mixedFormats ? "Document packet sources" : "PDF packet sources"}
       aria-busy={uploading}
-      className={`space-y-4 rounded-xl border border-blue-100 bg-white p-4 text-slate-900${compact ? " company-preparation__sources" : ""}`}
+      className={`${compact ? "company-preparation__sources space-y-3" : "space-y-4"} rounded-xl border border-blue-100 bg-white p-4 text-slate-900`}
     >
       <div>
-        <h2 className="text-base font-semibold">{compact ? "Add your document" : mixedFormats ? "Document attachments" : "PDF attachments"}</h2>
-        <p className="mt-1 text-sm leading-6 text-slate-600">
-          {compact ? "Upload, write or import. Combine sources in the order below." : <>Combine these {plural} into one document in the order below. An optional
+        <h2 className="text-base font-semibold">{compact ? "Add document" : mixedFormats ? "Document attachments" : "PDF attachments"}</h2>
+        {!compact && <p className="mt-1 text-sm leading-6 text-slate-600">
+          Combine these {plural} into one document in the order below. An optional
           cover comes first, before the attachments. Changing the selection
-          never deletes retained originals or signing history.</>}
-        </p>
+          never deletes retained originals or signing history.
+        </p>}
       </div>
       <div
         className={`${compact ? "company-preparation__dropzone " : ""}rounded-lg border-2 border-dashed p-4 ${dragging && !blocked ? "border-blue-500 bg-blue-50" : "border-blue-200 bg-blue-50/40"} ${blocked ? "opacity-60" : ""}`}
@@ -293,13 +293,12 @@ export function AvowPacketSources({
           if (!blocked) void upload(Array.from(event.dataTransfer.files));
         }}
       >
-        <label htmlFor={`${id}-files`} className="block text-sm font-medium">
+        {compact && <div className="company-preparation__choices"><Button type="button" variant="outline" className="company-preparation__upload min-h-11 gap-2" disabled={blocked} aria-label="Choose files to upload" title="Upload documents from your device" aria-describedby={`${id}-help${error ? ` ${id}-error` : ""}`} onClick={() => input.current?.click()}><UploadCloud aria-hidden="true" className="h-5 w-5" />Upload</Button>{sourceActions}</div>}
+        <label htmlFor={`${id}-files`} className={compact ? "mt-2 block text-xs text-slate-600" : "block text-sm font-medium"}>
           {compact ? "Drop files here" : "Drag and drop or browse"}
         </label>
         {!compact && sourceActions}
-        {compact && <Button type="button" variant="outline" className="company-preparation__upload mt-3 min-h-11 gap-2" disabled={blocked} aria-label="Choose files to upload" title="Upload documents from your device" onClick={() => input.current?.click()}><UploadCloud aria-hidden="true" className="h-5 w-5" />Upload</Button>}
-        {compact && <p className="mt-2 text-xs text-slate-600">{formatLabel}</p>}
-        {compact ? <details><summary className="mt-2 cursor-pointer text-xs font-medium">File limits and original retention</summary>{uploadHelp}</details> : uploadHelp}
+        {compact ? <details><summary className="min-h-11 cursor-pointer gap-1 text-xs font-medium" aria-label="File formats and limits" title="File formats, limits and original retention"><Info aria-hidden="true" className="h-4 w-4" />Info</summary>{uploadHelp}</details> : uploadHelp}
         <input
           ref={input}
           id={`${id}-files`}
@@ -317,11 +316,10 @@ export function AvowPacketSources({
           }}
         />
       </div>
-      {compact && sourceActions}
       {children}
       {uploading && (
         <p role="status" className="text-sm text-blue-700">
-          Appending {plural}… Existing selections are kept.
+          {compact ? "Uploading…" : <>Appending {plural}… Existing selections are kept.</>}
         </p>
       )}
       {notice && (
@@ -343,22 +341,22 @@ export function AvowPacketSources({
           {message}
         </p>
       ))}
-      <div aria-label="Packet order">
-        <h3 className="text-sm font-semibold">
-          Packet order · {selectedIds.length}{" "}
-          {selectedIds.length === 1 ? singular : plural} · {pageLabel(pages)}
+      {(!compact || selectedIds.length > 0) && <div aria-label="Packet order">
+        <h3 className="text-sm font-semibold" title={compact ? "Selected source pages; cover pages are included when generating." : undefined}>
+          {!compact && "Packet order · "}{selectedIds.length}{" "}
+          {compact ? selectedIds.length === 1 ? "file" : "files" : selectedIds.length === 1 ? singular : plural} · {pageLabel(pages)}
           {unknown ? " + unverified pages" : ""}
         </h3>
-        <p className="mt-1 text-xs text-slate-600">
+        {!compact && <p className="mt-1 text-xs text-slate-600">
           Attachment page count only. The cover, if present, is counted by the
           server when generating.
-        </p>
-        {!selectedIds.length && (
+        </p>}
+        {!compact && !selectedIds.length && (
           <p className="mt-2 text-sm text-slate-600">
-            {compact ? `No ${plural} selected yet. Upload or import files, or write a document.` : `No ${plural} selected. Add ${plural} below or choose retained originals.`}
+            {`No ${plural} selected. Add ${plural} below or choose retained originals.`}
           </p>
         )}
-        <ol className="mt-3 space-y-3">
+        <ol className={compact ? "mt-2 space-y-2" : "mt-3 space-y-3"}>
           {selectedIds.map((assetId, index) => {
             const asset = selected[index];
             const filename = asset?.filename || `Unavailable ${singular} (${assetId})`;
@@ -368,20 +366,22 @@ export function AvowPacketSources({
             return (
               <li
                 key={`${assetId}-${index}`}
-                className="space-y-2 rounded-lg border border-blue-100 p-3"
+                className={`${compact ? "flex flex-wrap items-center justify-between gap-2" : "space-y-2"} rounded-lg border border-blue-100 p-3`}
               >
-                <p className="break-words text-sm font-medium">
-                  {index + 1}. {filename}
-                </p>
-                <p className="text-xs text-slate-600">
-                  {asset
-                    ? `${pageLabel(asset.pages)} · ${(asset.size / MB).toFixed(2)} MB${asset.mimeType.startsWith("image/") ? " · Image original" : [DOC_MIME, DOCX_MIME].includes(asset.mimeType) ? " · Word original" : ""}`
-                    : `This selected ${singular} is unavailable. Remove this selection or refresh the document; its ID has not been silently dropped.`}
-                </p>
+                <div className={compact ? "min-w-0 flex-1 basis-40 space-y-1" : "space-y-2"}>
+                  <p className="break-words text-sm font-medium">
+                    {index + 1}. {filename}
+                  </p>
+                  <p className="text-xs text-slate-600">
+                    {asset
+                      ? `${compact && (!Number.isInteger(asset.pages) || asset.pages < 1) ? "Unverified pages" : pageLabel(asset.pages)} · ${(asset.size / MB).toFixed(2)} MB${asset.mimeType.startsWith("image/") ? " · Image original" : [DOC_MIME, DOCX_MIME].includes(asset.mimeType) ? " · Word original" : ""}`
+                      : `This selected ${singular} is unavailable. Remove this selection or refresh the document; its ID has not been silently dropped.`}
+                  </p>
+                </div>
                 {workflow && asset && (
                   <label
                     htmlFor={`${id}-step-${index}`}
-                    className="block text-xs font-medium"
+                    className={compact ? "order-last block w-full text-xs font-medium" : "block text-xs font-medium"}
                   >
                     Attachment step for {filename}
                     <select
@@ -409,42 +409,48 @@ export function AvowPacketSources({
                 <div className="flex flex-wrap gap-2">
                   <Button
                     type="button"
-                    size="sm"
+                    size={compact ? "icon" : "sm"}
                     variant="outline"
+                    className={compact ? "min-h-11 min-w-11 p-0" : undefined}
                     disabled={blocked || index === 0}
                     aria-label={`Move ${filename} up`}
+                    title={compact ? `Move ${filename} up` : undefined}
                     onClick={() => move(index, -1)}
                   >
-                    Up
+                    {compact ? <ArrowUp aria-hidden="true" className="h-5 w-5" /> : "Up"}
                   </Button>
                   <Button
                     type="button"
-                    size="sm"
+                    size={compact ? "icon" : "sm"}
                     variant="outline"
+                    className={compact ? "min-h-11 min-w-11 p-0" : undefined}
                     disabled={blocked || index === selectedIds.length - 1}
                     aria-label={`Move ${filename} down`}
+                    title={compact ? `Move ${filename} down` : undefined}
                     onClick={() => move(index, 1)}
                   >
-                    Down
+                    {compact ? <ArrowDown aria-hidden="true" className="h-5 w-5" /> : "Down"}
                   </Button>
                   <Button
                     type="button"
-                    size="sm"
+                    size={compact ? "icon" : "sm"}
                     variant="outline"
+                    className={compact ? "min-h-11 min-w-11 p-0" : undefined}
                     disabled={blocked}
                     aria-label={`Remove ${filename} from packet`}
+                    title={compact ? `Remove ${filename} from packet` : undefined}
                     onClick={() =>
                       change(selectedIds.filter((_, row) => row !== index))
                     }
                   >
-                    Remove from packet
+                    {compact ? <X aria-hidden="true" className="h-5 w-5" /> : "Remove from packet"}
                   </Button>
                 </div>
               </li>
             );
           })}
         </ol>
-      </div>
+      </div>}
       {workflow && (
         <div
           aria-label="Workflow attachment guidance"
@@ -454,9 +460,9 @@ export function AvowPacketSources({
             Attachment steps · {workflow.name}
           </h3>
           <p className="text-xs text-slate-600">
-            Assign {plural} to the named steps above. Required steps must have a
+            {compact ? "Assign required steps before continuing." : <>Assign {plural} to the named steps above. Required steps must have a
             selected {singular} before generation; unassigned {plural} can remain in the
-            packet.
+            packet.</>}
           </p>
           {missingSteps.length ? (
             missingSteps.map(message => (
@@ -475,7 +481,7 @@ export function AvowPacketSources({
         aria-label={mixedFormats ? "Retained files" : "Retained PDFs"}
         className="space-y-2 border-t border-blue-100 pt-3"
       >
-        <h3 className="text-sm font-semibold">Add retained {plural}</h3>
+        <h3 className="text-sm font-semibold">{compact ? "Retained files" : `Add retained ${plural}`}</h3>
         {!retained.length && (
           <p className="text-xs text-slate-600">
             No other retained {plural} are available.
@@ -497,13 +503,15 @@ export function AvowPacketSources({
               </div>
               <Button
                 type="button"
-                size="sm"
+                size={compact ? "icon" : "sm"}
                 variant="outline"
+                className={compact ? "min-h-11 min-w-11 shrink-0 p-0" : undefined}
                 disabled={blocked}
                 aria-label={`Add ${asset.filename} to packet`}
+                title={compact ? `Add ${asset.filename} to packet` : undefined}
                 onClick={() => add(asset)}
               >
-                Add to packet
+                {compact ? <Plus aria-hidden="true" className="h-5 w-5" /> : "Add to packet"}
               </Button>
             </li>
           ))}

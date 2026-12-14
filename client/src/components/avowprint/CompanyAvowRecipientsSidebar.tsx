@@ -15,6 +15,16 @@ export type CompanyAvowRecipientsSidebarProps = {
 
 type Recipient = AvowDraft["recipients"][number];
 
+/** Presentation only: readiness continues to use every original validation error. */
+function shortFeedback(error: string, recipient: Recipient) {
+  if (error.includes("Enter a full name")) return recipient.name.trim() ? "Use a full name of 1–256 characters without control characters." : "Full name needed.";
+  if (error.includes("Enter a valid email address")) return recipient.email.trim() ? "Enter a valid email address (up to 320 characters, no control characters)." : "Email needed.";
+  if (error.includes("Remove spaces before or after the full name")) return "Remove surrounding name spaces, then generate and review a fresh preview.";
+  if (error.includes("Remove spaces before or after the email address")) return "Remove surrounding email spaces, then generate and review a fresh preview.";
+  if (error.includes("Review the recipient ID")) return "Check recipient ID, role, signing order and email-link authentication.";
+  return error.replace(/^Recipient \d+(?: \(copy only\))?:\s*/, "");
+}
+
 function RecipientCard({ recipient, index, routing, fieldCount, selected, selectable, disabled, onUpdate, onRemove, onSelect }: {
   recipient: Recipient;
   index: number;
@@ -28,6 +38,9 @@ function RecipientCard({ recipient, index, routing, fieldCount, selected, select
   onSelect: () => void;
 }) {
   const errors = validateRecipientForSend(recipient, index);
+  const nameInvalid = errors.some(error => error.includes("full name"));
+  const emailInvalid = errors.some(error => error.includes("email address"));
+  const settingsInvalid = errors.some(error => error.includes("recipient ID"));
   const [expanded, setExpanded] = useState(() => errors.length > 0);
   const contentId = useId();
   const messageId = `avow-recipient-${recipient.id}-validation`;
@@ -36,23 +49,23 @@ function RecipientCard({ recipient, index, routing, fieldCount, selected, select
   const isNew = !recipient.name && !recipient.email;
   return <article className="company-recipients__card" data-selected={selected || undefined} data-recipient-id={recipient.id}>
     <div className="company-recipients__card-heading">
-      <button type="button" className="company-recipients__contact-toggle" aria-expanded={expanded} aria-controls={contentId} aria-label={`${expanded ? "Collapse" : "Edit"} recipient ${index + 1}: ${label}`} onClick={() => setExpanded(value => !value)}>
+      <button type="button" className="company-recipients__contact-toggle" aria-expanded={expanded} aria-controls={contentId} aria-label={`${expanded ? "Collapse" : "Edit"} recipient ${index + 1}: ${label}`} title={`${expanded ? "Collapse" : "Edit"} recipient ${index + 1}`} onClick={() => setExpanded(value => !value)}>
         <span className="company-recipients__avatar" aria-hidden="true">{recipient.role === "cc" ? <Mail size={16} /> : <UserRound size={16} />}</span>
-        <span className="company-recipients__identity"><strong>{label}</strong><span>{recipient.email || "Email needed"}</span><span className="company-recipients__meta">{role}{recipient.role === "signer" && ` · ${fieldCount} ${fieldCount === 1 ? "field" : "fields"}`}</span></span>
-        <span className="company-recipients__edit">{expanded ? "Close" : "Edit"}{expanded ? <ChevronUp size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}</span>
+        <span className="company-recipients__identity"><strong>{label}</strong><span>{recipient.email || (expanded ? "" : "Email needed")}</span><span className="company-recipients__meta">{role}{recipient.role === "signer" && ` · ${fieldCount} ${fieldCount === 1 ? "field" : "fields"}`}</span></span>
+        <span className="company-recipients__edit" aria-hidden="true">{expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}</span>
       </button>
     </div>
-    {errors.length > 0 && !expanded && <p className="company-recipients__warning"><CircleAlert size={14} aria-hidden="true" />Contact details need attention. Choose Edit to correct them.</p>}
-    {selectable && recipient.role === "signer" && <button type="button" className="company-recipients__assign" aria-label={`Assign new fields to ${label}`} aria-pressed={selected} disabled={disabled} onClick={onSelect}><UserRound size={14} aria-hidden="true" />{selected ? "Selected for new fields" : "Use for new fields"}</button>}
+    {errors.length > 0 && !expanded && <p className="company-recipients__warning"><CircleAlert size={14} aria-hidden="true" />Contact details need attention.</p>}
+    {selectable && recipient.role === "signer" && <button type="button" className="company-recipients__assign" aria-label={`Assign new fields to ${label}`} title={`Assign new fields to ${label}`} aria-pressed={selected} disabled={disabled} onClick={onSelect}><UserRound size={14} aria-hidden="true" />{selected ? "Selected" : "Assign fields"}</button>}
     <div id={contentId} hidden={!expanded} className="company-recipients__contact-form">
-      <label>Full name<Input aria-label={`Recipient ${index + 1} full name`} aria-describedby={errors.length ? messageId : undefined} value={recipient.name} maxLength={256} disabled={disabled} onChange={event => onUpdate({ name: event.target.value })} autoComplete="off" data-new-recipient={isNew || undefined} /></label>
-      <label>Email<Input aria-label={`Recipient ${index + 1} email`} aria-describedby={errors.length ? messageId : undefined} type="email" value={recipient.email} maxLength={320} disabled={disabled} onChange={event => onUpdate({ email: event.target.value })} autoComplete="off" /></label>
+      <label>Full name<Input aria-label={`Recipient ${index + 1} full name`} aria-invalid={nameInvalid || undefined} aria-describedby={nameInvalid ? messageId : undefined} value={recipient.name} maxLength={256} disabled={disabled} onChange={event => onUpdate({ name: event.target.value })} autoComplete="off" data-new-recipient={isNew || undefined} /></label>
+      <label>Email<Input aria-label={`Recipient ${index + 1} email`} aria-invalid={emailInvalid || undefined} aria-describedby={emailInvalid ? messageId : undefined} type="email" value={recipient.email} maxLength={320} disabled={disabled} onChange={event => onUpdate({ email: event.target.value })} autoComplete="off" /></label>
       <div className="company-recipients__settings">
-        <label>Role<select aria-label={`Recipient ${index + 1} role`} disabled={disabled} value={recipient.role} onChange={event => onUpdate({ role: event.target.value as Recipient["role"] })}><option value="signer">Signer</option><option value="cc">Copy only</option></select></label>
-        {recipient.role === "signer" && routing !== "parallel" && <label>{routing === "mixed" ? "Stage" : "Order"}<Input aria-label={`Recipient ${index + 1} ${routing === "mixed" ? "stage" : "order"}`} type="number" min={1} max={100} value={recipient.order} disabled={disabled} onChange={event => onUpdate({ order: Math.max(1, Math.min(100, Number(event.target.value) || 1)) })} /></label>}
+        <label>Role<select aria-label={`Recipient ${index + 1} role`} aria-invalid={settingsInvalid || undefined} aria-describedby={settingsInvalid ? messageId : undefined} disabled={disabled} value={recipient.role} onChange={event => onUpdate({ role: event.target.value as Recipient["role"] })}><option value="signer">Signer</option><option value="cc">Copy only</option></select></label>
+        {recipient.role === "signer" && routing !== "parallel" && <label>{routing === "mixed" ? "Stage" : "Order"}<Input aria-label={`Recipient ${index + 1} ${routing === "mixed" ? "stage" : "order"}`} aria-invalid={settingsInvalid || undefined} aria-describedby={settingsInvalid ? messageId : undefined} type="number" min={1} max={100} value={recipient.order} disabled={disabled} onChange={event => onUpdate({ order: Math.max(1, Math.min(100, Number(event.target.value) || 1)) })} /></label>}
       </div>
-      {errors.length > 0 && <p id={messageId} role="status" className="company-recipients__warning">Before sending: {errors.join(" ")}</p>}
-      <button type="button" className="company-recipients__remove" aria-label={`Remove recipient ${index + 1}`} disabled={disabled} onClick={onRemove}><Trash2 size={15} aria-hidden="true" />Remove{fieldCount > 0 ? ` & ${fieldCount} ${fieldCount === 1 ? "field" : "fields"}` : " recipient"}</button>
+      {errors.length > 0 && <p id={messageId} role="status" className="company-recipients__warning"><CircleAlert size={14} aria-hidden="true" />{errors.map(error => shortFeedback(error, recipient)).join(" ")}</p>}
+      <button type="button" className="company-recipients__remove" aria-label={`Remove recipient ${index + 1}`} title={`Remove recipient ${index + 1}${fieldCount ? ` and ${fieldCount} assigned fields` : ""}`} disabled={disabled} onClick={onRemove}><Trash2 size={15} aria-hidden="true" />Remove{fieldCount > 0 ? ` & ${fieldCount} ${fieldCount === 1 ? "field" : "fields"}` : ""}</button>
     </div>
   </article>;
 }
@@ -106,15 +119,14 @@ export default function CompanyAvowRecipientsSidebar({ draft, onChange, disabled
   return <section ref={section} className="company-recipients" aria-label="Recipients and routing">
     <header className="company-recipients__header">
       <div className="company-recipients__title"><Users size={18} aria-hidden="true" /><div><h3 id={headingId}>Recipients</h3><p>{signers.length} {signers.length === 1 ? "signer" : "signers"}{copies > 0 && ` · ${copies} ${copies === 1 ? "copy" : "copies"}`}</p></div></div>
-      {!desktop && <button type="button" className="company-recipients__panel-toggle" aria-label={expanded ? "Collapse recipients" : "Expand recipients"} aria-expanded={expanded} aria-controls={contentId} onClick={() => setExpanded(value => !value)}>{expanded ? "Hide" : "Edit"}{expanded ? <ChevronUp size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}</button>}
+      {!desktop && <button type="button" className="company-recipients__panel-toggle" aria-label={expanded ? "Collapse recipients" : "Expand recipients"} title={expanded ? "Collapse recipients" : "Expand recipients"} aria-expanded={expanded} aria-controls={contentId} onClick={() => setExpanded(value => !value)}>{expanded ? <ChevronUp size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}</button>}
     </header>
-    {!open && <p className="company-recipients__collapsed-summary">{incomplete ? `${incomplete} ${incomplete === 1 ? "contact needs" : "contacts need"} details before field placement.` : selected && onSelectedRecipientChange ? `New fields: ${selected.name || "Selected signer"}` : "Names, email addresses and signing order"}</p>}
+    {!open && <p className="company-recipients__collapsed-summary">{incomplete ? `${incomplete} ${incomplete === 1 ? "contact needs" : "contacts need"} details.` : selected && onSelectedRecipientChange ? `New fields: ${selected.name || "Selected signer"}` : "Recipient details"}</p>}
     <div id={contentId} hidden={!open} className="company-recipients__body" aria-labelledby={headingId}>
-      <p className="company-recipients__intro">Add each signer’s name and email, then choose who signs first.</p>
-      <label className="company-recipients__routing">Signing order<select aria-label="Signing order" value={draft.routing} disabled={disabled} onChange={event => { if (!disabled) onChange({ ...draft, routing: event.target.value as AvowDraft["routing"] }); }}><option value="sequential">Sequential — one signer at a time</option><option value="parallel">Parallel — everyone may sign</option><option value="mixed">By stage — same-stage signers together</option></select></label>
-      {!draft.recipients.length && <p className="company-recipients__empty"><Users size={22} aria-hidden="true" /><strong>Who needs to sign?</strong><span>Add a recipient to set up their fields.</span></p>}
+      <label className="company-recipients__routing">Signing order<select aria-label="Signing order" title="In order: one at a time. Together: all signers. By stage: same-stage signers together." value={draft.routing} disabled={disabled} onChange={event => { if (!disabled) onChange({ ...draft, routing: event.target.value as AvowDraft["routing"] }); }}><option value="sequential">In order</option><option value="parallel">Together</option><option value="mixed">By stage</option></select></label>
+      {!draft.recipients.length && <p className="company-recipients__empty"><Users size={22} aria-hidden="true" /><strong>Who needs to sign?</strong></p>}
       <div className="company-recipients__list">{draft.recipients.map((recipient, index) => <RecipientCard key={recipient.id} recipient={recipient} index={index} routing={draft.routing} fieldCount={draft.fields.filter(field => field.recipientId === recipient.id).length} selected={!!onSelectedRecipientChange && recipient.id === selected?.id} selectable={!!onSelectedRecipientChange} disabled={disabled} onUpdate={patch => update(recipient.id, patch)} onRemove={() => remove(recipient.id)} onSelect={() => { if (!disabled) onSelectedRecipientChange?.(recipient.id); }} />)}</div>
-      <button ref={addButton} type="button" className="company-recipients__add" disabled={disabled || draft.recipients.length >= 30} onClick={add}><Plus size={17} aria-hidden="true" />Add recipient</button>
+      <button ref={addButton} type="button" className="company-recipients__add" aria-label="Add recipient" title="Add recipient" disabled={disabled || draft.recipients.length >= 30} onClick={add}><Plus size={17} aria-hidden="true" />Add recipient</button>
       {draft.recipients.length >= 30 && <p className="company-recipients__intro" role="status">30-recipient limit reached.</p>}
     </div>
   </section>;

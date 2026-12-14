@@ -305,12 +305,12 @@ describe("compact company source presentation", () => {
   it("keeps actions and footer in one source card, collapses details only, and leaves validation errors visible", async () => {
     await render({ compact: true, allowImages: true, allowDocx: true, sourceActions: <button>Write from scratch</button>, children: <button>Continue to step 2</button> });
     const card = container.querySelector('[aria-label="Document packet sources"]')!;
-    expect(card.textContent).toContain("Add your document");
+    expect(card.querySelector("h2")!.textContent).toBe("Add document");
     expect(card.contains(button("Write from scratch"))).toBe(true);
     expect(card.contains(button("Continue to step 2"))).toBe(true);
     const details = card.querySelector("details")!;
     expect(details.open).toBe(false);
-    expect(details.querySelector("summary")!.textContent).toBe("File limits and original retention");
+    expect(details.querySelector("summary")!.textContent).toBe("Info");
     expect(details.textContent).toContain("server verifies file contents");
     expect(details.textContent).toContain("Original images stay retained");
     expect(details.contains(input())).toBe(false);
@@ -714,16 +714,19 @@ describe("compact mobile document preparation", () => {
     expect(onUpload).toHaveBeenCalledOnce(); expect(onUpload).toHaveBeenCalledWith([original]);
     expect(onChange).not.toHaveBeenCalled();
   });
-  it("keeps alternatives outside the drop target and Continue after actual packet order", async () => {
+  it("groups Upload and alternatives in one source-choice row and keeps Continue after actual packet order", async () => {
     await render({ compact: true, allowDocx: true, assets: [asset("first")], sourceActions: <div data-source-alternatives><button>Write</button><button>Drive</button></div>, footer: <section aria-label="Preparation footer"><button>Continue</button></section> });
     const card = container.querySelector(".company-preparation__sources")!;
     const dropzone = container.querySelector(".company-preparation__dropzone")!;
     const alternatives = container.querySelector("[data-source-alternatives]")!;
     const footer = container.querySelector('[aria-label="Preparation footer"]')!;
-    expect(dropzone.contains(alternatives)).toBe(false);
+    expect(dropzone.contains(alternatives)).toBe(true);
+    const choices=dropzone.querySelector(".company-preparation__choices")!;
+    expect(choices.contains(button("Choose files to upload"))).toBe(true);
+    expect(choices.contains(alternatives)).toBe(true);
     expect(card.contains(alternatives)).toBe(true);
     expect(packet().compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(card.textContent).toContain("Combine sources in the order below.");
+    expect(card.textContent).not.toContain("Combine sources in the order below.");
     expect(container.querySelector('[aria-label="Retained files"]')).toBeNull();
     expect(packet().textContent).toContain("first.pdf");
     expect(onUpload).not.toHaveBeenCalled(); expect(onChange).not.toHaveBeenCalled();
@@ -735,5 +738,192 @@ describe("compact mobile document preparation", () => {
     const picker = vi.spyOn(input(), "click");
     await click("Choose files to upload"); expect(picker).not.toHaveBeenCalled();
     expect(onUpload).not.toHaveBeenCalled();
+  });
+});
+
+describe("simplified compact company sources", () => {
+  it("shows one short heading, an icon-led device action and drop hint, without empty packet or retained sections", async () => {
+    await render({ compact: true, allowImages: true, allowDocx: true, assets: [], selectedIds: [] }, true);
+    expect(Array.from(container.querySelectorAll("h2")).map(heading => heading.textContent)).toEqual(["Add document"]);
+    expect(container.querySelector('[aria-label="Packet order"]')).toBeNull();
+    expect(container.querySelector('[aria-label="Retained files"]')).toBeNull();
+    expect(input().labels?.[0].textContent).toBe("Drop files here");
+    const upload = button("Choose files to upload");
+    expect(upload.textContent).toBe("Upload");
+    expect(upload.title).toContain("from your device");
+    expect(upload.getAttribute("aria-describedby")).toContain(input().getAttribute("aria-describedby"));
+    const visible = container.cloneNode(true) as HTMLElement;
+    visible.querySelector("details")!.remove();
+    expect(visible.textContent).not.toMatch(/Packet order|0 files|0 pages|No .*selected|No other retained|Upload, write or import|PDF, DOC/);
+    expect(onChange).not.toHaveBeenCalled(); expect(onUpload).not.toHaveBeenCalled();
+  });
+
+  it("keeps every exact format and limit in closed, labelled Info help instead of repeating it above the picker", async () => {
+    await render({ compact: true, allowImages: true, allowDocx: true, assets: [], selectedIds: [] });
+    const details = container.querySelector("details")!;
+    const summary = details.querySelector("summary")!;
+    expect(details.open).toBe(false);
+    expect(summary.textContent).toBe("Info");
+    expect(summary.getAttribute("aria-label")).toBe("File formats and limits");
+    expect(summary.getAttribute("title")).toContain("original retention");
+    expect(summary.className).toContain("min-h-11");
+    expect(summary.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    for (const guidance of ["PDF, DOC, DOCX, PNG and JPEG only", "20 selected files", "50 MB per file", "150 MB", "250 total pages including the cover", "100 MB", "16 megapixels", "Word DOC and DOCX files must be at most 20 MB", "Original images stay retained", "original retained", "Review the converted layout before sending", "server verifies file contents, page counts"]) {
+      expect(details.textContent).toContain(guidance);
+    }
+    expect(details.contains(input())).toBe(false);
+    expect(details.contains(button("Choose files to upload"))).toBe(false);
+    expect(container.querySelector(".company-preparation__dropzone > p")).toBeNull();
+  });
+
+  it("shows only actual source counts and stable order, with named 44px icon controls and immutable workflow changes", async () => {
+    const original = workflow(); original.steps[0].assetIds = ["second"];
+    const ids = Object.freeze(["second", "first"]) as unknown as string[];
+    await render({ compact: true, allowImages: true, selectedIds: ids, assets: [...props.assets, asset("third")], workflow: freeze(original) });
+    expect(packet().querySelector("h3")!.textContent).toBe("2 files · 4 pages");
+    expect(packet().textContent).not.toContain("Packet order ·");
+    expect(packet().textContent).not.toContain("Attachment page count only");
+    expect(Array.from(packet().querySelectorAll("li > div:first-child > p:first-child")).map(row => row.textContent)).toEqual(["1. second.pdf", "2. first.pdf"]);
+    for (const label of ["Move second.pdf up", "Move second.pdf down", "Remove second.pdf from packet", "Add third.pdf to packet"]) {
+      const control = button(label);
+      expect(control.textContent).toBe("");
+      expect(control.title).toBe(label);
+      expect(control.className).toContain("min-h-11");
+      expect(control.className).toContain("min-w-11");
+      expect(control.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    }
+    expect(button("Move second.pdf up").disabled).toBe(true);
+    expect(button("Move first.pdf down").disabled).toBe(true);
+    await click("Move second.pdf down");
+    expect(onChange).toHaveBeenLastCalledWith(["first", "second"], original);
+    await click("Remove second.pdf from packet");
+    const [remaining, next] = onChange.mock.calls.at(-1)!;
+    expect(remaining).toEqual(["first"]);
+    expect(next.steps[0].assetIds).toEqual([]);
+    expect(original.steps[0].assetIds).toEqual(["second"]);
+    expect(ids).toEqual(["second", "first"]);
+    await render({ selectedIds: remaining, workflow: next });
+    expect(packet().querySelector("h3")!.textContent).toBe("1 file · 2 pages");
+    expect(container.querySelector('[aria-label="Retained files"]')!.textContent).toContain("second.pdf");
+    await click("Add second.pdf to packet");
+    expect(onChange).toHaveBeenLastCalledWith(["first", "second"], next);
+    expect(onUpload).not.toHaveBeenCalled();
+  });
+
+  it("does not hide unavailable selections, unverified pages, or retained-add failures behind Info", async () => {
+    await render({ compact: true, selectedIds: ["missing", "first"], assets: [asset("first", { pages: 0 }), asset("second", { pages: 0 })] });
+    expect(packet().querySelector("h3")!.textContent).toBe("2 files · 0 pages + unverified pages");
+    expect(packet().textContent).toContain("Unverified pages");
+    expect(packet().textContent).toContain("ID has not been silently dropped");
+    await click("Add second.pdf to packet");
+    const failure = container.querySelector('[role="alert"]')!;
+    expect(failure.textContent).toContain("no verified page count");
+    expect(container.querySelector("details")!.contains(failure)).toBe(false);
+    expect(onChange).not.toHaveBeenCalled();
+    await click("Remove Unavailable PDF (missing) from packet");
+    expect(onChange).toHaveBeenLastCalledWith(["first"], undefined);
+  });
+
+  it("keeps existing count, byte, page and duplicate selection violations visible and never truncates the packet", async () => {
+    const selectedIds = Array.from({ length: 21 }, () => "first");
+    await render({ compact: true, selectedIds, assets: [asset("first", { size: 50 * MB + 1, pages: 20 })] });
+    expect(packet().querySelectorAll("li")).toHaveLength(21);
+    const alerts = Array.from(container.querySelectorAll('[role="alert"]'));
+    expect(alerts).toHaveLength(5);
+    for (const guidance of ["Select no more than 20 PDFs", "exceed 150 MB combined", "exceeds 50 MB", "exceed 250 total pages", "selected more than once"]) {
+      expect(alerts.some(alert => alert.textContent?.includes(guidance))).toBe(true);
+    }
+    expect(alerts.every(alert => !container.querySelector("details")!.contains(alert))).toBe(true);
+    expect(onChange).not.toHaveBeenCalled(); expect(onUpload).not.toHaveBeenCalled();
+  });
+
+  it("keeps required attachment guidance visible even without selections, and preserves explicit assignment", async () => {
+    await render({ compact: true, selectedIds: [], workflow: freeze(workflow()) });
+    expect(container.querySelector('[aria-label="Packet order"]')).toBeNull();
+    expect(container.querySelector('[aria-label="Workflow attachment guidance"]')!.textContent).toContain("Evidence: Add at least one attachment");
+    await click("Add first.pdf to packet");
+    const [ids, original] = onChange.mock.calls.at(-1)!;
+    expect(original.steps[0].assetIds).toEqual([]);
+    await render({ selectedIds: ids, workflow: freeze(original) });
+    expect(packet().querySelector("select")!.value).toBe("");
+    await assign(0, "evidence");
+    const next = onChange.mock.calls.at(-1)![1];
+    expect(next.steps[0].assetIds).toEqual(["first"]);
+    expect(original.steps[0].assetIds).toEqual([]);
+    await render({ workflow: next });
+    expect(container.textContent).toContain("Required attachment steps have selected PDFs");
+    expect(onUpload).not.toHaveBeenCalled();
+  });
+
+  it("keeps compact upload single-flight, disables every icon while pending, resets the picker, and retains uncertain errors", async () => {
+    const task = deferred(); onUpload.mockReturnValue(task.promise);
+    await render({ compact: true, selectedIds: ["first", "second"], assets: [...props.assets, asset("third")], workflow: workflow() });
+    const files = [file("new.pdf")];
+    await act(async () => {
+      Object.defineProperty(input(), "files", { configurable: true, value: files });
+      input().dispatchEvent(new Event("change", { bubbles: true }));
+      input().dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(onUpload).toHaveBeenCalledOnce(); expect(onUpload).toHaveBeenCalledWith(files);
+    expect(input().value).toBe(""); expect(input().disabled).toBe(true);
+    expect(packet().querySelector("select")!.disabled).toBe(true);
+    for (const label of ["Choose files to upload", "Move first.pdf down", "Remove first.pdf from packet", "Add third.pdf to packet"]) {
+      expect(button(label).disabled).toBe(true);
+      await click(label);
+    }
+    expect(container.querySelector('[role="status"]')!.textContent).toBe("Uploading…");
+    await drop(files); await assign(0, "evidence");
+    expect(onChange).not.toHaveBeenCalled(); expect(onUpload).toHaveBeenCalledOnce();
+    await act(async () => task.reject(new Error("Synthetic uncertain upload")));
+    const failure = container.querySelector('[role="alert"]')!;
+    expect(failure.textContent).toContain("upload could not be confirmed");
+    expect(failure.textContent).toContain("Synthetic uncertain upload");
+    expect(failure.textContent).toContain("refresh the document before uploading again");
+    expect(failure.textContent).toContain("No upload is retried automatically");
+    expect(container.querySelector("details")!.contains(failure)).toBe(false);
+    expect(input().disabled).toBe(false); expect(button("Choose files to upload").disabled).toBe(false);
+    expect(onUpload).toHaveBeenCalledOnce(); expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["format", [file("bad.exe", 1, "application/octet-stream")], "nothing was uploaded"],
+    ["file bytes", [file("large.pdf", 50 * MB + 1)], "1 byte and 50 MB"],
+    ["Word bytes", [file("large.docx", 20 * MB + 1, DOCX_MIME)], "20 MB Word limit"],
+    ["count", Array.from({ length: 20 }, (_, i) => file(`${i}.pdf`)), "20 files"],
+    ["request bytes", [file("a.pdf", 50 * MB), file("b.pdf", 50 * MB), file("c.pdf")], "upload exceeds 100 MB"],
+  ])("keeps compact %s upload errors visible with no partial upload", async (_mode, files, message) => {
+    await render({ compact: true, allowImages: true, allowDocx: true });
+    await drop(files as File[]);
+    const failure = container.querySelector('[role="alert"]')!;
+    expect(failure.textContent).toContain(message);
+    expect(container.querySelector("details")!.contains(failure)).toBe(false);
+    expect(onUpload).not.toHaveBeenCalled(); expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("accepts exact compact upload boundaries without selecting, replacing or generating sources", async () => {
+    await render({ compact: true, assets: [], selectedIds: [], allowDocx: true });
+    const files = [file("large.pdf", 50 * MB - 18), file("other.pdf", 50 * MB), ...Array.from({ length: 18 }, (_, i) => file(`${i}.pdf`))];
+    await choose(files);
+    expect(onUpload).toHaveBeenCalledOnce(); expect(onUpload).toHaveBeenCalledWith(files);
+    expect(input().value).toBe("");
+    expect(container.querySelector('[role="status"]')!.textContent).toBe("Upload finished.");
+    expect(container.querySelector('[aria-label="Packet order"]')).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("preserves noncompact standalone and Total Loss-style text controls, visible guidance and honest empty states", async () => {
+    await render({ compact: false, selectedIds: ["first", "second"], assets: [...props.assets, asset("third")] });
+    expect(container.querySelector("h2")!.textContent).toBe("PDF attachments");
+    expect(packet().querySelector("h3")!.textContent).toBe("Packet order · 2 PDFs · 4 pages");
+    for (const [label, text] of [["Move first.pdf up", "Up"], ["Move first.pdf down", "Down"], ["Remove first.pdf from packet", "Remove from packet"], ["Add third.pdf to packet", "Add to packet"]]) {
+      expect(button(label).textContent).toBe(text);
+      expect(button(label).querySelector("svg")).toBeNull();
+    }
+    expect(container.querySelector("details")).toBeNull();
+    expect(container.textContent).toContain("never deletes retained originals or signing history");
+    await render({ assets: [], selectedIds: [] });
+    expect(packet().textContent).toContain("Packet order · 0 PDFs · 0 pages");
+    expect(packet().textContent).toContain("No PDFs selected");
+    expect(container.querySelector('[aria-label="Retained PDFs"]')!.textContent).toContain("No other retained PDFs");
   });
 });

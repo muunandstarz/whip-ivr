@@ -346,8 +346,7 @@ export function CompanyAvowLibrary({
                       <span className="mt-2 inline-flex rounded-md border border-border bg-muted px-2 py-1 text-xs font-medium">Confidential</span>
                     )}
                     <p className="mt-1 break-all text-xs text-muted-foreground">
-                      {file.avowId}
-                      {file.ownerName ? ` · ${file.ownerName}` : ""}
+                      {file.ownerName || "Company file"}
                     </p>
                     <p
                       className={`company-library__status mt-2 text-xs${statusLabel.startsWith("Completed") ? " company-library__status--completed" : pending ? " company-library__status--pending" : ""}`}

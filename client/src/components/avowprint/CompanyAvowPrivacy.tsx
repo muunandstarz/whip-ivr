@@ -176,8 +176,8 @@ function PrivacySetting({
           ? queryError ? `Could not load ${preference ? "your new-document preference" : "current file visibility"}.` : `Checking ${preference ? "your new-document preference" : "current file visibility"}…`
           : preference ? "Applies only to new documents you create. Existing files will not change."
           : !data.available && data.value ? "Saved setting: confidential. This Preview cannot verify live access restrictions."
-          : data.value ? "Confidential — only you can view this file in the company workspace. Invited signers can still use their private signing links."
-          : "Company-visible — visible to authorized company workspace members."}
+          : data.value ? "Confidential · Only you"
+          : "Company-visible"}
       </p>
       {displayReady && !data.available && <p role="status" data-privacy-unavailable className="text-xs leading-5 text-muted-foreground">Available after this update is published</p>}
       {displayReady && data.available && !preference && (!data.canChange || readOnly) && (

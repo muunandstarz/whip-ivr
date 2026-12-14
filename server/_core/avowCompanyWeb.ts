@@ -19,7 +19,7 @@ export function isCompanyAvowWebRequest(req: Pick<Request, "headers">): boolean 
 /** Assets and APIs retain their existing independent access controls. */
 export function companyAvowPageStatus(rawPath: string): 200 | 404 | null {
   // Exact bundled public assets only; never allow a general fonts/document path.
-  if ([...AVOW_COMPANY_PWA_ASSETS, "/fonts/allura/Allura-Regular.ttf", "/fonts/allura/OFL.txt"].includes(rawPath)) return null;
+  if ([...AVOW_COMPANY_PWA_ASSETS, "/avowprint-google-drive.png", "/fonts/allura/Allura-Regular.ttf", "/fonts/allura/OFL.txt"].includes(rawPath)) return null;
   if (rawPath.startsWith("/api/") || rawPath === "/api" || rawPath.startsWith("/assets/") ||
       rawPath.startsWith("/manus-storage/") || rawPath.startsWith("/src/") ||
       rawPath.startsWith("/@") || rawPath.startsWith("/node_modules/")) return null;

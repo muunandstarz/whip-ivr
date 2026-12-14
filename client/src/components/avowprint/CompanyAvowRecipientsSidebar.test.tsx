@@ -3,7 +3,7 @@ import React, { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { emptyAttachments, type AvowDraft, type AvowField, type AvowRecipient } from "@shared/avowprint";
+import { emptyAttachments, validateRecipientForSend, type AvowDraft, type AvowField, type AvowRecipient } from "@shared/avowprint";
 import CompanyAvowRecipientsSidebar from "./CompanyAvowRecipientsSidebar";
 
 const signer: AvowRecipient = { id: "one", name: "First Signer", email: "first@example.test", role: "signer", order: 3, authentication: "email" };
@@ -36,14 +36,64 @@ async function type(target: HTMLInputElement, value: string) { await act(async (
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  for (const key of ["DATABASE_URL", "DRIZZLE_DATABASE_URL", "TEST_DATABASE_URL", "MYSQL_URL", "DB_URL"]) vi.stubEnv(key, "");
   changes = []; selections = []; resize = undefined;
   media = { matches: false, media: "(min-width: 1280px)", addEventListener: vi.fn((_name, callback) => { resize = callback; }), removeEventListener: vi.fn() } as unknown as MediaQueryList;
   vi.stubGlobal("matchMedia", vi.fn(() => media));
   host = document.createElement("div"); document.body.append(host); root = createRoot(host);
 });
-afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe("Company recipient sidebar", () => {
+  it("keeps labeled icon disclosures and short assignment controls without duplicate setup paragraphs", async () => {
+    await mount(); await expand();
+    expect(host.textContent).not.toContain("Add each signer’s name and email");
+    expect(host.textContent).not.toContain("Before sending:");
+    expect(host.textContent).not.toContain("Selected for new fields");
+    expect(button("Assign new fields to First Signer").textContent).toBe("Selected");
+    expect(button("Assign new fields to Second Signer").textContent).toBe("Assign fields");
+    for (const label of ["Collapse recipients", "Assign new fields to First Signer", "Add recipient"]) {
+      expect(button(label).title).toBe(label);
+      expect(button(label).querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    }
+    expect(button("Collapse recipients").textContent).toBe("");
+    expect(Array.from(host.querySelectorAll<HTMLOptionElement>('[aria-label="Signing order"] option')).map(option => option.textContent)).toEqual(["In order", "Together", "By stage"]);
+    expect(changes).toHaveLength(0);
+  });
+
+  it.each([
+    { name: "", email: "", expected: "Full name needed. Email needed." },
+    { name: "Invalid\u0001name", email: "invalid", expected: "Use a full name of 1–256 characters without control characters." },
+    { name: "n".repeat(257), email: "e".repeat(321), expected: "Enter a valid email address (up to 320 characters, no control characters)." },
+    { name: " First Signer ", email: " first@example.test ", expected: "generate and review a fresh preview" },
+  ])("retains exact invalid/missing contact checks with short accessible feedback for $expected", async ({ name, email, expected }) => {
+    const recipient = { ...signer, name, email };
+    expect(validateRecipientForSend(recipient, 0).length).toBeGreaterThan(0);
+    await mount({ ...base, recipients: [recipient] });
+    const feedback = host.querySelector("#avow-recipient-one-validation")!;
+    expect(feedback.textContent).toContain(expected);
+    expect(feedback.textContent).not.toContain("Before sending:");
+    expect(feedback.textContent).not.toContain("Recipient 1:");
+    for (const label of ["Recipient 1 full name", "Recipient 1 email"]) {
+      const input = host.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!;
+      expect(input.getAttribute("aria-invalid")).toBe("true");
+      expect(input.getAttribute("aria-describedby")).toBe(feedback.id);
+    }
+    expect(current.recipients[0]).toEqual(recipient);
+    expect(changes).toHaveLength(0);
+  });
+
+  it("keeps unsupported recipient settings visible without changing or normalizing them", async () => {
+    const recipient = { ...signer, order: 101 };
+    expect(validateRecipientForSend(recipient, 0).length).toBeGreaterThan(0);
+    await mount({ ...base, recipients: [recipient] });
+    expect(host.querySelector("#avow-recipient-one-validation")?.textContent).toContain("Check recipient ID, role, signing order and email-link authentication.");
+    expect(host.querySelector('[aria-label="Recipient 1 order"]')?.getAttribute("aria-invalid")).toBe("true");
+    expect(host.querySelector('[aria-label="Recipient 1 full name"]')?.hasAttribute("aria-invalid")).toBe(false);
+    expect(current.recipients[0].order).toBe(101);
+    expect(changes).toHaveLength(0);
+  });
+
   it("starts complete contacts as a compact mobile panel and uses real labeled disclosure controls", async () => {
     await mount();
     const toggle = button("Expand recipients");

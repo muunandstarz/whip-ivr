@@ -87,6 +87,23 @@ describe("company-only web presentation", () => {
     for (const path of ["/fonts/unrelated.ttf", "/fonts/allura/private.pdf", "/fonts/allura/%2e%2e/private.pdf", "/fonts/allura/Allura-Regular.ttf/", "/fonts/allura\\private.pdf"])
       expect(companyAvowPageStatus(path)).toBe(404);
   });
+  it("serves the exact bundled Drive icon without opening neighboring public paths", async () => {
+    const iconPath = "/avowprint-google-drive.png";
+    expect(companyAvowPageStatus(iconPath)).toBeNull();
+    for (const path of ["/other-google-drive.png", "/avowprint-google-drive.png/", "/avowprint-google-drive.png/private.pdf", "/avowprint-google-drive%2epng", "/avowprint-google-drive.png\\private.pdf"])
+      expect(companyAvowPageStatus(path)).toBe(404);
+    const app = express();
+    app.use(createCompanyAvowWebMiddleware(async () => template));
+    app.use(express.static("client/public"));
+    app.use((_req, res) => res.status(404).end());
+    server = app.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const response = await hostRequest(base + iconPath, company);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toContain("image/png");
+    expect(Buffer.from(await response.arrayBuffer())).toEqual(readFileSync(`client/public${iconPath}`));
+  });
   it("serves company pages, isolated 404s and company-only route JSON without changing Claims domains or API handlers", async () => {
     const render = vi.fn(async () => template);
     const app = express();

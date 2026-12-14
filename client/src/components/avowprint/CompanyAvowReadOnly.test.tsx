@@ -121,6 +121,9 @@ describe("company shared file read-only evidence", () => {
         )
       );
       expect(host.textContent).toContain(status);
+      expect(host.textContent).not.toContain(file.avowId);
+      expect(host.textContent).not.toContain("AVOW-REQUEST");
+      expect(host.textContent).toContain("Signing request · Version 1");
       expect(host.textContent).toContain("Example recipient");
       expect(host.textContent).toContain(
         "Email accepted by Gmail; inbox delivery not confirmed"

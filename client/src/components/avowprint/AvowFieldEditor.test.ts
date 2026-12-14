@@ -65,6 +65,7 @@ function expectValid() { for (const emitted of changes) for (const field of emit
 
 beforeEach(() => {
   unmounted = false;
+  for (const key of ["DATABASE_URL", "DRIZZLE_DATABASE_URL", "TEST_DATABASE_URL", "MYSQL_URL", "DB_URL"]) vi.stubEnv(key, "");
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("devicePixelRatio", 1);
   vi.stubGlobal("IntersectionObserver", class {
@@ -81,7 +82,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", mocks.fetch);
   host = document.createElement("div"); document.body.append(host); root = createRoot(host);
 });
-afterEach(async () => { if (!unmounted) await act(async () => root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(async () => { if (!unmounted) await act(async () => root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe("AvowFieldEditor visual field placement", () => {
   it("drops the selected signer's palette chip at a real nonzero PDF rect and preserves existing fields", async () => {
@@ -420,6 +421,30 @@ function suggestionSigner(index = 1) { return host.querySelector<HTMLSelectEleme
 async function assignSuggestion(index: number, id: string) { await act(async () => { const target = suggestionSigner(index); target.value = id; target.dispatchEvent(new Event("change", { bubbles: true })); }); }
 
 describe("AvowFieldEditor company side-panel interaction", () => {
+  it("uses six short icon-led tools with names, tooltips and one placement hint", async () => {
+    await mount({ companyWorkspace: true, suggestFields: true, recipients: [signer, signer2, copy] });
+    expect(host.querySelector("h2")?.textContent).toBe("Place fields");
+    const palette = host.querySelector('[aria-label="Field palette"]')!;
+    expect(palette.className).toContain("grid-cols-2");
+    const labels = ["Signature", "Initials", "Name", "Date", "Text", "Checkbox"];
+    expect([...palette.querySelectorAll("button")].map(tool => tool.textContent)).toEqual(labels);
+    for (const label of labels) {
+      const tool = button(`Place ${label} field`);
+      expect(tool.title).toBe(`Place ${label} field`);
+      expect(tool.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+      expect(tool.className).toContain("min-h-11");
+      expect(tool.disabled).toBe(false);
+    }
+    expect(host.querySelectorAll("#avow-placement-help")).toHaveLength(1);
+    expect(host.querySelector("#avow-placement-help")?.textContent).toContain("arrow keys adjust, Shift for larger steps");
+    expect(host.textContent).not.toContain("Tagging only");
+    expect(host.textContent).not.toContain("Click a tool in the side panel");
+    expect(host.textContent).not.toContain("Click a field tool to add it");
+    expect((host.querySelector("#avow-recipient") as HTMLSelectElement).value).toBe(signer.id);
+    expect(host.querySelector("#avow-recipient")?.textContent).not.toContain("Copy Only");
+    expect(changes).toHaveLength(0);
+  });
+
   it("keeps tools and opt-in suggestions on the right in a purple bounded shell with independently scrolling PDF", async () => {
     const source = textPdf(); mocks.load.mockResolvedValue(task(source.document));
     await mount({ companyWorkspace: true, suggestFields: true });
@@ -574,7 +599,7 @@ describe("AvowFieldEditor opt-in native document suggestions", () => {
 describe("AvowFieldEditor final suggestion safety boundaries", () => {
   it("uses company click instructions and leaves the default legacy instructions intact", async () => {
     await mount({ companyWorkspace: true });
-    expect(host.querySelector("aside")?.textContent).toContain("Click a field tool to add it.");
+    expect(host.querySelector("aside")?.textContent).toContain("Select a field to edit.");
     expect(host.querySelector("aside")?.textContent).not.toContain("Drag a field from the palette");
     await render({ companyWorkspace: false });
     expect(host.querySelector("aside")?.textContent).toContain("Drag a field from the palette");
@@ -611,13 +636,14 @@ describe("AvowFieldEditor continuous company packet", () => {
   it("prioritizes manual tools and keeps explicitly experimental analysis collapsed without changing fields", async () => {
     await mount({ companyWorkspace: true, suggestFields: true, fields: [baseField()] });
     const inspector = host.querySelector("aside")!;
-    expect(inspector.textContent).toContain("Add fields manually");
+    expect(inspector.textContent).toContain("Tools");
     const panel = inspector.querySelector('[aria-label="Document field suggestions"]')!;
     const disclosure = panel.parentElement!.closest("details") as HTMLDetailsElement;
     expect(disclosure.open).toBe(false);
     expect(disclosure.querySelector("summary")?.textContent).toBe("Analyze document (experimental)");
-    expect(panel.textContent).toContain("Line-aware field suggestions");
-    expect(panel.textContent).toContain("missed or unclear areas still need manual placement");
+    expect(panel.textContent).toContain("All 2 pages · Review suggestions before applying.");
+    expect(panel.textContent).not.toContain("Line-aware field suggestions");
+    expect(panel.textContent).toContain("Nothing is added until you approve.");
     expect(button("Place Signature field").disabled).toBe(false);
     expect(props.fields).toEqual([baseField()]); expect(changes).toHaveLength(0);
   });
@@ -1072,7 +1098,7 @@ describe("compact signature default and persisted-field preservation", () => {
     await mount({ companyWorkspace: true, fields: [field], recipients: [signer, signer2], onSizeValidation: state => states.push(state) });
     expect(changes).toHaveLength(0); expect(props.fields).toEqual([field]);
     await click(button("Signature, Signer Two"));
-    expect(host.querySelector("aside")?.textContent).toContain("Only the signature goes here; full name and signing details are kept in the completion certificate.");
+    expect(host.querySelector("aside")?.textContent).toContain("Signature only · Identity details in the completion certificate.");
     await render({ src: "blob:new-exact-preview" });
     expect(states.at(-1)).toMatchObject({ src: "blob:new-exact-preview", pending: false, issues: [] });
     expect(changes).toHaveLength(0); expect(props.fields).toEqual([field]);

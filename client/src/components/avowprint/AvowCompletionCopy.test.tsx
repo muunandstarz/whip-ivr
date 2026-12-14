@@ -40,3 +40,22 @@ it("renders account metadata as escaped text", async () => {
   expect(host.querySelector("script")).toBeNull();
   expect(host.textContent).toContain("<script>fictional</script>");
 });
+it("shows a concise icon-led company destination without repeated guidance", async () => {
+  await act(async () => root.render(<AvowCompletionCopy compact email="requester@example.test" ready />));
+  expect(host.textContent).toBe("Completed copy to requester@example.test");
+  expect(host.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+  expect(host.querySelector("input,select,button")).toBeNull();
+});
+it("retains the missing account email blocker in compact company mode", async () => {
+  await act(async () => root.render(<AvowCompletionCopy compact ready={false} email="stale@example.test" />));
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain("valid account email");
+  expect(host.textContent).not.toContain("stale@example.test");
+});
+it("does not display stale destination or invent an address while compact readiness is pending", async () => {
+  await act(async () => root.render(<AvowCompletionCopy compact ready loading email="stale@example.test" />));
+  expect(host.querySelector('[role="status"]')?.textContent).toContain("Checking your account email");
+  expect(host.textContent).not.toContain("stale@example.test");
+  await act(async () => root.render(<AvowCompletionCopy compact />));
+  expect(host.textContent).toBe("Completed copy to your account email.");
+  expect(host.querySelector("strong")).toBeNull();
+});
