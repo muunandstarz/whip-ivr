@@ -7,6 +7,18 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-klutch-download-recovery-20261214', publishedAt: Date.parse('2026-12-14T16:29:00Z'), source: 'release',
+    title: 'Clearer Klutch packet-download recovery',
+    message: 'Klutch loads its PDF tools when the page opens and shows persistent refresh guidance if an older tab cannot load them. Keep unsaved details before refreshing and check the Policy register before repeating a recorded output; failed downloads never trigger an automatic retry or form reset.',
+    actionLabel: 'Open Klutch policy documents', actionHref: '/kb/klutch-policy-documents',
+  },
+  {
+    id: 'release-tl-notice-letters-20261214', publishedAt: Date.parse('2026-12-14T16:10:00Z'), source: 'release',
+    title: 'State-specific Total Loss notice letters',
+    message: 'TL Notice Letters now provides nine state templates with fillable claim details, state-specific options and internal handler notes. Preview and download the letter with its selected PDF enclosures, or save the typed fields as a draft; handler notes are never included in recipient letters.',
+    actionLabel: 'Open TL Notice Letters', actionHref: '/doc-generator?tab=tl-notice-letters',
+  },
+  {
     id: 'release-claims-startup-brand-20261211', publishedAt: Date.parse('2026-12-12T00:22:00Z'), source: 'release',
     title: 'Claims Desk opens with the right branding',
     message: 'Claims Desk now keeps its own branding while account access is checked, instead of briefly showing AvowPrint. Permissions and the separate company AvowPrint workspace remain unchanged.',

@@ -4,6 +4,51 @@ const SHEET_HEIGHT = 1056;
 const ASSET_TIMEOUT_MS = 15_000;
 const captureFonts = new WeakMap<Document, Map<FontFace, number>>();
 
+type KlutchPdfRuntime = {
+  html2canvas: typeof import("html2canvas")["default"];
+  jsPDF: typeof import("jspdf")["jsPDF"];
+};
+let pdfRuntime: Promise<KlutchPdfRuntime> | undefined;
+
+export class KlutchPdfRuntimeLoadError extends Error {
+  constructor() {
+    super(
+      "PDF download code could not be loaded. No PDF was downloaded. Keep this tab open and open Klutch Policy Documents in a new tab to load current PDF code. Copy or review unsaved details before refreshing this tab. Check the shared Register before repeating a recorded output."
+    );
+    this.name = "KlutchPdfRuntimeLoadError";
+  }
+}
+
+/** Match module-load failures only, not document validation or capture failures. */
+export function isKlutchPdfRuntimeLoadFailure(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const { name, message } = error as { name?: unknown; message?: unknown };
+  return name === "ChunkLoadError" || (
+    typeof message === "string" &&
+    /Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed|Loading chunk .+ failed/i.test(message)
+  );
+}
+
+/** Code-only, lazy and shared by the active Klutch bridge and local export.
+ * Preloading on workspace mount narrows the old-tab/deploy gap. A missing old
+ * hash cannot be fixed by retrying the same import URL or replaying output.
+ * Never reload, mutate a draft, or automatically repeat a document action. */
+export function loadKlutchPdfRuntime(): Promise<KlutchPdfRuntime> {
+  if (!pdfRuntime) {
+    pdfRuntime = Promise.all([import("html2canvas"), import("jspdf")])
+      .then(([{ default: html2canvas }, { jsPDF }]) => ({ html2canvas, jsPDF }))
+      .catch(error => {
+        // Do not retain our own rejected promise; native module caching may
+        // still require a fresh tab/build, as the recovery guidance explains.
+        pdfRuntime = undefined;
+        if (isKlutchPdfRuntimeLoadFailure(error))
+          throw new KlutchPdfRuntimeLoadError();
+        throw error;
+      });
+  }
+  return pdfRuntime;
+}
+
 /** html2canvas paints and measures baselines in its import realm's document,
  * not the iframe/private clone where the embedded document fonts are defined.
  * Share the already-loaded faces (no fetches or CSS/font substitutions), then
@@ -240,10 +285,7 @@ export async function exportKlutchPdf(
   };
   assertActive();
   await waitForAssets(frameDocument, sheets);
-  const [{ default: html2canvas }, { jsPDF }] = await Promise.all([
-    import("html2canvas"),
-    import("jspdf"),
-  ]);
+  const { html2canvas, jsPDF } = await loadKlutchPdfRuntime();
   assertActive();
   const pdf = new jsPDF({
     orientation: "portrait",
@@ -311,6 +353,9 @@ export function installKlutchPdfBridge(
   let originalTitle: string | undefined;
   let mounted = true;
   let exporting = false;
+  // Only the mounted Klutch workspace preloads these dependencies. No renderer,
+  // download, policy API, or other route is started by this code-only preload.
+  void loadKlutchPdfRuntime().catch(() => {});
   const restoreTitles = () => {
     if (originalTitle !== undefined) hostWindow.document.title = originalTitle;
     originalTitle = undefined;
@@ -351,12 +396,13 @@ export function installKlutchPdfBridge(
       if (!titles.size) restoreTitles();
       else hostWindow.document.title = Array.from(titles.values()).at(-1)!;
     } else if (type === "klutch-export-pdf") {
-      const failure = (message: string) =>
+      const failure = (message: string, runtimeUnavailable = false) =>
         respond({
           type: "klutch-export-pdf-result",
           requestId,
           ok: false,
           message,
+          ...(runtimeUnavailable ? { code: "KLUTCH_PDF_RUNTIME_UNAVAILABLE" } : {}),
         });
       if (!isKlutchPdfFileName(request.fileName))
         return failure("Invalid Klutch PDF filename.");
@@ -387,7 +433,8 @@ export function installKlutchPdfBridge(
           failure(
             error instanceof Error
               ? error.message
-              : "The PDF could not be downloaded. Please retry."
+              : "The PDF could not be downloaded. Please retry.",
+            error instanceof KlutchPdfRuntimeLoadError
           );
         } finally {
           exporting = false;

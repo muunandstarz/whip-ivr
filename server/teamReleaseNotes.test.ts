@@ -9,6 +9,8 @@ const docgen = readFileSync(new URL('../client/src/pages/DocGenerator.tsx', impo
 
 describe('team-facing published release catalogue', () => {
   it.each([
+    ['release-klutch-download-recovery-20261214', '2026-12-14T16:29:00Z', '/kb/klutch-policy-documents', 'persistent refresh guidance', 'check the Policy register before repeating a recorded output'],
+    ['release-tl-notice-letters-20261214', '2026-12-14T16:10:00Z', '/doc-generator?tab=tl-notice-letters', 'nine state templates', 'handler notes are never included in recipient letters'],
     ['release-claims-startup-brand-20261211', '2026-12-12T00:22:00Z', '/', 'instead of briefly showing AvowPrint', 'Permissions and the separate company AvowPrint workspace remain unchanged'],
     ['release-avowprint-claims-word-20261210', '2026-12-10T23:31:00Z', '/avowprint', 'older Word .doc files as well as .docx', 'review the converted PDF before sending'],
     ['release-avowprint-fields-first-20261210', '2026-12-10T19:37:00Z', '/avowprint', 'opens Place Fields, not Review PDF', 'early previews remain available with unfinished contacts'],

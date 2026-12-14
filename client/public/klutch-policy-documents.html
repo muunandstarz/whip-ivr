@@ -1676,6 +1676,14 @@ go(location.hash==="#coverage"?"#coverage":"#home");
     serverPolicies.set(current.policyNumber,current);K.pols[current.policyNumber]=asLegacy(current);
     return current;
   }
+  function showKlutchPdfRecovery(message){
+    document.querySelector(".klutch-pdf-recovery")?.remove();
+    const notice=document.createElement("div");notice.className="noprint klutch-pdf-recovery";notice.setAttribute("role","alert");notice.style.cssText="position:fixed;top:24px;left:50%;transform:translateX(-50%);width:min(520px,calc(100% - 32px));background:#fff;color:#013339;border:2px solid #013339;border-radius:12px;padding:20px;z-index:99;box-shadow:0 12px 36px rgba(0,0,0,.25)";
+    const title=document.createElement("strong");title.textContent="PDF download needs current code";
+    const details=document.createElement("p");details.style.cssText="line-height:1.5;margin:12px 0";details.textContent=message;
+    const dismiss=document.createElement("button");dismiss.type="button";dismiss.className="b ghost";dismiss.textContent="Dismiss — keep working";dismiss.addEventListener("click",()=>notice.remove());
+    notice.append(title,details,dismiss);document.body.appendChild(notice);
+  }
   async function recordDocumentForSource(sourceId, policy, termId) {
     const type = srcDocType[sourceId];
     const snap = snapshot();
@@ -1697,7 +1705,7 @@ go(location.hash==="#coverage"?"#coverage":"#home");
   const bridgeRequest=(type,payload,timeout=60000)=>new Promise((resolve,reject)=>{
     const requestId=key(),expected=type==="klutch-export-pdf"?"klutch-export-pdf-result":"klutch-print-title-ready";
     const cleanup=()=>{clearTimeout(timer);window.removeEventListener("message",receive)};
-    const receive=event=>{if(event.origin!==location.origin||event.source!==window.parent||event.data?.type!==expected||event.data.requestId!==requestId)return;cleanup();event.data.ok===false?reject(new Error(event.data.message||"Unable to prepare PDF.")):resolve(requestId)};
+    const receive=event=>{if(event.origin!==location.origin||event.source!==window.parent||event.data?.type!==expected||event.data.requestId!==requestId)return;cleanup();if(type==="klutch-export-pdf"){if(event.data.ok===false&&event.data.code==="KLUTCH_PDF_RUNTIME_UNAVAILABLE")showKlutchPdfRecovery(event.data.message);else if(event.data.ok!==false)document.querySelector(".klutch-pdf-recovery")?.remove()}event.data.ok===false?reject(new Error(event.data.message||"Unable to prepare PDF.")):resolve(requestId)};
     const timer=setTimeout(()=>{cleanup();reject(new Error(type==="klutch-export-pdf"?"The PDF export did not finish. Open Klutch Policy Documents from the dashboard, or choose Print / Save as PDF.":"The print workspace did not respond."))},timeout);
     window.addEventListener("message",receive);window.parent.postMessage({type,requestId,...payload},location.origin);
   });

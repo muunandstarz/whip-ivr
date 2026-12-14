@@ -2,6 +2,7 @@ import { useDocgenPdfUrl } from "@/hooks/useDocgenPdfUrl";
 import DocgenPdfPreview from "@/components/DocgenPdfPreview";
 import TotalReconReceiptForm from "@/components/TotalReconReceiptForm";
 import PendingClosureForm from "@/components/PendingClosureForm";
+import TlNoticeLetters from "@/components/TlNoticeLetters";
 import InsuranceDirectRepairUpload from "@/components/InsuranceDirectRepairUpload";
 import type { RepairPrefillPatch } from "@shared/insuranceDirectRepair";
 import { TotalLossWorkspace } from "@/pages/AvowPrint";
@@ -106,6 +107,7 @@ type DocGenTab =
   | "release-pd"
   | "limited-liability-bi"
   | "tl-settlement"
+  | "tl-notice-letters"
   | "subro-demand"
   | "carrier-rebuttal"
   | "payment-receipt"
@@ -331,6 +333,12 @@ const NAV_GROUPS: NavGroup[] = [
       { id: "release-bi", label: "General Release — BI", icon: FileCheck },
       { id: "release-pd", label: "General Release — PD", icon: FileCheck },
       { id: "limited-liability-bi", label: "Limited Liability Release — BI", icon: FileCheck },
+    ],
+  },
+  {
+    label: "Total Loss",
+    items: [
+      { id: "tl-notice-letters", label: "TL Notice Letters", icon: Mail },
       { id: "tl-settlement", label: "TL Settlement & Release", icon: FileCheck },
     ],
   },
@@ -368,7 +376,7 @@ const LEGACY_KLUTCH_TAB_IDS = new Set(["coverage-tnc", "coi-whip", "coi-klutch",
 
 function normalizeDocGeneratorTab(tab: string | null | undefined): DocGenTab {
   if (LEGACY_KLUTCH_TAB_IDS.has(tab ?? "")) return "klutch-policy-documents";
-  const valid: DocGenTab[] = ["blank-letterhead","claimant-contact","pending-closure","failed-contact","storage-mitigation","coverage-tnc","denial","damage-denial","ror","release-bi","release-pd","limited-liability-bi","tl-settlement","subro-demand","carrier-rebuttal","payment-receipt","urgently-invoice","pip-exhaustion","pip-bill-review","lou-calculator","klutch-policy-documents","dv-calculator","acord-certificate"];
+  const valid: DocGenTab[] = ["blank-letterhead","claimant-contact","pending-closure","failed-contact","storage-mitigation","coverage-tnc","denial","damage-denial","ror","release-bi","release-pd","limited-liability-bi","tl-settlement","tl-notice-letters","subro-demand","carrier-rebuttal","payment-receipt","urgently-invoice","pip-exhaustion","pip-bill-review","lou-calculator","klutch-policy-documents","dv-calculator","acord-certificate"];
   return valid.includes(tab as DocGenTab) ? tab as DocGenTab : "blank-letterhead";
 }
 
@@ -8380,11 +8388,26 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
     return WHIP_STATES.includes(s) ? s : "MD";
   })();
   const [activeTab, setActiveTab] = useState<DocGenTab>(initialTab);
+  const draftSaveContext = useRef(0);
+  const draftSaveMounted = useRef(true);
+  const draftSaveTab = useRef(activeTab);
+  draftSaveTab.current = activeTab;
+  useEffect(() => {
+    draftSaveMounted.current = true;
+    return () => { draftSaveMounted.current = false; draftSaveContext.current += 1; };
+  }, []);
   // Wouter reuses this page when only a bookmark/query or direct-tab prop changes.
   // Apply an incoming destination once, not on background provider updates or
   // ordinary in-page tab clicks, which must retain the user's current inputs.
   useEffect(() => {
-    setActiveTab(normalizeDocGeneratorTab(directInitialTab || new URLSearchParams(search).get("tab")));
+    const next = normalizeDocGeneratorTab(directInitialTab || new URLSearchParams(search).get("tab"));
+    if (next !== activeTab) draftSaveContext.current += 1;
+    if (next !== activeTab && (next === "tl-notice-letters" || activeTab === "tl-notice-letters")) {
+      setCurrentFormData({});
+      setCurrentDraftId(undefined);
+      setFormResetKey(key => key + 1);
+    }
+    setActiveTab(next);
   }, [search, directInitialTab]);
   useEffect(() => {
     if (activeTab === "klutch-policy-documents") {
@@ -8412,7 +8435,7 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
   const sharedTemplatesQ = trpc.docgen.getSharedTemplates.useQuery();
   const usersQ = trpc.docgen.listUsers.useQuery();
   const toggleFavMut = trpc.docgen.toggleFavorite.useMutation({ onSuccess: () => favoritesQ.refetch() });
-  const saveDraftMut = trpc.docgen.saveDraft.useMutation({ onSuccess: (d) => { setCurrentDraftId(d.id); draftsQ.refetch(); toast.success("Draft saved"); } });
+  const saveDraftMut = trpc.docgen.saveDraft.useMutation({ onSuccess: () => { draftsQ.refetch(); toast.success("Draft saved"); } });
   const deleteDraftMut = trpc.docgen.deleteDraft.useMutation({ onSuccess: () => draftsQ.refetch() });
   const addRecentMut = trpc.docgen.addRecentDoc.useMutation({ onSuccess: () => recentDocsQ.refetch() });
   const shareTemplateMut = trpc.docgen.shareTemplate.useMutation({ onSuccess: () => { setShareModalOpen(false); toast.success("Template shared"); } });
@@ -8434,7 +8457,18 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
     toggleFavMut.mutate({ tabKey: activeTab, tabLabel: activeLabel });
   };
 
+  const handleSelectTab = (next: DocGenTab) => {
+    if (next !== activeTab) draftSaveContext.current += 1;
+    if (next !== activeTab && (next === "tl-notice-letters" || activeTab === "tl-notice-letters")) {
+      setCurrentFormData({});
+      setCurrentDraftId(undefined);
+      setFormResetKey(key => key + 1);
+    }
+    setActiveTab(next);
+  };
+
   const handleClearForm = () => {
+    draftSaveContext.current += 1;
     if (activeTab === "lou-calculator") {
       sessionStorage.removeItem("lou_calc_state");
       sessionStorage.removeItem(LOU_DEMAND_HANDOFF_KEY);
@@ -8453,14 +8487,21 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
   };
 
   const handleSaveDraft = () => {
-    saveDraftMut.mutate({ tabKey: activeTab, tabLabel: activeLabel, formData: currentFormData, draftId: currentDraftId });
+    const context = draftSaveContext.current;
+    const tabKey = activeTab;
+    saveDraftMut.mutate({ tabKey, tabLabel: activeLabel, formData: currentFormData, draftId: currentDraftId }, {
+      onSuccess: (draft) => {
+        if (draftSaveMounted.current && draftSaveContext.current === context && draftSaveTab.current === tabKey) setCurrentDraftId(draft.id);
+      },
+    });
   };
 
   const handleLoadDraft = (draft: { id: number; tabKey: string; formData: unknown }) => {
+    draftSaveContext.current += 1;
     setActiveTab(normalizeDocGeneratorTab(draft.tabKey));
     setCurrentDraftId(draft.id);
     setCurrentFormData(draft.formData as Record<string, unknown>);
-    if (["lou-calculator", "payment-receipt", "denial", "pending-closure", "acord-certificate"].includes(draft.tabKey)) setFormResetKey((key) => key + 1);
+    if (["lou-calculator", "payment-receipt", "denial", "pending-closure", "acord-certificate", "tl-notice-letters"].includes(draft.tabKey)) setFormResetKey((key) => key + 1);
     setShowMyDocs(false);
     toast.info("Draft loaded — fill in the form and generate");
   };
@@ -8471,9 +8512,11 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
   };
 
   const handleLoadSharedTemplate = (t: { id: number; tabKey: string; formData: unknown }) => {
+    draftSaveContext.current += 1;
     setActiveTab(normalizeDocGeneratorTab(t.tabKey));
     setCurrentFormData(t.formData as Record<string, unknown>);
-    if (["lou-calculator", "payment-receipt", "denial", "pending-closure", "acord-certificate"].includes(t.tabKey)) setFormResetKey((key) => key + 1);
+    if (t.tabKey === "tl-notice-letters" || activeTab === "tl-notice-letters") setCurrentDraftId(undefined);
+    if (["lou-calculator", "payment-receipt", "denial", "pending-closure", "acord-certificate", "tl-notice-letters"].includes(t.tabKey)) setFormResetKey((key) => key + 1);
     markReadMut.mutate({ templateId: t.id });
     setShowSharedTemplates(false);
     toast.info("Shared template loaded");
@@ -8494,6 +8537,7 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
       case "release-bi": return <ReleaseBITab />;
       case "release-pd": return <ReleasePDTab />;
       case "tl-settlement": return <TotalLossWorkspace />;
+      case "tl-notice-letters": return <TlNoticeLetters initialDraft={currentFormData} onDraftChange={setCurrentFormData} logoBase64={WHIP_LOGO_B64} />;
       case "subro-demand": return <SubroDemandTab onNavigate={setActiveTab} louHandoff={louDemandHandoff} onLouHandoffConsumed={handleLouHandoffConsumed} />;
       case "carrier-rebuttal": return <CarrierRebuttalTab />;
       case "payment-receipt": return <TotalReconReceiptForm initialDraft={currentFormData} onDraftChange={setCurrentFormData} />;
@@ -8546,7 +8590,7 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
                 const Icon = item.icon;
                 const isActive = activeTab === item.id;
                 return (
-                  <button key={item.id} onClick={() => setActiveTab(item.id)}
+                  <button key={item.id} onClick={() => handleSelectTab(item.id)}
                     aria-current={isActive ? "page" : undefined}
                     className={`docgen-nav-item w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-xs transition-colors text-left ${isActive ? "bg-[#ff6221]/10 text-[#ff6221] font-semibold" : "text-foreground/70 hover:bg-muted hover:text-foreground"}`}>
                     <Icon className="w-3.5 h-3.5 shrink-0" />
@@ -8569,7 +8613,7 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
                   const isActive = activeTab === item.id;
                   const isFav = favTabKeys.includes(item.id);
                   return (
-                    <button key={item.id} onClick={() => setActiveTab(item.id)}
+                    <button key={item.id} onClick={() => handleSelectTab(item.id)}
                       aria-current={isActive ? "page" : undefined}
                       className={`docgen-nav-item w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-xs transition-colors text-left ${isActive ? "bg-[#ff6221]/10 text-[#ff6221] font-semibold" : "text-foreground/70 hover:bg-muted hover:text-foreground"}`}>
                       <Icon className="w-3.5 h-3.5 shrink-0" />
@@ -8609,7 +8653,7 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
         <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
           <div role="navigation" aria-label="Document Generator mobile navigation" className="docgen-navigation md:hidden shrink-0 border-b border-border bg-muted/20 px-4 py-3 space-y-2">
             <Label htmlFor="docgen-mobile-form" className="docgen-nav-heading text-xs font-semibold">Document Generator — Select Form</Label>
-            <select id="docgen-mobile-form" className="docgen-nav-select h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm" value={activeTab} onChange={(event) => setActiveTab(event.target.value as DocGenTab)}>{NAV_GROUPS.map((group) => <optgroup key={group.label} label={group.label}>{group.items.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</optgroup>)}</select>
+            <select id="docgen-mobile-form" className="docgen-nav-select h-9 w-full min-w-0 rounded-md border border-input bg-background px-2 text-sm" value={activeTab} onChange={(event) => handleSelectTab(event.target.value as DocGenTab)}>{NAV_GROUPS.map((group) => <optgroup key={group.label} label={group.label}>{group.items.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</optgroup>)}</select>
             <details className="docgen-nav-resources rounded-lg border border-border bg-card p-2 text-card-foreground"><summary className="cursor-pointer text-xs font-medium focus-visible:ring-2 focus-visible:ring-ring">Policy documents & certificates of insurance</summary><div className="pt-3"><DocumentWorkspaceNavigation /></div></details>
             <div className="flex flex-wrap gap-2"><Button variant="outline" size="sm" aria-expanded={showMyDocs} className="docgen-nav-item h-8 text-xs" onClick={() => setShowMyDocs(!showMyDocs)}>My Documents</Button><Button variant="outline" size="sm" aria-expanded={showSharedTemplates} className="docgen-nav-item h-8 text-xs" onClick={() => setShowSharedTemplates(!showSharedTemplates)}>Shared with Me</Button></div>
           </div>
@@ -8680,7 +8724,7 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
                             </span>
                           </td>
                           <td className="py-1.5">
-                            <button onClick={() => { setActiveTab(normalizeDocGeneratorTab(doc.tabKey)); setShowRecentDocs(false); }} className="text-[#ff6221] hover:underline text-[10px]">Open</button>
+                            <button onClick={() => { handleSelectTab(normalizeDocGeneratorTab(doc.tabKey)); setShowRecentDocs(false); }} className="text-[#ff6221] hover:underline text-[10px]">Open</button>
                             {doc.pdfDataUrl && (
                               <button onClick={() => { setPreviewPdfUrl(doc.pdfDataUrl!); setFullScreenPreview(true); }} className="ml-2 text-foreground/50 hover:text-foreground text-[10px]">Preview</button>
                             )}
