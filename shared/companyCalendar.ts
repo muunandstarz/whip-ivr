@@ -119,6 +119,7 @@ export type NewHireWelcome = {
 const CONFIRMED_NEW_HIRES = [
   { name: 'Tanasia Hall', role: 'Injury (PIP, UMBI, BI)', startDate: '2026-12-07' },
   { name: 'Monique Scott', role: 'Sr PD/Appraisal Specialist', startDate: '2026-12-07' },
+  { name: 'Testny Woodard', role: 'Injury Specialist', startDate: '2027-01-04' },
 ] as const;
 
 /** Informational welcome notices; account provisioning is managed separately. */

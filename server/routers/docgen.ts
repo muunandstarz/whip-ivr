@@ -33,6 +33,7 @@ import { invokeMedicalClaude, reviewBiWithClaude, reviewPipWithClaude } from "..
 import { medicalDemandReviewInputSchema, type PipReviewState } from "../medicalDemandInput";
 import { draftMedicalResponseWithClaude, medicalResponseDraftInputSchema } from "../medicalResponseDraft";
 import { medicalDemandLineJson, validateMedicalDemandLines } from "../medicalDemandLine";
+import { pdSubroProcedures } from "../pdSubroRebuttal";
 function extractText(result: Awaited<ReturnType<typeof invokeLLM>>): string {
   const message = result.choices?.[0]?.message as (Awaited<ReturnType<typeof invokeLLM>>["choices"][number]["message"] & {
     parsed?: unknown;
@@ -442,6 +443,7 @@ function getStateCoverageInfo(state: string): string {
 
 
 export const docgenRouter = router({
+  ...pdSubroProcedures,
   issueTotalReconReceipt: protectedProcedure
     .input(z.object({ requestKey: z.string().uuid(), fields: totalReconReceiptSchema, paymentVerified: z.literal(true) }))
     .mutation(({ ctx, input }) => issueTotalReconPaymentReceipt({

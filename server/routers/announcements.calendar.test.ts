@@ -22,7 +22,9 @@ function database() {
     select: vi.fn(() => ({ from: (table: any) => {
       const name = getTableName(table);
       let params: unknown[] = [];
-      const data = () => name === 'handlers' ? handlerRows : name === 'users' ? linkedRows : name === 'user_birthday_preferences' ? preferences.filter(item => item.userId === params[0]) : name === 'dashboard_announcements' ? announcementRows : [];
+      // Current native admission reads membership before the calendar procedure.
+      // Keep the real access guard; only these fictional native users are admitted.
+      const data = () => name === 'avowprint_workspace_members' ? ([41, 42].includes(Number(params[0])) ? [{ userId: Number(params[0]), claimsAccess: true, role: 'none', active: true }] : []) : name === 'handlers' ? handlerRows : name === 'users' ? linkedRows : name === 'user_birthday_preferences' ? preferences.filter(item => item.userId === params[0]) : name === 'dashboard_announcements' ? announcementRows : [];
       const chain = {
         where: (expression: any) => { const query = dialect.sqlToQuery(expression); params = query.params; reads.push({ table: name, ...query }); return chain; },
         limit: async () => data(),
@@ -89,7 +91,7 @@ describe('announcement birthday identity and calendar API (mocked storage)', () 
     [{ ...admin, role: 'user' }, { 'x-impersonate-handler-id': '7' }],
   ] as const)('rejects birthday writes during impersonation before any storage reads', async (user, headers) => {
     await expect(caller(user as User, headers).setBirthdayPreference({ isOptedIn: true, birthMonth: 12, birthDay: 2 })).rejects.toMatchObject({ code: 'FORBIDDEN' });
-    expect(mocks.getDb).not.toHaveBeenCalled(); expect(writes).toEqual([]);
+    expect(reads.filter(item => item.table !== 'avowprint_workspace_members')).toEqual([]); expect(writes).toEqual([]);
   });
   it.each([[2, 30], [4, 31], [12, 32], [0, 1], [2, undefined]])('rejects impossible preference writes %s/%s without writing', async (birthMonth, birthDay) => {
     await expect(caller().setBirthdayPreference({ isOptedIn: true, birthMonth, birthDay })).rejects.toMatchObject({ code: 'BAD_REQUEST' });
@@ -189,7 +191,7 @@ describe('announcement birthday identity and calendar API (mocked storage)', () 
     const user = caller({ ...admin, role: 'user' });
     await expect(user.save({ title: 'Not authorized', message: 'Never published', kind: 'feature' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
     await expect(caller(admin, { 'x-impersonate-handler-id': 7 }).archive({ id: 6 })).rejects.toMatchObject({ code: 'FORBIDDEN' });
-    expect(mocks.getDb).not.toHaveBeenCalled(); expect(writes).toEqual([]);
+    expect(reads.filter(item => item.table !== 'avowprint_workspace_members')).toEqual([]); expect(writes).toEqual([]);
   });
   it('retains authentication for calendar information', async () => {
     await expect(caller(null).getDashboardMessage()).rejects.toMatchObject({ code: 'UNAUTHORIZED' });

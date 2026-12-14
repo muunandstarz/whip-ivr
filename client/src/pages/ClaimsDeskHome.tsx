@@ -7,6 +7,7 @@ import { useImpersonation } from '@/contexts/ImpersonationContext';
 import { useSoftphone } from '@/contexts/SoftphoneContext';
 import WhipLayout from '@/components/WhipLayout';
 import ClaimsDeskAnnouncements from '@/components/ClaimsDeskAnnouncements';
+import NewYearBurst from '@/components/NewYearBurst';
 import ClaimsDeskRecordsTable, { deskWait } from '@/components/ClaimsDeskRecordsTable';
 import ClaimsDeskHomeFilters from '@/components/ClaimsDeskHomeFilters';
 import ClaimsDeskHomeCharts from '@/components/ClaimsDeskHomeCharts';
@@ -64,7 +65,7 @@ const snapshotOptions = {
 };
 
 export default function ClaimsDeskHome() {
-  const { user } = useAuth();
+  const { user, loading: authLoading, error: authError, isAuthenticated } = useAuth();
   const { impersonating, isImpersonating } = useImpersonation();
   const { sdkReady, sdkError, callState } = useSoftphone();
   const search = useSearch();
@@ -168,6 +169,7 @@ export default function ClaimsDeskHome() {
     { label: 'Reference Hub', href: '/reference-hub', icon: BookOpen, color: 'teal', description: 'Find guidance and resources', status: 'Knowledge and workspaces' },
   ];
   return <WhipLayout><div className="claims-desk cd-home" data-viewer={isImpersonating ? 'preview' : user?.role}>
+    <NewYearBurst viewerId={user?.id ?? null} verified={isAuthenticated === true && authLoading === false && !authError} preview={isImpersonating || impersonating !== null} />
     <header className="cd-greeting"><div><time dateTime={now.toISOString()}>{new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'America/New_York' }).format(now)}</time><div className="cd-greeting-heading"><h1>{announcements.data?.viewer.isBirthday === true ? 'Happy birthday' : deskGreeting(now)}, {firstName}</h1>{mvpWinner && <TeamMvpHeaderBadge winner={mvpWinner} />}</div>
       {data ? <p>{handlerScope || data.today.answerRate === null ? <span>{handlerScope ? 'Your answer rate is unavailable: handler ringing/queue evidence is not retained.' : 'Inbound answer rate unavailable: no inbound calls received today.'}</span> : <button type="button" onClick={() => select({ selection: 'inbound' }, 'today')} title="Open today’s inbound calls; answer rate is answered divided by received">{data.today.answerRate}% of inbound calls were answered today.</button>}{' '}<button type="button" onClick={() => select({ selection: 'overdue' })}>{overdue?.toLocaleString()} callbacks are past the 4-business-hour window</button>{overdue ? <>, and <button type="button" onClick={() => select({ selection: 'overdue' }, undefined, true)} title="Open only the oldest overdue callback, ordered by received time">the oldest has waited {deskWait(data.today.oldestWaitingBusinessMinutes)}</button>.</> : '.'}</p> : <p>{summary.error ? 'Live metrics are unavailable. Please retry.' : 'Loading live call and callback metrics…'}</p>}
       {isImpersonating && <span className="cd-preview">Handler preview · {impersonating?.name}</span>}

@@ -2261,6 +2261,10 @@ describe.each(["total_loss", "standalone"] as const)("%s protected library-to-ed
 
 describe("native scratch composition integration", () => {
   async function write(body: string) {
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(container.querySelector('textarea[name="compositionBody"]')).toBeTruthy();
+    });
     const input = container.querySelector<HTMLTextAreaElement>('textarea[name="compositionBody"]')!;
     expect(input).toBeTruthy();
     await act(async () => {
@@ -2294,7 +2298,10 @@ describe("native scratch composition integration", () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     const original = structuredClone(mocks.data!);
     await render(); await click(button("Write from scratch"));
-    expect(container.querySelector('textarea[name="compositionBody"]')).toBeTruthy();
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(container.querySelector('textarea[name="compositionBody"]')).toBeTruthy();
+    });
     expect(container.querySelector('input[type="file"]')).toBeTruthy();
     expect(confirm).not.toHaveBeenCalled();
     expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.generate).not.toHaveBeenCalled();

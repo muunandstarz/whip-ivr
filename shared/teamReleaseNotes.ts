@@ -7,6 +7,36 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-january-welcome-celebration-20261214', publishedAt: Date.parse('2026-12-14T20:16:00Z'), source: 'release',
+    title: 'January welcome and a New Year greeting',
+    message: 'The bulletin will introduce Testny Woodard, Injury Specialist, ahead of the January 4 start using the existing welcome timing. On your first Claims Home visit on January 1, a short New Year greeting and colorful burst will appear, with a quiet static version for reduced motion.',
+    actionLabel: 'Open Claims Home', actionHref: '/',
+  },
+  {
+    id: 'release-docgen-selective-loading-20261214', publishedAt: Date.parse('2026-12-14T18:56:00Z'), source: 'release',
+    title: 'Document Generator loads the tools you open',
+    message: 'Specialist forms and PDF tools now load when selected instead of all opening with the first letter. Recent documents, saved drafts and sharing recipients load when their panels open, while your current form and unsaved edits remain in place.',
+    actionLabel: 'Open Document Generator', actionHref: '/doc-generator',
+  },
+  {
+    id: 'release-avowprint-selective-loading-20261214', publishedAt: Date.parse('2026-12-14T18:56:00Z'), source: 'release',
+    title: 'Lighter AvowPrint file libraries',
+    message: 'Standalone and Total Loss libraries now defer editing, PDF preview and signing tools until you open the relevant view. File permissions, fresh signing status and immutable sent or completed copies are unchanged.',
+    actionLabel: 'Open AvowPrint', actionHref: '/avowprint',
+  },
+  {
+    id: 'release-pd-subro-response-20261214', publishedAt: Date.parse('2026-12-14T18:56:00Z'), source: 'release',
+    title: 'Respond to an adverse subrogation demand',
+    message: 'Subro Rebuttal Letter accepts a full demand or estimate and offers an editable Claude proposal for instructed allowances, reductions and reasons; manual line entry remains available. Review the current evidence and exact totals before exporting, and confirm authority and payment status before using payment-issued wording.',
+    actionLabel: 'Open Subro Rebuttal Letter', actionHref: '/doc-generator?tab=subro-rebuttal',
+  },
+  {
+    id: 'release-storage-mitigation-b-20261214', publishedAt: Date.parse('2026-12-14T18:56:00Z'), source: 'release',
+    title: 'An alternate vehicle-storage notice',
+    message: 'Storage Mitigation now includes Option B for first-touch notice even when the vehicle location is unknown, alongside the unchanged original letter. Select a reasonable notice cutoff and review coverage and storage authorization; previously authorized storage requires a separate notice.',
+    actionLabel: 'Open Storage Mitigation', actionHref: '/doc-generator?tab=storage-mitigation',
+  },
+  {
     id: 'release-klutch-download-recovery-20261214', publishedAt: Date.parse('2026-12-14T16:29:00Z'), source: 'release',
     title: 'Clearer Klutch packet-download recovery',
     message: 'Klutch loads its PDF tools when the page opens and shows persistent refresh guidance if an older tab cannot load them. Keep unsaved details before refreshing and check the Policy register before repeating a recorded output; failed downloads never trigger an automatic retry or form reset.',

@@ -7,22 +7,18 @@ import WhipLayout from "@/components/WhipLayout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
-import DocgenPdfPreview from "@/components/DocgenPdfPreview";
-import AvowFieldEditor from "@/components/avowprint/AvowFieldEditor";
+import { lazyAvowTool } from "@/components/avowprint/lazyAvowTool";
 import TLPacketForm from "@/components/avowprint/TLPacketForm";
 import AvowCccPrefill from "@/components/avowprint/AvowCccPrefill";
 import AvowFileTitle from "@/components/avowprint/AvowFileTitle";
 import { avowSigningEmailSubject, nextTLFileTitle } from "@shared/avowprintFileTitle";
 import { useAvowDocument } from "@/components/avowprint/useAvowDocument";
-import { AvowRecipients, AvowRequestHistory, VersionHistory } from "@/components/avowprint/AvowSigningPanel";
 import { trpc } from "@/lib/trpc";
 import { addSuggestedTLOwnerFields, avowDraftValidationMessage, hasTLCoOwner, hasTLPoaRepresentative, syncTLOwnerRecipients, validateRecipientForSend, validateSigningFields, validateTLRequiredSigning, validateTLDraft, workspaceDraftSchema, type TLDraft, type AvowLibraryScope, type AvowDocument } from "@shared/avowprint";
 import { AvowBrand } from "@/components/avowprint/AvowBrand";
-import { AvowCompositionEditor } from "@/components/avowprint/AvowCompositionEditor";
 import { AvowPacketSources } from "@/components/avowprint/AvowPacketSources";
 import { AvowReviewFields } from "@/components/avowprint/AvowReviewFields";
 import { AvowCompletionCopy } from "@/components/avowprint/AvowCompletionCopy";
-import { CompanyAvowDriveImport } from "@/components/avowprint/CompanyAvowDriveImport";
 import { CompanyAvowPrivacy } from "@/components/avowprint/CompanyAvowPrivacy";
 import { validateWorkflowAttachments } from "@shared/avowWorkspaceWorkflows";
 import { avowSourceKey } from "@shared/avowprintSourceKey";
@@ -32,6 +28,16 @@ import { AvowWalkthrough } from "@/components/avowprint/AvowWalkthrough";
 import { AvowThemeToggle } from "@/components/avowprint/AvowThemeToggle";
 import "./AvowPrint.css";
 import "@/components/avowprint/AvowCompactEditor.css";
+
+// Stable, local boundaries keep the authenticated library and editor inputs
+// mounted while an individual tool loads. Reads and permissions stay in place.
+const DocgenPdfPreview = lazyAvowTool("PDF preview", () => import("@/components/DocgenPdfPreview"));
+const AvowFieldEditor = lazyAvowTool("Field editor", () => import("@/components/avowprint/AvowFieldEditor"));
+const AvowRecipients = lazyAvowTool("Recipients and routing", () => import("@/components/avowprint/AvowSigningPanel").then(module => ({ default: module.AvowRecipients })));
+const AvowRequestHistory = lazyAvowTool("Signing history", () => import("@/components/avowprint/AvowSigningPanel").then(module => ({ default: module.AvowRequestHistory })));
+const VersionHistory = lazyAvowTool("Frozen PDF history", () => import("@/components/avowprint/AvowSigningPanel").then(module => ({ default: module.VersionHistory })));
+const AvowCompositionEditor = lazyAvowTool("Document composer", () => import("@/components/avowprint/AvowCompositionEditor").then(module => ({ default: module.AvowCompositionEditor })));
+const CompanyAvowDriveImport = lazyAvowTool("Google Drive import", () => import("@/components/avowprint/CompanyAvowDriveImport").then(module => ({ default: module.CompanyAvowDriveImport })));
 
 type Kind = "total_loss" | "standalone";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

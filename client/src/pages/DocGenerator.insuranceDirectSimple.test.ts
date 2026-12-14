@@ -7,6 +7,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { initialInsuranceDirectDraft, directDemandItems, directMoney, directRepairDays, calculateDirectLou, validateInsuranceDirectDemand, inferInsuranceDirectMarket, isFullWhipClaimNumber } from '@shared/insuranceDirect';
 import { buildDvReportReference, dvReportConflicts } from '@shared/insuranceDirectDv';
 import { MARKET_PRICING, findLouVehicleRate, louRateSourceLabel } from '@shared/louRates';
+import { useDocgenPdfUrl } from '@/hooks/useDocgenPdfUrl';
 
 const source = readFileSync('client/src/pages/DocGenerator.tsx', 'utf8');
 const isolated = source.slice(source.indexOf('export function LOUCalculatorTab('), source.indexOf('// ─── Tab: Medical Bill Review')).replace('export function', 'function');
@@ -23,7 +24,7 @@ const Input = (props: any) => React.createElement('input', props);
 const Button = ({ children, asChild, variant, size, ...props }: any) => asChild ? children : React.createElement('button', props, children);
 const Panel = ({ children, title }: any) => React.createElement('div', null, React.createElement('h3', null, title), children);
 const scope = {
-  React, useState, useEffect, useRef,
+  React, useState, useEffect, useRef, useDocgenPdfUrl, Suspense: React.Suspense, DocGeneratorLoading: blank,
   useAuth: () => ({ user, loading: false }), useImpersonation: () => ({ impersonating }),
   trpc: { handlers: { list: { useQuery: () => ({ data: directory }) } }, lou: { getMarketPricing: { useQuery: () => ({ data: MARKET_PRICING }) }, getUtilRows: { useQuery: () => ({ data: undefined }) } }, docgen: { readInsuranceDirectRepair: { useMutation: () => ({ mutateAsync: vi.fn() }) } } },
   getHandlerExtension: () => null, initialInsuranceDirectDraft, directDemandItems, directMoney, directRepairDays, calculateDirectLou, validateInsuranceDirectDemand, inferInsuranceDirectMarket, isFullWhipClaimNumber, buildDvReportReference, dvReportConflicts, findLouVehicleRate, louRateSourceLabel,

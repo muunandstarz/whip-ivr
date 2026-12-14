@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { COMPANY_HOLIDAYS_2026, companyDateKey, companyHolidaySummary, newHireWelcomes } from '../shared/companyCalendar';
+import { COMPANY_HOLIDAYS_2026, companyDateAtTime, companyDateKey, companyHolidaySummary, newHireWelcomes, previousCompanyBusinessDate } from '../shared/companyCalendar';
 import { TIME_OFF_CALENDAR_ID, TIME_OFF_CALENDAR_URL, unavailableTimeOffCalendar } from '../shared/timeOffCalendar';
 
 describe('confirmed company calendar', () => {
@@ -54,6 +54,38 @@ describe('confirmed new hires', () => {
     expect(newHireWelcomes(new Date('2026-12-07T05:00:00Z')).map(item => item.phase)).toEqual(['first_week', 'first_week']);
     expect(newHireWelcomes(new Date('2026-12-14T04:59:59Z'))).toHaveLength(2);
     expect(newHireWelcomes(new Date('2026-12-14T05:00:00Z'))).toEqual([]);
+  });
+  it('adds only the exact confirmed Testny Woodard / Injury Specialist scalar entry', () => {
+    const notices = newHireWelcomes(companyDateAtTime('2026-12-21', 0));
+    expect(notices).toEqual([{ name: 'Testny Woodard', role: 'Injury Specialist', startDate: '2027-01-04', phase: 'upcoming', priority: false }]);
+    expect(Object.keys(notices[0]).sort()).toEqual(['name', 'phase', 'priority', 'role', 'startDate']);
+  });
+  it.each([
+    ['2026-12-21T04:59:59.999Z', null],
+    ['2026-12-21T05:00:00.000Z', 'upcoming'],
+    ['2027-01-04T04:59:59.999Z', 'upcoming'],
+    ['2027-01-04T05:00:00.000Z', 'first_week'],
+    ['2027-01-10T05:00:00.000Z', 'first_week'],
+    ['2027-01-11T04:59:59.999Z', 'first_week'],
+    ['2027-01-11T05:00:00.000Z', null],
+  ])('keeps Testny’s exact Dec 21 / Jan 4 / Jan 10 / Jan 11 boundary at %s', (instant, phase) => {
+    const notices = newHireWelcomes(new Date(instant));
+    expect(notices.map(item => item.phase)).toEqual(phase ? [phase] : []);
+  });
+  it('promotes Testny from Jan 1 Eastern through Jan 4 without inventing a 2027 closure', () => {
+    expect(previousCompanyBusinessDate('2027-01-04')).toBe('2027-01-01');
+    expect(companyDateAtTime('2027-01-01', 0).toISOString()).toBe('2027-01-01T05:00:00.000Z');
+    expect(newHireWelcomes(new Date('2027-01-01T04:59:59.999Z')).map(item => item.priority)).toEqual([false]);
+    for (const instant of ['2027-01-01T05:00:00Z', '2027-01-02T17:00:00Z', '2027-01-03T17:00:00Z', '2027-01-05T04:59:59.999Z']) {
+      expect(newHireWelcomes(new Date(instant)).map(item => item.priority)).toEqual([true]);
+    }
+    expect(newHireWelcomes(companyDateAtTime('2027-01-05', 0))).toEqual([{ name: 'Testny Woodard', role: 'Injury Specialist', startDate: '2027-01-04', phase: 'first_week', priority: false }]);
+    expect(companyHolidaySummary(companyDateAtTime('2027-01-01', 12)).upcoming).toEqual([]);
+    expect(companyHolidaySummary(companyDateAtTime('2027-01-01', 12)).sourceNote).toContain('No 2027 schedule has been supplied');
+  });
+  it('keeps confirmed full holidays excluded and early closures as preceding business dates', () => {
+    expect(previousCompanyBusinessDate('2026-12-28')).toBe('2026-12-23');
+    expect(previousCompanyBusinessDate('2027-01-01')).toBe('2026-12-31');
   });
 });
 

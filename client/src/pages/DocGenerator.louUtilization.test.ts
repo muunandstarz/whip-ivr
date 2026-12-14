@@ -90,9 +90,9 @@ describe("Insurance Direct standalone Loss of Use calculator and evidence", () =
     expect(calculations).toContain("INSURANCE_DIRECT_ACCEPTED_LIABILITY");
   });
   it("uses a full-width grouped form selector on mobile and preserves desktop navigation", () => {
-    expect(source).toContain('aside className="hidden md:flex w-56');
+    expect(source).toContain('aside aria-label="Document Generator navigation" className="docgen-navigation hidden md:flex w-56');
     expect(source).toContain('htmlFor="docgen-mobile-form"');
     expect(source).toContain('<optgroup key={group.label} label={group.label}>');
-    expect(source).toContain('className="p-3 sm:p-6"');
+    expect(source).toContain('className="docgen-form-canvas p-3 sm:p-6"');
   });
 });

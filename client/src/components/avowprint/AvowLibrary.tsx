@@ -15,7 +15,9 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { AvowSummary, AvowLibraryScope } from "@shared/avowprint";
-import { AvowTeamSigningView } from "./AvowTeamSigningView";
+import { lazyAvowTool } from "./lazyAvowTool";
+
+const AvowTeamSigningView = lazyAvowTool("Team signing status", () => import("./AvowTeamSigningView").then(module => ({ default: module.AvowTeamSigningView })));
 
 type LibraryFile = Pick<
   AvowSummary,

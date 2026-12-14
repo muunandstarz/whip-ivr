@@ -78,6 +78,10 @@ export const REFERENCE_CONTENT_MANIFEST = [
     jsx(component("PipMedicalAdvicePanel"), ["PipMedicalAdvicePanel"]),
     jsx(component("PipCorrespondenceEditor"), ["PipCorrespondenceEditor"], { field: [1] }),
   ] },
+  { href: "/avowprint", mode: "static-help-only", sources: [
+    jsx(page("AvowPrint"), ["AvowWorkspace", "AvowEditor"]),
+    jsx(component("avowprint/AvowLibrary"), ["AvowLibrary"]),
+  ] },
   { href: "/rental-handoff", mode: "static-help-only", sources: [jsx(page("RentalHandoff"), ["RentalHandoff", "RentalList", "NewRental", "ExistingRental", "RentalEditor", "HandoffHeading", "Stepper", "PacketHistory"])] },
   { href: "/claims-workspace", mode: "static-help-only", sources: [jsx(page("ClaimsWorkspace"), ["ClaimsWorkspace", "ClaimsWorkspaceBody", "TaskBucket", "RichEditor", "AccidentWorkspace"])] },
   { href: "/analytics", mode: "static-help-only", sources: [jsx(page("Analytics"), ["Analytics", "AnalyticsContent"])] },

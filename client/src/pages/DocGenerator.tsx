@@ -1,17 +1,11 @@
 import { useDocgenPdfUrl } from "@/hooks/useDocgenPdfUrl";
-import DocgenPdfPreview from "@/components/DocgenPdfPreview";
-import TotalReconReceiptForm from "@/components/TotalReconReceiptForm";
-import PendingClosureForm from "@/components/PendingClosureForm";
-import TlNoticeLetters from "@/components/TlNoticeLetters";
-import InsuranceDirectRepairUpload from "@/components/InsuranceDirectRepairUpload";
 import type { RepairPrefillPatch } from "@shared/insuranceDirectRepair";
-import { TotalLossWorkspace } from "@/pages/AvowPrint";
 import UadDenialFields from "@/components/UadDenialFields";
 import UadDenialDraftPreview from "@/components/UadDenialDraftPreview";
 import { useFreshPdfPreview } from "@/hooks/useFreshPdfPreview";
 import { createUadDenialPdf } from "@/lib/uadDenialPdf";
 import { buildUadDenialText, emptyUadDenialFields, restoreUadDenialFields, UAD_DENIAL_HINT, UAD_DENIAL_LABEL, UAD_DENIAL_TYPE, UAD_FIELD_META, validateUadDenialFields, type UadDenialField } from "@shared/uadDenial";
-import React, { useState, useCallback, useEffect, useMemo, useRef } from "react";
+import React, { lazy, Suspense, useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { useLocation, useSearch } from "wouter";
 import WhipLayout from "@/components/WhipLayout";
 import DocumentWorkspaceNavigation from "@/components/DocumentWorkspaceNavigation";
@@ -35,17 +29,13 @@ import { useImpersonation } from "@/contexts/ImpersonationContext";
 import { useKlutchSignoff } from "@/hooks/useKlutchSignoff";
 import { findLouVehicleRate, louRateSourceLabel } from "@shared/louRates";
 import { buildDvReportReference, dvReportConflicts, type DvReportFacts } from "@shared/insuranceDirectDv";
-import InsuranceDirectDvReview from "@/components/InsuranceDirectDvReview";
 import { calculateDirectLou, directDemandItems, directMoney, directRepairDays, initialInsuranceDirectDraft, inferInsuranceDirectMarket, isFullWhipClaimNumber, validateInsuranceDirectDemand, type InsuranceDirectDraft } from "@shared/insuranceDirect";
 import { createInsuranceDirectPdf } from "@/lib/insuranceDirectPdf";
 import { appendInsuranceDirectDvReport } from "@/lib/insuranceDirectPacket";
 import { createStandaloneLouPdf, appendLouPacketAttachment, numberLouPages, type StandaloneLouInput } from "@/lib/standaloneLouPdf";
 import { jsPDF } from "jspdf";
 import { AlignmentType, BorderStyle, Document as WordDocument, Footer, Header, ImageRun, Packer, Paragraph, ShadingType, Table, TableCell, TableRow, TextRun, WidthType } from "docx";
-import PipBillReviewWorkflow from "@/components/PipBillReviewWorkflow";
-import MedicalDemandReviewWorkflow from "@/components/MedicalDemandReviewWorkflow";
 import { createCoiLayout, coiText } from "@/lib/coiLayout";
-import AcordCertificateBuilder from "@/components/AcordCertificateBuilder";
 import {
   AlertTriangle,
   Brain,
@@ -92,6 +82,26 @@ import {
   TrendingDown,
 } from "lucide-react";
 
+// Keep component identities stable across query updates and form edits. Only
+// rendering a selected tool starts its import; the navigation remains immediate.
+const DocgenPdfPreview = lazy(() => import("@/components/DocgenPdfPreview"));
+const TotalReconReceiptForm = lazy(() => import("@/components/TotalReconReceiptForm"));
+const PendingClosureForm = lazy(() => import("@/components/PendingClosureForm"));
+const TlNoticeLetters = lazy(() => import("@/components/TlNoticeLetters"));
+const InsuranceDirectRepairUpload = lazy(() => import("@/components/InsuranceDirectRepairUpload"));
+const TotalLossWorkspace = lazy(() => import("@/pages/AvowPrint").then(module => ({ default: module.TotalLossWorkspace })));
+const InsuranceDirectDvReview = lazy(() => import("@/components/InsuranceDirectDvReview"));
+const PipBillReviewWorkflow = lazy(() => import("@/components/PipBillReviewWorkflow"));
+const MedicalDemandReviewWorkflow = lazy(() => import("@/components/MedicalDemandReviewWorkflow"));
+const AcordCertificateBuilder = lazy(() => import("@/components/AcordCertificateBuilder"));
+const PdSubroRebuttal = lazy(() => import("@/components/PdSubroRebuttal"));
+const StorageMitigationSop = lazy(() => import("@/components/StorageMitigationSop"));
+const PdSopLetterPreview = lazy(() => import("@/components/PdSopLetterPreview"));
+
+function DocGeneratorLoading({ label }: { label: string }) {
+  return <div role="status" className="flex items-center gap-2 p-4 text-sm text-muted-foreground"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />Loading {label}…</div>;
+}
+
 // ─── Types ────────────────────────────────────────────────────────────────────
 type DocGenTab =
   | "blank-letterhead"
@@ -109,6 +119,7 @@ type DocGenTab =
   | "tl-settlement"
   | "tl-notice-letters"
   | "subro-demand"
+  | "subro-rebuttal"
   | "carrier-rebuttal"
   | "payment-receipt"
   | "urgently-invoice"
@@ -346,6 +357,7 @@ const NAV_GROUPS: NavGroup[] = [
     label: "Subrogation",
     items: [
       { id: "subro-demand", label: "Subro Demand Letter", icon: Scale },
+      { id: "subro-rebuttal", label: "Subro Rebuttal Letter", icon: Scale },
       { id: "carrier-rebuttal", label: "Carrier Rebuttal", icon: Scale },
       { id: "payment-receipt", label: "Total Recon Payment Receipt", icon: Receipt },
       { id: "urgently-invoice", label: "Towing Invoice", icon: Truck },
@@ -376,7 +388,7 @@ const LEGACY_KLUTCH_TAB_IDS = new Set(["coverage-tnc", "coi-whip", "coi-klutch",
 
 function normalizeDocGeneratorTab(tab: string | null | undefined): DocGenTab {
   if (LEGACY_KLUTCH_TAB_IDS.has(tab ?? "")) return "klutch-policy-documents";
-  const valid: DocGenTab[] = ["blank-letterhead","claimant-contact","pending-closure","failed-contact","storage-mitigation","coverage-tnc","denial","damage-denial","ror","release-bi","release-pd","limited-liability-bi","tl-settlement","tl-notice-letters","subro-demand","carrier-rebuttal","payment-receipt","urgently-invoice","pip-exhaustion","pip-bill-review","lou-calculator","klutch-policy-documents","dv-calculator","acord-certificate"];
+  const valid: DocGenTab[] = ["blank-letterhead","claimant-contact","pending-closure","failed-contact","storage-mitigation","coverage-tnc","denial","damage-denial","ror","release-bi","release-pd","limited-liability-bi","tl-settlement","tl-notice-letters","subro-demand","subro-rebuttal","carrier-rebuttal","payment-receipt","urgently-invoice","pip-exhaustion","pip-bill-review","lou-calculator","klutch-policy-documents","dv-calculator","acord-certificate"];
   return valid.includes(tab as DocGenTab) ? tab as DocGenTab : "blank-letterhead";
 }
 
@@ -1257,7 +1269,9 @@ function PreviewPanel({
           formattedPreview ? (
             formattedPreview
           ) : pdfUrl ? (
-            <DocgenPdfPreview src={pdfUrl} title="PDF Preview" filename={filename} allowDownload={allowPreviewDownload} className="w-full h-[600px]" />
+            <Suspense fallback={<DocGeneratorLoading label="PDF preview" />}>
+              <DocgenPdfPreview src={pdfUrl} title="PDF Preview" filename={filename} allowDownload={allowPreviewDownload} className="w-full h-[600px]" />
+            </Suspense>
           ) : (
             <div className="flex flex-col items-center justify-center bg-white" style={{ height: "600px" }}>
               <div className="text-center space-y-3 px-6">
@@ -1289,7 +1303,9 @@ function PreviewPanel({
             </div>
           </div>
           <div className="flex-1 overflow-hidden">
-            <DocgenPdfPreview src={pdfUrl} className="w-full h-full" title="Full Screen PDF Preview" filename={filename} allowDownload={allowPreviewDownload} />
+            <Suspense fallback={<DocGeneratorLoading label="PDF preview" />}>
+              <DocgenPdfPreview src={pdfUrl} className="w-full h-full" title="Full Screen PDF Preview" filename={filename} allowDownload={allowPreviewDownload} />
+            </Suspense>
           </div>
         </div>
       )}
@@ -1794,6 +1810,33 @@ ${form.state && form.dateOfLoss ? `Statute of Limitations Notice (PD only): Base
 }
 
 // ─── Tab: Storage Mitigation ──────────────────────────────────────────────────
+function StorageMitigationWorkspace({ initialDraft, onDraftChange }: { initialDraft: Record<string, unknown>; onDraftChange: (value: Record<string, unknown>) => void }) {
+  const initialMode = initialDraft.storageMitigationVariant === "b" ? "b" : "a";
+  const [mode, setMode] = useState<"a" | "b">(initialMode);
+  const [visitedB, setVisitedB] = useState(initialMode === "b");
+  const data = useRef(initialDraft);
+  const handleBChange = useCallback((value: Record<string, unknown>) => {
+    data.current = { ...value, storageMitigationVariant: mode };
+    onDraftChange(data.current);
+  }, [mode, onDraftChange]);
+  function select(next: "a" | "b") {
+    setMode(next);
+    if (next === "b") setVisitedB(true);
+    data.current = { ...data.current, storageMitigationVariant: next };
+    onDraftChange(data.current);
+  }
+  return <div className="min-w-0 space-y-4">
+    <div role="group" aria-label="Storage mitigation letter options" className="flex flex-wrap gap-2">
+      <Button variant={mode === "a" ? "default" : "outline"} aria-pressed={mode === "a"} onClick={() => select("a")}>A — Standard storage notice</Button>
+      <Button variant={mode === "b" ? "default" : "outline"} aria-pressed={mode === "b"} onClick={() => select("b")}>B — First-touch notice (PD SOP)</Button>
+    </div>
+    <div hidden={mode !== "a"}><StorageMitigationTab /></div>
+    {visitedB && <div hidden={mode !== "b"}><Suspense fallback={<DocGeneratorLoading label="first-touch storage notice" />}>
+      <StorageMitigationSop initialDraft={initialDraft} onDraftChange={handleBChange} renderPreview={(text, filename, disabled) => <PdSopLetterPreview text={text} filename={filename} disabled={disabled} logoBase64={WHIP_LOGO_B64} />} />
+    </Suspense></div>}
+  </div>;
+}
+
 function StorageMitigationTab() {
   const [form, setForm] = useState({
     recipientName: "",
@@ -5829,8 +5872,8 @@ function MedicalReviewWorkspace() {
         </div>
         <p className="mt-2 text-sm leading-6 text-muted-foreground">PIP: editable bill lines, payment letters and exhaustion notices. Medical Demand: full clinical chronology and BI evidence advice, without unsupported settlement valuation. Switching retains work in this visit; leaving this page does not save a draft.</p>
       </div>
-      <div hidden={workspace !== "pip"}><PipBillReviewWorkflow addLetterhead={addPipLetterhead} addFooter={addPipLetterFooter} /></div>
-      {demandOpened && <div hidden={workspace !== "demand"}><MedicalBillReviewTab /></div>}
+      <div hidden={workspace !== "pip"}><Suspense fallback={<DocGeneratorLoading label="PIP Bill Review" />}><PipBillReviewWorkflow addLetterhead={addPipLetterhead} addFooter={addPipLetterFooter} /></Suspense></div>
+      {demandOpened && <div hidden={workspace !== "demand"}><Suspense fallback={<DocGeneratorLoading label="Medical Demand Review" />}><MedicalBillReviewTab /></Suspense></div>}
     </div>
   );
 }
@@ -6785,11 +6828,11 @@ export function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft
       {showDemand && <>
       <section aria-label="Step 2 uploads" className="rounded-lg border border-teal-200 bg-teal-50/70 p-4 text-teal-950 dark:border-teal-800 dark:bg-teal-950/25 dark:text-teal-100 space-y-3">
         <div><h3 className="text-sm font-semibold">Step 2 · {hasDv ? "Upload Completed Report" : "LOU Workspace"}</h3><p className="mt-1 text-xs leading-5">{hasDv ? "Upload the completed DV appraisal below. Source-supported facts fill blank fields automatically; your edits stay intact. Only missing facts need attention." : "No Carfax or DV report is required. Enter the LOU facts below, or optionally prefill them from the repair document."}</p></div>
-        {hasDv && <InsuranceDirectDvReview current={{ claimNumber, vin, dvAmount: directDraft.dvAmount, dvMethod: directDraft.dvMethod, prelossValue: directDraft.prelossValue, postlossValue: directDraft.postlossValue }} confirmed={dvSourceConfirmed} onApply={applyDvReport} onSourceFile={updateDvReportFile} onInvalidate={() => { appliedDvSource.current = null; setDvSourceConfirmation(""); setPreviewPdfUrl(null); }} onManualConfirm={confirmManualDvSource} />}
+        {hasDv && <Suspense fallback={<DocGeneratorLoading label="DV report review" />}><InsuranceDirectDvReview current={{ claimNumber, vin, dvAmount: directDraft.dvAmount, dvMethod: directDraft.dvMethod, prelossValue: directDraft.prelossValue, postlossValue: directDraft.postlossValue }} confirmed={dvSourceConfirmed} onApply={applyDvReport} onSourceFile={updateDvReportFile} onInvalidate={() => { appliedDvSource.current = null; setDvSourceConfirmation(""); setPreviewPdfUrl(null); }} onManualConfirm={confirmManualDvSource} /></Suspense>}
         <details open={!hasDv || (hasLou ? !dropOffDate || !pickUpDate : !(directDraft.repairCompleted || pickUpDate))} className="rounded-md border border-teal-200 p-3 dark:border-teal-800">
           <summary className="cursor-pointer text-xs font-semibold">Optional repair bill / estimate upload{dropOffDate && pickUpDate ? " · dates already filled" : " · use if repair dates are missing"}</summary>
           <p className="mt-2 text-xs leading-5">If the DV report does not supply the repair dates, optionally upload a final repair bill or estimate—or enter the missing dates below. Document dates are not automatically treated as return-to-service dates. Files are not attached to the PDF.</p>
-          <div className="mt-3"><InsuranceDirectRepairUpload current={{ claimNumber, vin, vehicle: ymm, dateOfLoss, repairFacility: repairFacility === "Total Recon" ? "" : repairFacility, roNumber, repairStart: dropOffDate, returnedToService: pickUpDate, repairCompleted: directDraft.repairCompleted || pickUpDate, carrier: adverseCarrier, carrierClaimNumber: adverseClaimNo, adjuster, insuredName: directDraft.insuredName, driver: memberDriver }} analyze={input => repairReader.mutateAsync(input)} onApply={applyRepairFields} /></div>
+          <div className="mt-3"><Suspense fallback={<DocGeneratorLoading label="repair document upload" />}><InsuranceDirectRepairUpload current={{ claimNumber, vin, vehicle: ymm, dateOfLoss, repairFacility: repairFacility === "Total Recon" ? "" : repairFacility, roNumber, repairStart: dropOffDate, returnedToService: pickUpDate, repairCompleted: directDraft.repairCompleted || pickUpDate, carrier: adverseCarrier, carrierClaimNumber: adverseClaimNo, adjuster, insuredName: directDraft.insuredName, driver: memberDriver }} analyze={input => repairReader.mutateAsync(input)} onApply={applyRepairFields} /></Suspense></div>
         </details>
       </section>
       <p className="text-xs leading-5 text-muted-foreground">Fill missing claim, vehicle, and completed-repair facts. Prefilled sections can be expanded to edit any value. The demand is produced here; it is not sent automatically.</p>
@@ -8402,7 +8445,7 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
   useEffect(() => {
     const next = normalizeDocGeneratorTab(directInitialTab || new URLSearchParams(search).get("tab"));
     if (next !== activeTab) draftSaveContext.current += 1;
-    if (next !== activeTab && (next === "tl-notice-letters" || activeTab === "tl-notice-letters")) {
+    if (next !== activeTab && (["tl-notice-letters", "subro-rebuttal", "storage-mitigation"].includes(next) || ["tl-notice-letters", "subro-rebuttal", "storage-mitigation"].includes(activeTab))) {
       setCurrentFormData({});
       setCurrentDraftId(undefined);
       setFormResetKey(key => key + 1);
@@ -8429,23 +8472,28 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
   const [fullScreenPreview, setFullScreenPreview] = useState(false);
   const [previewPdfUrl, setPreviewPdfUrl] = useDocgenPdfUrl();
 
-  const favoritesQ = trpc.docgen.getFavorites.useQuery();
-  const recentDocsQ = trpc.docgen.getRecentDocs.useQuery();
-  const draftsQ = trpc.docgen.getDrafts.useQuery();
-  const sharedTemplatesQ = trpc.docgen.getSharedTemplates.useQuery();
-  const usersQ = trpc.docgen.listUsers.useQuery();
+  // These account-scoped lists must be fresh on entry, never a private cache
+  // shared across visits. Favorites and unread templates remain startup reads.
+  const favoritesQ = trpc.docgen.getFavorites.useQuery(undefined, { staleTime: 0, gcTime: 0, refetchOnMount: "always" });
+  const recentDocsQ = trpc.docgen.getRecentDocs.useQuery(undefined, { enabled: showRecentDocs, staleTime: 0, gcTime: 0, refetchOnMount: "always" });
+  const draftsQ = trpc.docgen.getDrafts.useQuery(undefined, { enabled: showMyDocs, staleTime: 0, gcTime: 0, refetchOnMount: "always" });
+  const sharedTemplatesQ = trpc.docgen.getSharedTemplates.useQuery(undefined, { staleTime: 0, gcTime: 0, refetchOnMount: "always" });
+  const usersQ = trpc.docgen.listUsers.useQuery(undefined, { enabled: shareModalOpen, staleTime: 0, gcTime: 0, refetchOnMount: "always" });
+  useEffect(() => {
+    if (showSharedTemplates) void sharedTemplatesQ.refetch({ cancelRefetch: false });
+  }, [showSharedTemplates]);
   const toggleFavMut = trpc.docgen.toggleFavorite.useMutation({ onSuccess: () => favoritesQ.refetch() });
-  const saveDraftMut = trpc.docgen.saveDraft.useMutation({ onSuccess: () => { draftsQ.refetch(); toast.success("Draft saved"); } });
+  const saveDraftMut = trpc.docgen.saveDraft.useMutation({ onSuccess: () => { if (showMyDocs) draftsQ.refetch(); toast.success("Draft saved"); } });
   const deleteDraftMut = trpc.docgen.deleteDraft.useMutation({ onSuccess: () => draftsQ.refetch() });
-  const addRecentMut = trpc.docgen.addRecentDoc.useMutation({ onSuccess: () => recentDocsQ.refetch() });
+  const addRecentMut = trpc.docgen.addRecentDoc.useMutation({ onSuccess: () => { if (showRecentDocs) recentDocsQ.refetch(); } });
   const shareTemplateMut = trpc.docgen.shareTemplate.useMutation({ onSuccess: () => { setShareModalOpen(false); toast.success("Template shared"); } });
   const markReadMut = trpc.docgen.markTemplateRead.useMutation({ onSuccess: () => sharedTemplatesQ.refetch() });
 
-  const favTabKeys = (favoritesQ.data ?? []).map(f => f.tabKey);
+  const favTabKeys = favoritesQ.isFetchedAfterMount && !favoritesQ.error ? (favoritesQ.data ?? []).map(f => f.tabKey) : [];
   const allItems = NAV_GROUPS.flatMap(g => g.items);
   const activeLabel = allItems.find(i => i.id === activeTab)?.label || "";
   const isFavorite = favTabKeys.includes(activeTab);
-  const unreadShared = (sharedTemplatesQ.data ?? []).filter(t => !t.isRead).length;
+  const unreadShared = sharedTemplatesQ.isFetchedAfterMount && !sharedTemplatesQ.error ? (sharedTemplatesQ.data ?? []).filter(t => !t.isRead).length : undefined;
   const handleLouDemandHandoff = useCallback((handoff: LouDemandHandoff) => {
     setLouDemandHandoff(handoff);
   }, []);
@@ -8459,7 +8507,7 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
 
   const handleSelectTab = (next: DocGenTab) => {
     if (next !== activeTab) draftSaveContext.current += 1;
-    if (next !== activeTab && (next === "tl-notice-letters" || activeTab === "tl-notice-letters")) {
+    if (next !== activeTab && (["tl-notice-letters", "subro-rebuttal", "storage-mitigation"].includes(next) || ["tl-notice-letters", "subro-rebuttal", "storage-mitigation"].includes(activeTab))) {
       setCurrentFormData({});
       setCurrentDraftId(undefined);
       setFormResetKey(key => key + 1);
@@ -8501,7 +8549,7 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
     setActiveTab(normalizeDocGeneratorTab(draft.tabKey));
     setCurrentDraftId(draft.id);
     setCurrentFormData(draft.formData as Record<string, unknown>);
-    if (["lou-calculator", "payment-receipt", "denial", "pending-closure", "acord-certificate", "tl-notice-letters"].includes(draft.tabKey)) setFormResetKey((key) => key + 1);
+    if (["lou-calculator", "payment-receipt", "denial", "pending-closure", "acord-certificate", "tl-notice-letters", "subro-rebuttal", "storage-mitigation"].includes(draft.tabKey)) setFormResetKey((key) => key + 1);
     setShowMyDocs(false);
     toast.info("Draft loaded — fill in the form and generate");
   };
@@ -8515,8 +8563,8 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
     draftSaveContext.current += 1;
     setActiveTab(normalizeDocGeneratorTab(t.tabKey));
     setCurrentFormData(t.formData as Record<string, unknown>);
-    if (t.tabKey === "tl-notice-letters" || activeTab === "tl-notice-letters") setCurrentDraftId(undefined);
-    if (["lou-calculator", "payment-receipt", "denial", "pending-closure", "acord-certificate", "tl-notice-letters"].includes(t.tabKey)) setFormResetKey((key) => key + 1);
+    if (["tl-notice-letters", "subro-rebuttal", "storage-mitigation"].includes(t.tabKey) || ["tl-notice-letters", "subro-rebuttal", "storage-mitigation"].includes(activeTab)) setCurrentDraftId(undefined);
+    if (["lou-calculator", "payment-receipt", "denial", "pending-closure", "acord-certificate", "tl-notice-letters", "subro-rebuttal", "storage-mitigation"].includes(t.tabKey)) setFormResetKey((key) => key + 1);
     markReadMut.mutate({ templateId: t.id });
     setShowSharedTemplates(false);
     toast.info("Shared template loaded");
@@ -8528,7 +8576,7 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
       case "claimant-contact": return <ClaimantContactTab />;
       case "pending-closure": return <PendingClosureForm initialDraft={currentFormData} onDraftChange={setCurrentFormData} logoBase64={WHIP_LOGO_B64} />;
       case "failed-contact": return <FailedContactTab />;
-      case "storage-mitigation": return <StorageMitigationTab />;
+      case "storage-mitigation": return <StorageMitigationWorkspace initialDraft={currentFormData} onDraftChange={setCurrentFormData} />;
 
       case "coverage-tnc": return <CoverageTNCTab />;
       case "denial": return <DenialTab onNavigate={setActiveTab} initialDraft={currentFormData} onDraftChange={setCurrentFormData} initialTemplate={new URLSearchParams(search).get("template") === UAD_DENIAL_TYPE ? UAD_DENIAL_TYPE : undefined} />;
@@ -8539,6 +8587,7 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
       case "tl-settlement": return <TotalLossWorkspace />;
       case "tl-notice-letters": return <TlNoticeLetters initialDraft={currentFormData} onDraftChange={setCurrentFormData} logoBase64={WHIP_LOGO_B64} />;
       case "subro-demand": return <SubroDemandTab onNavigate={setActiveTab} louHandoff={louDemandHandoff} onLouHandoffConsumed={handleLouHandoffConsumed} />;
+      case "subro-rebuttal": return <PdSubroRebuttal initialDraft={currentFormData} onDraftChange={setCurrentFormData} renderPreview={(text, filename, disabled) => <PdSopLetterPreview text={text} filename={filename} disabled={disabled} logoBase64={WHIP_LOGO_B64} />} />;
       case "carrier-rebuttal": return <CarrierRebuttalTab />;
       case "payment-receipt": return <TotalReconReceiptForm initialDraft={currentFormData} onDraftChange={setCurrentFormData} />;
       case "urgently-invoice": return <UrgentlyInvoiceTab />;
@@ -8633,7 +8682,7 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
               className="docgen-nav-item w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-xs text-foreground/70 hover:bg-muted hover:text-foreground transition-colors">
               <FolderOpen className="w-3.5 h-3.5 shrink-0" />
               <span>My Documents</span>
-              {(draftsQ.data?.length ?? 0) > 0 && (
+              {showMyDocs && draftsQ.isFetchedAfterMount && !draftsQ.isFetching && !draftsQ.error && (draftsQ.data?.length ?? 0) > 0 && (
                 <span className="docgen-nav-count ml-auto text-[10px] bg-muted rounded px-1">{draftsQ.data?.length}</span>
               )}
             </button>
@@ -8642,7 +8691,9 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
               className="docgen-nav-item w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-xs text-foreground/70 hover:bg-muted hover:text-foreground transition-colors">
               <Inbox className="w-3.5 h-3.5 shrink-0" />
               <span>Shared with Me</span>
-              {unreadShared > 0 && (
+              {unreadShared === undefined ? (
+                <span className="ml-auto text-[10px] text-muted-foreground" aria-label={sharedTemplatesQ.error ? "Unread templates unavailable" : "Checking unread templates"}>{sharedTemplatesQ.error ? "?" : "…"}</span>
+              ) : unreadShared > 0 && (
                 <span className="docgen-nav-count ml-auto text-[10px] bg-[#ff6221] text-white rounded-full px-1.5">{unreadShared}</span>
               )}
             </button>
@@ -8664,7 +8715,8 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
               <ChevronRight className="w-3.5 h-3.5 text-foreground/30" />
               <span className="font-bold text-foreground">{activeLabel}</span>
             </div>
-            <button onClick={handleToggleFavorite} title={isFavorite ? "Remove from favorites" : "Add to favorites"}
+            <button onClick={handleToggleFavorite} title={favoritesQ.error ? "Favorites unavailable" : !favoritesQ.isFetchedAfterMount ? "Checking favorites" : isFavorite ? "Remove from favorites" : "Add to favorites"}
+              disabled={!favoritesQ.isFetchedAfterMount || !!favoritesQ.error}
               className={`ml-0.5 transition-colors ${isFavorite ? "text-amber-400" : "text-foreground/30 hover:text-amber-400"}`}>
               <Star className={`w-4 h-4 ${isFavorite ? "fill-amber-400" : ""}`} />
             </button>
@@ -8696,7 +8748,11 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
                 <span className="text-xs font-bold text-foreground/70 flex items-center gap-1.5"><Clock className="w-3.5 h-3.5" /> Recent Documents</span>
                 <button onClick={() => setShowRecentDocs(false)} className="text-foreground/40 hover:text-foreground"><X className="w-3.5 h-3.5" /></button>
               </div>
-              {(recentDocsQ.data?.length ?? 0) === 0 ? (
+              {recentDocsQ.error ? (
+                <p role="alert" className="text-xs text-muted-foreground">Recent documents unavailable. <button className="underline" onClick={() => void recentDocsQ.refetch()}>Retry</button></p>
+              ) : !recentDocsQ.isFetchedAfterMount || recentDocsQ.isFetching ? (
+                <p role="status" className="text-xs text-muted-foreground">Loading recent documents…</p>
+              ) : (recentDocsQ.data?.length ?? 0) === 0 ? (
                 <p className="text-xs text-muted-foreground">No recent documents yet.</p>
               ) : (
                 <div className="overflow-x-auto">
@@ -8745,7 +8801,11 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
                 <span className="text-xs font-bold text-foreground/70 flex items-center gap-1.5"><FolderOpen className="w-3.5 h-3.5" /> My Documents & Drafts</span>
                 <button onClick={() => setShowMyDocs(false)} className="text-foreground/40 hover:text-foreground"><X className="w-3.5 h-3.5" /></button>
               </div>
-              {(draftsQ.data?.length ?? 0) === 0 ? (
+              {draftsQ.error ? (
+                <p role="alert" className="text-xs text-muted-foreground">Saved drafts unavailable. <button className="underline" onClick={() => void draftsQ.refetch()}>Retry</button></p>
+              ) : !draftsQ.isFetchedAfterMount || draftsQ.isFetching ? (
+                <p role="status" className="text-xs text-muted-foreground">Loading saved drafts…</p>
+              ) : (draftsQ.data?.length ?? 0) === 0 ? (
                 <p className="text-xs text-muted-foreground">No saved drafts yet. Use "Save Draft" to save your work.</p>
               ) : (
                 <div className="space-y-1">
@@ -8772,7 +8832,11 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
                 <span className="text-xs font-bold text-foreground/70 flex items-center gap-1.5"><Inbox className="w-3.5 h-3.5" /> Shared with Me</span>
                 <button onClick={() => setShowSharedTemplates(false)} className="text-foreground/40 hover:text-foreground"><X className="w-3.5 h-3.5" /></button>
               </div>
-              {(sharedTemplatesQ.data?.length ?? 0) === 0 ? (
+              {sharedTemplatesQ.error ? (
+                <p role="alert" className="text-xs text-muted-foreground">Shared templates unavailable. <button className="underline" onClick={() => void sharedTemplatesQ.refetch()}>Retry</button></p>
+              ) : !sharedTemplatesQ.isFetchedAfterMount || sharedTemplatesQ.isFetching ? (
+                <p role="status" className="text-xs text-muted-foreground">Loading shared templates…</p>
+              ) : (sharedTemplatesQ.data?.length ?? 0) === 0 ? (
                 <p className="text-xs text-muted-foreground">No templates have been shared with you yet.</p>
               ) : (
                 <div className="space-y-1">
@@ -8800,13 +8864,13 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
                 <div className="space-y-4">
                   <header className="rounded-2xl border border-border bg-card p-4 text-card-foreground shadow-sm sm:p-5">
                     <a href="/reference-hub" className="inline-flex min-h-8 items-center rounded-md text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Back to Reference Hub</a>
-                    <h1 className="mt-3 text-xl font-semibold tracking-tight sm:text-2xl">Medical / PIP Bill Review</h1>
-                    <p className="mt-2 text-sm leading-6 text-muted-foreground">Review bill lines and source evidence, document loss and injury context, then prepare payment or exhaustion letters. Claude advice is explicit and advisory; unavailable benchmarks remain unknown.</p>
-                  </header>
-                  <div key={`${activeTab}-${formResetKey}`}>{renderTab()}</div>
+                  <h1 className="mt-3 text-xl font-semibold tracking-tight sm:text-2xl">Medical / PIP Bill Review</h1>
+                  <p className="mt-2 text-sm leading-6 text-muted-foreground">Review bill lines and source evidence, document loss and injury context, then prepare payment or exhaustion letters. Claude advice is explicit and advisory; unavailable benchmarks remain unknown.</p>
+                </header>
+                  <div key={`${activeTab}-${formResetKey}`}><Suspense fallback={<DocGeneratorLoading label={activeLabel} />}>{renderTab()}</Suspense></div>
                 </div>
               ) : (
-                <div key={`${activeTab}-${formResetKey}`}>{renderTab()}</div>
+                <div key={`${activeTab}-${formResetKey}`}><Suspense fallback={<DocGeneratorLoading label={activeLabel} />}>{renderTab()}</Suspense></div>
               )}
             </div>
           </div>
@@ -8829,7 +8893,7 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
               </div>
               <div>
                 <Label className="text-xs font-semibold">Send To</Label>
-                <Select onValueChange={v => setShareToUserId(Number(v))}>
+                <Select disabled={!usersQ.isFetchedAfterMount || usersQ.isFetching || !!usersQ.error} onValueChange={v => setShareToUserId(Number(v))}>
                   <SelectTrigger className="mt-1 h-8 text-xs">
                     <SelectValue placeholder="Select handler..." />
                   </SelectTrigger>
@@ -8839,6 +8903,7 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
                     ))}
                   </SelectContent>
                 </Select>
+                {usersQ.error ? <p role="alert" className="mt-1 text-xs text-muted-foreground">Handler directory unavailable. <button className="underline" onClick={() => void usersQ.refetch()}>Retry</button></p> : (!usersQ.isFetchedAfterMount || usersQ.isFetching) && <p role="status" className="mt-1 text-xs text-muted-foreground">Loading handlers…</p>}
               </div>
               <div>
                 <Label className="text-xs font-semibold">Message (optional)</Label>
@@ -8847,7 +8912,7 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
             </div>
             <div className="flex gap-2 justify-end">
               <Button variant="outline" size="sm" onClick={() => setShareModalOpen(false)}>Cancel</Button>
-              <Button size="sm" className="bg-[#ff6221] hover:bg-[#ff6221]/90 text-white gap-1.5" onClick={handleShareTemplate} disabled={shareTemplateMut.isPending}>
+              <Button size="sm" className="bg-[#ff6221] hover:bg-[#ff6221]/90 text-white gap-1.5" onClick={handleShareTemplate} disabled={shareTemplateMut.isPending || !usersQ.isFetchedAfterMount || usersQ.isFetching || !!usersQ.error}>
                 <Send className="w-3.5 h-3.5" />
                 {shareTemplateMut.isPending ? "Sharing..." : "Share"}
               </Button>
@@ -8867,7 +8932,9 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
             </div>
           </div>
           <div className="flex-1 overflow-hidden">
-            <DocgenPdfPreview src={previewPdfUrl} className="w-full h-full" title="PDF Preview" />
+            <Suspense fallback={<DocGeneratorLoading label="PDF preview" />}>
+              <DocgenPdfPreview src={previewPdfUrl} className="w-full h-full" title="PDF Preview" />
+            </Suspense>
           </div>
         </div>
       )}

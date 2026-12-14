@@ -29,10 +29,10 @@ describe("Document Generator Total Loss notice integration", () => {
     expect(pageBody).toContain('case "tl-settlement": return <TotalLossWorkspace />;');
   });
   it("key-remounts notice drafts/shared templates and clears unrelated draft identity on navigation", () => {
-    expect(source.match(/"acord-certificate", "tl-notice-letters"\]\.includes\(/g)).toHaveLength(2);
-    expect(source).toContain('if (t.tabKey === "tl-notice-letters" || activeTab === "tl-notice-letters") setCurrentDraftId(undefined);');
+    expect(source.match(/"acord-certificate", "tl-notice-letters", "subro-rebuttal", "storage-mitigation"\]\.includes\(/g)).toHaveLength(2);
+    expect(source).toContain('if (["tl-notice-letters", "subro-rebuttal", "storage-mitigation"].includes(t.tabKey) || ["tl-notice-letters", "subro-rebuttal", "storage-mitigation"].includes(activeTab)) setCurrentDraftId(undefined);');
     expect(source).toContain('const handleSelectTab = (next: DocGenTab) => {');
-    expect(source.match(/next !== activeTab && \(next === "tl-notice-letters" \|\| activeTab === "tl-notice-letters"\)/g)).toHaveLength(2);
+    expect(source.match(/next !== activeTab && \(\["tl-notice-letters", "subro-rebuttal", "storage-mitigation"\]\.includes\(next\) \|\| \["tl-notice-letters", "subro-rebuttal", "storage-mitigation"\]\.includes\(activeTab\)\)/g)).toHaveLength(2);
     expect(source).toContain('key={`${activeTab}-${formResetKey}`}');
   });
 });
@@ -116,5 +116,38 @@ describe("Document Generator delayed notice draft-save regression", () => {
     const mutation = parentLocal("saveDraftMut");
     expect(mutation).toContain("draftsQ.refetch()"); expect(mutation).not.toContain("setCurrentDraftId");
     expect(pageBody).toContain("draftSaveMounted.current = false; draftSaveContext.current += 1;");
+  });
+});
+
+
+describe.each(["subro-rebuttal", "storage-mitigation"])("Document Generator SOP draft lifecycle: %s", tab => {
+  function sopHarness() {
+    const result = deferredDraftHarness();
+    result.context.activeTab = tab; result.context.draftSaveTab.current = tab;
+    result.context.currentFormData = tab === "subro-rebuttal" ? { pdSubroRebuttalDraft: { carrierName: "Synthetic Carrier" } } : { storageMitigationVariant: "b", storageMitigationSopDraft: { claimantName: "Synthetic Claimant" } };
+    return result;
+  }
+  it("recognizes its direct link and keeps old tools available", () => {
+    expect(normalize(tab)).toBe(tab);
+    expect(normalize("carrier-rebuttal")).toBe("carrier-rebuttal");
+    expect(normalize("storage-mitigation")).toBe("storage-mitigation");
+  });
+  it("loads scalar data through a keyed remount and retires an older Save result", () => {
+    const { context, calls, handlers } = sopHarness(); handlers.handleSaveDraft();
+    handlers.handleLoadDraft({ id: 900, tabKey: tab, formData: { scalar: "loaded" } }); calls[0].onSuccess({ id: 101 });
+    handlers.handleSaveDraft(); expect(calls[1].payload).toMatchObject({ tabKey: tab, draftId: 900, formData: { scalar: "loaded" } }); expect(context.formResetKey).toBe(1);
+  });
+  it("does not attach a previous draft ID to a shared SOP template", () => {
+    const { context, calls, handlers } = sopHarness(); context.currentDraftId = 505; handlers.handleSaveDraft();
+    handlers.handleLoadSharedTemplate({ id: 600, tabKey: tab, formData: { scalar: "template" } }); calls[0].onSuccess({ id: 101 }); handlers.handleSaveDraft();
+    expect(calls[1].payload).toMatchObject({ tabKey: tab, formData: { scalar: "template" } }); expect(calls[1].payload.draftId).toBeUndefined(); expect(context.formResetKey).toBe(1);
+  });
+  it("clears the real scalar context and rejects a delayed old ID", () => {
+    const { context, calls, handlers } = sopHarness(); handlers.handleSaveDraft(); handlers.handleClearForm(); calls[0].onSuccess({ id: 101 }); handlers.handleSaveDraft();
+    expect(calls[1].payload.formData).toEqual({}); expect(calls[1].payload.draftId).toBeUndefined(); expect(context.formResetKey).toBe(1);
+  });
+  it("navigation away retires saved identity and data without changing the destination", () => {
+    const { context, calls, handlers } = sopHarness(); handlers.handleSaveDraft(); handlers.handleSelectTab("denial"); calls[0].onSuccess({ id: 101 }); handlers.handleSaveDraft();
+    expect(calls[1].payload).toMatchObject({ tabKey: "denial", formData: {} }); expect(calls[1].payload.draftId).toBeUndefined(); expect(context.formResetKey).toBe(1);
   });
 });
