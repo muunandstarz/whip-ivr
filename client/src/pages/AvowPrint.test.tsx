@@ -25,10 +25,12 @@ const mocks = vi.hoisted(() => ({
   impersonating: false,
   data: null as AvowDocument | null,
   fetched: true,
+  getError: null as Error | null,
   list: [] as AvowDocument[],
   listFetched: true,
   history: [] as AvowRequest[],
   historyFetched: true,
+  historyError: null as Error | null,
   readiness: null as AvowNativeReadiness | null,
   tl: null as TLPacketFormProps | null,
   field: null as {
@@ -58,6 +60,7 @@ const mocks = vi.hoisted(() => ({
   },
   privacy: { confidential: false, revision: 2, canChange: true, available: false },
   privacyQuery: vi.fn(),
+  privacyMount: vi.fn(),
   privacySave: vi.fn(),
   privacyRead: vi.fn(),
   save: vi.fn(),
@@ -168,7 +171,7 @@ vi.mock("@/lib/trpc", () => {
         isFetchedAfterMount: fetched(),
         isLoading: false,
         isFetching: false,
-        error: null,
+        error: key === "get" ? mocks.getError : key === "requests" ? mocks.historyError : null,
         refetch: mocks.refetch,
       };
     },
@@ -188,8 +191,11 @@ vi.mock("@/lib/trpc", () => {
         avowprintSigning: { requests: { invalidate: mocks.invalidate } },
       }),
       avowWorkspace: {
-        privacy: { useQuery: (input: unknown, options: unknown) => {
+        privacy: { useQuery: (input: { id: string }, options: { enabled: boolean; refetchOnMount: string }) => {
           mocks.privacyQuery(input, options);
+          // Count actual observer mounts, not render-time hook calls. With the
+          // unchanged enabled + refetchOnMount: always policy each mounts a read.
+          React.useEffect(() => { mocks.privacyMount(input, options); }, [input.id, options.enabled]);
           return { data: mocks.privacy, isFetchedAfterMount: true, isFetching: false, error: null, refetch: mocks.privacyRead };
         } },
         setPrivacy: mutation(mocks.privacySave),
@@ -526,10 +532,12 @@ beforeEach(() => {
   mocks.impersonating = false;
   mocks.data = sample();
   mocks.fetched = true;
+  mocks.getError = null;
   mocks.list = [];
   mocks.listFetched = true;
   mocks.history = [];
   mocks.historyFetched = true;
+  mocks.historyError = null;
   mocks.readiness = {
     enabled: true,
     sealReady: true,
@@ -3409,5 +3417,124 @@ describe("company simplified stages", () => {
     expect(status.classList.contains("sr-only")).toBe(false);
     expect(status.closest("details")).toBeNull();
     expect(mocks.send).not.toHaveBeenCalled();
+  });
+});
+
+describe("fresh company document handoff wiring", () => {
+  it.each(["draft", "sent"] as const)("mounts privacy once only after delayed fresh signing history admits the exact %s handoff", async kind => {
+    const initial = { ...sample(), title: "Fresh company admission", canDeleteDraft: true };
+    const retained = request();
+    mocks.data = null;
+    mocks.fetched = false;
+    mocks.historyFetched = false;
+    mocks.history = [retained]; // Cached history is not proof of a retained request.
+    mocks.privacy.available = true;
+    const editor = <AvowEditor id={ID} onBack={() => {}} nativeAdmin={false} claimsAccess={false} companyWorkspace companyUserId={1} initialDocument={initial} />;
+    await act(async () => root.render(editor));
+    expect(container.textContent).toContain("Checking signing requests before opening this file…");
+    expect(container.querySelector('[aria-label="Company file visibility"]')).toBeNull();
+    expect(mocks.privacyQuery).not.toHaveBeenCalled();
+    expect(mocks.privacyMount).not.toHaveBeenCalled();
+    await act(async () => root.render(React.cloneElement(editor)));
+    expect(mocks.privacyMount).not.toHaveBeenCalled();
+
+    mocks.historyFetched = true;
+    mocks.history = kind === "sent" ? [retained] : [];
+    await act(async () => root.render(React.cloneElement(editor)));
+    expect(container.querySelector('[aria-label="Company file visibility"]')).not.toBeNull();
+    expect(container.querySelector<HTMLInputElement>("[data-company-privacy]")?.disabled).toBe(false);
+    expect(mocks.privacyMount).toHaveBeenCalledOnce();
+    expect(mocks.privacyMount).toHaveBeenCalledWith({ id: ID }, expect.objectContaining({ enabled: true, refetchOnMount: "always" }));
+    if (kind === "sent") {
+      expect(button("Prepare a new version")).toBeDefined();
+      // A real retained request keeps visibility usable during a later history wait.
+      mocks.historyFetched = false;
+    } else {
+      expect(labelInput("File title").value).toBe(initial.title);
+      await change(labelInput("File title"), "Unsaved admitted draft");
+    }
+    await act(async () => root.render(React.cloneElement(editor)));
+    expect(container.querySelector('[aria-label="Company file visibility"]')).not.toBeNull();
+    expect(mocks.privacyMount).toHaveBeenCalledOnce();
+    expect(mocks.queries.get.mock.calls.length).toBeGreaterThan(0);
+    expect(mocks.queries.get.mock.calls.every(([input, options]) => input.id === ID && options.enabled === false)).toBe(true);
+    for (const operation of [mocks.refetch, mocks.save, mocks.generate, mocks.send, mocks.privacySave, mocks.fetch]) expect(operation).not.toHaveBeenCalled();
+  });
+
+  it("keeps company privacy usable when fresh signing history fails for an exact handoff", async () => {
+    const initial = sample();
+    mocks.data = null;
+    mocks.fetched = false;
+    mocks.historyFetched = false;
+    mocks.historyError = new Error("Synthetic signing history failure");
+    mocks.privacy.available = true;
+    await act(async () => root.render(<AvowEditor id={ID} onBack={() => {}} nativeAdmin={false} claimsAccess={false} companyWorkspace companyUserId={1} initialDocument={initial} />));
+    expect(container.textContent).toContain("Synthetic signing history failure");
+    expect(container.textContent).not.toContain("Checking signing requests before opening this file…");
+    expect(mocks.privacyMount).toHaveBeenCalledOnce();
+    await click(container.querySelector<HTMLInputElement>("[data-company-privacy]")!);
+    expect(button("Make confidential")).toBeDefined();
+    await click(button("Cancel"));
+    expect(mocks.privacyMount).toHaveBeenCalledOnce();
+    expect(mocks.queries.get.mock.calls.every(([, options]) => options.enabled === false)).toBe(true);
+    for (const operation of [mocks.refetch, mocks.save, mocks.generate, mocks.send, mocks.privacySave, mocks.fetch]) expect(operation).not.toHaveBeenCalled();
+  });
+
+  it("opens the handoff without waiting for the duplicate native query, preserves edits across prop changes and still waits for fresh signing history", async () => {
+    const initial = { ...sample(), title: "Fresh company file", canDeleteDraft: true };
+    mocks.data = { ...sample(), title: "Private old native cache" };
+    mocks.fetched = false;
+    mocks.getError = new Error("Prior native query failure must not veto handoff");
+    mocks.historyFetched = false;
+    mocks.history = [{ ...request(), title: "Cached signing history must remain hidden" }];
+    const editor = (document: AvowDocument) => <AvowEditor id={ID} onBack={() => {}} nativeAdmin={false} claimsAccess={false} companyWorkspace companyUserId={1} initialDocument={document} />;
+    await act(async () => root.render(editor(initial)));
+    expect(container.textContent).toContain("Checking signing requests before opening this file…");
+    expect(mocks.queries.get).toHaveBeenLastCalledWith({ id: ID }, expect.objectContaining({ enabled: false }));
+    expect(container.textContent).not.toContain("Private old native cache");
+    expect(container.textContent).not.toContain("Prior native query failure must not veto handoff");
+    expect(container.textContent).not.toContain("Cached signing history must remain hidden");
+    expect(button("Delete draft")).toBeUndefined();
+    mocks.historyFetched = true; mocks.history = [];
+    await act(async () => root.render(editor(initial)));
+    expect(labelInput("File title").value).toBe(initial.title);
+    await change(labelInput("File title"), "Keep my unsaved company title");
+    await act(async () => root.render(editor({ ...initial, title: "Background company result", revision: 99 })));
+    expect(labelInput("File title").value).toBe("Keep my unsaved company title");
+    expect(container.textContent).toContain("Unsaved changes");
+    expect(mocks.refetch).not.toHaveBeenCalled();
+    expect(mocks.save).not.toHaveBeenCalled();
+    expect(mocks.generate).not.toHaveBeenCalled();
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
+
+  it("rejects a mismatched handoff and retains the native fetched-after-mount gate", async () => {
+    mocks.fetched = false;
+    await act(async () => root.render(<AvowEditor id={ID} onBack={() => {}} nativeAdmin={false} companyWorkspace initialDocument={{ ...sample(), id: OTHER, title: "Wrong handoff" }} />));
+    expect(container.textContent).toContain("Opening your saved file…");
+    expect(container.textContent).not.toContain("Wrong handoff");
+    expect(mocks.queries.get).toHaveBeenLastCalledWith({ id: ID }, expect.objectContaining({ enabled: true }));
+  });
+
+  it("the Reload button still performs a delayed fresh native read rather than reusing the handoff", async () => {
+    const initial = { ...sample(), title: "Initial company admission" };
+    const editor = <AvowEditor id={ID} onBack={() => {}} nativeAdmin={false} claimsAccess={false} companyWorkspace initialDocument={initial} />;
+    mocks.fetched = false;
+    await act(async () => root.render(editor));
+    await change(labelInput("File title"), "Unsaved reload recovery");
+    mocks.save.mockRejectedValueOnce(new Error("Synthetic save conflict"));
+    await click(button("2 · Recipients & fields"));
+    expect(mocks.save).toHaveBeenCalledOnce();
+    expect(container.textContent).toContain("Synthetic save conflict");
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const gate = deferred<{ data: AvowDocument }>();
+    mocks.refetch.mockReturnValueOnce(gate.promise);
+    await click(button("Reload saved file"));
+    expect(mocks.refetch).toHaveBeenCalledOnce();
+    expect(labelInput("File title").value).toBe("Unsaved reload recovery");
+    await act(async () => gate.resolve({ data: { ...initial, title: "Fresh native reload", revision: 8 } }));
+    expect(labelInput("File title").value).toBe("Fresh native reload");
+    expect(mocks.queries.get).toHaveBeenLastCalledWith({ id: ID }, expect.objectContaining({ enabled: false }));
+    expect(mocks.refetch).toHaveBeenCalledOnce();
   });
 });

@@ -16,11 +16,19 @@ export interface UploadTransaction {
   clearChunks(id: string): Promise<void>;
 }
 export interface UploadRepository {
+  // Metadata-only preflight: always fresh, with no quota write or global lock.
+  // Mutations MUST still recheck the binding/state inside exclusive().
+  readSession?(id: string): Promise<UploadSession | undefined>;
   // Serializes quota reservations, chunk state, cancellation and final claims
   // across ALL instances. No process-local staging or background job is needed.
   exclusive<T>(fn: (tx: UploadTransaction) => Promise<T>): Promise<T>;
 }
 export const nativeUploadRepository: UploadRepository = {
+  async readSession(id) {
+    const { getDb } = await import("./db"); const db = await getDb();
+    if (!db) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Private upload staging is unavailable. Apply the reviewed upload migration before accepting large uploads." });
+    return (await db.select().from(avowUploadSessions).where(eq(avowUploadSessions.id, id)).limit(1))[0];
+  },
   async exclusive(fn) {
     const { getDb } = await import("./db"); const db = await getDb();
     if (!db) throw new TRPCError({ code: "PRECONDITION_FAILED", message: "Private upload staging is unavailable. Apply the reviewed upload migration before accepting large uploads." });

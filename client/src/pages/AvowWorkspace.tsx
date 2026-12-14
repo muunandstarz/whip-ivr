@@ -234,10 +234,6 @@ function CompanyHome({
     refetchOnMount: "always",
     refetchOnWindowFocus: true,
   });
-  const folders = trpc.avowWorkspace.folders.useQuery(undefined, {
-    retry: false,
-    refetchOnMount: "always",
-  });
   const create = trpc.avowWorkspace.create.useMutation({ retry: false });
   const utils = trpc.useUtils();
   const [working, setWorking] = useState(false);
@@ -254,7 +250,7 @@ function CompanyHome({
       live.current = false;
     };
   }, []);
-  const fetching = dashboard.isFetching || folders.isFetching;
+  const fetching = dashboard.isFetching;
   // A new unfiled draft does not depend on overview counts or folder reads.
   // Authentication is checked by the parent and create's server-side guard.
   const blocked = working || create.isPending || refreshRequired;
@@ -262,9 +258,8 @@ function CompanyHome({
     await utils.avowWorkspace.files.invalidate(undefined, {
       refetchType: "none",
     });
-    const results = await Promise.all([dashboard.refetch(), folders.refetch()]);
-    const failed = results.find(result => result.error);
-    if (failed?.error) throw failed.error;
+    const result = await dashboard.refetch();
+    if (result.error) throw result.error;
   }
   function openCreated() {
     const file = createdFile.current;
@@ -340,7 +335,7 @@ function CompanyHome({
       error={dashboard.error?.message || null}
       creating={create.isPending}
       createDisabled={blocked || !!createdFile.current}
-      createError={error || (folders.error ? "Could not load company folders. Please try again." : null)}
+      createError={error}
       refreshRequired={refreshRequired}
       onRefresh={() => void refresh()}
       onCreate={source => void createDocument(source)}
@@ -357,12 +352,14 @@ function CompanyHome({
 
 function CompanyLibrary({
   currentUserId,
+  active,
   initialFilter,
   dashboardCategory,
   navigationKey,
   onClearDashboardCategory,
 }: {
   currentUserId: number;
+  active: boolean;
   initialFilter?: "Pending" | "All";
   dashboardCategory?: CompanyAvowDashboardCategory;
   navigationKey: number;
@@ -373,31 +370,30 @@ function CompanyLibrary({
   const [query, setQuery] = useState("");
   const [selectedFolder, setSelectedFolder] =
     useState<CompanyFolderView>("all");
+  const [appliedNavigation, setAppliedNavigation] = useState(navigationKey);
+  const resettingView = appliedNavigation !== navigationKey;
   useEffect(() => {
     // Explicit Home navigation must not retain a hidden personal/folder/search
-    // restriction. Keep this mounted so normal refreshes retain input focus.
+    // restriction. Project reset inputs before this effect so no request uses
+    // the new category with the previous search/folder/ownership constraints.
     setMine(false);
     setQuery("");
     setSelectedFolder("all");
+    setAppliedNavigation(navigationKey);
   }, [navigationKey]);
   const files = trpc.avowWorkspace.files.useQuery(
     {
-      mine,
-      query: query.trim() || undefined,
-      ...(selectedFolder === "all" ? {} : { folderId: selectedFolder }),
+      mine: resettingView ? false : mine,
+      query: resettingView ? undefined : query.trim() || undefined,
+      ...(resettingView || selectedFolder === "all" ? {} : { folderId: selectedFolder }),
       ...(dashboardCategory ? { dashboardCategory } : {}),
     },
-    { retry: false, refetchOnMount: "always" }
+    { enabled: active, retry: false, refetchOnMount: "always" }
   );
-  const refreshedNavigation = useRef(navigationKey);
-  useEffect(() => {
-    if (refreshedNavigation.current === navigationKey || mine || query || selectedFolder !== "all") return;
-    refreshedNavigation.current = navigationKey;
-    // The library stays mounted between areas. Reselecting the same Home card
-    // must still refresh its current lifecycle/expiry, not reuse an old list.
-    void files.refetch();
-  }, [navigationKey, mine, query, selectedFolder, files.refetch]);
+  // Keep controls mounted, not their off-screen reads. Re-enabling a stale
+  // observer starts a fresh read; isFetching below fences cached private rows.
   const folders = trpc.avowWorkspace.folders.useQuery(undefined, {
+    enabled: active,
     retry: false,
     refetchOnMount: "always",
   });
@@ -468,6 +464,7 @@ function CompanyLibrary({
   ) {
     if (
       lock.current ||
+      !active ||
       refreshRequired ||
       files.isFetching ||
       folders.isFetching
@@ -500,17 +497,49 @@ function CompanyLibrary({
       if (live.current) setWorking(false);
     }
   }
+  async function createDocument() {
+    if (lock.current || !active || refreshRequired || createdFile.current ||
+      files.isFetching || folders.isFetching || !freshFolders || !selectedExists) return;
+    lock.current = true;
+    setWorking(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await create.mutateAsync(
+        typeof selectedFolder === "string" && selectedFolder !== "all"
+          ? { folderId: selectedFolder }
+          : {}
+      );
+      createdFile.current = result.id;
+      // Server-confirmed creation is authoritative. Opening the draft must not
+      // wait for two optional whole-library reads (or invite another create).
+      openCreated();
+      void utils.avowWorkspace.files.invalidate(undefined, {
+        refetchType: "none",
+      }).catch(() => {});
+    } catch (failure) {
+      if (live.current) {
+        setRefreshRequired(true);
+        setError(
+          `${createdFile.current ? "Your draft was created, but could not be opened. Refresh files and folders to open that draft." : "The change could not be confirmed. Refresh files and folders before trying another change."} ${failure instanceof Error ? failure.message : "Please check the current records."}`
+        );
+      }
+    } finally {
+      lock.current = false;
+      if (live.current) setWorking(false);
+    }
+  }
   const freshFolders =
-    folders.isFetchedAfterMount && !folders.error ? folders.data : undefined;
+    active && folders.isFetchedAfterMount && !folders.isFetching && !folders.error ? folders.data : undefined;
   const selectedExists =
     selectedFolder === "all" ||
     selectedFolder === null ||
     !!freshFolders?.some(folder => folder.id === selectedFolder);
-  const busy = working || files.isFetching || folders.isFetching;
+  const busy = !active || working || files.isFetching || folders.isFetching;
   return (
     <CompanyAvowLibrary
       files={
-        files.isFetchedAfterMount && !files.isFetching ? files.data : undefined
+        active && files.isFetchedAfterMount && !files.isFetching && !files.error ? files.data : undefined
       }
       currentUserId={currentUserId}
       requestedFilter={initialFilter}
@@ -526,7 +555,7 @@ function CompanyLibrary({
             setSelectedFolder(value);
           }
         },
-        foldersLoading: folders.isLoading || !folders.isFetchedAfterMount,
+        foldersLoading: folders.isLoading || !folders.isFetchedAfterMount || folders.isFetching,
         busy,
         refreshRequired,
         operationError: error,
@@ -600,21 +629,7 @@ function CompanyLibrary({
           : null)
       }
       notice={notice}
-      onCreate={() => {
-        if (createdFile.current) return;
-        void change(
-          async () => {
-            const result = await create.mutateAsync(
-              typeof selectedFolder === "string" && selectedFolder !== "all"
-                ? { folderId: selectedFolder }
-                : {}
-            );
-            createdFile.current = result.id;
-          },
-          "Document created.",
-          openCreated
-        );
-      }}
+      onCreate={() => void createDocument()}
       onRefresh={() => void refresh()}
       onOpen={id => {
         if (!lock.current) navigate(`${ROOT}/${id}`);
@@ -667,7 +682,7 @@ function CompanyFile({
   if (!company.isFetchedAfterMount)
     return <p role="status">Checking company file and sender access…</p>;
   const file = company.data;
-  if (!file)
+  if (!file || file.id !== id)
     return (
       <div role="alert" className="space-y-3">
         <h1 className="text-xl font-semibold">Company file unavailable</h1>
@@ -706,6 +721,9 @@ function CompanyFile({
             claimsAccess={claimsAccess}
             companyWorkspace
             companyUserId={currentUserId}
+            // Direct handoff from this mount's authorized company-scope read,
+            // after fresh admission, exact-ID and sender checks above. No cache.
+            initialDocument={file}
           />
         ) : (
           <CompanyAvowReadOnly key={id} id={id} onBack={back} />
@@ -887,7 +905,7 @@ export default function AvowCompanyWorkspace() {
           : "All"
       );
       const category = dashboardCategoryFromSearch(search);
-      setLibraryView(view => category || view.category
+      setLibraryView(view => category !== view.category
         ? { category, navigationKey: view.navigationKey + 1 }
         : view);
     }
@@ -1073,7 +1091,7 @@ export default function AvowCompanyWorkspace() {
           <div key={access.profile.userId}>
             {params?.id ? (
               <CompanyFile
-                key={params.id}
+                key={`${access.profile.userId}:${params.id}`}
                 id={params.id}
                 currentUserId={access.profile.userId}
                 nativeAdmin={access.nativeAdmin}
@@ -1108,6 +1126,7 @@ export default function AvowCompanyWorkspace() {
               <div hidden={area !== "files"}>
                 <CompanyLibrary
                   currentUserId={access.profile.userId}
+                  active={area === "files"}
                   initialFilter={libraryFilter}
                   dashboardCategory={libraryView.category}
                   navigationKey={libraryView.navigationKey}

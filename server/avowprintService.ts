@@ -469,10 +469,21 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
     return !await repo.hasSigningRequests(doc.id) && !(await repo.events(doc.id)).some(e => e.type === "draft_deleted");
   }
   async function detail(repo: AvowRepository, doc: AvowDocumentRow, actor?: AvowActor): Promise<AvowDocument & { ownerUserId: number; readOnly: boolean; canWrite: boolean }> {
-    const [assets, versions, events] = await Promise.all([repo.assets(doc.id), repo.versions(doc.id), repo.events(doc.id)]);
+    // Independent metadata may overlap, but authorization still runs after ALL
+    // reads. No result or private artifact bytes are released by this batching.
+    const [assets, versions, company, noSigningRequests] = await Promise.all([
+      repo.assets(doc.id),
+      repo.versions(doc.id),
+      permissions ? permissions.scope(doc.id) : false,
+      actor && doc.ownerUserId === actor.id && repo.hasSigningRequests
+        ? repo.hasSigningRequests(doc.id).then(exists => !exists) : false,
+    ]);
+    // Keep the deletion-history read AFTER eligibility, as before. Reuse that
+    // same current history for the returned DTO instead of loading it twice.
+    // deleteDraft itself still uses deletable() under its native document lock.
+    const events = await repo.events(doc.id);
     const dtoVersions = versions.map(versionDto);
-    const company = !!permissions && await permissions.scope(doc.id);
-    const canDeleteDraft = !!actor && await deletable(repo, doc, actor);
+    const canDeleteDraft = noSigningRequests && !events.some(e => e.type === "draft_deleted");
     // Recheck after every async metadata read, not before eligibility/history.
     if (actor) await permissions?.resource(actor, doc.id, "read");
     const canWrite = !!actor && (doc.ownerUserId === actor.id || (!company && actor.role === "admin"));

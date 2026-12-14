@@ -5,14 +5,22 @@ import { avowDraftValidationMessage, workspaceDraftSchema } from "@shared/avowpr
 import { uploadAvowAssets } from "@/lib/avowUpload";
 import type { AvowUploadProgress } from "@shared/avowUpload";
 
-export function useAvowDocument(id: string) {
-  const query = trpc.avowprint.get.useQuery({ id }, { retry: false, refetchOnWindowFocus: false });
+/**
+ * initialDocument is an optional, fresh authorized full DTO handed directly from
+ * this mount's company-file admission read, never a cached/prefetched grant.
+ * It is adopted once for the exact ID; later prop changes cannot replace edits.
+ * Callers must remount on document/account changes. This is not a permission:
+ * native reads and every mutation retain their server authorization checks.
+ */
+export function useAvowDocument(id: string, initialDocument?: AvowDocument) {
+  const [handoff] = useState(() => initialDocument?.id === id ? initialDocument : null);
+  const query = trpc.avowprint.get.useQuery({ id }, { enabled: !handoff, retry: false, refetchOnWindowFocus: false });
   const saveMutation = trpc.avowprint.save.useMutation();
   const generateMutation = trpc.avowprint.generate.useMutation();
-  const [document, setDocument] = useState<AvowDocument | null>(null);
-  const [draft, setDraft] = useState<AvowDraft | null>(null);
-  const [title, setTitle] = useState("");
-  const [claimNumber, setClaimNumber] = useState("");
+  const [document, setDocument] = useState<AvowDocument | null>(handoff);
+  const [draft, setDraft] = useState<AvowDraft | null>(handoff?.draft ?? null);
+  const [title, setTitle] = useState(handoff?.title ?? "");
+  const [claimNumber, setClaimNumber] = useState(handoff?.claimNumber ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reviewedId, setReviewedState] = useState<string | null>(null);
@@ -21,7 +29,7 @@ export function useAvowDocument(id: string) {
   const setReviewedId = useCallback((next: string | null) => { reviewed.current = next; setReviewedState(next); }, []);
   const live = useRef(true);
   const lock = useRef(false);
-  const loaded = useRef(false);
+  const loaded = useRef(!!handoff);
   const state = useRef({ document, draft, title, claimNumber });
   state.current = { document, draft, title, claimNumber };
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
@@ -74,6 +82,9 @@ export function useAvowDocument(id: string) {
     let failure: unknown;
     await run(async () => {
       try {
+        // The required draft CAS save may take time before transport starts.
+        // Show preparation immediately, without claiming any bytes were sent.
+        setUploadProgress({ phase: "preparing", uploadedBytes: 0, totalBytes: files.reduce((total, file) => total + file.size, 0) });
         const saved = await persist();
         if (!live.current) return;
         const next = await uploadAvowAssets({ id, revision: saved.revision, slot, files,
@@ -96,6 +107,6 @@ export function useAvowDocument(id: string) {
     // Only the explicit Total Loss field-final action requests a server checkpoint.
     // Working and standalone generations keep their original exact payload.
     generate: (options?: { finalizeFields?: boolean }) => run(async () => { const saved = await persist(); if (!live.current) return; const next = await generateMutation.mutateAsync({ id, revision: saved.revision, ...(options?.finalizeFields === true ? { finalizeFields: true } : {}) }); accept(next); return next; }),
-    reload: () => run(async () => { const result = await query.refetch(); if (result.error) throw result.error; if (result.data) accept(result.data); }),
+    reload: () => run(async () => { const result = await query.refetch(); if (result.error) throw result.error; if (!result.data || result.data.id !== id) throw new Error("The saved document could not be reloaded. Try opening the file again."); loaded.current = true; accept(result.data); }),
   };
 }

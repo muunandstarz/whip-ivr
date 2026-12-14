@@ -28,10 +28,12 @@ export function createAvowUploadStaging(options: { repository?: UploadRepository
     // remain bounded, not just the logically active subset after expiry.
     return sessions.filter(row => !removed.some(expired => expired.id === row.id));
   }
-  async function bound(tx: UploadTransaction, context: AvowContext, documentId: string, sessionId: string): Promise<UploadSession> {
-    const row = await tx.session(sessionId);
+  function checked(context: AvowContext, documentId: string, row: UploadSession | undefined): UploadSession {
     if (!row || row.expiresAt <= now() || row.documentId !== documentId || row.actorKey !== uploadActorKey(context)) return missing();
     return row;
+  }
+  async function bound(tx: UploadTransaction, context: AvowContext, documentId: string, sessionId: string): Promise<UploadSession> {
+    return checked(context, documentId, await tx.session(sessionId));
   }
   return {
     async create(context: AvowContext, documentId: string, input: unknown) {
@@ -99,10 +101,13 @@ export function createAvowUploadStaging(options: { repository?: UploadRepository
       });
     },
     async status(context: AvowContext, documentId: string, sessionId: string) {
-      return repository.exclusive(async tx => {
-        const session = await bound(tx, context, documentId, sessionId);
-        return { status: session.status, expiresAt: session.expiresAt, committedRevision: session.committedRevision };
-      });
+      // This is only the pre-body metadata check, not permission to store bytes.
+      // put()/claim()/cancel() retain their locked, fresh checks below the API's
+      // existing current actor/document authorization. No response is cached.
+      const session = repository.readSession
+        ? checked(context, documentId, await repository.readSession(sessionId))
+        : await repository.exclusive(tx => bound(tx, context, documentId, sessionId));
+      return { status: session.status, expiresAt: session.expiresAt, committedRevision: session.committedRevision };
     },
   };
 }

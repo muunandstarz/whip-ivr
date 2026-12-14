@@ -16,7 +16,7 @@ import { avowSigningEmailSubject, nextTLFileTitle } from "@shared/avowprintFileT
 import { useAvowDocument } from "@/components/avowprint/useAvowDocument";
 import { AvowRecipients, AvowRequestHistory, VersionHistory } from "@/components/avowprint/AvowSigningPanel";
 import { trpc } from "@/lib/trpc";
-import { addSuggestedTLOwnerFields, avowDraftValidationMessage, hasTLCoOwner, hasTLPoaRepresentative, syncTLOwnerRecipients, validateRecipientForSend, validateSigningFields, validateTLRequiredSigning, validateTLDraft, workspaceDraftSchema, type TLDraft, type AvowLibraryScope } from "@shared/avowprint";
+import { addSuggestedTLOwnerFields, avowDraftValidationMessage, hasTLCoOwner, hasTLPoaRepresentative, syncTLOwnerRecipients, validateRecipientForSend, validateSigningFields, validateTLRequiredSigning, validateTLDraft, workspaceDraftSchema, type TLDraft, type AvowLibraryScope, type AvowDocument } from "@shared/avowprint";
 import { AvowBrand } from "@/components/avowprint/AvowBrand";
 import { AvowCompositionEditor } from "@/components/avowprint/AvowCompositionEditor";
 import { AvowPacketSources } from "@/components/avowprint/AvowPacketSources";
@@ -87,8 +87,8 @@ function AvowList({ kind, onOpen }: { kind: Kind; onOpen: (id: string) => void }
   </div>;
 }
 
-export function AvowEditor({ id, onBack, nativeAdmin, claimsAccess = true, companyWorkspace = false, companyUserId }: { id: string; onBack: () => void; nativeAdmin: boolean; claimsAccess?: boolean; companyWorkspace?: boolean; companyUserId?: number }) {
-  const state = useAvowDocument(id);
+export function AvowEditor({ id, onBack, nativeAdmin, claimsAccess = true, companyWorkspace = false, companyUserId, initialDocument }: { id: string; onBack: () => void; nativeAdmin: boolean; claimsAccess?: boolean; companyWorkspace?: boolean; companyUserId?: number; /** Fresh same-mount company admission DTO; see useAvowDocument. */ initialDocument?: AvowDocument }) {
+  const state = useAvowDocument(id, initialDocument);
   const { document: file, draft, busy, dirty } = state;
   const search = useSearch();
   const driveFocusDone = useRef(false);
@@ -387,7 +387,7 @@ export function AvowEditor({ id, onBack, nativeAdmin, claimsAccess = true, compa
     sendGate.current = null;
     return <div className="avow-editor space-y-5" aria-label="Sent file signing status">
     <header className={`avow-editor__toolbar flex flex-wrap items-start justify-between gap-3${companyWorkspace ? " company-editor__toolbar" : ""}`}><div><Button variant="ghost" size="sm" className="-ml-3 mb-1 gap-1" onClick={back}><ArrowLeft className="h-4 w-4" />{isTL ? "Total Loss file library" : "Saved files"}</Button><h1 className="text-xl font-semibold tracking-tight">Signing status &amp; completed copies</h1><p className="mt-2 break-words text-sm font-medium">{file.title}</p><p className="mt-1 break-all text-xs text-muted-foreground">{companyWorkspace ? "" : file.avowId}{file.claimNumber ? `${companyWorkspace ? "" : " · "}${file.claimNumber}` : ""}</p></div>{hasSentRequests && signingReady && <Button variant="outline" disabled={busy} onClick={() => { setEditingNewVersion(true); setTab("prepare"); }}>Prepare a new version</Button>}</header>
-    {companyPrivacy}
+    {(hasSentRequests || signing.error) && companyPrivacy}
     <p className="rounded-xl border border-teal-200 bg-teal-50/40 p-4 text-sm text-foreground dark:border-teal-800 dark:bg-teal-950/20">Sent packets stay frozen and cannot be deleted as drafts. Review each signer’s progress, resend their signing link or set a reminder below. Changes to the packet require a new version and fresh signatures.</p>
     {notice && <p role="status" className="text-sm">{notice}</p>}
     {!signingReady && !signing.error && <p role="status" className="text-sm text-muted-foreground">Checking signing requests before opening this file…</p>}

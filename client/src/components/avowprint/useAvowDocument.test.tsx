@@ -89,19 +89,19 @@ let root: Root;
 let container: HTMLDivElement;
 let state: ReturnType<typeof useAvowDocument>;
 let mounted: boolean;
-function Harness() {
-  state = useAvowDocument(ID);
+function Harness({ initialDocument }: { initialDocument?: AvowDocument }) {
+  state = useAvowDocument(ID, initialDocument);
   return <div>{state.title}{state.draft && <AvowRecipients draft={state.draft} onChange={state.change} disabled={state.busy} />}</div>;
 }
-async function render(strict = false, key = "initial") {
+async function render(strict = false, key = "initial", initialDocument?: AvowDocument) {
   await act(async () =>
     root.render(
       strict ? (
         <StrictMode>
-          <Harness key={key} />
+          <Harness key={key} initialDocument={initialDocument} />
         </StrictMode>
       ) : (
-        <Harness key={key} />
+        <Harness key={key} initialDocument={initialDocument} />
       )
     )
   );
@@ -238,6 +238,9 @@ describe("useAvowDocument operation safety", () => {
     });
     expect(mocks.fetch).not.toHaveBeenCalled();
     expect(state.busy).toBe(true);
+    // The required CAS save can be slow. Do not leave a dropped upload without
+    // truthful feedback while waiting, or pretend any bytes are already sent.
+    expect(state.uploadProgress).toEqual({ phase: "preparing", uploadedBytes: 0, totalBytes: file.size });
     await act(async () => saveGate.resolve(saved));
     expect(mocks.fetch).toHaveBeenCalledTimes(1);
     const [url, options] = mocks.fetch.mock.calls[0];
@@ -273,6 +276,10 @@ describe("useAvowDocument operation safety", () => {
     expect(state.draft?.attachments.document).toEqual(["replacement"]);
     expect(state.dirty).toBe(false);
     expect(state.busy).toBe(false);
+    expect(state.uploadProgress).toBeNull();
+    expect(mocks.save).toHaveBeenCalledOnce();
+    expect(mocks.refetch).not.toHaveBeenCalled();
+    expect(mocks.generate).not.toHaveBeenCalled();
     expect(original.assets).toHaveLength(1);
   });
 
@@ -526,5 +533,98 @@ describe("explicit document append transport", () => {
     expect(options.body.get("append")).toBe(append === undefined ? null : String(append));
     expect(options.body.getAll("files").map((file: File) => file.name)).toEqual(["one.pdf", "two.pdf"]);
     expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.generate).not.toHaveBeenCalled();
+  });
+});
+
+describe("explicit fresh same-mount document handoff", () => {
+  it("disables the duplicate initial native get, adopts once under StrictMode and never overwrites dirty edits from later props or cached query updates", async () => {
+    const initial = { ...sample(), title: "Fresh company admission", revision: 12 };
+    mocks.fetched = false;
+    await render(true, "handoff", initial);
+    expect(state.document).toBe(initial);
+    expect(state.title).toBe(initial.title);
+    expect(state.dirty).toBe(false);
+    expect(mocks.query).toHaveBeenLastCalledWith({ id: ID }, expect.objectContaining({ enabled: false, retry: false }));
+    expect(mocks.refetch).not.toHaveBeenCalled();
+    await act(async () => { state.changeTitle("Keep unsaved company edits"); state.change(previous => ({ ...previous, routing: "parallel" })); });
+    mocks.fetched = true;
+    mocks.data = { ...sample(), title: "Unrelated native query cache", revision: 99 };
+    await render(true, "handoff", { ...initial, title: "Later company result", revision: 13 });
+    expect(state.document).toBe(initial);
+    expect(state.title).toBe("Keep unsaved company edits");
+    expect(state.draft!.routing).toBe("parallel");
+    expect(state.dirty).toBe(true);
+    await render(true, "handoff");
+    expect(mocks.query).toHaveBeenLastCalledWith({ id: ID }, expect.objectContaining({ enabled: false }));
+    expect(state.title).toBe("Keep unsaved company edits");
+    expect(mocks.refetch).not.toHaveBeenCalled();
+  });
+
+  it("rejects a wrong-ID handoff and ignores a handoff added after mount, retaining the fresh native admission requirement", async () => {
+    mocks.fetched = false;
+    await render(false, "wrong", { ...sample(), id: "22222222-2222-4222-8222-222222222222", title: "Wrong file" });
+    expect(state.document).toBeNull();
+    expect(mocks.query).toHaveBeenLastCalledWith({ id: ID }, expect.objectContaining({ enabled: true }));
+    await render(false, "wrong", { ...sample(), title: "Late prop must not grant admission" });
+    expect(state.document).toBeNull();
+    mocks.fetched = true;
+    mocks.data = { ...sample(), title: "Fresh native read" };
+    await render(false, "wrong", { ...sample(), title: "Still ignored" });
+    expect(state.title).toBe("Fresh native read");
+    expect(mocks.query).toHaveBeenLastCalledWith({ id: ID }, expect.objectContaining({ enabled: true }));
+  });
+
+  it.each(["standalone", "total_loss"] as const)("keeps %s native calls enabled and refuses cached data until fetched after mount when no handoff is supplied", async kind => {
+    mocks.data = { ...sample(), kind, title: "Cached document must remain hidden" };
+    mocks.fetched = false;
+    await render();
+    expect(state.document).toBeNull();
+    expect(mocks.query).toHaveBeenLastCalledWith({ id: ID }, expect.objectContaining({ enabled: true, retry: false, refetchOnWindowFocus: false }));
+    mocks.data = { ...mocks.data, title: "Authorized native response" };
+    mocks.fetched = true;
+    await render();
+    expect(state.title).toBe("Authorized native response");
+  });
+
+  it("explicit Reload performs exactly one delayed native read even with the automatic query disabled, then accepts only that fresh result", async () => {
+    const initial = { ...sample(), title: "Company handoff" };
+    await render(false, "reload", initial);
+    await act(async () => state.changeTitle("Pending local edit"));
+    const gate = deferred<{ data: AvowDocument }>();
+    mocks.refetch.mockReturnValueOnce(gate.promise);
+    let operation!: ReturnType<typeof state.reload>;
+    await act(async () => { operation = state.reload(); void state.reload(); });
+    expect(mocks.refetch).toHaveBeenCalledOnce();
+    expect(state.busy).toBe(true);
+    expect(state.title).toBe("Pending local edit");
+    const fresh = { ...sample(), title: "Fresh authorized reload", revision: 17 };
+    await act(async () => { gate.resolve({ data: fresh }); await operation; });
+    expect(state.document).toBe(fresh);
+    expect(state.title).toBe(fresh.title);
+    expect(state.dirty).toBe(false);
+    expect(state.error).toBeNull();
+    expect(mocks.refetch).toHaveBeenCalledOnce();
+    await render(false, "reload", { ...initial, title: "Stale input after reload" });
+    expect(state.title).toBe(fresh.title);
+    expect(mocks.query).toHaveBeenLastCalledWith({ id: ID }, expect.objectContaining({ enabled: false }));
+  });
+
+  it.each(["denied with retained data", "missing response", "wrong ID", "rejected promise"])("fails Reload safely on %s without readopting the initial DTO or replacing edits", async failure => {
+    const initial = { ...sample(), title: "Initial authorized company result" };
+    await render(false, "failed-reload", initial);
+    await act(async () => state.changeTitle("Keep unsaved edits on failure"));
+    if (failure === "denied with retained data") mocks.refetch.mockResolvedValueOnce({ data: { ...initial, title: "Stale query data" }, error: new Error("Access no longer available") });
+    else if (failure === "missing response") mocks.refetch.mockResolvedValueOnce({ data: undefined });
+    else if (failure === "wrong ID") mocks.refetch.mockResolvedValueOnce({ data: { ...sample(), id: "different-document" } });
+    else mocks.refetch.mockRejectedValueOnce(new Error("Reload unavailable"));
+    await act(async () => { await state.reload(); });
+    expect(mocks.refetch).toHaveBeenCalledOnce();
+    expect(state.error).toBeTruthy();
+    expect(state.document).toBe(initial);
+    expect(state.title).toBe("Keep unsaved edits on failure");
+    expect(state.dirty).toBe(true);
+    expect(state.busy).toBe(false);
+    await render(false, "failed-reload", { ...initial, title: "Must not become fallback" });
+    expect(state.title).toBe("Keep unsaved edits on failure");
   });
 });

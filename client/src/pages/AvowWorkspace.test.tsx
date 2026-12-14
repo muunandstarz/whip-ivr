@@ -91,6 +91,7 @@ const m = vi.hoisted(() => ({
   senderReadinessQuery: vi.fn(),
   claimsLogout: vi.fn(),
   filesQuery: vi.fn(),
+  filesQueryOptions: vi.fn(),
   filesRefetch: vi.fn(),
   folderRefetch: vi.fn(),
   createFolder: vi.fn(),
@@ -228,8 +229,9 @@ vi.mock("@/lib/trpc", () => {
           },
         },
         files: {
-          useQuery: (input: any) => {
+          useQuery: (input: any, options: any) => {
             m.filesQuery(input);
+            m.filesQueryOptions(options);
             return {
               data: m.files,
               isFetchedAfterMount: m.filesFetched,
@@ -922,8 +924,8 @@ describe("shared company folder organization", () => {
     expect(m.navigate).not.toHaveBeenCalled();
     await act(async () => resolveCreate({ id: ID }));
     expect(m.create).toHaveBeenCalledOnce();
-    expect(m.filesRefetch).toHaveBeenCalledOnce();
-    expect(m.folderRefetch).toHaveBeenCalledOnce();
+    expect(m.filesRefetch).not.toHaveBeenCalled();
+    expect(m.folderRefetch).not.toHaveBeenCalled();
     expect(
       host.querySelector('input[placeholder="Search title or reference"]')
     ).toBe(input);
@@ -965,31 +967,26 @@ describe("shared company folder organization", () => {
     expect(m.create).not.toHaveBeenCalled();
     expect(m.nativeEditor).not.toHaveBeenCalled();
   });
-  it("uses the selected shared folder on a new document and refreshes both canonical lists", async () => {
+  it("uses the verified selected shared folder and opens a confirmed draft without refreshing whole lists", async () => {
     m.folders = [folder()];
     await render(<AvowCompanyWorkspace />);
     await click("Shared contracts");
     await click("New document");
     expect(m.create).toHaveBeenCalledOnce();
     expect(m.create).toHaveBeenCalledWith({ folderId: FOLDER_ID });
-    expect(m.filesRefetch).toHaveBeenCalledOnce();
-    expect(m.folderRefetch).toHaveBeenCalledOnce();
+    expect(m.filesRefetch).not.toHaveBeenCalled();
+    expect(m.folderRefetch).not.toHaveBeenCalled();
     expect(m.invalidate).toHaveBeenCalledWith(undefined, {
       refetchType: "none",
     });
     expect(m.navigate).toHaveBeenCalledWith(`/avowprint/workspace/${ID}`);
   });
   it.each(["files", "folders"] as const)(
-    "retains one confirmed Library draft through a %s read failure and opens its original ID only after explicit canonical refresh",
+    "retains one confirmed Library draft after navigation failure, even if explicit recovery's %s read fails",
     async failedRead => {
       m.folders = [folder()];
       m.create.mockResolvedValue({ id: SECOND_FOLDER_ID });
       m.create.mockResolvedValueOnce({ id: ID });
-      const failedRefetch =
-        failedRead === "files" ? m.filesRefetch : m.folderRefetch;
-      failedRefetch.mockResolvedValueOnce({
-        error: new Error(`Synthetic ${failedRead} read failure`),
-      });
       await render(<AvowCompanyWorkspace />);
       await click("Shared contracts");
       await click("My files");
@@ -1000,6 +997,7 @@ describe("shared company folder organization", () => {
       const createButton = Array.from(
         host.querySelectorAll<HTMLButtonElement>("button")
       ).find(button => button.textContent === "New document")!;
+      m.navigate.mockImplementationOnce(() => { throw new Error("Synthetic navigation failure"); });
       await act(async () => {
         createButton.click();
         createButton.click();
@@ -1007,8 +1005,19 @@ describe("shared company folder organization", () => {
       expect(m.createMutationOptions).toHaveBeenCalledWith({ retry: false });
       expect(m.create).toHaveBeenCalledOnce();
       expect(m.create).toHaveBeenCalledWith({ folderId: FOLDER_ID });
+      expect(m.navigate).toHaveBeenCalledWith(`/avowprint/workspace/${ID}`);
+      m.navigate.mockClear();
+      expect(m.filesRefetch).not.toHaveBeenCalled();
+      expect(m.folderRefetch).not.toHaveBeenCalled();
+      expect(host.textContent).toContain("Your draft was created, but could not be opened");
+      expect(createButton.disabled).toBe(true);
+      await act(async () => { createButton.click(); createButton.click(); });
+      expect(m.create).toHaveBeenCalledOnce();
+      const failedRefetch = failedRead === "files" ? m.filesRefetch : m.folderRefetch;
+      failedRefetch.mockResolvedValueOnce({ error: new Error(`Synthetic ${failedRead} read failure`) });
+      await click("Refresh files");
       expect(m.navigate).not.toHaveBeenCalled();
-      expect(host.textContent).toContain("The change was saved");
+      expect(host.textContent).toContain(`Synthetic ${failedRead} read failure`);
       expect(host.textContent).not.toContain("Document created.");
       expect(createButton.disabled).toBe(true);
       await act(async () => {
@@ -1845,7 +1854,7 @@ describe("company v2 home and navigation", () => {
     expect(host.textContent).toContain("The creation could not be confirmed");
     await click("Refresh before another change");
     expect(m.dashboardRefetch).toHaveBeenCalledOnce();
-    expect(m.folderRefetch).toHaveBeenCalledOnce();
+    expect(m.folderRefetch).not.toHaveBeenCalled();
     await click("New document");
     expect(m.create).toHaveBeenCalledTimes(2);
     expect(m.navigate).toHaveBeenLastCalledWith(`/avowprint/workspace/${ID}`);
@@ -1978,14 +1987,18 @@ describe("exact Home statistics navigation", () => {
 });
 
 
-it("refreshes current company records when the same Home category is selected again without remounting Documents", async () => {
+it("reactivates the current company query when the same Home category is selected again without remounting Documents", async () => {
   await render(<AvowCompanyWorkspace />);
   const input = host.querySelector<HTMLInputElement>('input[placeholder="Search title or reference"]')!;
-  for (const expectedReads of [1, 2]) {
+  for (const _activation of [1, 2]) {
     await click("Home");
+    expect(m.filesQueryOptions).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: false }));
     await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="View needs attention"]')!.click());
     expect(m.filesQuery).toHaveBeenLastCalledWith({ mine: false, query: undefined, dashboardCategory: "attention" });
-    expect(m.filesRefetch).toHaveBeenCalledTimes(expectedReads);
+    expect(m.filesQueryOptions).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: true }));
+    // Actual QueryClient activation/refetch counts are verified separately in
+    // AvowWorkspace.performance.test.tsx, not by this hook-shaped fixture.
+    expect(m.filesRefetch).not.toHaveBeenCalled();
     expect(host.querySelector('input[placeholder="Search title or reference"]')).toBe(input);
   }
   expect(m.create).not.toHaveBeenCalled();
