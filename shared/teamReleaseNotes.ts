@@ -7,6 +7,18 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-tl-preparation-recovery-20261214', publishedAt: Date.parse('2026-12-14T23:25:00Z'), source: 'release',
+    title: 'Simpler Total Loss preparation without lost inputs',
+    message: 'POA is included only when Whip acquires the vehicle; select the packet state and either Gioni Cabrera or Monique Scott, with automatic handler and requester completion copies. Missing-item links take you to the needed field, and checking saved status keeps current inputs with an explicit choice if another saved draft conflicts.',
+    actionLabel: 'Open TL Settlement & Release', actionHref: '/doc-generator?tab=tl-settlement',
+  },
+  {
+    id: 'release-reference-hub-direct-access-20261214', publishedAt: Date.parse('2026-12-14T23:25:00Z'), source: 'release',
+    title: 'Faster access to frequently used Claims resources',
+    message: 'Reference Hub starts loading while access is checked, with compact featured-calculator and liability/recovery menus. Traffic laws, negligence rules, Coverage Reference and Total Recon Repairs now have direct links in the hub and grouped sidebar navigation.',
+    actionLabel: 'Open Reference Hub', actionHref: '/reference-hub',
+  },
+  {
     id: 'release-tl-title-return-20261214', publishedAt: Date.parse('2026-12-14T22:15:00Z'), source: 'release',
     title: 'Title-return instructions and a real shipping-label enclosure',
     message: 'New Whip-takes-the-vehicle packets include a separate page explaining the original-title signing and return steps. Attach the actual return-label PDF in the generator; the packet says a label is included only when that selected PDF is appended, while saved and completed versions stay unchanged.',

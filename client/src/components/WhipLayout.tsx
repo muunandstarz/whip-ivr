@@ -120,7 +120,7 @@ export default function WhipLayout({
         sidebar.querySelectorAll<HTMLElement>(
           'a[href], button:not([disabled]), input, [role="combobox"], [tabindex="0"]'
         )
-      );
+      ).filter(element => !element.closest("[hidden]"));
     focusable()[0]?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {

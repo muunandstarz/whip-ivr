@@ -69,31 +69,32 @@ describe("selected Total Loss POA renderer and immutable signing manifest", () =
     const d = draft("NJ", true); d.variant = variant; d.poaRepresentativeEmail = "representative@example.test";
     const result = await renderTotalLossPacket(d, {});
     const rep = result.suggestedFields.filter(f => /Representative/.test(f.label));
-    expect(rep.map(f => f.type)).toEqual(["signature", "text", "date"]);
+    expect(rep.map(f => f.type)).toEqual(variant === "1" ? ["signature", "text", "date"] : []);
     expect(rep.every(f => f.page === 3)).toBe(true);
     const form = (await PDFDocument.load(result.bytes)).getForm();
-    for (const [i, name] of ["Representative Signature", "Capcaity 2", "Owner's Signature Date 5"].entries()) {
+    if (variant === "1") for (const [i, name] of ["Representative Signature", "Capcaity 2", "Owner's Signature Date 5"].entries()) {
       const rect = form.getField(name).acroField.getWidgets()[0].getRectangle();
       expect(rep[i].x).toBeCloseTo(rect.x / 612 * 100, 6);
       expect(rep[i].y).toBeCloseTo((792 - rect.y - rect.height) / 792 * 100, 6);
       expect(form.getTextField(name).getText() ?? "").toBe("");
     }
     const workspace = addSuggestedTLOwnerFields({ tl: d, attachments: emptyAttachments(), recipients: [], fields: [], routing: "sequential" }, result.suggestedFields);
-    expect(workspace.fields).toHaveLength(19);
+    expect(workspace.fields).toHaveLength(variant === "1" ? 19 : 12);
     expect(workspace.fields.filter(f => /Representative/.test(f.label)).every(f => f.recipientId === "poa-representative")).toBe(true);
-    expect(validateTLCoOwnerSigning(workspace, result.suggestedFields, 7)).toEqual([]);
+    expect(validateTLCoOwnerSigning(workspace, result.suggestedFields, result.pages)).toEqual([]);
     const frozen = await freezeTLFormAppearances(result.bytes);
-    await expect(validateAvowSignablePdf(frozen)).resolves.toEqual({ pages: 7 });
+    await expect(validateAvowSignablePdf(frozen)).resolves.toEqual({ pages: variant === "1" ? 7 : 6 });
     expect(text(frozen)[0]).not.toContain("Representative signature");
   });
-  it.each(["1", "2", "3", "4"] as const)("uses Maryland for a new non-MD claim in variant %s and preserves page order", async variant => {
+  it.each(["1", "2", "3", "4"] as const)("honors an explicit Maryland choice only for acquisition variant %s and preserves source order", async variant => {
     const d = draft(); d.variant = variant;
     const result = await renderTotalLossPacket(d, {}), pages = text(result.bytes);
-    expect(result.pages).toBe(7);
+    expect(result.pages).toBe(variant === "1" ? 7 : 6);
     expect(pages[0]).toContain("SYNTHETIC STATIONERY"); expect(pages[1]).toContain("GENERAL RELEASE");
-    expect(pages[2]).toContain("SYNTHETIC MARYLAND POA FIXTURE");
-    for (const [i, label] of ["CCC valuation", "Driver’s license", "Registration", "Title"].entries()) expect(pages[i + 3]).toContain(label);
-    expect(result.suggestedFields.filter(f => f.page === 3)).toHaveLength(2);
+    if (variant === "1") expect(pages[2]).toContain("SYNTHETIC MARYLAND POA FIXTURE");
+    else expect(pages.join(" ")).not.toMatch(/MARYLAND POA FIXTURE|VR-470|Power of Attorney/);
+    for (const [i, label] of ["CCC valuation", "Driver’s license", "Registration", "Title"].entries()) expect(pages[i + (variant === "1" ? 3 : 2)]).toContain(label);
+    expect(result.suggestedFields.filter(f => f.page === 3)).toHaveLength(variant === "1" ? 2 : 0);
     if (variant === "1") {
       expect(pages[0]).toContain("Maryland Restricted Power of Attorney VR-470 (12-25)");
       expect(pages[0]).not.toContain("New Jersey Restricted Power");

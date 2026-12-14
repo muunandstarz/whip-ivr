@@ -24,6 +24,9 @@ export function useAvowDocument(id: string, initialDocument?: AvowDocument) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reviewedId, setReviewedState] = useState<string | null>(null);
+  const [recoveryConflict, setRecoveryConflict] = useState<AvowDocument | null>(null);
+  const [recoveryNotice, setRecoveryNotice] = useState<string | null>(null);
+  const conflictRef = useRef<AvowDocument | null>(null);
   const [uploadProgress, setUploadProgress] = useState<AvowUploadProgress | null>(null);
   const reviewed = useRef<string | null>(null);
   const setReviewedId = useCallback((next: string | null) => { reviewed.current = next; setReviewedState(next); }, []);
@@ -36,6 +39,7 @@ export function useAvowDocument(id: string, initialDocument?: AvowDocument) {
   function accept(next: AvowDocument) {
     if (!live.current) return;
     setDocument(next); setDraft(next.draft); setTitle(next.title); setClaimNumber(next.claimNumber ?? ""); setReviewedId(null);
+    conflictRef.current = null; setRecoveryConflict(null); setRecoveryNotice(null);
     state.current = { document: next, draft: next.draft, title: next.title, claimNumber: next.claimNumber ?? "" };
   }
   useEffect(() => {
@@ -59,6 +63,7 @@ export function useAvowDocument(id: string, initialDocument?: AvowDocument) {
   async function persist() {
     const s = state.current;
     if (!s.document || !s.draft) throw new Error("Open a document first.");
+    if (conflictRef.current) throw new Error("The saved file changed elsewhere. Your inputs are still here. Review the saved changes and choose which draft to keep before saving or continuing.");
     if (!isDirty()) return s.document;
     const parsed = workspaceDraftSchema.safeParse(s.draft);
     if (!parsed.success) throw new Error(avowDraftValidationMessage(parsed.error));
@@ -99,14 +104,47 @@ export function useAvowDocument(id: string, initialDocument?: AvowDocument) {
     // Standalone callers keep the existing handled-error behavior.
     if (options?.throwOnError && failure && live.current) throw failure;
   }
+  async function reload(options?: { discardChanges?: boolean }) {
+    return run(async () => {
+      const previous = state.current;
+      const keepInputs = isDirty() && options?.discardChanges !== true;
+      const result = await query.refetch();
+      if (result.error) throw result.error;
+      const next = result.data;
+      if (!next || next.id !== id) throw new Error("The saved document could not be reloaded. Your inputs have not been replaced; try checking the saved status again.");
+      if (!live.current) return;
+      loaded.current = true;
+      if (!keepInputs || !previous.document || !previous.draft) { accept(next); return next; }
+      const editable = (value: { draft: AvowDraft; title: string; claimNumber: string | null }) => JSON.stringify([value.draft, value.title, value.draft.tl ? value.draft.tl.claimNumber : value.claimNumber ?? ""]);
+      const matchesLocal = editable(next) === editable({ draft: previous.draft, title: previous.title, claimNumber: previous.claimNumber });
+      const savedChanged = !matchesLocal && (!!conflictRef.current || editable(next) !== editable(previous.document));
+      // Only refresh authorized metadata. Never replay a mutation, fabricate a
+      // current preview, or discard unsaved contacts/wording/source selections.
+      setDocument(next); setReviewedId(null);
+      state.current = { ...previous, document: next };
+      conflictRef.current = savedChanged ? next : null;
+      setRecoveryConflict(conflictRef.current);
+      setRecoveryNotice(savedChanged
+        ? "Your inputs were kept. The saved draft changed elsewhere; review both versions before choosing which to save."
+        : "Saved status checked. Your current inputs were kept; no upload, generation or send was repeated.");
+      return next;
+    });
+  }
+  function resolveRecovery(choice: "keep-local" | "use-saved") {
+    if (lock.current || !live.current || !conflictRef.current) return;
+    const saved = conflictRef.current;
+    if (choice === "use-saved") { accept(saved); return; }
+    conflictRef.current = null; setRecoveryConflict(null); setReviewedId(null); setError(null);
+    setRecoveryNotice("Your current inputs are selected. Save or Continue explicitly when ready; a fresh preview and review are still required.");
+  }
   return {
-    query, document, draft, title, claimNumber, dirty, busy, error, reviewedId, uploadProgress,
+    query, document, draft, title, claimNumber, dirty, busy, error, reviewedId, uploadProgress, recoveryConflict, recoveryNotice, resolveRecovery,
     change, changeTitle, changeClaim, setReviewedId, run,
     isCurrentReview: (versionId: string) => live.current && reviewed.current === versionId && state.current.document?.currentVersion?.id === versionId && !isDirty(),
     save: () => run(persist), upload,
     // Only the explicit Total Loss field-final action requests a server checkpoint.
     // Working and standalone generations keep their original exact payload.
     generate: (options?: { finalizeFields?: boolean }) => run(async () => { const saved = await persist(); if (!live.current) return; const next = await generateMutation.mutateAsync({ id, revision: saved.revision, ...(options?.finalizeFields === true ? { finalizeFields: true } : {}) }); accept(next); return next; }),
-    reload: () => run(async () => { const result = await query.refetch(); if (result.error) throw result.error; if (!result.data || result.data.id !== id) throw new Error("The saved document could not be reloaded. Try opening the file again."); loaded.current = true; accept(result.data); }),
+    reload,
   };
 }

@@ -3,12 +3,12 @@ import TLSettlementAdjustments from "./TLSettlementAdjustments";
 import {
   calculateTL,
   hasTLCoOwner,
+  isTLPoaRequired,
   MARYLAND_POA_FORM,
   packetSlots,
   resolveTLPoaMode,
   slotLabels,
   tlMoney,
-  validateTLDraft,
   variantLabels,
   type AttachmentSelection,
   type AttachmentSlot,
@@ -21,6 +21,53 @@ import {
   type TLContent,
   type TLEditableKey,
 } from "@shared/tlSettlementContent";
+import {
+  normalizeTLLetterHandler,
+  normalizeTLPacketState,
+  tlLetterHandlers,
+  tlPacketIssueTarget,
+  tlPacketStatePatch,
+  tlPacketPreparationIssues,
+  tlPacketStates,
+  type TLLetterHandler,
+  type TLPacketState,
+} from "@shared/tlPacketOptions";
+
+/** Scope navigation to this editor; opening/focusing never changes draft/source data. */
+export function focusTLPacketIssue(form: HTMLElement, issue: string): boolean {
+  const target = tlPacketIssueTarget(issue);
+  const control = Array.from(
+    form.querySelectorAll<HTMLElement>("[name], [data-tl-control]")
+  ).find(
+    element =>
+      element.getAttribute("name") === target ||
+      element.dataset.tlControl === target
+  );
+  if (!control) return false;
+  let ancestor: HTMLElement | null = control;
+  while (ancestor && ancestor !== form) {
+    if (ancestor.tagName === "DETAILS")
+      (ancestor as HTMLDetailsElement).open = true;
+    ancestor = ancestor.parentElement;
+  }
+  control.scrollIntoView?.({ block: "center", behavior: "auto" });
+  const focusable = control.matches(
+    "input, select, textarea, button, a, summary"
+  )
+    ? control
+    : (control.querySelector<HTMLElement>(
+        'textarea[aria-invalid="true"]:not([disabled])'
+      ) ??
+      control.querySelector<HTMLElement>(
+        'input[type="file"]:not([disabled])'
+      ) ??
+      control.querySelector<HTMLElement>(
+        "textarea:not([disabled]), input:not([disabled]), select:not([disabled]), button:not([disabled]), summary"
+      ) ??
+      control);
+  focusable.focus({ preventScroll: true });
+  return true;
+}
 
 export type TLPacketFormProps = {
   value: TLDraft;
@@ -31,6 +78,10 @@ export type TLPacketFormProps = {
   onUpload: (slot: AttachmentSlot, files: File[]) => Promise<void>;
   disabled?: boolean;
   prefill?: React.ReactNode;
+  /** Display only: parent/server resolves and freezes the actual automatic copies. */
+  verifiedHandlerCopyEmail?: string | null;
+  senderCopyEmail?: string | null;
+  copyMetadataPending?: boolean;
 };
 
 type PacketSlot = (typeof packetSlots)[number];
@@ -236,6 +287,8 @@ function UploadZone({
   return (
     <section
       aria-label={`${slotLabels[slot]} upload`}
+      data-tl-control={`upload.${slot}`}
+      tabIndex={-1}
       className="min-w-0 rounded-xl border border-slate-200 bg-white p-4"
     >
       <h3 className="text-sm font-semibold text-slate-800">
@@ -280,6 +333,7 @@ function UploadZone({
           ref={fileRef}
           id={`${id}-files`}
           type="file"
+          name={`upload.${slot}.files`}
           accept={
             pdfOnly
               ? ".pdf,application/pdf"
@@ -484,6 +538,8 @@ function TitleReturnSection({
     <section
       data-tl-title-return
       aria-label="Title return & shipping label"
+      data-tl-control="upload.document"
+      tabIndex={-1}
       aria-labelledby={`${id}-heading`}
       className="mt-5 min-w-0 rounded-xl border border-teal-200 bg-teal-50/20 p-4"
     >
@@ -744,8 +800,12 @@ export function TLPacketForm({
   onUpload,
   disabled = false,
   prefill,
+  verifiedHandlerCopyEmail,
+  senderCopyEmail,
+  copyMetadataPending = false,
 }: TLPacketFormProps) {
   const id = useId();
+  const formRef = useRef<HTMLDivElement>(null);
   const uploadLock = useRef(false);
   const [uploading, setUploading] = useState<UploadSlot | null>(null);
   const [uploadErrors, setUploadErrors] = useState<
@@ -757,7 +817,10 @@ export function TLPacketForm({
     Partial<Record<PacketSlot, boolean>>
   >({});
   const busy = disabled || uploading !== null;
+  const poaRequired = isTLPoaRequired(value);
   const maryland = resolveTLPoaMode(value) === "maryland";
+  const selectedState = normalizeTLPacketState(value.claimState);
+  const selectedHandler = normalizeTLLetterHandler(value.handlerName);
   const hasCoOwner = hasTLCoOwner(value);
   const isUnavailable = (slot: PacketSlot) =>
     !!value.unavailable[slot] ||
@@ -766,15 +829,14 @@ export function TLPacketForm({
     if (!busy) onChange({ ...value, ...patch });
   };
   const useMarylandPoa = () => {
-    if (busy) return;
+    if (busy || !poaRequired || selectedState !== "MD") return;
     change({ poaMode: "maryland", ...MD_FORM });
-    if (attachments.poa.length)
-      onAttachmentsChange({ ...attachments, poa: [] });
   };
   const updateNote = (slot: PacketSlot, note: string) =>
     change({ unavailable: { ...value.unavailable, [slot]: note } });
   const selectSources = (slot: UploadSlot, ids: string[]) => {
     if (busy) return;
+    if (slot === "poa" && !poaRequired) return;
     if (
       slot === "document" &&
       ids.length &&
@@ -800,6 +862,7 @@ export function TLPacketForm({
   };
   const upload = async (slot: UploadSlot, files: File[]) => {
     if (disabled || uploadLock.current) return;
+    if (slot === "poa" && !poaRequired) return;
     if (
       slot === "document" &&
       (value.variant !== "1" || value.titleReturnInstructions !== true)
@@ -845,76 +908,7 @@ export function TLPacketForm({
   } catch (error) {
     contentError = (error as Error).message;
   }
-  const errors = validateTLDraft(value);
-  if (
-    value.claimantEmail &&
-    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.claimantEmail)
-  )
-    errors.push("Enter a valid claimant email address.");
-  for (const slot of packetSlots) {
-    if (!attachments[slot].length && !value.unavailable[slot].trim())
-      errors.push(
-        `${slotLabels[slot]}: upload files or mark unavailable and enter a reviewed note.`
-      );
-    if (attachments[slot].length && value.unavailable[slot].trim())
-      errors.push(
-        `${slotLabels[slot]} cannot have both selected files and an unavailable note.`
-      );
-  }
-  for (const slot of [...packetSlots, "poa", "document"] as const) {
-    if (
-      attachments[slot].some(
-        assetId =>
-          !assets.some(asset => asset.id === assetId && asset.slot === slot)
-      )
-    )
-      errors.push(
-        `${slot === "document" ? "Shipping label" : slotLabels[slot]} has a missing or mismatched selected source.`
-      );
-  }
-  if (attachments.document.length) {
-    if (value.variant !== "1" || value.titleReturnInstructions !== true)
-      errors.push(
-        "Shipping label requires variant 1 with title-return instructions enabled. Enable the applicable option or explicitly remove the label selection; originals are retained."
-      );
-    if (attachments.document.length !== 1)
-      errors.push("Select only one shipping-label PDF before generating.");
-    if (
-      attachments.document.some(assetId => {
-        const source = assets.find(
-          asset => asset.id === assetId && asset.slot === "document"
-        );
-        return source && !isShippingLabelPDF(source);
-      })
-    )
-      errors.push(
-        "Shipping label must be one actual PDF, 50 MB or smaller, with valid page metadata. Remove or replace the invalid selection."
-      );
-  }
-  if (!maryland) {
-    if (attachments.poa.length !== 1)
-      errors.push(
-        "Use a different POA: one actual approved state POA PDF upload is required."
-      );
-    if (
-      !value.poaFormName.trim() ||
-      !value.poaFormNumber.trim() ||
-      /VR[-– ]?470/i.test(value.poaFormNumber)
-    )
-      errors.push(
-        "Enter the approved state POA form name and number; Maryland VR-470 cannot be relabeled."
-      );
-  } else {
-    if (attachments.poa.length)
-      errors.push(
-        "Maryland POA mode uses the supplied authentic VR-470; remove any uploaded POA selection."
-      );
-    if (
-      value.poaFormName !== MD_FORM.poaFormName ||
-      value.poaFormNumber !== MD_FORM.poaFormNumber
-    )
-      errors.push("Restore the supplied Maryland form name and number.");
-  }
+  const errors = tlPacketPreparationIssues(value, attachments, assets);
 
   const field = (
     key: TextKey,
@@ -942,6 +936,7 @@ export function TLPacketForm({
         value={value[key] ?? ""}
         disabled={busy}
         required={options.required}
+        aria-invalid={errors.some(error => tlPacketIssueTarget(error) === key)}
         maxLength={
           options.maxLength ||
           (key === "claimantEmail" || key === "coOwnerEmail" ? 320 : 1000)
@@ -980,6 +975,9 @@ export function TLPacketForm({
         <textarea
           id={`${id}-${key}`}
           name={`edits.${key}`}
+          aria-invalid={errors.some(
+            error => tlPacketIssueTarget(error) === `edits.${key}`
+          )}
           rows={key.startsWith("release") ? 7 : 5}
           maxLength={12000}
           disabled={busy || (!defaults && !edited)}
@@ -1024,6 +1022,7 @@ export function TLPacketForm({
 
   return (
     <div
+      ref={formRef}
       aria-label="Total loss packet form"
       aria-busy={busy}
       className="min-w-0 space-y-4 text-slate-800"
@@ -1047,8 +1046,8 @@ export function TLPacketForm({
               Packet source documents
             </h2>
             <p className="mt-1 text-xs leading-relaxed text-slate-500">
-              Order: letter → release → POA → CCC → driver’s license →
-              registration → title
+              Order: letter → release{poaRequired ? " → POA" : ""} → CCC →
+              driver’s license → registration → title
               {value.variant === "1" && value.titleReturnInstructions === true
                 ? " → title-return instructions → selected shipping-label PDF (if provided)."
                 : "."}{" "}
@@ -1062,10 +1061,50 @@ export function TLPacketForm({
           reviewed missing-source note. Manual editing remains available.
         </p>
         <div className="mb-4">
-          {field("claimState", "Claim state / release governing law", {
-            required: true,
-            help: "Use the claim state, not an automatic tax jurisdiction. Tax is reviewed separately below.",
-          })}
+          <label
+            htmlFor={`${id}-claimState`}
+            className="block text-xs font-medium text-slate-700"
+          >
+            Claim state / release governing law *
+            <select
+              id={`${id}-claimState`}
+              name="claimState"
+              required
+              disabled={busy}
+              value={selectedState ?? value.claimState}
+              aria-invalid={errors.some(
+                error => tlPacketIssueTarget(error) === "claimState"
+              )}
+              aria-describedby={`${id}-claimState-help`}
+              onChange={event =>
+                change(tlPacketStatePatch(event.target.value as TLPacketState))
+              }
+              className={inputClass}
+            >
+              {!selectedState && (
+                <option value={value.claimState}>
+                  {value.claimState
+                    ? `Saved unsupported state: ${value.claimState} — select a state`
+                    : "Select a state"}
+                </option>
+              )}
+              {tlPacketStates.map(([code, name]) => (
+                <option key={code} value={code}>
+                  {name} ({code})
+                </option>
+              ))}
+            </select>
+          </label>
+          <p
+            id={`${id}-claimState-help`}
+            className="mt-2 text-xs text-slate-600"
+          >
+            Selected state drives release governing law and the state POA choice
+            for variant 1: authentic Maryland form for MD; an approved uploaded
+            form for other states. Owner mailing addresses, reviewed tax and DMV
+            values are unchanged. Literal wording overrides need separate
+            review.
+          </p>
         </div>
         <fieldset
           disabled={busy}
@@ -1091,103 +1130,133 @@ export function TLPacketForm({
             />
           ))}
         </fieldset>
-        <div className="mt-5 border-t border-slate-200 pt-4">
-          <h3 className="text-sm font-semibold text-slate-800">
-            Power of attorney source · all four variants
-          </h3>
-          <label
-            htmlFor={`${id}-differentPoa`}
-            className="mt-3 flex items-start gap-3 text-sm font-semibold text-slate-800"
+        {poaRequired && (
+          <div
+            className="mt-5 border-t border-slate-200 pt-4"
+            data-tl-control="poaMode"
+            tabIndex={-1}
           >
-            <input
-              id={`${id}-differentPoa`}
-              name="differentPoa"
-              type="checkbox"
-              checked={!maryland}
-              disabled={busy}
-              onChange={event =>
-                event.target.checked
-                  ? change({ poaMode: "uploaded" })
-                  : useMarylandPoa()
-              }
-              aria-describedby={`${id}-poa-help`}
-              className="mt-0.5 size-5 shrink-0 accent-teal-600 focus-visible:ring-2 focus-visible:ring-teal-500"
-            />
-            Use a different POA (upload required)
-          </label>
-          <p
-            id={`${id}-poa-help`}
-            className="mt-2 text-xs leading-relaxed text-slate-600"
-          >
-            New packets use the supplied Maryland POA for every claim state.
-            {value.poaMode === undefined &&
-              " This saved draft retains its original state-based POA choice until you explicitly select a form."}
-          </p>
-          {maryland ? (
-            <div className="mt-4 rounded-lg border border-violet-100 bg-violet-50/40 p-4 text-sm leading-relaxed text-slate-700">
-              <p className="font-semibold text-violet-800">
-                Supplied authentic Maryland Restricted Power of Attorney ·
-                VR-470 (12-25)
-              </p>
-              <p className="mt-2">
-                Uses the state’s original form artwork, not a redrawn or
-                relabeled form. Fixed and not editable: Titling; Whip Inc -
-                Samantha Stone; Whip Inc.; Samantha Stone; Title Clerk; 14670
-                Southlawn Lane, Rockville, MD 20850.
-              </p>
-              <p className="mt-2">
-                Title clerk representative signature, execution capacity and
-                date remain blank for completion. Owner / co-owner signature and
-                date remain blank for signing. Electronic-title
-                identity-proofing requirements are not satisfied merely by an
-                email link.
-              </p>
-              {(value.poaMode === undefined ||
-                attachments.poa.length > 0 ||
-                value.poaFormName !== MD_FORM.poaFormName ||
-                value.poaFormNumber !== MD_FORM.poaFormNumber) && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={useMarylandPoa}
-                  className={`${buttonClass} mt-3`}
-                >
-                  Use supplied Maryland form
-                </button>
-              )}
-            </div>
-          ) : (
-            <div className="mt-4 space-y-4">
-              <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm leading-relaxed text-amber-900">
-                A different POA requires an actual approved form upload and its
-                correct form name / number. The Maryland VR-470 must never be
-                relabeled. Uploading is not legal approval; verify the form
-                before use. Its fields are not guessed or auto-filled: place
-                appropriate signing/text fields later in the PDF editor.
-              </div>
-              <div className="grid gap-4 sm:grid-cols-2">
-                {field("poaFormName", "Approved state POA form name", {
-                  required: true,
-                })}
-                {field(
-                  "poaFormNumber",
-                  "Approved state POA form number / revision",
-                  { required: true }
+            <h3 className="text-sm font-semibold text-slate-800">
+              Power of attorney source · Whip takes the vehicle
+            </h3>
+            <label
+              htmlFor={`${id}-differentPoa`}
+              className="mt-3 flex items-start gap-3 text-sm font-semibold text-slate-800"
+            >
+              <input
+                id={`${id}-differentPoa`}
+                name="differentPoa"
+                type="checkbox"
+                checked={!maryland}
+                disabled={busy || selectedState !== "MD"}
+                onChange={event =>
+                  event.target.checked
+                    ? change({ poaMode: "uploaded" })
+                    : useMarylandPoa()
+                }
+                aria-describedby={`${id}-poa-help`}
+                className="mt-0.5 size-5 shrink-0 accent-teal-600 focus-visible:ring-2 focus-visible:ring-teal-500"
+              />
+              Use a different POA (upload required)
+            </label>
+            <p
+              id={`${id}-poa-help`}
+              className="mt-2 text-xs leading-relaxed text-slate-600"
+            >
+              Maryland uses the supplied authentic VR-470; other states require
+              an actual approved uploaded POA. No state form is fabricated or
+              relabeled.
+              {value.poaMode === undefined &&
+                " This saved draft retains its original state-based POA choice until you explicitly select a state or form."}
+            </p>
+            {selectedState !== "MD" && maryland && (
+              <button
+                type="button"
+                disabled={busy || !selectedState}
+                className={`${buttonClass} mt-3`}
+                onClick={() =>
+                  selectedState && change(tlPacketStatePatch(selectedState))
+                }
+              >
+                Apply selected-state POA choice
+              </button>
+            )}
+            {maryland && attachments.poa.length > 0 && (
+              <button
+                type="button"
+                disabled={busy}
+                className={`${buttonClass} mt-3`}
+                onClick={() => selectSources("poa", [])}
+              >
+                Remove uploaded POA selection — keep originals
+              </button>
+            )}
+            {maryland ? (
+              <div className="mt-4 rounded-lg border border-violet-100 bg-violet-50/40 p-4 text-sm leading-relaxed text-slate-700">
+                <p className="font-semibold text-violet-800">
+                  Supplied authentic Maryland Restricted Power of Attorney ·
+                  VR-470 (12-25)
+                </p>
+                <p className="mt-2">
+                  Uses the state’s original form artwork, not a redrawn or
+                  relabeled form. Fixed and not editable: Titling; Whip Inc -
+                  Samantha Stone; Whip Inc.; Samantha Stone; Title Clerk; 14670
+                  Southlawn Lane, Rockville, MD 20850.
+                </p>
+                <p className="mt-2">
+                  Title clerk representative signature, execution capacity and
+                  date remain blank for completion. Owner / co-owner signature
+                  and date remain blank for signing. Electronic-title
+                  identity-proofing requirements are not satisfied merely by an
+                  email link.
+                </p>
+                {(value.poaMode === undefined ||
+                  attachments.poa.length > 0 ||
+                  value.poaFormName !== MD_FORM.poaFormName ||
+                  value.poaFormNumber !== MD_FORM.poaFormNumber) && (
+                  <button
+                    type="button"
+                    disabled={busy || selectedState !== "MD"}
+                    onClick={useMarylandPoa}
+                    className={`${buttonClass} mt-3`}
+                  >
+                    Use supplied Maryland form
+                  </button>
                 )}
               </div>
-              <UploadZone
-                slot="poa"
-                assets={assets}
-                selectedIds={attachments.poa}
-                disabled={busy}
-                uploading={uploading === "poa"}
-                error={uploadErrors.poa}
-                onUpload={files => void upload("poa", files)}
-                onSelect={ids => selectSources("poa", ids)}
-              />
-            </div>
-          )}
-        </div>
+            ) : (
+              <div className="mt-4 space-y-4">
+                <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm leading-relaxed text-amber-900">
+                  A different POA requires an actual approved form upload and
+                  its correct form name / number. The Maryland VR-470 must never
+                  be relabeled. Uploading is not legal approval; verify the form
+                  before use. Its fields are not guessed or auto-filled: place
+                  appropriate signing/text fields later in the PDF editor.
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  {field("poaFormName", "Approved state POA form name", {
+                    required: true,
+                  })}
+                  {field(
+                    "poaFormNumber",
+                    "Approved state POA form number / revision",
+                    { required: true }
+                  )}
+                </div>
+                <UploadZone
+                  slot="poa"
+                  assets={assets}
+                  selectedIds={attachments.poa}
+                  disabled={busy}
+                  uploading={uploading === "poa"}
+                  error={uploadErrors.poa}
+                  onUpload={files => void upload("poa", files)}
+                  onSelect={ids => selectSources("poa", ids)}
+                />
+              </div>
+            )}
+          </div>
+        )}
         <TitleReturnSection
           value={value}
           assets={assets}
@@ -1255,7 +1324,9 @@ export function TLPacketForm({
           })}
           {field("claimantName", "Claimant full legal name", {
             required: true,
-            help: "Use the name shown on the title and license; also used as POA owner.",
+            help: poaRequired
+              ? "Use the name shown on the title and license; also used as POA owner."
+              : "Use the legal name shown on the title and license.",
           })}
           {field("claimantEmail", "Claimant email", { type: "email" })}
           {field("salutation", "Salutation name", {
@@ -1269,7 +1340,7 @@ export function TLPacketForm({
         </div>
         <fieldset className="mt-5 min-w-0 border-t border-slate-200 pt-4">
           <legend className="px-1 text-sm font-semibold text-slate-700">
-            Claimant mailing / POA owner address
+            Claimant mailing{poaRequired ? " / POA owner address" : " address"}
           </legend>
           <div className="grid min-w-0 gap-4 sm:grid-cols-2">
             {field("street", "Street address", { required: true })}
@@ -1303,7 +1374,7 @@ export function TLPacketForm({
             className="mt-2 text-xs leading-relaxed text-slate-600"
           >
             {hasCoOwner
-              ? "Enter the additional owner shown on the title. Both owners must sign the settlement letter, general release and power of attorney."
+              ? `Enter the additional owner shown on the title. Both owners must sign the settlement letter, general release${poaRequired ? " and power of attorney" : ""}.`
               : "Saved co-owner information is retained when unchecked, but the co-owner is excluded from this packet and signing request."}{" "}
             Only this draft changes; completed signing requests remain
             unchanged.
@@ -1384,11 +1455,15 @@ export function TLPacketForm({
                 inputMode: "decimal",
               })}
         </div>
-        <TLSettlementAdjustments
-          rows={value.settlementAdjustments}
-          onChange={settlementAdjustments => change({ settlementAdjustments })}
-          disabled={busy}
-        />
+        <div data-tl-control="settlementAdjustments" tabIndex={-1}>
+          <TLSettlementAdjustments
+            rows={value.settlementAdjustments}
+            onChange={settlementAdjustments =>
+              change({ settlementAdjustments })
+            }
+            disabled={busy}
+          />
+        </div>
         {amounts ? (
           <dl
             aria-label="Exact settlement summary"
@@ -1468,10 +1543,58 @@ export function TLPacketForm({
           Handler & release fields
         </h2>
         <div className="mt-4 grid min-w-0 gap-4 sm:grid-cols-2">
-          {field("handlerName", "Letter handler name", {
-            required: true,
-            help: "Default: Giovanni Cabrera. The handler remains editable; title is Claims Adjuster.",
-          })}
+          <div>
+            <label
+              htmlFor={`${id}-handlerName`}
+              className="block text-xs font-medium text-slate-700"
+            >
+              Letter handler name *
+              <select
+                id={`${id}-handlerName`}
+                name="handlerName"
+                required
+                disabled={busy}
+                value={selectedHandler ?? value.handlerName}
+                aria-invalid={!selectedHandler}
+                aria-describedby={`${id}-handlerName-help`}
+                onChange={event =>
+                  change({ handlerName: event.target.value as TLLetterHandler })
+                }
+                className={inputClass}
+              >
+                {!selectedHandler && (
+                  <option value={value.handlerName}>
+                    {value.handlerName
+                      ? `Saved handler: ${value.handlerName} — choose an approved handler`
+                      : "Select a handler"}
+                  </option>
+                )}
+                {tlLetterHandlers.map(name => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p
+              id={`${id}-handlerName-help`}
+              className="mt-2 text-xs text-slate-600"
+            >
+              Title: Claims Adjuster. The existing Giovanni Cabrera identity is
+              displayed as Gioni Cabrera; saved wording is not rewritten on
+              opening.
+            </p>
+            <p className="mt-2 text-xs text-slate-600" role="status">
+              {copyMetadataPending
+                ? "Checking automatic copy destinations…"
+                : verifiedHandlerCopyEmail
+                  ? `Handler completion copy: ${verifiedHandlerCopyEmail}.`
+                  : "Handler completion copy: verified directory email required before sending; no email is guessed."}
+              {senderCopyEmail
+                ? ` Requesting account completion copy: ${senderCopyEmail}.`
+                : " The requesting account receives the server-resolved completion copy."}
+            </p>
+          </div>
           {field("operatorName", "Named operator — release only", {
             required: true,
             help: "The member operating the vehicle; never substituted with the handler or claimant.",
@@ -1493,87 +1616,89 @@ export function TLPacketForm({
         </p>
       </section>
 
-      <details className={sectionClass}>
-        <summary className="cursor-pointer rounded text-base font-semibold text-violet-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500">
-          Power of attorney · all four variants
-        </summary>
-        <p className="mt-3 text-sm leading-relaxed text-slate-600">
-          Page 3 is a power of attorney in every variant.{" "}
-          {maryland
-            ? "The Maryland form fills both owners’ details, VIN, vehicle and title information from this draft. Verify these against the title and odometer disclosure."
-            : "The uploaded form is preserved as supplied. These draft details do not auto-fill it; place its signing/text fields in the PDF editor."}
-        </p>
-        <div className="mt-4 grid min-w-0 gap-4 sm:grid-cols-2">
-          {field("vehicleMake", "POA vehicle make")}
-          {field("modelYear", "POA model year", { inputMode: "numeric" })}
-          {field("titleNumber", "POA title number")}
-          {field("mileage", "POA odometer mileage — whole miles", {
-            inputMode: "numeric",
-            help: "No tenths. Check an exception only if supported by the title / disclosure.",
-          })}
-        </div>
-        {maryland && (
-          <div className="mt-4 rounded-lg border border-violet-200 bg-violet-50/50 p-3">
-            <h3 className="text-sm font-semibold text-violet-900">
-              POA representative signing
-            </h3>
-            <p className="mt-2 text-xs leading-relaxed text-slate-600">
-              The approved form names Samantha Stone, Title Clerk. Enter her
-              signing email to add a separate AvowPrint recipient and the
-              representative signature, execution-capacity and date boxes on
-              page 3. Owners never sign these boxes.
-            </p>
-            {field(
-              "poaRepresentativeEmail",
-              "Maryland POA representative email",
-              {
-                type: "email",
-                help: "Use owner names & emails (or Use claimant name & email), then Add suggested TL signature fields. Leave blank only if representative execution will be completed separately; no email is guessed.",
-              }
-            )}
+      {poaRequired && (
+        <details className={sectionClass}>
+          <summary className="cursor-pointer rounded text-base font-semibold text-violet-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500">
+            Power of attorney · Whip takes the vehicle
+          </summary>
+          <p className="mt-3 text-sm leading-relaxed text-slate-600">
+            Variant 1 includes a power of attorney on page 3.{" "}
+            {maryland
+              ? "The Maryland form fills both owners’ details, VIN, vehicle and title information from this draft. Verify these against the title and odometer disclosure."
+              : "The uploaded form is preserved as supplied. These draft details do not auto-fill it; place its signing/text fields in the PDF editor."}
+          </p>
+          <div className="mt-4 grid min-w-0 gap-4 sm:grid-cols-2">
+            {field("vehicleMake", "POA vehicle make")}
+            {field("modelYear", "POA model year", { inputMode: "numeric" })}
+            {field("titleNumber", "POA title number")}
+            {field("mileage", "POA odometer mileage — whole miles", {
+              inputMode: "numeric",
+              help: "No tenths. Check an exception only if supported by the title / disclosure.",
+            })}
           </div>
-        )}
-        <fieldset className="mt-4 space-y-3">
-          <legend className="mb-2 text-sm font-medium text-slate-700">
-            Odometer exceptions
-          </legend>
-          {(
-            [
+          {maryland && (
+            <div className="mt-4 rounded-lg border border-violet-200 bg-violet-50/50 p-3">
+              <h3 className="text-sm font-semibold text-violet-900">
+                POA representative signing
+              </h3>
+              <p className="mt-2 text-xs leading-relaxed text-slate-600">
+                The approved form names Samantha Stone, Title Clerk. Enter her
+                signing email to add a separate AvowPrint recipient and the
+                representative signature, execution-capacity and date boxes on
+                page 3. Owners never sign these boxes.
+              </p>
+              {field(
+                "poaRepresentativeEmail",
+                "Maryland POA representative email",
+                {
+                  type: "email",
+                  help: "Use owner names & emails (or Use claimant name & email), then Add suggested TL signature fields. Leave blank only if representative execution will be completed separately; no email is guessed.",
+                }
+              )}
+            </div>
+          )}
+          <fieldset className="mt-4 space-y-3">
+            <legend className="mb-2 text-sm font-medium text-slate-700">
+              Odometer exceptions
+            </legend>
+            {(
               [
-                "notActualMileage",
-                "The odometer reading is not the actual mileage",
-              ],
-              [
-                "excessMileage",
-                "Mileage is in excess of its mechanical limits",
-              ],
-            ] as const
-          ).map(([key, label]) => (
-            <label
-              key={key}
-              htmlFor={`${id}-${key}`}
-              className="flex items-start gap-2 text-sm text-slate-700"
-            >
-              <input
-                id={`${id}-${key}`}
-                name={key}
-                type="checkbox"
-                checked={value[key]}
-                disabled={busy}
-                onChange={event => change({ [key]: event.target.checked })}
-                className="mt-0.5 size-4 shrink-0 accent-violet-600 focus-visible:ring-2 focus-visible:ring-violet-500"
-              />
-              {label}
-            </label>
-          ))}
-        </fieldset>
-        <p className="mt-4 text-xs leading-relaxed text-slate-500">
-          VR-197 and state-specific salvage / branded-title disclosures are
-          unresolved source gaps, not fabricated additions to this packet.
-        </p>
-      </details>
+                [
+                  "notActualMileage",
+                  "The odometer reading is not the actual mileage",
+                ],
+                [
+                  "excessMileage",
+                  "Mileage is in excess of its mechanical limits",
+                ],
+              ] as const
+            ).map(([key, label]) => (
+              <label
+                key={key}
+                htmlFor={`${id}-${key}`}
+                className="flex items-start gap-2 text-sm text-slate-700"
+              >
+                <input
+                  id={`${id}-${key}`}
+                  name={key}
+                  type="checkbox"
+                  checked={value[key]}
+                  disabled={busy}
+                  onChange={event => change({ [key]: event.target.checked })}
+                  className="mt-0.5 size-4 shrink-0 accent-violet-600 focus-visible:ring-2 focus-visible:ring-violet-500"
+                />
+                {label}
+              </label>
+            ))}
+          </fieldset>
+          <p className="mt-4 text-xs leading-relaxed text-slate-500">
+            VR-197 and state-specific salvage / branded-title disclosures are
+            unresolved source gaps, not fabricated additions to this packet.
+          </p>
+        </details>
+      )}
 
-      <details className={sectionClass}>
+      <details className={sectionClass} data-tl-control="wording" tabIndex={-1}>
         <summary className="cursor-pointer rounded text-base font-semibold text-violet-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500">
           Review & edit document wording · {Object.keys(value.edits).length}{" "}
           overrides
@@ -1621,8 +1746,10 @@ export function TLPacketForm({
       </details>
 
       <details
-        className="min-w-0 rounded-xl border border-amber-200 bg-white p-4"
-        open={errors.length === 0 ? false : undefined}
+        data-tl-control="packetReview"
+        tabIndex={-1}
+        className="min-w-0 rounded-xl border border-amber-200 bg-amber-50 p-4"
+        open={errors.length > 0}
       >
         <summary className="cursor-pointer rounded text-sm font-semibold text-amber-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500">
           {errors.length
@@ -1639,7 +1766,19 @@ export function TLPacketForm({
             className="mt-3 list-disc space-y-1 pl-5 text-xs leading-relaxed text-amber-900"
           >
             {Array.from(new Set(errors)).map(error => (
-              <li key={error}>{error}</li>
+              <li key={error}>
+                <button
+                  type="button"
+                  data-tl-issue-target={tlPacketIssueTarget(error)}
+                  onClick={() =>
+                    formRef.current &&
+                    focusTLPacketIssue(formRef.current, error)
+                  }
+                  className="rounded text-left underline decoration-amber-600 underline-offset-2 hover:text-amber-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-600"
+                >
+                  {error}
+                </button>
+              </li>
             ))}
           </ul>
         )}

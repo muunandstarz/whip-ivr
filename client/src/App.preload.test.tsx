@@ -27,6 +27,10 @@ vi.mock("@/pages/ClaimsWorkspace", () => {
   state.imported.push("ClaimsWorkspace");
   return { default: () => <div>Claims workspace fixture</div> };
 });
+vi.mock("@/pages/ReferenceHub", () => {
+  state.imported.push("ReferenceHub");
+  return { default: () => <div>Reference Hub fixture</div> };
+});
 vi.mock("@/pages/AvowSign", () => ({ default: () => <div>Public signer fixture</div> }));
 vi.mock("@/pages/AvowWorkspace", () => ({ default: () => <div>Company workspace fixture</div>, AvowWorkspaceJoin: () => <div>Company join fixture</div> }));
 vi.mock("@/pages/RentalHandoff", () => ({ default: () => <div>Rental workspace fixture</div> }));
@@ -88,6 +92,7 @@ describe("code-only Claims route preload", () => {
     ["/doc-generator?tab=tl-settlement", "DocGenerator"], ["/medical-bill-review", "DocGenerator"], ["/pip-bill-review", "DocGenerator"],
     ["/intake", "IntakeWorkspace"], ["/handler-queue", "IntakeWorkspace"], ["/callback-log", "IntakeWorkspace"],
     ["/claims-workspace", "ClaimsWorkspace"], ["/avowprint/11111111-1111-4111-8111-111111111111", "AvowPrint"],
+    ["/reference-hub", "ReferenceHub"], ["/reference-hub/?category=Liability%20%26%20recovery", "ReferenceHub"],
   ])("preloads only the existing matching chunk for %s", async (path, chunk) => {
     const { preload } = await render(path);
     expect(preload).toHaveBeenCalledOnce();
@@ -98,6 +103,7 @@ describe("code-only Claims route preload", () => {
       IntakeWorkspace: () => import("@/pages/IntakeWorkspace"),
       ClaimsWorkspace: () => import("@/pages/ClaimsWorkspace"),
       AvowPrint: () => import("@/pages/AvowPrint"),
+      ReferenceHub: () => import("@/pages/ReferenceHub"),
     };
     const expected = await chunks[chunk]();
     expect(code.default).toBe(expected.default);

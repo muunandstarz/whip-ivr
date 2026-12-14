@@ -6,7 +6,7 @@ import { z } from "zod";
 import sharp from "sharp";
 import { prepareAvowTLStaticPdf } from "./avowprintSeal";
 import {
-  AVOWPRINT_BUILD, avowDraftValidationMessage, emptyAttachments, initialTLDraft, signingReadiness, validateTLDraft, validateSigningFields, validateTLRequiredSigning, workspaceDraftSchema,
+  AVOWPRINT_BUILD, avowDraftValidationMessage, emptyAttachments, initialTLDraft, isTLPoaRequired, signingReadiness, validateTLDraft, validateSigningFields, validateTLRequiredSigning, workspaceDraftSchema,
   type AttachmentSlot, type AvowDocument, type AvowDraft, type AvowField, type AvowSummary, type AvowVersion, type AvowLibraryScope,
 } from "../shared/avowprint";
 import {
@@ -18,6 +18,7 @@ import { avowWorkspaceDocuments } from "../drizzle/avowWorkspaceSchema";
 import type { AvowRequestStatus } from "../shared/avowprintNative";
 import { validateWorkflowAttachments } from "../shared/avowWorkspaceWorkflows";
 import { validateTLTitleReturnLabelSelection } from "../shared/tlTitleReturnContent";
+import { tlPacketStateReviewIssues } from "../shared/tlPacketOptions";
 import { assembleWorkspacePacket } from "./avowWorkspacePacket";
 import { inspectWorkspaceImage, workspaceImagePdf } from "./avowWorkspaceImage";
 import { inspectWorkspaceDocx, workspaceDocxPdf, WORKSPACE_DOCX_MIME } from "./avowWorkspaceDocx";
@@ -417,6 +418,9 @@ export function validateSelection(doc: AvowDocumentRow, draft: AvowDraft, assets
   }
   const selected: AvowAssetRow[] = []; const seen = new Set<string>();
   for (const [slot, ids] of Object.entries(draft.attachments)) {
+    // Retain cached IDs/originals, but an inactive POA is not a packet source.
+    // Skip before dereferencing IDs, metadata, bytes or manifest inclusion.
+    if (draft.tl && slot === "poa" && !isTLPoaRequired(draft.tl)) continue;
     if (ids.length && doc.kind === "standalone" && slot !== "document") bad("Attachment slot is not available for this document kind.");
     for (const id of ids) {
       const asset = assets.find(a => a.id === id && a.documentId === doc.id && a.slot === slot);
@@ -822,7 +826,7 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
         }
         rendered = await assembleWorkspacePacket(parts, cover);
       } else {
-        const errors = validateTLDraft(draft.tl!); if (errors.length) bad(errors.join(" "));
+        const errors = [...validateTLDraft(draft.tl!), ...tlPacketStateReviewIssues(draft.tl!)]; if (errors.length) bad(errors.join(" "));
         for (const slot of ["ccc", "license", "registration", "title"] as const) if (!draft.attachments[slot].length && !draft.tl!.unavailable[slot].trim()) bad(`Upload ${slot} files or enter a reviewed unavailable note.`);
         const attachments: RenderAttachments = {};
         for (const asset of selected) {

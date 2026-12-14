@@ -80,15 +80,38 @@ const legacyFingerprints: Record<string, { pdf: string; text: string; bbox: stri
   "4-true": { pdf: "048a50a2adcd2552e11840f6cc2398925b9e113f8e2a6aaa6b42a52ab239bbf1", text: "cd59e95eb65227e0ee13437a448c3fd8a8594bb59575538ff1cd6b69c7f106e0", bbox: "4acf4c760c0f2899b817f5bed5a0edf921f96c54585d7bb96af0cbe5f4e88204", fields: "8bec4392da9fa99013ccf25264448e98da49a8b19f945e14192f9b21964b267d" },
 };
 describe("native TL legacy packet preservation", () => {
-  it.each([false, true])("preserves all four variants with absent flag, joint=%s", async joint => {
+  it.each([false, true])("preserves variant1 fingerprints and all non1 letter/release/source geometry with absent flag, joint=%s", async joint => {
+    const acquisitionDraft = draft("1", joint); delete acquisitionDraft.titleReturnInstructions;
+    const acquisition = await renderTotalLossPacket(acquisitionDraft, {});
     for (const variant of ["1", "2", "3", "4"] as const) {
       const d = draft(variant, joint); delete d.titleReturnInstructions;
       const result = await renderTotalLossPacket(d, {});
       const fingerprints = { pdf: await stableHash(result.bytes), text: hash(text(result.bytes)), bbox: hash(text(result.bytes, true)), fields: hash(JSON.stringify(result.suggestedFields)) };
-      expect(result.pages).toBe(7);
-      expect(fingerprints).toEqual(legacyFingerprints[`${variant}-${joint}`]);
+      expect(result.pages).toBe(variant === "1" ? 7 : 6);
+      if (variant === "1") expect(fingerprints).toEqual(legacyFingerprints[`${variant}-${joint}`]);
+      else {
+        // The latest rule removes only the obsolete POA. Restore that single
+        // page's independently unchanged variant1 text/geometry to compare with
+        // the ORIGINAL immutable seven-page goldens, without regenerating history.
+        const restoredText = text(result.bytes).split("\f");
+        restoredText.splice(2, 0, text(acquisition.bytes).split("\f")[2]);
+        const oldPoaBox = [...text(acquisition.bytes, true).matchAll(/<page\b[\s\S]*?<\/page>\n/g)][2][0];
+        let page = 0;
+        const restoredBox = text(result.bytes, true).replace(/<page\b/g, match => ++page === 3 ? oldPoaBox + "  " + match : match);
+        // An empty new document (no POA) has fresh creation metadata rather than
+        // inheriting the approved form's metadata. Compare the original head;
+        // none of the page text, drawing bounds or signing geometry is normalized.
+        const originalHead = text(acquisition.bytes, true).match(/<head>[\s\S]*?<\/head>/)![0];
+        const comparableBox = restoredBox.replace(/<head>[\s\S]*?<\/head>/, originalHead);
+        const restoredFields = [...result.suggestedFields, ...acquisition.suggestedFields.filter(f => f.page === 3)];
+        expect(hash(restoredText.join("\f"))).toBe(legacyFingerprints[`${variant}-${joint}`].text);
+        expect(hash(comparableBox)).toBe(legacyFingerprints[`${variant}-${joint}`].bbox);
+        expect(hash(JSON.stringify(restoredFields))).toBe(legacyFingerprints[`${variant}-${joint}`].fields);
+        expect(text(result.bytes)).not.toMatch(/VR-470|Samantha Stone|Power of Attorney/);
+        expect(result.suggestedFields.every(f => f.page <= 2)).toBe(true);
+      }
     }
-  });
+  }, 30000);
 });
 
 describe("native TL title return instructions", () => {
@@ -149,7 +172,7 @@ describe("native TL title return instructions", () => {
   it.each(["2", "3", "4"] as const)("variant %s adds no title-return or surrender instructions", async variant => {
     const d = draft(variant), old = { ...d }; delete old.titleReturnInstructions;
     const result = await renderTotalLossPacket(d, {}), legacy = await renderTotalLossPacket(old, {});
-    expect(result.pages).toBe(7); expect(pages(result.bytes)).toEqual(pages(legacy.bytes)); expect(result.suggestedFields).toEqual(legacy.suggestedFields);
+    expect(result.pages).toBe(6); expect(pages(result.bytes)).toEqual(pages(legacy.bytes)); expect(result.suggestedFields).toEqual(legacy.suggestedFields);
     expect(text(result.bytes)).not.toMatch(/TITLE RETURN INSTRUCTIONS|ORIGINAL signed title|return shipping label/);
     await expect(renderTotalLossPacket(d, { document: [await pdf(["INAPPLICABLE LABEL"])] })).rejects.toThrow(/variant 1/);
   });

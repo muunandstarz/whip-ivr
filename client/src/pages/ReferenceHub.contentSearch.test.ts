@@ -18,7 +18,7 @@ async function search(value: string) {
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
-async function click(text: string) { await act(async () => { [...host.querySelectorAll("button")].find(button => button.textContent === text)!.click(); }); }
+async function click(text: string) { await act(async () => { [...host.querySelectorAll('[aria-label="Resource categories"] button, .resource-empty-state button')].find(button => button.textContent === text)!.dispatchEvent(new MouseEvent("click", { bubbles: true })); }); }
 const card = (title: string) => [...host.querySelectorAll<HTMLAnchorElement>(".resource-card")].find(link => link.querySelector(".resource-card-title")?.textContent === title);
 beforeEach(async () => {
   window.history.replaceState(null, "", "/reference-hub");

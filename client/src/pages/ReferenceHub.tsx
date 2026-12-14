@@ -9,6 +9,7 @@ import { useImpersonation } from "@/contexts/ImpersonationContext";
 import { referenceResources, type ReferenceResource } from "@shared/claimsDeskNavigation";
 import { searchReferenceResources, findResourceContentMatch } from "@/lib/referenceResourceSearch";
 export { filterReferenceResources } from "@/lib/referenceResourceSearch";
+import ReferenceResourceNavigation from "@/components/ReferenceResourceNavigation";
 
 const icons: Record<ReferenceResource["icon"], typeof BookOpen> = { document: FileText, map: MapPin, book: BookOpen, car: Car, links: Link2, workspace: NotebookPen, performance: BarChart3, settings: Settings, calculator: Calculator };
 const groups = ["Featured calculators", "Liability & recovery", "Knowledge & policies", "Workspaces", "Administration"] as const;
@@ -61,6 +62,9 @@ export default function ReferenceHub() {
   return (
     <WhipLayout>
       {user && <ResourcePageFrame className="reference-resource-hub" title="Reference Hub" description="Find a policy reference, a claim tool or a working space. Search resource names and indexed reference content, then open the page for full details and sources." icon={BookOpen} backHref={user.role === "admin" && !isImpersonating ? "/" : "/my-dashboard"} backLabel="Home">
+        <nav aria-label="Quick reference navigation">
+          <ReferenceResourceNavigation admin={user.role === "admin"} isImpersonating={isImpersonating} />
+        </nav>
         <section aria-label="Find a reference resource" className="resource-filter-panel space-y-3 rounded-2xl border border-border bg-card p-4 text-card-foreground">
           <div className="flex flex-wrap items-center gap-3">
             <div className="relative w-full sm:max-w-xl">

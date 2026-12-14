@@ -9,6 +9,7 @@ import { buildAvowprintEmail } from "./avowprintEmailTemplate";
 import { AVOW_WORKSPACE_ORIGIN } from "./avowWorkspaceEmail";
 import { avowSigningEmailSubject } from "../shared/avowprintFileTitle";
 import { getAvowSignatureSizeIssue } from "../shared/avowprintFieldSize";
+import { normalizeTLApprovedHandler, tlHandlerCompletionRecipientIds, validateTLHandlerCopy } from "../shared/tlHandlerCopies";
 import { assertAvowSignatureAppearance, type AvowSignatureAppearance } from "./avowprintSignatureAppearance";
 import {
   avowDraftValidationMessage,
@@ -321,6 +322,7 @@ const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
 const SEAL_KEY_ID = "00000000-0000-4000-8000-000000000001";
 export const AVOW_CONSENT_VERSION = "2026-12-07-v1";
 const COMPLETION_COPY_ACCOUNT_REASON = "The requesting account needs a valid email address for automatic completion notifications.";
+type TLHandlerCopySnapshot = RequestRow["snapshot"] & { tlHandlerCopiesVersion?: 1; tlHandlerCopyEmail?: string };
 export function avowPublicOrigin(): string {
   const value =
     process.env.AVOWPRINT_PUBLIC_ORIGIN ||
@@ -1651,8 +1653,14 @@ export function createAvowPrintSigningService(
         certificateFingerprint: retained.fingerprint,
       });
       await tx.insertEvent(retained.completionEvent);
+      const completionRecipients = new Set((row.snapshot as TLHandlerCopySnapshot).tlHandlerCopiesVersion === 1
+        ? tlHandlerCompletionRecipientIds(row.snapshot.source.manifest.draft, row.snapshot.senderEmail,
+          rr.map(recipient => ({ id: recipient.recipientId, email: recipient.signer.email })),
+          (row.snapshot as TLHandlerCopySnapshot).tlHandlerCopyEmail)
+        : rr.map(recipient => recipient.recipientId));
       for (const recipient of rr)
-        await queueDelivery(tx, row, recipient.recipientId, "completion");
+        if (completionRecipients.has(recipient.recipientId))
+          await queueDelivery(tx, row, recipient.recipientId, "completion");
       await queueDelivery(tx, row, "sender", "sender_completion");
     });
   }
@@ -1908,6 +1916,12 @@ export function createAvowPrintSigningService(
             "PRECONDITION_FAILED",
             COMPLETION_COPY_ACCOUNT_REASON
           );
+        // New TL sends must already contain the reviewed approved-handler copy,
+        // or address that handler as a signer/manual copy/requester. Never add a
+        // hidden recipient after preview; prior sent-version replay stays above.
+        const handlerCopyErrors = validateTLHandlerCopy(draft, senderEmail);
+        if (handlerCopyErrors.length)
+          return fail("BAD_REQUEST", handlerCopyErrors.join(" "));
         const requestId = deps.id();
         if (!z.string().uuid().safeParse(requestId).success)
           return fail(
@@ -1930,6 +1944,7 @@ export function createAvowPrintSigningService(
             fields: clone(draft.fields),
             routing: draft.routing,
             senderEmail,
+            ...(draft.tl ? { tlHandlerCopiesVersion: 1 as const, tlHandlerCopyEmail: normalizeTLApprovedHandler(draft.tl.handlerName)!.email! } : {}),
             consent: {
               version: AVOW_CONSENT_VERSION,
               text: AVOW_CONSENT,

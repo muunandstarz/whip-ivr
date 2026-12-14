@@ -133,7 +133,11 @@ describe("Claims Desk sidebar navigation", () => {
         "/doc-generator?tab=subro-demand",
         "/doc-generator?tab=tl-settlement",
         "/reference-hub",
-        ...["Liability & recovery", "Knowledge & policies", "Workspaces"].map(label => `/reference-hub?category=${encodeURIComponent(label)}`),
+        "/reference-hub?category=Workspaces",
+        ...referenceResources({ authenticated: true, admin, isImpersonating }).filter(item => item.group === "Liability & recovery").map(item => item.href),
+        "/kb/reference-hub",
+        "/kb/total-recon",
+        ...referenceResources({ authenticated: true, admin, isImpersonating }).filter(item => item.group === "Knowledge & policies" && !["Coverage Reference", "Total Recon Repairs"].includes(item.label)).map(item => item.href),
         "/training",
         "/training?collection=tools",
       ]);
@@ -159,16 +163,12 @@ describe("Claims Desk sidebar navigation", () => {
       "/claims-qa",
       "/loss-intake",
       "/medical-bill-review",
-      "/kb/liability-guide",
-      "/kb/denied-escalation",
-      "/kb/total-recon",
       "/handler-queue",
       "/callback-log",
       "/mailroom",
       "/mail-bot",
       "/rental-handoff",
       "/claims-workspace",
-      "/kb/glossary",
     ])
       expect(content).not.toContain(`href="${path}`);
     expect(content).not.toContain("Submit ticket");

@@ -19,5 +19,8 @@ export function preloadClaimsDeskRoute(location: string): Promise<unknown> | und
   if (path === "/claims-workspace") {
     return import("@/pages/ClaimsWorkspace");
   }
+  if (path === "/reference-hub" || path === "/reference-hub/") {
+    return import("@/pages/ReferenceHub");
+  }
   return undefined;
 }

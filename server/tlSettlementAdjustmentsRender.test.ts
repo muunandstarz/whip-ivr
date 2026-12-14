@@ -60,7 +60,7 @@ describe("actual two-row monetary packet rendering", () => {
       const result = await renderTotalLossPacket(d, {});
       const path = join(temp, `${++sequence}.pdf`); writeFileSync(path, result.bytes);
       const pages = execFileSync("pdftotext", ["-layout", path, "-"], { encoding: "utf8" }).split("\f").filter(page => page.trim());
-      expect(result.pages, `variant ${variant}`).toBe(7); expect(pages).toHaveLength(7);
+      expect(result.pages, `variant ${variant}`).toBe(variant === "1" ? 7 : 6); expect(pages).toHaveLength(variant === "1" ? 7 : 6);
       expect(compact(pages[0])).toContain("Towing reimbursement (post-tax)");
       expect(compact(pages[0])).toContain("+$125.37");
       expect(compact(pages[0])).toContain("Agreed separate deduction (post-tax)");
@@ -69,8 +69,9 @@ describe("actual two-row monetary packet rendering", () => {
       expect(compact(pages[0])).toContain(compact(content.acceptance));
       expect(compact(pages[1])).toContain(compact(content.release1));
       expect(pages[0]).toContain(tlMoney(money.total)); expect(pages[1]).toContain(tlMoney(money.total));
-      expect(pages[2]).toContain("SYNTHETIC MARYLAND POA FIXTURE");
-      for (const [i, label] of ["CCC valuation", "Driver’s license", "Registration", "Title"].entries()) expect(pages[i + 3]).toContain(label);
+      if (variant === "1") expect(pages[2]).toContain("SYNTHETIC MARYLAND POA FIXTURE");
+      else expect(pages.join(" ")).not.toMatch(/SYNTHETIC MARYLAND POA|VR-470|Power of Attorney/);
+      for (const [i, label] of ["CCC valuation", "Driver’s license", "Registration", "Title"].entries()) expect(pages[i + (variant === "1" ? 3 : 2)]).toContain(label);
       const fields = result.suggestedFields.filter(field => field.page === 1);
       expect(fields).toHaveLength(joint ? 6 : 3);
       const bbox = execFileSync("pdftotext", ["-bbox", "-f", "1", "-l", "1", path, "-"], { encoding: "utf8" });

@@ -47,7 +47,7 @@ describe("compact Claims Desk sidebar disclosures", () => {
     if (kind === "preview") f.preview = { id: 7 };
     f.path = "/training"; f.search = "collection=tools";
     await render(sidebar());
-    expect(container.querySelectorAll('button[aria-expanded="false"]')).toHaveLength(4);
+    expect(container.querySelectorAll('button[aria-expanded="false"]')).toHaveLength(6);
     for (const label of groupLabels) {
       const button = disclosure(label);
       expect(button.type).toBe("button"); expect(button.hasAttribute("href")).toBe(false);
@@ -73,7 +73,7 @@ describe("compact Claims Desk sidebar disclosures", () => {
     await click(button); expect(button.getAttribute("aria-expanded")).toBe("false"); expect(panel(button).hidden).toBe(true);
     expect(f.navigate).not.toHaveBeenCalled(); expect(f.closed).not.toHaveBeenCalled();
   });
-  it.each(groupLabels)("pointer movement never opens %s and never closes a clicked group", async label => {
+  it.each(groupLabels.filter(label => label !== "Reference Hub"))("pointer movement never opens %s and never closes a clicked group", async label => {
     await render(sidebar()); const button = disclosure(label);
     for (const pointerType of ["mouse", "pen", "touch"]) {
       await pointer(button, "pointerover", pointerType); expect(panel(button).hidden).toBe(true);
@@ -149,7 +149,7 @@ describe("grouped tools, calculators and reference destinations", () => {
     const dv = panel(button).querySelector<HTMLAnchorElement>('a[target="_blank"]')!;
     expect(dv.href).toBe(resources.find(item => item.external)!.href); expect(dv.rel).toContain("noopener"); expect(dv.rel).toContain("noreferrer");
     expect(dv.textContent).toContain("Opens in a new tab"); await click(dv); expect(f.closed).toHaveBeenCalledOnce();
-    for (const href of ["/loss-intake", "/medical-bill-review", "/kb/liability-guide", "/kb/denied-escalation", "/kb/total-recon", "/claims-qa", "/tickets", "/mailroom", "/mail-bot"])
+    for (const href of ["/loss-intake", "/medical-bill-review", "/claims-qa", "/tickets", "/mailroom", "/mail-bot"])
       expect(container.querySelector(`nav[aria-label="Claims Desk navigation"] a[href="${href}"]`)).toBeNull();
   });
   it.each(["admin", "handler", "preview"])("keeps Klutch/COI only under collapsed Document Generator and AvowPrint standalone for %s", async kind => {
@@ -190,11 +190,43 @@ describe("grouped tools, calculators and reference destinations", () => {
     const button = disclosure("Reference Hub"); expect(button.getAttribute("aria-current")).toBe("location"); await click(button);
     expect(Array.from(panel(button).querySelectorAll("a")).map(link => [link.textContent, link.getAttribute("href")])).toEqual([
       ["All resources", "/reference-hub"],
-      ...["Liability & recovery", "Knowledge & policies", "Workspaces"].map(label => [label, `/reference-hub?category=${encodeURIComponent(label)}`]),
+      ["Workspaces", "/reference-hub?category=Workspaces"],
+      ...referenceResources({ authenticated: true, admin: true, isImpersonating: false }).filter(item => item.group === "Liability & recovery").map(item => [item.label, item.href]),
+      ["Coverage Reference", "/kb/reference-hub"],
+      ["Total Recon Repairs", "/kb/total-recon"],
+      ...referenceResources({ authenticated: true, admin: true, isImpersonating: false }).filter(item => item.group === "Knowledge & policies" && !["Coverage Reference", "Total Recon Repairs"].includes(item.label)).map(item => [item.label, item.href]),
     ]);
-    expect(panel(button).querySelectorAll('a[aria-current="page"]')).toHaveLength(1);
-    expect(panel(button).querySelector('a[aria-current="page"]')?.textContent).toBe("Liability & recovery");
-    await click(panel(button).querySelector('a[aria-current="page"]')); expect(f.closed).toHaveBeenCalledOnce();
+    expect(panel(button).querySelectorAll('a[aria-current="page"]')).toHaveLength(0);
+    await click(panel(button).querySelector('a[href="/kb/reference-hub"]')); expect(f.closed).toHaveBeenCalledOnce();
+  });
+  it("keeps the featured-calculator category active only in the existing Calculators family", async () => {
+    f.path = "/reference-hub"; f.search = "category=Featured%20calculators"; await render(sidebar());
+    expect(disclosure("Calculators").getAttribute("aria-current")).toBe("location");
+    expect(disclosure("Reference Hub").hasAttribute("aria-current")).toBe(false);
+    expect(panel(disclosure("Reference Hub")).querySelector('a[href="/pro-rata"]')).toBeNull();
+  });
+  it.each(["traffic", "negligence"])("marks exactly one active reference shortcut for %s", async mode => {
+    f.path = "/kb/liability-guide"; f.search = `reference=${mode}&state=FL`; await render(sidebar());
+    const button = disclosure("Reference Hub"); expect(button.getAttribute("aria-current")).toBe("location");
+    expect(panel(button).hidden).toBe(true);
+    const active = panel(button).querySelectorAll('a[aria-current="page"]');
+    expect(active).toHaveLength(1); expect(active[0].getAttribute("href")).toContain(`reference=${mode}#`);
+  });
+  it("opens the Reference Hub family by fine mouse hover, pinning on click without closing mobile navigation", async () => {
+    await render(sidebar()); const button = disclosure("Reference Hub");
+    const media = vi.spyOn(window, "matchMedia").mockReturnValue({ matches: true } as MediaQueryList);
+    await pointer(button, "pointerover", "touch"); expect(panel(button).hidden).toBe(true);
+    await pointer(button, "pointerover"); expect(panel(button).hidden).toBe(false);
+    await click(button); await pointer(button.parentElement!, "pointerout"); expect(panel(button).hidden).toBe(false);
+    expect(f.closed).not.toHaveBeenCalled(); await click(button); expect(panel(button).hidden).toBe(true);
+    media.mockRestore();
+  });
+  it("resets nested reference disclosure state when the parent closes", async () => {
+    await render(sidebar()); const reference = disclosure("Reference Hub"); await click(reference);
+    const liability = disclosure("Liability & recovery"); await click(liability);
+    expect(panel(liability).hidden).toBe(false); await click(reference);
+    expect(panel(liability).hidden).toBe(true); await click(reference);
+    expect(panel(reference).hidden).toBe(false); expect(liability.getAttribute("aria-expanded")).toBe("false");
   });
   it.each(["lou-calculator", "subro-demand", "tl-settlement"])("highlights only the exact calculator child for tab %s", async tab => {
     f.path = "/doc-generator"; f.search = `tab=${tab}`; await render(sidebar());

@@ -139,7 +139,7 @@
     {
       "href": "/avowprint",
       "mode": "static-help-only",
-      "passageCount": 167,
+      "passageCount": 172,
       "sources": [
         "client/src/pages/AvowPrint.tsx",
         "client/src/components/avowprint/AvowLibrary.tsx"
@@ -189,7 +189,7 @@
     "client/src/components/PipBillLineEditor.tsx": "93e0156bbf01f0abd1c0852b052e7e2cb88573bb1581513ef9ceb8730e613ea3",
     "client/src/components/PipMedicalAdvicePanel.tsx": "fecbaf44bf7c69d1caf9e0c35884ae7160753146b354b7d11bfa8f7f04a3e51a",
     "client/src/components/PipCorrespondenceEditor.tsx": "007283c0a995753487fe69695c77d51ce94f3f42c27006f15e6b02ebdda9c35b",
-    "client/src/pages/AvowPrint.tsx": "33286243ca698f044924df1cf47ed740d24ce4ea5de3fd95a3429e24f2f3277a",
+    "client/src/pages/AvowPrint.tsx": "a48ce86af653a07033436e2dc7db846c18259086fb1adbdd302cbcd7a7cf28fb",
     "client/src/components/avowprint/AvowLibrary.tsx": "f0890828c601ae90575921b59c88cc10cab36e86ae3a5b98da3516c029c5539a",
     "client/src/pages/RentalHandoff.tsx": "8ceaedb586afbef3fbe03e1fa42cebf114b25fa4467902ae4d9d84b08537555d",
     "client/src/pages/ClaimsWorkspace.tsx": "d47f333aaaf4b58ebb5824d07ca7adf430f0557dff60a3352fc37659d0432e0a",
@@ -6020,12 +6020,7 @@
       },
       {
         "label": "Static page help",
-        "text": "Upload",
-        "source": "Static local help only — not workspace or caller records"
-      },
-      {
-        "label": "Static page help",
-        "text": "or document why it is unavailable.",
+        "text": "Working drafts can still be saved and prepared; this must be resolved before Send.",
         "source": "Static local help only — not workspace or caller records"
       },
       {
@@ -6140,7 +6135,37 @@
       },
       {
         "label": "Static page help",
-        "text": "Reload saved file",
+        "text": "Your current inputs are still here. Correct the details or check saved status without discarding them; nothing will be sent automatically.",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Check saved status · keep my inputs",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Review the saved draft before choosing",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Saved title:",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Your current inputs remain in the form. Choosing them allows an explicit save against this checked revision; it does not generate or send.",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Keep my current inputs",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Use reviewed saved draft",
         "source": "Static local help only — not workspace or caller records"
       },
       {

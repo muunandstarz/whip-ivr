@@ -15,6 +15,7 @@ import { buildTLContent, tlEditableKeys } from "@shared/tlSettlementContent";
 import TLPacketForm, {
   privateAssetURL,
   validateTLUpload,
+  focusTLPacketIssue,
   type TLPacketFormProps,
 } from "./TLPacketForm";
 
@@ -368,13 +369,13 @@ describe("TL controlled fields and variants", () => {
   it("emits a complete new draft without mutating props or making requests", async () => {
     await render(false);
     const before = structuredClone(props.value);
-    await change(input("handlerName"), "Synthetic Handler");
+    await change(input("handlerName"), "Monique Scott");
     expect(props.onChange).toHaveBeenCalledWith({
       ...before,
-      handlerName: "Synthetic Handler",
+      handlerName: "Monique Scott",
     });
     expect(props.value).toEqual(before);
-    expect(input("handlerName").value).toBe("Giovanni Cabrera");
+    expect(input("handlerName").value).toBe("Gioni Cabrera");
     expect(props.onAttachmentsChange).not.toHaveBeenCalled();
     expect(props.onUpload).not.toHaveBeenCalled();
   });
@@ -466,12 +467,12 @@ describe("TL controlled fields and variants", () => {
     expect(latestDraft.poaRepresentativeEmail).toBe("");
     expect(latestDraft.handlerName).toBe(props.value.handlerName);
   });
-  it("requires an actual state form only after explicit opt-in, without relabeling Maryland on a state edit", async () => {
+  it("requires an actual approved state form on explicit non-Maryland selection without relabeling Maryland", async () => {
     await render();
     await change(input("claimState"), "NJ");
-    expect(input("differentPoa").checked).toBe(false);
-    expect(input("poaFormNumber")).toBeNull();
-    await click(input("differentPoa"));
+    expect(input("differentPoa").checked).toBe(true);
+    expect(input("differentPoa").disabled).toBe(true);
+    expect(input("poaFormNumber")).not.toBeNull();
     expect(latestDraft.poaMode).toBe("uploaded");
     expect(input("poaFormNumber").value).toBe("VR-470 (12-25)");
     expect(container.textContent).toContain(
@@ -491,9 +492,9 @@ describe("TL controlled fields and variants", () => {
   });
 });
 
-describe("TL POA selection independent of claim state", () => {
+describe("TL deliberate selected-state POA choice and historical preservation", () => {
   it.each(["NJ", "VA", "CA"])(
-    "defaults new %s drafts to Maryland without a required POA upload",
+    "shows saved explicit Maryland choice in %s without rewriting it and requires selected-state review",
     async claimState => {
       props.value = sample({ claimState });
       await render();
@@ -507,12 +508,15 @@ describe("TL POA selection independent of claim state", () => {
       expect(container.textContent).not.toContain(
         "one actual approved state POA PDF upload is required"
       );
+      expect(container.textContent).toContain(
+        "Selected-state POA choice needs review"
+      );
       expect(props.onChange).not.toHaveBeenCalled();
       expect(props.onAttachmentsChange).not.toHaveBeenCalled();
     }
   );
   it.each(["maryland", "uploaded"] as const)(
-    "claim-state edits preserve explicit %s choice and every other field/selection",
+    "explicit non-Maryland selection updates saved %s mode, preserving every other field/selection",
     async poaMode => {
       props.value = sample({
         poaMode,
@@ -525,9 +529,13 @@ describe("TL POA selection independent of claim state", () => {
         selections = structuredClone(props.attachments);
       await render();
       await change(input("claimState"), "NJ");
-      expect(latestDraft).toEqual({ ...before, claimState: "NJ" });
+      expect(latestDraft).toEqual({
+        ...before,
+        claimState: "NJ",
+        poaMode: "uploaded",
+      });
       expect(latestAttachments).toEqual(selections);
-      expect(input("differentPoa").checked).toBe(poaMode === "uploaded");
+      expect(input("differentPoa").checked).toBe(true);
       expect(props.onAttachmentsChange).not.toHaveBeenCalled();
     }
   );
@@ -575,7 +583,7 @@ describe("TL POA selection independent of claim state", () => {
       expect(props.onChange).not.toHaveBeenCalled();
     }
   );
-  it("explicitly switches a legacy uploaded draft to Maryland and persists that choice", async () => {
+  it("explicit Maryland state selection restores authentic form metadata without discarding an uploaded original", async () => {
     props.value = sample({
       claimState: "NJ",
       poaFormName: "Synthetic approved form",
@@ -587,15 +595,22 @@ describe("TL POA selection independent of claim state", () => {
     const before = structuredClone(props.value),
       selections = structuredClone(props.attachments);
     await render();
-    await click(input("differentPoa"));
+    await change(input("claimState"), "MD");
     expect(latestDraft).toEqual({
       ...before,
+      claimState: "MD",
       poaMode: "maryland",
       poaFormName: "Restricted Power of Attorney",
       poaFormNumber: "VR-470 (12-25)",
     });
-    expect(latestAttachments).toEqual({ ...selections, poa: [] });
-    expect(props.assets).toHaveLength(1); // retained source is not deleted
+    expect(latestAttachments).toEqual(selections);
+    expect(props.onAttachmentsChange).not.toHaveBeenCalled();
+    expect(container.textContent).toContain(
+      "remove any uploaded POA selection"
+    );
+    await click(button("Remove uploaded POA selection — keep originals"));
+    expect(latestAttachments.poa).toEqual([]);
+    expect(props.assets).toHaveLength(1);
     props.value = tlDraftSchema.parse(JSON.parse(JSON.stringify(latestDraft)));
     props.attachments = structuredClone(latestAttachments);
     await act(async () => {
@@ -605,7 +620,7 @@ describe("TL POA selection independent of claim state", () => {
     await render();
     expect(input("differentPoa").checked).toBe(false);
     await change(input("claimState"), "VA");
-    expect(latestDraft.poaMode).toBe("maryland");
+    expect(latestDraft.poaMode).toBe("uploaded");
   });
   it("lets a legacy Maryland draft explicitly lock in Maryland before later state edits", async () => {
     delete props.value.poaMode;
@@ -613,7 +628,7 @@ describe("TL POA selection independent of claim state", () => {
     await click(button("Use supplied Maryland form"));
     expect(latestDraft.poaMode).toBe("maryland");
     await change(input("claimState"), "VA");
-    expect(input("differentPoa").checked).toBe(false);
+    expect(input("differentPoa").checked).toBe(true);
   });
   it("persists an uploaded choice across reload and a subsequent claim-state change", async () => {
     await render();
@@ -628,8 +643,9 @@ describe("TL POA selection independent of claim state", () => {
     await render();
     expect(input("differentPoa").checked).toBe(true);
     await change(input("claimState"), "MD");
-    expect(latestDraft.poaMode).toBe("uploaded");
-    expect(input("poaFormNumber").value).toBe("SYN-1");
+    expect(latestDraft.poaMode).toBe("maryland");
+    expect(latestDraft.poaFormNumber).toBe("VR-470 (12-25)");
+    expect(input("poaFormNumber")).toBeNull();
   });
   it("disables POA changes in a disabled form", async () => {
     props.disabled = true;
@@ -736,7 +752,7 @@ describe("TL co-owner information", () => {
     expect(container.textContent).toContain(
       "Saved co-owner information is retained when unchecked"
     );
-    await change(input("handlerName"), "Synthetic revised handler");
+    await change(input("handlerName"), "Monique Scott");
     await click(input("hasCoOwner"));
     for (const key of keys) expect(input(key).value).toBe(coOwner[key]);
     await click(input("hasCoOwner"));
@@ -745,7 +761,7 @@ describe("TL co-owner information", () => {
     await click(input("hasCoOwner"));
     for (const key of keys) expect(input(key).value).toBe(coOwner[key]);
     expect(latestDraft.edits).toEqual(before.edits);
-    expect(latestDraft.handlerName).toBe("Synthetic revised handler");
+    expect(latestDraft.handlerName).toBe("Monique Scott");
     expect(props.value).toEqual(before);
     expect(props.onAttachmentsChange).not.toHaveBeenCalled();
     expect(props.onUpload).not.toHaveBeenCalled();
@@ -1352,7 +1368,9 @@ describe("TL title return and shipping label", () => {
     expect(select.disabled).toBe(false);
     await click(select);
     expect(latestAttachments.document).toEqual([original.id]);
-    expect(titleReturnSection().textContent).toContain("Source ID: native-truncated-label");
+    expect(titleReturnSection().textContent).toContain(
+      "Source ID: native-truncated-label"
+    );
     expect(props.assets).toEqual([original]);
     expect(props.onUpload).not.toHaveBeenCalled();
   });
@@ -1634,5 +1652,420 @@ describe("TL title return and shipping label", () => {
     expect(order).toContain(
       "title → title-return instructions → selected shipping-label PDF (if provided)"
     );
+  });
+});
+
+const issueButton = (target: string) =>
+  container.querySelector<HTMLButtonElement>(
+    `[data-tl-issue-target="${target}"]`
+  )!;
+const fillMissingSourceNotes = () => {
+  props.value.unavailable = {
+    ccc: "Reviewed missing CCC",
+    license: "Reviewed missing license",
+    registration: "Reviewed missing registration",
+    title: "Reviewed missing title",
+  };
+};
+
+describe("TL urgent disposition and selected-state corrections", () => {
+  it.each(["2", "3", "4"] as const)(
+    "does not require or expose stale POA controls for disposition %s and restores them intact",
+    async variant => {
+      props.value = sample({
+        variant,
+        claimState: "NJ",
+        poaMode: "uploaded",
+        poaFormName: "",
+        poaFormNumber: "",
+        mileage: "invalid cached miles",
+        poaRepresentativeEmail: "invalid cached representative",
+        vehicleMake: "Cached make",
+        notActualMileage: true,
+        storageFacility: "Synthetic storage address",
+      });
+      props.attachments.poa = ["missing-cached-poa"];
+      fillMissingSourceNotes();
+      const before = structuredClone(props.value),
+        selections = structuredClone(props.attachments);
+      await render();
+      for (const key of [
+        "differentPoa",
+        "poaFormName",
+        "poaFormNumber",
+        "mileage",
+        "vehicleMake",
+        "poaRepresentativeEmail",
+        "notActualMileage",
+      ])
+        expect(input(key)).toBeNull();
+      expect(container.querySelector('[data-upload-slot="poa"]')).toBeNull();
+      expect(container.textContent).not.toContain("Power of attorney source");
+      expect(container.textContent).not.toContain("Mileage must");
+      expect(container.textContent).not.toContain(
+        "approved state POA PDF upload is required"
+      );
+      expect(latestDraft).toEqual(before);
+      expect(latestAttachments).toEqual(selections);
+      expect(props.onChange).not.toHaveBeenCalled();
+      expect(props.onAttachmentsChange).not.toHaveBeenCalled();
+      await change(input("variant"), "1");
+      expect(input("vehicleMake").value).toBe("Cached make");
+      expect(input("mileage").value).toBe("invalid cached miles");
+      expect(input("notActualMileage").checked).toBe(true);
+      expect(container.textContent).toContain("Mileage must");
+      expect(latestAttachments.poa).toEqual(["missing-cached-poa"]);
+      await change(input("variant"), variant);
+      expect(input("mileage")).toBeNull();
+      expect(latestDraft.poaRepresentativeEmail).toBe(
+        "invalid cached representative"
+      );
+    }
+  );
+
+  it("uses one accessible 51-state/DC selector and changes only jurisdiction/mode on explicit selection", async () => {
+    props.value = sample({
+      state: "CA",
+      coOwnerState: "VA",
+      hasCoOwner: true,
+      coOwnerName: "Second Owner",
+      coOwnerEmail: "second@example.invalid",
+      coOwnerStreet: "Other street",
+      coOwnerCity: "Other city",
+      coOwnerZip: "11111",
+      edits: {
+        release4: "Reviewed manual contract",
+        opening: "Manual report statement",
+      },
+    });
+    props.assets = [asset("kept-title", "title")];
+    props.attachments.title = ["kept-title"];
+    const before = structuredClone(props.value),
+      selections = structuredClone(props.attachments);
+    await render();
+    const select = input("claimState") as unknown as HTMLSelectElement;
+    expect(select.tagName).toBe("SELECT");
+    expect(select.options).toHaveLength(51);
+    expect(container.querySelectorAll('[name="claimState"]')).toHaveLength(1);
+    expect(select.options[8].textContent).toContain("District of Columbia");
+    await change(select, "NJ");
+    expect(latestDraft).toEqual({
+      ...before,
+      claimState: "NJ",
+      poaMode: "uploaded",
+    });
+    expect(latestAttachments).toEqual(selections);
+    expect(
+      container.querySelector<HTMLTextAreaElement>('[name="edits.release6"]')!
+        .value
+    ).toContain("State of New Jersey");
+    expect(input("poaFormNumber").value).toBe("VR-470 (12-25)");
+    expect(container.textContent).toContain(
+      "Maryland VR-470 cannot be relabeled"
+    );
+    await change(select, "DC");
+    expect(latestDraft.state).toBe("CA");
+    expect(latestDraft.coOwnerState).toBe("VA");
+    expect(latestDraft.street).toBe(before.street);
+    expect(latestDraft.taxRate).toBe(before.taxRate);
+    expect(latestDraft.dmvFee).toBe(before.dmvFee);
+    expect(
+      container.querySelector<HTMLTextAreaElement>('[name="edits.release6"]')!
+        .value
+    ).toContain("District of Columbia");
+    expect(latestDraft.edits).toEqual(before.edits);
+  });
+
+  it.each(["Maryland", " md ", "Puerto Rico", "Legacy unknown state"])(
+    "renders historical state %s explicitly without writing on mount",
+    async claimState => {
+      props.value = sample({ claimState });
+      const before = structuredClone(props.value);
+      await render();
+      expect(latestDraft).toEqual(before);
+      expect(props.onChange).not.toHaveBeenCalled();
+      const select = input("claimState") as unknown as HTMLSelectElement;
+      if (["Maryland", " md "].includes(claimState))
+        expect(select.value).toBe("MD");
+      else {
+        expect(select.selectedOptions[0].textContent).toContain(claimState);
+        expect(select.getAttribute("aria-invalid")).toBe("true");
+      }
+    }
+  );
+
+  it("reports stale literal state-bearing contracts and opens both release details without overwriting them", async () => {
+    props.value.edits = {
+      release6:
+        "This Release shall be governed by and construed in accordance with the laws of the State of Maryland. Manually negotiated term.",
+      release4: "Georgia law applies under this reviewed contract.",
+    };
+    const beforeEdits = structuredClone(props.value.edits);
+    await render();
+    await change(input("claimState"), "NJ");
+    const area = container.querySelector<HTMLTextAreaElement>(
+      '[name="edits.release6"]'
+    )!;
+    expect(latestDraft.edits).toEqual(beforeEdits);
+    expect(area.value).toContain("Maryland");
+    expect(area.getAttribute("aria-invalid")).toBe("true");
+    const ancestors: HTMLDetailsElement[] = [];
+    let node: HTMLElement | null = area.parentElement;
+    while (node) {
+      if (node.tagName === "DETAILS") {
+        (node as HTMLDetailsElement).open = false;
+        ancestors.push(node as HTMLDetailsElement);
+      }
+      node = node.parentElement;
+    }
+    const jump = issueButton("edits.release6");
+    expect(jump).not.toBeNull();
+    expect(jump.type).toBe("button");
+    jump.focus();
+    expect(document.activeElement).toBe(jump);
+    await click(jump);
+    expect(document.activeElement).toBe(area);
+    expect(ancestors.every(item => item.open)).toBe(true);
+    expect(latestDraft.edits).toEqual(beforeEdits);
+    expect(props.onAttachmentsChange).not.toHaveBeenCalled();
+    await click(
+      area.parentElement!.querySelector<HTMLButtonElement>("button")!
+    );
+    expect(latestDraft.edits.release6).toBeUndefined();
+    expect(latestDraft.edits.release4).toBe(beforeEdits.release4);
+    expect(area.value).toContain("New Jersey");
+  });
+});
+
+describe("TL approved handler dropdown", () => {
+  it.each(["Giovanni Cabrera", "Gioni Cabrera", "Monique Scott"])(
+    "displays %s through the two canonical choices without mount writes",
+    async handlerName => {
+      props.value.handlerName = handlerName;
+      await render();
+      const select = input("handlerName") as unknown as HTMLSelectElement;
+      expect(
+        Array.from(select.options).map(option => option.textContent)
+      ).toEqual(["Gioni Cabrera", "Monique Scott"]);
+      expect(select.value).toBe(
+        handlerName === "Giovanni Cabrera" ? "Gioni Cabrera" : handlerName
+      );
+      expect(latestDraft.handlerName).toBe(handlerName);
+      expect(props.onChange).not.toHaveBeenCalled();
+      await change(select, "Monique Scott");
+      expect(latestDraft.handlerName).toBe("Monique Scott");
+      await change(select, "Gioni Cabrera");
+      expect(latestDraft.handlerName).toBe("Gioni Cabrera");
+    }
+  );
+  it("retains an unsupported historical handler visibly until an explicit approved choice", async () => {
+    props.value.handlerName = "Historical Handler";
+    await render();
+    const select = input("handlerName") as unknown as HTMLSelectElement;
+    expect(select.options).toHaveLength(3);
+    expect(select.selectedOptions[0].textContent).toContain(
+      "Historical Handler"
+    );
+    expect(select.getAttribute("aria-invalid")).toBe("true");
+    expect(latestDraft.handlerName).toBe("Historical Handler");
+    await click(issueButton("handlerName"));
+    expect(document.activeElement).toBe(select);
+    await change(select, "Monique Scott");
+    expect(select.options).toHaveLength(2);
+    expect(issueButton("handlerName")).toBeNull();
+  });
+  it("shows only parent-supplied verified copy metadata and does not write recipients or fetch identities", async () => {
+    props.verifiedHandlerCopyEmail = "verified-handler@example.invalid";
+    props.senderCopyEmail = "requester@example.invalid";
+    await render();
+    expect(container.textContent).toContain(
+      "Handler completion copy: verified-handler@example.invalid"
+    );
+    expect(container.textContent).toContain(
+      "Requesting account completion copy: requester@example.invalid"
+    );
+    expect(props.onChange).not.toHaveBeenCalled();
+    expect(props.onUpload).not.toHaveBeenCalled();
+    expect(props.onAttachmentsChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("TL actionable yellow missing summary", () => {
+  it.each([
+    ["claimantName", { claimantName: "" }],
+    ["street", { street: "" }],
+    ["city", { city: "" }],
+    ["state", { state: "" }],
+    ["zip", { zip: "" }],
+    ["claimNumber", { claimNumber: "" }],
+    ["vehicle", { vehicle: "" }],
+    ["vin", { vin: "bad" }],
+    ["letterDate", { letterDate: "invalid" }],
+    ["dateOfLoss", { dateOfLoss: "invalid" }],
+    ["operatorName", { operatorName: "" }],
+    ["salutation", { salutation: "" }],
+    ["claimantEmail", { claimantEmail: "invalid" }],
+    ["adjustedValue", { adjustedValue: "invalid" }],
+    ["taxRate", { taxRate: "invalid" }],
+    ["dmvFee", { dmvFee: "invalid" }],
+    ["salvage", { variant: "2", salvage: "invalid" }],
+    ["storageFacility", { variant: "4", storageFacility: "" }],
+    ["mileage", { mileage: "invalid" }],
+    ["poaRepresentativeEmail", { poaRepresentativeEmail: "invalid" }],
+    ["coOwnerName", { hasCoOwner: true }],
+    ["coOwnerEmail", { hasCoOwner: true }],
+    ["coOwnerStreet", { hasCoOwner: true }],
+    ["coOwnerCity", { hasCoOwner: true }],
+    ["coOwnerState", { hasCoOwner: true }],
+    ["coOwnerZip", { hasCoOwner: true }],
+  ] as [string, Partial<TLDraft>][])(
+    "focuses the exact %s input and opens its enclosing details without changing values",
+    async (target, patch) => {
+      props.value = sample(patch);
+      await render();
+      const control = input(target),
+        before = structuredClone(latestDraft),
+        selections = structuredClone(latestAttachments);
+      const detail = control.closest("details");
+      if (detail) detail.open = false;
+      const scroll = vi.fn();
+      control.scrollIntoView = scroll;
+      const jump = issueButton(target);
+      expect(jump).not.toBeNull();
+      expect(jump.type).toBe("button");
+      jump.focus();
+      expect(document.activeElement).toBe(jump);
+      await click(jump);
+      expect(document.activeElement).toBe(control);
+      expect(scroll).toHaveBeenCalledOnce();
+      if (detail) expect(detail.open).toBe(true);
+      expect(latestDraft).toEqual(before);
+      expect(latestAttachments).toEqual(selections);
+      expect(props.onChange).not.toHaveBeenCalled();
+      expect(props.onAttachmentsChange).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(["ccc", "license", "registration", "title"])(
+    "jumps to %s file input or the exact empty unavailable note",
+    async slot => {
+      await render();
+      const picker =
+        zone(slot).querySelector<HTMLInputElement>('input[type="file"]')!;
+      await click(issueButton(`upload.${slot}`));
+      expect(document.activeElement).toBe(picker);
+      await click(
+        zone(slot).querySelector<HTMLInputElement>('input[type="checkbox"]')!
+      );
+      const note = zone(slot).querySelector<HTMLTextAreaElement>("textarea")!;
+      await click(issueButton(`upload.${slot}`));
+      expect(document.activeElement).toBe(note);
+      expect(note.value).toBe("");
+      expect(props.onUpload).not.toHaveBeenCalled();
+    }
+  );
+
+  it("opens upload POA, form identity and shipping-label targets using scoped controls", async () => {
+    props.value = sample({
+      claimState: "NJ",
+      poaMode: "uploaded",
+      poaFormName: "",
+      poaFormNumber: "",
+      titleReturnInstructions: true,
+    });
+    props.attachments.document = ["missing-label"];
+    await render();
+    await click(issueButton("upload.poa"));
+    expect(document.activeElement).toBe(
+      zone("poa").querySelector('input[type="file"]')
+    );
+    await click(issueButton("poaFormName"));
+    expect(document.activeElement).toBe(input("poaFormName"));
+    await click(issueButton("upload.document"));
+    expect(document.activeElement).toBe(labelPicker());
+    expect(latestAttachments.document).toEqual(["missing-label"]);
+    expect(props.onAttachmentsChange).not.toHaveBeenCalled();
+  });
+
+  it("jumps to the explicit label removal action when an inapplicable shipping-label input is locked", async () => {
+    props.value.variant = "3";
+    props.attachments.document = ["cached-label"];
+    await render();
+    await click(issueButton("upload.document"));
+    expect(document.activeElement).toBe(
+      button("Remove shipping label selection")
+    );
+    expect(latestAttachments.document).toEqual(["cached-label"]);
+  });
+
+  it("keeps issue navigation inside its exact editor even with a second matching control on the page", async () => {
+    props.value.claimantName = "";
+    await render();
+    const other = document.createElement("input");
+    other.name = "claimantName";
+    document.body.prepend(other);
+    try {
+      await click(issueButton("claimantName"));
+      expect(document.activeElement).toBe(input("claimantName"));
+      expect(document.activeElement).not.toBe(other);
+    } finally {
+      other.remove();
+    }
+    const form = container.querySelector<HTMLElement>(
+      '[aria-label="Total loss packet form"]'
+    )!;
+    expect(focusTLPacketIssue(form, "Unknown generation issue")).toBe(true);
+    expect((document.activeElement as HTMLElement).tagName).toBe("SUMMARY");
+  });
+
+  it("does not unlock or mutate disabled controls during issue navigation", async () => {
+    props.value.claimantName = "";
+    props.disabled = true;
+    await render();
+    await click(issueButton("claimantName"));
+    expect(input("claimantName").disabled).toBe(true);
+    expect(latestDraft.claimantName).toBe("");
+    expect(props.onChange).not.toHaveBeenCalled();
+    expect(props.onAttachmentsChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("TL adjustment and selected-mode jump regressions", () => {
+  it("targets an invalid adjustment's exact row field without changing other adjustments or sources", async () => {
+    props.value.settlementAdjustments = [
+      {
+        id: "first",
+        label: "Reviewed addition",
+        type: "addition",
+        amount: "10.00",
+      },
+      { id: "second", label: "", type: "deduction", amount: "invalid" },
+    ];
+    await render();
+    const before = structuredClone(latestDraft),
+      selections = structuredClone(latestAttachments);
+    const amount = input("settlementAdjustments.1.amount"),
+      label = input("settlementAdjustments.1.label");
+    await click(issueButton("settlementAdjustments.1.amount"));
+    expect(document.activeElement).toBe(amount);
+    await click(issueButton("settlementAdjustments.1.label"));
+    expect(document.activeElement).toBe(label);
+    expect(latestDraft).toEqual(before);
+    expect(latestAttachments).toEqual(selections);
+    expect(props.onChange).not.toHaveBeenCalled();
+    expect(props.onAttachmentsChange).not.toHaveBeenCalled();
+  });
+  it("jumps a non-Maryland saved Maryland choice to its explicit state correction action", async () => {
+    props.value.claimState = "NJ";
+    await render();
+    await click(issueButton("poaMode"));
+    expect(document.activeElement).toBe(
+      button("Apply selected-state POA choice")
+    );
+    expect(latestDraft.poaMode).toBe("maryland");
+    expect(props.onChange).not.toHaveBeenCalled();
+    await click(button("Apply selected-state POA choice"));
+    expect(latestDraft.poaMode).toBe("uploaded");
+    expect(input("poaFormNumber").value).toBe("VR-470 (12-25)");
   });
 });

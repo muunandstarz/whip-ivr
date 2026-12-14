@@ -144,36 +144,37 @@ describe.skipIf(!hasAssets)("source-faithful PDF renderer", () => {
       expect(bytes.length).toBe(asset.size); expect(createHash("sha256").update(bytes).digest("hex")).toBe(asset.sha256);
     }
   });
-  it.each(["1", "2", "3", "4"] as const)("renders 7 ordered pages, exact text, unbranded release and authentic POA for variant %s", async variant => {
+  it.each(["1", "2", "3", "4"] as const)("renders acquisition-only POA, ordered sources, exact text and unbranded release for variant %s", async variant => {
     const d = draft(variant), result = await renderTotalLossPacket(d, {}), pages = extracted(result.bytes), content = buildTLContent(d);
-    expect(result.pages).toBe(7); expect(pages).toHaveLength(7);
+    expect(result.pages).toBe(variant === "1" ? 7 : 6); expect(pages).toHaveLength(variant === "1" ? 7 : 6);
     for (const key of ["opening", "value", "middle", "instructions", "acceptance"] as const) expect(compact(pages[0])).toContain(compact(content[key]));
     for (const key of ["release1", "release2", "release3", "release4", "release5", "release6", "release7"] as const) expect(compact(pages[1])).toContain(compact(content[key]));
     expect(pages[0]).toContain("20849-0622"); expect(pages[0]).toContain("20850"); expect(pages[0]).toContain("Giovanni Cabrera");
     expect(pages[1]).not.toMatch(/Witness|PO Box|claims@|855/);
-    expect(pages[2]).toContain("VR-470 (12-25)"); expect(pages[2]).toContain("Whip Inc - Samantha Stone"); expect(pages[2]).toContain("Taylor Example"); expect(pages[2]).toContain(d.vin);
-    ["CCC valuation", "Driver’s license", "Registration", "Title"].forEach((label, i) => expect(compact(pages[i + 3])).toContain(`${label} — not available:`));
+    if (variant === "1") { expect(pages[2]).toContain("VR-470 (12-25)"); expect(pages[2]).toContain("Whip Inc - Samantha Stone"); expect(pages[2]).toContain("Taylor Example"); expect(pages[2]).toContain(d.vin); }
+    else expect(pages.join(" ")).not.toMatch(/VR-470|Whip Inc - Samantha Stone|Power of Attorney/);
+    ["CCC valuation", "Driver’s license", "Registration", "Title"].forEach((label, i) => expect(compact(pages[i + (variant === "1" ? 3 : 2)])).toContain(`${label} — not available:`));
     for (const [i, field] of result.suggestedFields.entries()) expect(fieldSchema.safeParse({ ...field, id: `f${i}`, recipientId: "owner" }).success).toBe(true);
-    expect(result.suggestedFields.filter(f => f.page === 3)).toHaveLength(2);
-    expect(result.suggestedFields).toHaveLength(8);
+    expect(result.suggestedFields.filter(f => f.page === 3)).toHaveLength(variant === "1" ? 2 : 0);
+    expect(result.suggestedFields).toHaveLength(variant === "1" ? 8 : 6);
     assertSigningGeometry(result);
   });
-  it.each(["1", "2", "3", "4"] as const)("renders both named owners with 16 required non-overlapping fields in variant %s", async variant => {
+  it.each(["1", "2", "3", "4"] as const)("renders both named owners with acquisition-appropriate required non-overlapping fields in variant %s", async variant => {
     const d = jointDraft(variant), result = await renderTotalLossPacket(d, {}), pages = extracted(result.bytes);
-    expect(result.pages).toBe(7); expect(pages).toHaveLength(7);
+    expect(result.pages).toBe(variant === "1" ? 7 : 6); expect(pages).toHaveLength(variant === "1" ? 7 : 6);
     expect(compact(pages[0])).toContain("Owner: Taylor Example"); expect(compact(pages[0])).toContain("Co-owner: Casey Example");
     expect(compact(pages[0])).toContain(compact(buildTLContent(d).acceptance));
     expect(compact(pages[1])).toContain("Taylor Example and Casey Example");
     expect(compact(pages[1])).toContain("individually and collectively");
     expect(compact(pages[1])).toContain("Co-owner: Casey Example");
-    expect(pages[2]).toContain("Casey Example"); expect(pages[2]).toContain("202 Coowner Avenue");
-    expect(pages[2]).toContain("VR-470 (12-25)");
-    ["CCC valuation", "Driver’s license", "Registration", "Title"].forEach((label, i) => expect(compact(pages[i + 3])).toContain(`${label} — not available:`));
-    expect(result.suggestedFields).toHaveLength(16);
+    if (variant === "1") { expect(pages[2]).toContain("Casey Example"); expect(pages[2]).toContain("202 Coowner Avenue"); expect(pages[2]).toContain("VR-470 (12-25)"); }
+    else expect(pages.join(" ")).not.toMatch(/VR-470|Power of Attorney/);
+    ["CCC valuation", "Driver’s license", "Registration", "Title"].forEach((label, i) => expect(compact(pages[i + (variant === "1" ? 3 : 2)])).toContain(`${label} — not available:`));
+    expect(result.suggestedFields).toHaveLength(variant === "1" ? 16 : 12);
     for (const coOwner of [false, true]) {
       const fields = result.suggestedFields.filter(f => /co-owner/i.test(f.label) === coOwner);
-      expect(fields).toHaveLength(8);
-      for (const page of [1, 2, 3]) expect(fields.filter(f => f.page === page).map(f => f.type).sort()).toEqual((page === 3 ? ["date", "signature"] : ["date", "name", "signature"]).sort());
+      expect(fields).toHaveLength(variant === "1" ? 8 : 6);
+      for (const page of variant === "1" ? [1, 2, 3] : [1, 2]) expect(fields.filter(f => f.page === page).map(f => f.type).sort()).toEqual((page === 3 ? ["date", "signature"] : ["date", "name", "signature"]).sort());
     }
     assertSigningGeometry(result);
   });
@@ -182,17 +183,18 @@ describe.skipIf(!hasAssets)("source-faithful PDF renderer", () => {
     const result = await renderTotalLossPacket(d, {}), solo = await renderTotalLossPacket(draft(variant), {});
     expect(extracted(result.bytes)).toEqual(extracted(solo.bytes));
     expect(result.suggestedFields).toEqual(solo.suggestedFields);
-    expect(result.suggestedFields).toHaveLength(8);
+    expect(result.suggestedFields).toHaveLength(variant === "1" ? 8 : 6);
     expect(result.suggestedFields.some(f => /co-owner/i.test(f.label))).toBe(false);
     const form = (await PDFDocument.load(result.bytes)).getForm();
-    for (const name of ["Co-Owner's First Name", "co-Owner's Street Address", "Co-Owner's City", "Co-Owner's State", "Co-Owner's Zip Code"]) expect(form.getTextField(name).getText() ?? "").toBe("");
+    if (variant === "1") for (const name of ["Co-Owner's First Name", "co-Owner's Street Address", "Co-Owner's City", "Co-Owner's State", "Co-Owner's Zip Code"]) expect(form.getTextField(name).getText() ?? "").toBe("");
+    else expect(form.getFields()).toHaveLength(0);
     assertSigningGeometry(result);
   });
   it.each(["1", "2", "3", "4"] as const)("keeps legacy undefined-flag co-owner drafts jointly signable in variant %s", async variant => {
     const d = jointDraft(variant); delete d.hasCoOwner;
     const result = await renderTotalLossPacket(d, {}), pages = extracted(result.bytes);
-    expect(result.suggestedFields).toHaveLength(16);
-    for (const page of pages.slice(0, 3)) expect(page).toContain("Casey Example");
+    expect(result.suggestedFields).toHaveLength(variant === "1" ? 16 : 12);
+    for (const page of pages.slice(0, variant === "1" ? 3 : 2)) expect(page).toContain("Casey Example");
     assertSigningGeometry(result);
   });
   it("preserves fixed POA values and all blank signature/title-clerk fields, fills co-owner and odometer flags", async () => {

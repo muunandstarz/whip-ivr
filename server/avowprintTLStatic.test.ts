@@ -16,6 +16,7 @@ const assets = vi.hoisted(() => Object.fromEntries(["stationery", "marylandPoa",
 vi.mock("./tlSettlementAssets", () => ({ tlSettlementAssets: assets }));
 vi.mock("./storage", () => ({ storageGetSignedUrl: async (key: string) => `https://synthetic-static.test/${key}` }));
 import { renderTotalLossPacket } from "./tlSettlementPdf";
+import { syncTLHandlerCopyRecipients } from "../shared/tlHandlerCopies";
 
 const temp = mkdtempSync(join(tmpdir(), "tl-static-synthetic-")), sources = new Map<string, Uint8Array>();
 let seq = 0;
@@ -26,7 +27,7 @@ const now = Date.UTC(2026, 11, 8, 17);
 const clone = <T>(v: T): T => structuredClone(v);
 function text(bytes: Uint8Array) { const file = join(temp, `${++seq}.pdf`); writeFileSync(file, bytes); return execFileSync("pdftotext", ["-layout", file, "-"], { encoding: "utf8" }); }
 // Historical static/seal fixture: no title-return opt-in.
-function draft(): TLDraft { return { ...initialTLDraft("2026-12-08"), titleReturnInstructions: undefined, claimantName: "Taylor Example", claimantEmail: "taylor@example.test", street: "100 Example Street", city: "Newark", state: "NJ", claimState: "NJ", zip: "07102", salutation: "Taylor", claimNumber: "SYNTHETIC-STATIC", dateOfLoss: "2026-11-12", vehicle: "2019 Honda Civic", vin: "1HGCV1F14KA123456", adjustedValue: "10000.00", taxRate: "6", operatorName: "Jordan Sample", vehicleMake: "Honda", modelYear: "2019", titleNumber: "SYNTHETIC-TITLE", mileage: "123456", unavailable: { ccc: "", license: "Synthetic unavailable", registration: "Synthetic unavailable", title: "Synthetic unavailable" } }; }
+function draft(): TLDraft { return { ...initialTLDraft("2026-12-08"), titleReturnInstructions: undefined, handlerName: "Monique Scott", claimantName: "Taylor Example", claimantEmail: "taylor@example.test", street: "100 Example Street", city: "Newark", state: "NJ", claimState: "MD", zip: "07102", salutation: "Taylor", claimNumber: "SYNTHETIC-STATIC", dateOfLoss: "2026-11-12", vehicle: "2019 Honda Civic", vin: "1HGCV1F14KA123456", adjustedValue: "10000.00", taxRate: "6", operatorName: "Jordan Sample", vehicleMake: "Honda", modelYear: "2019", titleNumber: "SYNTHETIC-TITLE", mileage: "123456", unavailable: { ccc: "", license: "Synthetic unavailable", registration: "Synthetic unavailable", title: "Synthetic unavailable" } }; }
 async function simple(label: string) { const d = await PDFDocument.create(); d.addPage([612, 792]).drawText(label, { x: 40, y: 740, size: 10 }); return Buffer.from(await d.save()); }
 async function ccc(options: { form?: boolean; rotate?: number; bad?: "js" | "orphan-js" | "sig" | "orphan-sig" | "missing-ap" | "encrypted"; link?: boolean } = {}) {
   const d = await PDFDocument.create();
@@ -69,7 +70,7 @@ async function backend(bytes: Buffer) {
   let doc = await service.create(owner, { kind: "total_loss" });
   doc = await service.upload(owner, { id: doc.id, revision: doc.revision, slot: "ccc", files: [{ filename: "synthetic-ccc.pdf", bytes }] });
   const rendered = await renderTotalLossPacket(draft(), { ccc: [{ filename: "synthetic-ccc.pdf", mimeType: "application/pdf", bytes: await simple("SUGGESTION-ONLY SYNTHETIC CCC") }] });
-  const workspace = addSuggestedTLOwnerFields({ ...doc.draft, tl: draft() }, rendered.suggestedFields);
+  const workspace = syncTLHandlerCopyRecipients(addSuggestedTLOwnerFields({ ...doc.draft, tl: draft() }, rendered.suggestedFields));
   doc = await service.save(owner, { id: doc.id, revision: doc.revision, draft: workspace });
   return { service, doc, docs, assets, versions, events, objects, put, read };
 }
@@ -138,7 +139,7 @@ describe("generated Total Loss static review boundary", () => {
     expect(seal.lookup(PDFName.of("Reference"), PDFArray).lookup(0, PDFDict).lookup(PDFName.of("TransformParams"), PDFDict).lookup(PDFName.of("P"), PDFNumber).asNumber()).toBe(1);
     expect(completed.bytes.toString("latin1").match(/\/ByteRange\s*\[/g)).toHaveLength(1);
     const range = /\/ByteRange\s*\[\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*\]/.exec(completed.bytes.toString("latin1"))!; expect(Number(range[1])).toBe(0); expect(Number(range[3]) + Number(range[4])).toBe(completed.bytes.length);
-    const copies = n.notify.mock.calls.filter((call: any) => call[0].pdfAttachment) as any[]; expect(copies).toHaveLength(2); for (const [message] of copies) expect(message.pdfAttachment.bytes).toEqual(completed.bytes);
+    const copies = n.notify.mock.calls.filter((call: any) => call[0].pdfAttachment) as any[]; expect(copies).toHaveLength(3); expect(copies.map(([message]) => message.to).sort()).toEqual(["monique.scott@drivewhip.com", "owner@example.test", "taylor@example.test"]); for (const [message] of copies) expect(message.pdfAttachment.bytes).toEqual(completed.bytes);
     expect((await b.service.artifact(owner, { id: version.id })).bytes).toEqual(artifact.bytes);
     await expect(prepareAvowTLStaticPdf(completed.bytes, "Attachment final-signed.pdf")).rejects.toThrow(/signed PDF|signature field/);
     await expect(validateAvowSignablePdf(completed.bytes)).rejects.toThrow(/digitally signed/);

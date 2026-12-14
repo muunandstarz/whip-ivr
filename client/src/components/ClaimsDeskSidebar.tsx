@@ -23,6 +23,8 @@ import {
 import { useSoftphone } from "@/contexts/SoftphoneContext";
 import DocumentWorkspaceNavigation from "@/components/DocumentWorkspaceNavigation";
 import ClaimsDeskCallbackBadge from "@/components/ClaimsDeskCallbackBadge";
+import ReferenceResourceNavigation, { ReferenceNavigationVisibility } from "@/components/ReferenceResourceNavigation";
+import { referenceLinkActive, referenceNavigationLinks } from "@/lib/referenceNavigation";
 import {
   CLAIMS_PULSE_URL,
   claimsDeskGroups,
@@ -63,18 +65,22 @@ function SidebarDisclosure({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const childrenRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  const pinned = useRef(false);
+  const hover = item.icon === "reference";
   const Icon = icons[item.icon];
 
   const close = () => {
     // Never leave keyboard focus inside a subtree that is becoming hidden.
     if (childrenRef.current?.contains(document.activeElement))
       triggerRef.current?.focus();
+    pinned.current = false;
     setOpen(false);
   };
 
   useEffect(() => {
     if (childrenRef.current?.contains(document.activeElement))
       triggerRef.current?.focus();
+    pinned.current = false;
     setOpen(false);
   }, [routeKey]);
 
@@ -94,6 +100,11 @@ function SidebarDisclosure({
   return (
     <div
       ref={groupRef}
+      onPointerOver={event => {
+        if (hover && event.pointerType === "mouse" && window.matchMedia("(hover: hover) and (pointer: fine)").matches) setOpen(true);
+      }}
+      onPointerLeave={() => { if (hover && !pinned.current && !groupRef.current?.contains(document.activeElement)) close(); }}
+      onBlur={event => { if (hover && !pinned.current && !event.currentTarget.contains(event.relatedTarget)) close(); }}
       onKeyDown={event => {
         if (event.key === "Escape" && open) {
           event.preventDefault();
@@ -110,7 +121,10 @@ function SidebarDisclosure({
         aria-expanded={open}
         aria-controls={childrenId}
         aria-current={active ? "location" : undefined}
-        onClick={() => (open ? close() : setOpen(true))}
+        onClick={() => {
+          if (hover ? pinned.current : open) close();
+          else { pinned.current = true; setOpen(true); }
+        }}
         className={`flex min-h-10 w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium ${focusClass} ${active ? "bg-white/15 text-white" : "text-slate-200 hover:bg-white/10 hover:text-white"}`}
       >
         <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -127,7 +141,7 @@ function SidebarDisclosure({
         aria-labelledby={triggerId}
         className="ml-5 space-y-1 border-l border-white/15 pl-3 pt-1"
       >
-        {children}
+        {hover ? <ReferenceNavigationVisibility.Provider value={open}>{children}</ReferenceNavigationVisibility.Provider> : children}
       </div>
     </div>
   );
@@ -268,17 +282,23 @@ export default function ClaimsDeskSidebar({
                 const Icon = icons[item.icon];
                 if (item.children) {
                   const documents = item.href === "/doc-generator";
+                  const references = item.icon === "reference";
+                  const referenceActive = references && ["Liability & recovery", "Knowledge & policies"].some(group =>
+                    referenceNavigationLinks(group as "Liability & recovery" | "Knowledge & policies", admin, isImpersonating).some(link => referenceLinkActive(location, link.href, routeSearch))
+                  );
+                  const categories = new URLSearchParams(routeSearch).getAll("category");
+                  const hubActive = references && navItemActive(location, item.href, "") &&
+                    !(categories.length === 1 && categories[0] === "Featured calculators");
                   const active = documents
                     ? documentWorkspaceActive(location)
-                    : item.children.some(
+                    : referenceActive || item.children.some(
                         child =>
                           !child.external &&
                           navItemActive(location, child.href, routeSearch)
                       ) ||
                       (item.icon === "calculator" &&
                         navItemActive(location, item.href, routeSearch)) ||
-                      (item.icon === "reference" &&
-                        navItemActive(location, item.href, ""));
+                      hubActive;
                   return (
                     <SidebarDisclosure
                       key={item.href}
@@ -287,7 +307,7 @@ export default function ClaimsDeskSidebar({
                       routeKey={routeKey}
                     >
                       <ul className="space-y-1">
-                        {item.children.map(child => {
+                        {item.children.filter(child => !references || !["Liability & recovery", "Knowledge & policies"].includes(child.label)).map(child => {
                           const childActive =
                             !child.external &&
                             navItemActive(location, child.href, routeSearch);
@@ -323,6 +343,7 @@ export default function ClaimsDeskSidebar({
                           );
                         })}
                       </ul>
+                      {references && <ReferenceResourceNavigation admin={admin} isImpersonating={isImpersonating} sidebar onNavigate={onNavigate} />}
                       {documents && (
                         <div className="py-2">
                           <DocumentWorkspaceNavigation

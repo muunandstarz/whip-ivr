@@ -54,10 +54,19 @@ export const tlDraftSchema = z.object({
 export type TLDraft = z.infer<typeof tlDraftSchema>;
 export const MARYLAND_POA_FORM = { poaFormName: "Restricted Power of Attorney", poaFormNumber: "VR-470 (12-25)" } as const;
 export const TL_POA_REPRESENTATIVE = { name: "Samantha Stone", capacity: "Title Clerk" } as const;
-/** Match the original renderer's claim-state rule only when no explicit choice exists. */
+/** New unsigned packets require a POA only when Whip acquires the vehicle. */
+export function isTLPoaRequired(draft: Pick<TLDraft, "variant">): boolean {
+  return draft.variant === "1";
+}
+/**
+ * An explicit saved choice wins; this resolver does not change it on a state edit.
+ * The state selector must deliberately update the choice for the selected state.
+ * Only absent legacy choices use the claim-state fallback. This does not decide
+ * whether a POA is included: callers must also check isTLPoaRequired.
+ */
 export function resolveTLPoaMode(draft: TLDraft): "maryland" | "uploaded" {
   const state = draft.claimState.trim();
-  return draft.poaMode ?? (/^MD$/i.test(state) || state === "Maryland" ? "maryland" : "uploaded");
+  return draft.poaMode ?? (/^(?:MD|Maryland)$/i.test(state) ? "maryland" : "uploaded");
 }
 export function initialTLDraft(date = new Date().toISOString().slice(0, 10)): TLDraft {
   return { variant: "1", titleReturnInstructions: true, letterDate: date, claimantName: "", street: "", city: "", state: "MD", zip: "", claimantEmail: "", salutation: "", claimNumber: "", dateOfLoss: "", vehicle: "", vin: "", claimState: "MD", adjustedValue: "", taxRate: "", dmvFee: "0.00", salvage: "", handlerName: "Giovanni Cabrera", operatorName: "", storageFacility: "", vehicleMake: "", modelYear: "", titleNumber: "", mileage: "", hasCoOwner: false, coOwnerEmail: "", coOwnerName: "", coOwnerStreet: "", coOwnerCity: "", coOwnerState: "", coOwnerZip: "", notActualMileage: false, excessMileage: false, poaMode: "maryland", ...MARYLAND_POA_FORM, unavailable: { ccc: "", license: "", registration: "", title: "" }, edits: {} };
@@ -186,7 +195,7 @@ export function validateTLDraft(draft: TLDraft): string[] {
   for (const [value, label] of [[draft.letterDate, "Letter date"], [draft.dateOfLoss, "Date of loss"]]) { const parsed = new Date(`${value}T12:00:00Z`); if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value) errors.push(`${label} must be a valid date.`); }
   if (!/^[A-HJ-NPR-Z0-9]{17}$/i.test(draft.vin)) errors.push("VIN must be 17 characters, without I, O or Q.");
   if (draft.variant === "4" && !draft.storageFacility.trim()) errors.push("Storage facility name and address are required for variant 4.");
-  if (draft.mileage && !/^\d+$/.test(draft.mileage)) errors.push("Mileage must be whole miles, without tenths.");
+  if (isTLPoaRequired(draft) && draft.mileage && !/^\d+$/.test(draft.mileage)) errors.push("Mileage must be whole miles, without tenths.");
   if (hasTLPoaRepresentative(draft) && !z.string().email().safeParse(draft.poaRepresentativeEmail!.trim()).success) errors.push("Enter a valid Maryland POA representative email.");
   try { calculateTL(draft); } catch (error) { errors.push((error as Error).message); }
   return errors;
@@ -221,7 +230,7 @@ export function validateSigningFields(recipients: AvowRecipientDraft[], fields: 
 const identity = (value: string) => value.trim().replace(/\s+/g, " ").toLowerCase();
 
 export function hasTLPoaRepresentative(draft: TLDraft): boolean {
-  return resolveTLPoaMode(draft) === "maryland" && !!draft.poaRepresentativeEmail?.trim();
+  return isTLPoaRequired(draft) && resolveTLPoaMode(draft) === "maryland" && !!draft.poaRepresentativeEmail?.trim();
 }
 function representativeRecipient(draft: AvowDraft): AvowRecipient | undefined {
   if (!draft.tl || !hasTLPoaRepresentative(draft.tl)) return undefined;
@@ -255,6 +264,11 @@ export function syncTLOwnerRecipients(draft: AvowDraft): AvowDraft {
   const tl = draft.tl;
   let recipients = [...draft.recipients];
   let fields = [...draft.fields];
+  // Retire obsolete renderer-bound POA placements, not arbitrary manual fields
+  // on the source page now occupying page 3. Cached form details stay in the draft.
+  if (!isTLPoaRequired(tl)) fields = fields.filter(f => !(f.page === 3 &&
+    /^Maryland POA — (?:Owner's Signature|Co-Owner's Signature|co-Owner's Signature)(?: Date)?$/.test(f.label) &&
+    (f.type === "signature" || f.type === "date")));
   if (!hasTLCoOwner(tl)) {
     const managed = new Set(recipients.filter(r => r.id === "co-owner" || r.tlOwner === "co-owner").map(r => r.id));
     recipients = recipients.filter(r => !managed.has(r.id));
@@ -297,6 +311,7 @@ export function addSuggestedTLOwnerFields(draft: AvowDraft, suggestions: TLSugge
   const next = syncTLOwnerRecipients(draft);
   const additions: AvowField[] = [];
   for (const field of suggestions) {
+    if (!isTLPoaRequired(next.tl!) && field.page > 2) continue;
     const representative = representativeSuggestion(field);
     const coOwner = /co-owner/i.test(field.label);
     if (coOwner && !hasTLCoOwner(next.tl!)) continue;
@@ -309,7 +324,8 @@ export function addSuggestedTLOwnerFields(draft: AvowDraft, suggestions: TLSugge
 }
 
 /**
- * New co-owner requests must cover BOTH owners on all three documents. This is
+ * New co-owner requests cover BOTH owners on the letter/release and, only when
+ * Whip acquires the vehicle, the POA. This is
  * checked again by the server against the immutable renderer manifest, not a
  * browser label or an arbitrarily placed signature elsewhere in the packet.
  * Existing sent requests/history and the single-owner flow are untouched.
@@ -319,7 +335,8 @@ export function validateTLCoOwnerSigning(draft: AvowDraft, suggestions: TLSugges
   if (!draft.tl || !hasTLCoOwner(draft.tl)) return representativeErrors;
   const errors = [...validateTLDraft(draft.tl), ...representativeErrors];
   if (!z.string().email().safeParse(draft.tl.claimantEmail.trim()).success) errors.push("A valid claimant email is required for both owners to sign.");
-  if (pages < 3) errors.push("Generate the full settlement letter, release and power of attorney before sending.");
+  const poaRequired = isTLPoaRequired(draft.tl);
+  if (pages < (poaRequired ? 3 : 2)) errors.push(poaRequired ? "Generate the full settlement letter, release and power of attorney before sending." : "Generate the full settlement letter and release before sending.");
   const claimant = ownerRecipient(draft, false), coOwner = ownerRecipient(draft, true);
   if (!claimant) errors.push("Add exactly one claimant signer matching the claimant’s full legal name and email.");
   if (!coOwner) errors.push("Add exactly one co-owner signer matching the co-owner’s full legal name and email; copy-only is not signing.");
@@ -328,7 +345,7 @@ export function validateTLCoOwnerSigning(draft: AvowDraft, suggestions: TLSugges
   const documents = ["Settlement letter", "General Release", "Power of attorney"];
   for (const [co, recipient] of [[false, claimant], [true, coOwner]] as const) {
     if (!recipient) continue;
-    for (const page of [1, 2, 3]) {
+    for (const page of poaRequired ? [1, 2, 3] : [1, 2]) {
       const types: AvowField["type"][] = page < 3 ? ["signature", "date", "name"] : ["signature", "date"];
       for (const type of types) {
         const expected = suggestions.filter(s => !representativeSuggestion(s) && s.page === page && s.type === type && /co-owner/i.test(s.label) === co);
@@ -336,7 +353,7 @@ export function validateTLCoOwnerSigning(draft: AvowDraft, suggestions: TLSugges
         // two owners' required signature/date fields on page 3 manually.
         const manualPoa = page === 3 && !maryland;
         if (!manualPoa && expected.length !== 1) {
-          errors.push("Generate a fresh co-owner packet with separate owner fields on all three documents.");
+          errors.push(poaRequired ? "Generate a fresh co-owner packet with separate owner fields on all three documents." : "Generate a fresh co-owner packet with separate owner fields on the letter and release.");
           continue;
         }
         const present = draft.fields.some(f => f.recipientId === recipient.id && f.required && f.page === page && f.type === type && (manualPoa || ["x", "y", "width", "height"].every(key => Math.abs(f[key as "x"] - expected[0][key as "x"]) <= 0.02)));
@@ -354,16 +371,17 @@ export function validateTLRequiredSigning(draft: AvowDraft, suggestions: TLSugge
   const errors = validateTLPoaRepresentativeSigning(draft, suggestions, pages);
   const claimant = ownerRecipient(draft, false);
   if (!claimant) errors.push("Add exactly one claimant signer matching the claimant’s full legal name and email.");
-  if (pages < 3) errors.push("Generate the full settlement letter, release and power of attorney before sending.");
+  const poaRequired = isTLPoaRequired(draft.tl);
+  if (pages < (poaRequired ? 3 : 2)) errors.push(poaRequired ? "Generate the full settlement letter, release and power of attorney before sending." : "Generate the full settlement letter and release before sending.");
   const maryland = resolveTLPoaMode(draft.tl) === "maryland";
   const documents = ["Settlement letter", "General Release", "Power of attorney"];
-  for (const page of [1, 2, 3]) {
+  for (const page of poaRequired ? [1, 2, 3] : [1, 2]) {
     const types: AvowField["type"][] = page < 3 ? ["signature", "date", "name"] : ["signature", "date"];
     for (const type of types) {
       const expected = suggestions.filter(s => !representativeSuggestion(s) && !/co-owner/i.test(s.label) && s.page === page && s.type === type);
       const manualPoa = page === 3 && !maryland;
       if (!manualPoa && expected.length !== 1) {
-        errors.push("Generate a fresh Total Loss packet with owner fields on the letter, release and power of attorney.");
+        errors.push(poaRequired ? "Generate a fresh Total Loss packet with owner fields on the letter, release and power of attorney." : "Generate a fresh Total Loss packet with owner fields on the letter and release.");
         continue;
       }
       if (claimant && !draft.fields.some(f => f.recipientId === claimant.id && f.required && f.page === page && f.type === type &&

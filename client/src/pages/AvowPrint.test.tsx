@@ -9,6 +9,7 @@ import {
   type AvowDraft,
   type AvowField,
 } from "@shared/avowprint";
+import { syncTLHandlerCopyRecipients } from "@shared/tlHandlerCopies";
 import type { AvowNativeReadiness, AvowRequest } from "@shared/avowprintNative";
 import type { TLPacketFormProps } from "@/components/avowprint/TLPacketForm";
 import type { AvowFieldSizeValidation } from "@shared/avowprintFieldSize";
@@ -281,6 +282,7 @@ function sample(tl = false): AvowDocument {
     tl: tl
       ? {
           ...initialTLDraft("2026-12-01"),
+          handlerName: "Monique Scott",
           claimantName: "Synthetic Claimant",
           street: "10 Example Street",
           city: "Example City",
@@ -347,6 +349,7 @@ function sample(tl = false): AvowDocument {
     Object.assign(version, { suggestedFields });
     draft.fields = suggestedFields.map((field, index) => ({ ...field, id: `solo-field-${index}`, recipientId: "signer" }));
   }
+  if (tl) draft.recipients = syncTLHandlerCopyRecipients(draft).recipients;
   return {
     id: ID,
     avowId: "AVOW-SYNTHETIC",
@@ -435,6 +438,8 @@ function ownerSuggestions(): NonNullable<
 function coOwnedSample(): AvowDocument {
   const file = sample(true);
   Object.assign(file.draft.tl!, coOwnerInformation);
+  const copies = file.draft.recipients.filter(recipient => recipient.role === "cc");
+  file.draft.recipients = file.draft.recipients.filter(recipient => recipient.role !== "cc");
   file.draft.recipients.push({
     id: "co-owner",
     name: coOwnerInformation.coOwnerName,
@@ -443,6 +448,7 @@ function coOwnedSample(): AvowDocument {
     order: 2,
     authentication: "email",
   });
+  file.draft.recipients.push(...copies);
   file.currentVersion!.pages = 7;
   file.currentVersion!.suggestedFields = ownerSuggestions();
   file.draft.fields = file.currentVersion!.suggestedFields!.map(
@@ -873,6 +879,23 @@ describe("AvowPrint frozen source review", () => {
 });
 
 describe("AvowPrint co-owner signing", () => {
+  it.each(["2", "3", "4"] as const)("removes only known managed POA fields when explicitly changing to disposition %s", async variant => {
+    mocks.data = sample(true);
+    const fields = mocks.data.draft.fields;
+    const poa = fields.filter(field => field.page === 3);
+    for (const field of poa) field.label = field.type === "signature" ? "Maryland POA — Owner's Signature" : "Maryland POA — Owner's Signature Date";
+    const custom = { ...fields[0], id: "custom-source-note", type: "text" as const, page: 4, label: "Custom retained source note", required: false };
+    mocks.data.draft.fields.push(custom);
+    const retained = structuredClone(mocks.data.draft.fields.filter(field => field.page !== 3));
+    await render();
+    await act(async () => mocks.tl!.onChange({ ...mocks.tl!.value, variant, mileage: "Inactive nonnumeric mileage" }));
+    await click(button("2 · Recipients & fields"));
+    expect(mocks.field!.fields).toEqual(retained);
+    expect(mocks.field!.recipients.some(recipient => recipient.id === "tl-handler-copy:monique-scott")).toBe(true);
+    expect(mocks.save).not.toHaveBeenCalled();
+    expect(mocks.generate).not.toHaveBeenCalled();
+  });
+
   it("uses legacy co-owner inference without mutating saved drafts and requires both owner emails for carry", async () => {
     mocks.data = coOwnedSample();
     delete mocks.data.draft.tl!.hasCoOwner;
@@ -1085,6 +1108,7 @@ describe("AvowPrint co-owner signing", () => {
       await click(button("2 · Recipients & fields"));
       expect(mocks.field!.recipients.map(recipient => recipient.id)).toEqual([
         "signer",
+        "tl-handler-copy:monique-scott",
         decoy.id,
       ]);
       expect(
@@ -1136,7 +1160,7 @@ describe("AvowPrint co-owner signing", () => {
     await act(async () =>
       mocks.tl!.onChange({
         ...mocks.tl!.value,
-        handlerName: "Synthetic edited handler",
+        operatorName: "Synthetic edited operator",
       })
     );
     await click(button("2 · Recipients & fields"));
@@ -1487,10 +1511,12 @@ describe("co-owner identity corrections", () => {
     await act(async () => mocks.tl!.onChange({ ...mocks.tl!.value, claimantName: "Corrected Owner", claimantEmail: "corrected-owner@example.invalid" }));
     await act(async () => mocks.tl!.onChange({ ...mocks.tl!.value, coOwnerName: "Corrected Co-owner", coOwnerEmail: "corrected-coowner@example.invalid" }));
     await click(button("2 · Recipients & fields"));
-    expect(mocks.field!.recipients.map(r => r.id)).toEqual(["custom-owner-id", "custom-coowner-id"]);
-    expect(mocks.field!.recipients.map(r => r.email)).toEqual(["corrected-owner@example.invalid", "corrected-coowner@example.invalid"]);
-    expect(mocks.field!.recipients.map(r => r.order)).toEqual([4, 8]);
-    expect(mocks.field!.recipients.map(r => r.tlOwner)).toEqual(["claimant", "co-owner"]);
+    const owners = mocks.field!.recipients.filter(recipient => recipient.role === "signer");
+    expect(owners.map(r => r.id)).toEqual(["custom-owner-id", "custom-coowner-id"]);
+    expect(owners.map(r => r.email)).toEqual(["corrected-owner@example.invalid", "corrected-coowner@example.invalid"]);
+    expect(owners.map(r => r.order)).toEqual([4, 8]);
+    expect(owners.map(r => r.tlOwner)).toEqual(["claimant", "co-owner"]);
+    expect(mocks.field!.recipients.filter(recipient => recipient.role === "cc")).toEqual([expect.objectContaining({ id: "tl-handler-copy:monique-scott", email: "monique.scott@drivewhip.com" })]);
     expect(mocks.field!.fields).toEqual(originalFields);
     expect(button("Send with AvowPrint").disabled).toBe(true);
     expect(mocks.send).not.toHaveBeenCalled();
@@ -2007,7 +2033,7 @@ describe("Total Loss current-generation field source", () => {
     await act(async () => {
       const p = mocks.tl!;
       if (changed === "money") p.onChange({ ...p.value, adjustedValue: "3000.00" });
-      else p.onAttachmentsChange({ ...p.attachments, license: ["original"] });
+      else { p.onChange({ ...p.value, unavailable: { ...p.value.unavailable, license: "" } }); p.onAttachmentsChange({ ...p.attachments, license: ["original"] }); }
     });
     await click(button("2 · Recipients & fields"));
     expect(button("Continue to review").disabled).toBe(true);
@@ -2124,6 +2150,7 @@ describe("never-sent generated drafts and packet-source recovery", () => {
     mocks.data = { ...sample(true), canDeleteDraft: true };
     mocks.data.draft.attachments.ccc = ["retained-ccc"];
     mocks.data.draft.tl!.unavailable.ccc = "";
+    mocks.data.assets.push({ ...mocks.data.assets[0], id: "retained-ccc", slot: "ccc", filename: "ccc.pdf" });
     const retainedDraft = structuredClone(mocks.data.draft);
     const retainedVersion = mocks.data.currentVersion;
     await render();
@@ -3520,8 +3547,10 @@ describe("compact editor parity across company, standalone and Total Loss", () =
     expect(mocks.field!.fields).toEqual(original.draft.fields);
     expect(mocks.field!.recipients).toEqual(original.draft.recipients);
     expect(container.querySelector<HTMLSelectElement>('[aria-label="Signing order"]')?.value).toBe("mixed");
-    expect(container.querySelector<HTMLSelectElement>('[aria-label="Recipient 3 role"]')?.value).toBe("cc");
-    expect(container.querySelector<HTMLInputElement>('[aria-label="Recipient 2 stage"]')?.value).toBe("3");
+    const copyPosition = original.draft.recipients.findIndex(recipient => recipient.id === "explicit-copy") + 1;
+    const secondPosition = original.draft.recipients.findIndex(recipient => recipient.id === "second-signer") + 1;
+    expect(container.querySelector<HTMLSelectElement>(`[aria-label="Recipient ${copyPosition} role"]`)?.value).toBe("cc");
+    expect(container.querySelector<HTMLInputElement>(`[aria-label="Recipient ${secondPosition} stage"]`)?.value).toBe("3");
     expect(mocks.data).toEqual(original);
     for (const operation of [mocks.save, mocks.generate, mocks.send]) expect(operation).not.toHaveBeenCalled();
   });
@@ -3715,7 +3744,7 @@ describe("fresh company document handoff wiring", () => {
     expect(mocks.queries.get).toHaveBeenLastCalledWith({ id: ID }, expect.objectContaining({ enabled: true }));
   });
 
-  it("the Reload button still performs a delayed fresh native read rather than reusing the handoff", async () => {
+  it("saved-status recovery performs a fresh read without discarding inputs or silently accepting a conflicting company draft", async () => {
     const initial = { ...sample(), title: "Initial company admission" };
     const editor = <AvowEditor id={ID} onBack={() => {}} nativeAdmin={false} claimsAccess={false} companyWorkspace initialDocument={initial} />;
     mocks.fetched = false;
@@ -3725,14 +3754,23 @@ describe("fresh company document handoff wiring", () => {
     await click(button("2 · Recipients & fields"));
     expect(mocks.save).toHaveBeenCalledOnce();
     expect(container.textContent).toContain("Synthetic save conflict");
-    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     const gate = deferred<{ data: AvowDocument }>();
     mocks.refetch.mockReturnValueOnce(gate.promise);
-    await click(button("Reload saved file"));
+    await click(button("Check saved status · keep my inputs"));
     expect(mocks.refetch).toHaveBeenCalledOnce();
     expect(labelInput("File title").value).toBe("Unsaved reload recovery");
     await act(async () => gate.resolve({ data: { ...initial, title: "Fresh native reload", revision: 8 } }));
-    expect(labelInput("File title").value).toBe("Fresh native reload");
+    expect(labelInput("File title").value).toBe("Unsaved reload recovery");
+    expect(confirm).not.toHaveBeenCalled();
+    expect(button("Continue to step 2").disabled).toBe(true);
+    expect(container.textContent).toContain("Fresh native reload");
+    await click(button("Use reviewed saved draft"));
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(labelInput("File title").value).toBe("Unsaved reload recovery");
+    await click(button("Keep my current inputs"));
+    expect(labelInput("File title").value).toBe("Unsaved reload recovery");
+    expect(mocks.save).toHaveBeenCalledOnce(); expect(mocks.generate).not.toHaveBeenCalled(); expect(mocks.send).not.toHaveBeenCalled();
     expect(mocks.queries.get).toHaveBeenLastCalledWith({ id: ID }, expect.objectContaining({ enabled: false }));
     expect(mocks.refetch).toHaveBeenCalledOnce();
   });

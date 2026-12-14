@@ -12,6 +12,7 @@ import {
   type AvowRecipient,
 } from "../shared/avowprint";
 import { AVOW_CONSENT } from "../shared/avowprintNative";
+import { syncTLHandlerCopyRecipients } from "../shared/tlHandlerCopies";
 import {
   type AvowDocumentRow,
   type AvowVersionRow,
@@ -1799,7 +1800,7 @@ it("fits full 24-character request ID in the narrow 160.6 × 15.84 point Marylan
 async function coOwnerFixture(routing: AvowDraft["routing"] = "sequential", real = false, representative = false, names?: readonly [string, string]) {
   const crypto = real || representative ? await import("./avowprintSeal") : null;
   const f = await fixture({ noKey: !!crypto, dependencies: crypto ? { makeCertificate: crypto.makeSelfIssuedAvowCertificate, validatePdf: crypto.validateAvowSignablePdf, assemble: crypto.assembleAvowCompletion } : {} });
-  const tl = { ...initialTLDraft("2026-12-08"), hasCoOwner: true,
+  const tl = { ...initialTLDraft("2026-12-08"), hasCoOwner: true, handlerName: "Monique Scott",
     claimantName: names?.[0] ?? "Taylor Example", claimantEmail: "taylor@example.test",
     street: "100 Example Street", city: "Rockville", state: "MD", zip: "20850",
     coOwnerName: names?.[1] ?? "Casey Example", coOwnerEmail: "casey@example.test",
@@ -1835,7 +1836,7 @@ async function coOwnerFixture(routing: AvowDraft["routing"] = "sequential", real
       pages = rendered.pages; suggestions = rendered.suggestedFields;
     } finally { fetch.mockRestore(); }
   }
-  const draft = addSuggestedTLOwnerFields({ tl, recipients: [], fields: [], routing, attachments: emptyAttachments() }, suggestions);
+  const draft = syncTLHandlerCopyRecipients(addSuggestedTLOwnerFields({ tl, recipients: [], fields: [], routing, attachments: emptyAttachments() }, suggestions));
   const hash = sha256(bytes);
   Object.assign(f.version, { pages, size: bytes.length, sha256: hash });
   // This synthetic source represents an explicitly finalized generation. Actual
@@ -1960,7 +1961,7 @@ describe("mandatory native Total Loss co-owner signing", () => {
     const stored = await f.service.ownerArtifact(owner, { id: request.id, kind: "completed" });
     expect(stored.bytes).toEqual(f.sealed);
     const completion = f.notify.mock.calls.filter(([call]) => call.pdfAttachment);
-    expect(completion.map(([message]) => message.to).sort()).toEqual(["casey@example.test", "owner@example.test", "taylor@example.test"]);
+    expect(completion.map(([message]) => message.to).sort()).toEqual(["casey@example.test", "monique.scott@drivewhip.com", "owner@example.test", "taylor@example.test"]);
     for (const [message] of completion) expect(message.pdfAttachment!.bytes).toEqual(stored.bytes);
   });
 });
@@ -1975,7 +1976,9 @@ describe("native Maryland POA representative completion on synthetic pages", () 
     const frozen = copy(f.state().requests[0].snapshot), version = copy(f.state().versions[0]);
     expect(frozen.source.manifest.kind).toBe("total_loss");
     expect(frozen.senderEmail).toBe("owner@example.test");
-    expect(frozen.recipients.every(r => r.role === "signer" && r.email !== frozen.senderEmail)).toBe(true);
+    expect(frozen.recipients.filter(r => r.role === "signer").every(r => r.email !== frozen.senderEmail)).toBe(true);
+    expect(frozen.recipients.filter(r => r.role === "signer")).toHaveLength(3);
+    expect(frozen.recipients.filter(r => r.role === "cc")).toEqual([expect.objectContaining({ email: "monique.scott@drivewhip.com" })]);
     lookup.mockResolvedValue(null);
     expect(await f.service.readiness(owner)).toMatchObject({ enabled: true, completionCopyEmail: null, completionCopyReady: false });
     lookup.mockClear();
@@ -2001,7 +2004,7 @@ describe("native Maryland POA representative completion on synthetic pages", () 
     const range = /\/ByteRange\s*\[\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*\]/.exec(completed.bytes.toString("latin1"))!;
     expect(Number(range[1])).toBe(0); expect(Number(range[3]) + Number(range[4])).toBe(completed.bytes.length);
     const copies = f.notify.mock.calls.filter(([message]) => message.pdfAttachment);
-    expect(copies.map(([message]) => message.to).sort()).toEqual(["casey@example.test", "owner@example.test", "representative@example.test", "taylor@example.test"]);
+    expect(copies.map(([message]) => message.to).sort()).toEqual(["casey@example.test", "monique.scott@drivewhip.com", "owner@example.test", "representative@example.test", "taylor@example.test"]);
     expect(copies.every(([message]) => message.pdfAttachment!.bytes.equals(completed.bytes))).toBe(true);
     expect(f.state().deliveries.filter(d => d.kind === "sender_completion")).toMatchObject([{ recipientId: "sender", status: "accepted", attempts: 1 }]);
     const attempts = f.notify.mock.calls.length;
@@ -2059,7 +2062,7 @@ describe("real co-owner packet completion", () => {
     expect(Number(match[1])).toBe(0);
     expect(Number(match[3]) + Number(match[4])).toBe(completed.bytes.length);
     const copies = f.notify.mock.calls.filter(([message]) => message.pdfAttachment);
-    expect(copies.map(([message]) => message.to).sort()).toEqual(["casey@example.test", "owner@example.test", "taylor@example.test"]);
+    expect(copies.map(([message]) => message.to).sort()).toEqual(["casey@example.test", "monique.scott@drivewhip.com", "owner@example.test", "taylor@example.test"]);
     expect(copies.every(([message]) => message.pdfAttachment!.bytes.equals(completed.bytes))).toBe(true);
     const temp = mkdtempSync(join(tmpdir(), "avow-coowner-"));
     try {
@@ -2736,7 +2739,7 @@ describe("real narrow Total Loss fields with ordinary-length signer names", () =
     const seal = pdf.catalog.lookup(PDFName.of("Perms"), PDFDict).lookup(PDFName.of("DocMDP"), PDFDict);
     expect(seal.lookup(PDFName.of("Reference"), PDFArray).lookup(0, PDFDict).lookup(PDFName.of("TransformParams"), PDFDict).lookup(PDFName.of("P"), PDFNumber).asNumber()).toBe(1);
     const copies = f.notify.mock.calls.filter(([message]) => message.pdfAttachment);
-    expect(copies.map(([message]) => message.to).sort()).toEqual(["casey@example.test", "owner@example.test", "taylor@example.test"]);
+    expect(copies.map(([message]) => message.to).sort()).toEqual(["casey@example.test", "monique.scott@drivewhip.com", "owner@example.test", "taylor@example.test"]);
     expect(copies.every(([message]) => message.pdfAttachment!.bytes.equals(completed.bytes))).toBe(true);
     const temp = mkdtempSync(join(tmpdir(), "avow-narrow-real-tl-"));
     try {

@@ -14,7 +14,7 @@ let root: Root, node: HTMLDivElement;
 beforeEach(() => { window.history.replaceState(null, "", "/reference-hub"); f.user = { id: 123, role: "admin" }; f.preview = false; vi.stubGlobal("React", React); vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true); node = document.createElement("div"); document.body.append(node); root = createRoot(node); });
 afterEach(async () => { await act(async () => root.unmount()); node.remove(); vi.unstubAllGlobals(); });
 async function render() { await act(async () => root.render(React.createElement(ReferenceHub))); }
-async function click(text: string) { await act(async () => Array.from(node.querySelectorAll("button")).find(b => b.textContent === text)!.click()); }
+async function click(text: string) { await act(async () => Array.from(node.querySelectorAll('[aria-label="Resource categories"] button, .resource-empty-state button')).find(b => b.textContent === text)!.dispatchEvent(new MouseEvent("click", { bubbles: true }))); }
 async function search(text: string) { await act(async () => { const input = node.querySelector("input")!; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, text); input.dispatchEvent(new Event("input", { bubbles: true })); }); }
 describe("Reference Hub practical discovery", () => {
   it("matches multiple case-insensitive words across labels and descriptions", () => {
@@ -61,6 +61,6 @@ describe("Reference Hub practical discovery", () => {
     expect(['MD', 'VA', 'FL', 'GA', 'IL', 'MA', 'PA', 'TX', 'NC', 'NJ']).toContain(destination.searchParams.get('state'));
     expect(destination.hash).toBe('#liability-traffic-laws');
     expect(traffic.querySelector('[data-resource-content-match]')).not.toBeNull();
-    expect(node.querySelector('a[href="/pro-rata"]')).toBeNull();
+    expect(node.querySelector('a.resource-card[href="/pro-rata"]')).toBeNull();
   });
 });

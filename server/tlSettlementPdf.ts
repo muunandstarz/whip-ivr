@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import fontkit from "@pdf-lib/fontkit";
 import sharp from "sharp";
 import { PDFDict, PDFDocument, PDFFont, PDFName, PDFPage, PDFTextField, rgb } from "pdf-lib";
-import { hasTLCoOwner, hasTLPoaRepresentative, MARYLAND_POA_FORM, packetSlots, resolveTLPoaMode, slotLabels, validateTLDraft, type AttachmentSlot, type AvowField, type TLDraft } from "../shared/avowprint";
+import { hasTLCoOwner, hasTLPoaRepresentative, isTLPoaRequired, MARYLAND_POA_FORM, packetSlots, resolveTLPoaMode, slotLabels, validateTLDraft, type AttachmentSlot, type AvowField, type TLDraft } from "../shared/avowprint";
 import { buildTLContent, type TLContent } from "../shared/tlSettlementContent";
 import { buildTLTitleReturnContent, isTLTitleReturnApplicable, validateTLTitleReturnLabelSelection } from "../shared/tlTitleReturnContent";
 import { tlSettlementAssets } from "./tlSettlementAssets";
@@ -272,6 +272,9 @@ async function imageOnPage(doc: PDFDocument, page: PDFPage, file: TLAttachment, 
 function validateAttachments(draft: TLDraft, attachments: TLAttachments) {
   let bytes = 0;
   for (const [slot, files] of Object.entries(attachments)) {
+    // An obsolete selected POA is inactive for non-acquisition packets. Do not
+    // inspect its bytes, MIME, count or size, or let it block otherwise valid work.
+    if (slot === "poa" && !isTLPoaRequired(draft)) continue;
     if ((files?.length ?? 0) > 20) throw new Error(`Too many files in ${slot}.`);
     for (const file of files ?? []) {
       bytes += file.bytes.byteLength;
@@ -314,20 +317,21 @@ export async function renderTotalLossPacket(draft: TLDraft, attachments: TLAttac
   const errors = validateTLDraft(draft);
   if (errors.length) throw new Error(errors.join(" "));
   validateAttachments(draft, attachments);
-  const maryland = resolveTLPoaMode(draft) === "maryland";
-  if (!maryland && (attachments.poa?.length !== 1 || !pdfFile(attachments.poa[0]))) throw new Error("Uploaded POA mode requires one uploaded approved state POA PDF; the Maryland form cannot be relabeled.");
-  if (!maryland && (!draft.poaFormName.trim() || !draft.poaFormNumber.trim() || /VR[-– ]?470/i.test(draft.poaFormNumber))) throw new Error("Enter the approved uploaded POA form name and number; do not relabel VR-470.");
+  const poaRequired = isTLPoaRequired(draft), maryland = poaRequired && resolveTLPoaMode(draft) === "maryland";
+  if (poaRequired && !maryland && (attachments.poa?.length !== 1 || !pdfFile(attachments.poa[0]))) throw new Error("Uploaded POA mode requires one uploaded approved state POA PDF; the Maryland form cannot be relabeled.");
+  if (poaRequired && !maryland && (!draft.poaFormName.trim() || !draft.poaFormNumber.trim() || /VR[-– ]?470/i.test(draft.poaFormNumber))) throw new Error("Enter the approved uploaded POA form name and number; do not relabel VR-470.");
   if (maryland && attachments.poa?.length) throw new Error("Maryland POA mode uses the supplied approved VR-470, not an uploaded replacement.");
   if (maryland && (draft.poaFormName !== MARYLAND_POA_FORM.poaFormName || draft.poaFormNumber !== MARYLAND_POA_FORM.poaFormNumber)) throw new Error("Maryland POA mode must identify the supplied Restricted Power of Attorney VR-470 (12-25) accurately.");
-  const [stationery, poa, regularBytes, boldBytes] = await Promise.all([approvedAsset("stationery"), maryland ? approvedAsset("marylandPoa") : Promise.resolve(attachments.poa![0].bytes), approvedAsset("regularFont"), approvedAsset("boldFont")]);
-  if (!maryland && createHash("sha256").update(poa).digest("hex") === tlSettlementAssets.marylandPoa.sha256) throw new Error("The uploaded form is the Maryland VR-470; it cannot be relabeled as a different POA.");
-  const preparedPoa = maryland ? await prepareAvowTLApprovedMarylandTemplate(poa) : poa;
-  if (!maryland) await assertAvowTLSourcePdf(poa, `Attachment ${attachments.poa![0].filename}`);
+  const [stationery, poa, regularBytes, boldBytes] = await Promise.all([approvedAsset("stationery"), !poaRequired ? Promise.resolve(undefined) : maryland ? approvedAsset("marylandPoa") : Promise.resolve(attachments.poa![0].bytes), approvedAsset("regularFont"), approvedAsset("boldFont")]);
+  if (poaRequired && !maryland && createHash("sha256").update(poa!).digest("hex") === tlSettlementAssets.marylandPoa.sha256) throw new Error("The uploaded form is the Maryland VR-470; it cannot be relabeled as a different POA.");
+  const preparedPoa = maryland ? await prepareAvowTLApprovedMarylandTemplate(poa!) : poa;
+  if (poaRequired && !maryland) await assertAvowTLSourcePdf(poa!, `Attachment ${attachments.poa![0].filename}`);
   const staticStationery = await prepareAvowTLStaticPdf(stationery, "Approved settlement stationery");
-  // Start with the actual form as the document so its original AcroForm field tree is preserved.
-  const doc = await PDFDocument.load(preparedPoa, { updateMetadata: false });
-  if (doc.getPageCount() !== 1 || doc.getPages()[0].getWidth() !== W || doc.getPages()[0].getHeight() !== H) throw new Error("The approved POA must be one US Letter page.");
-  if (!maryland && doc.getForm().getFieldMaybe("Legal First Name") && doc.getForm().getFieldMaybe("Titling Check Box") && doc.getForm().getFieldMaybe("Capcaity 2")) throw new Error("The uploaded form is the Maryland VR-470; it cannot be relabeled as a different POA.");
+  // Acquisition starts with the actual form to preserve its AcroForm tree.
+  // Other variants start empty: no cached POA source or page enters this packet.
+  const doc = preparedPoa ? await PDFDocument.load(preparedPoa, { updateMetadata: false }) : await PDFDocument.create();
+  if (poaRequired && (doc.getPageCount() !== 1 || doc.getPages()[0].getWidth() !== W || doc.getPages()[0].getHeight() !== H)) throw new Error("The approved POA must be one US Letter page.");
+  if (poaRequired && !maryland && doc.getForm().getFieldMaybe("Legal First Name") && doc.getForm().getFieldMaybe("Titling Check Box") && doc.getForm().getFieldMaybe("Capcaity 2")) throw new Error("The uploaded form is the Maryland VR-470; it cannot be relabeled as a different POA.");
   doc.registerFontkit(fontkit);
   const regular = await doc.embedFont(regularBytes, { subset: true }), bold = await doc.embedFont(boldBytes, { subset: true });
   const source = await PDFDocument.load(staticStationery, { updateMetadata: false });

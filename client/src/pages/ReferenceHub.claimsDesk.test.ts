@@ -66,7 +66,7 @@ describe("new Reference Hub resource index", () => {
       "/kb/denied-escalation",
       "/kb/total-recon",
     ])
-      expect(node.querySelectorAll(`a[href="${path}"]`)).toHaveLength(1);
+      expect(node.querySelectorAll(`a.resource-card[href="${path}"]`)).toHaveLength(1);
   });
   it("features all calculator destinations and protects the dedicated DV app link", () => {
     const node = hub();

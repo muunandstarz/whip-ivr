@@ -586,14 +586,14 @@ describe("explicit fresh same-mount document handoff", () => {
     expect(state.title).toBe("Authorized native response");
   });
 
-  it("explicit Reload performs exactly one delayed native read even with the automatic query disabled, then accepts only that fresh result", async () => {
+  it("explicit approved discard performs one delayed native read even with the automatic query disabled, then accepts only that fresh result", async () => {
     const initial = { ...sample(), title: "Company handoff" };
     await render(false, "reload", initial);
     await act(async () => state.changeTitle("Pending local edit"));
     const gate = deferred<{ data: AvowDocument }>();
     mocks.refetch.mockReturnValueOnce(gate.promise);
     let operation!: ReturnType<typeof state.reload>;
-    await act(async () => { operation = state.reload(); void state.reload(); });
+    await act(async () => { operation = state.reload({ discardChanges: true }); void state.reload({ discardChanges: true }); });
     expect(mocks.refetch).toHaveBeenCalledOnce();
     expect(state.busy).toBe(true);
     expect(state.title).toBe("Pending local edit");
@@ -626,5 +626,77 @@ describe("explicit fresh same-mount document handoff", () => {
     expect(state.busy).toBe(false);
     await render(false, "failed-reload", { ...initial, title: "Must not become fallback" });
     expect(state.title).toBe("Keep unsaved edits on failure");
+  });
+
+  it.each(["standalone", "total_loss"] as const)("preserves every %s input through failed Continue save and ordinary status reload, then retries explicitly", async kind => {
+    const initial = { ...sample(), kind };
+    if (kind === "total_loss") initial.draft.tl = initialTLDraft("2026-12-14");
+    mocks.data = initial;
+    await render();
+    await act(async () => {
+      state.changeTitle("Synthetic typed file title");
+      state.changeClaim("SYNTHETIC-REFERENCE");
+      state.change(previous => ({ ...previous, routing: "parallel", recipients: [{ id: "typed", name: "Synthetic Owner", email: "owner@example.test", role: "signer", order: 1, authentication: "email" }], ...(previous.tl ? { tl: { ...previous.tl, claimantName: "Synthetic Owner", claimNumber: "SYN-123", edits: { release1: "Synthetic manually reviewed wording" } } } : { composition: { body: "Synthetic typed cover" } }) }));
+    });
+    const typed = structuredClone(state.draft!);
+    mocks.save.mockRejectedValueOnce(new Error("Synthetic failed save at Continue"));
+    await act(async () => { await state.generate(); });
+    expect(state.error).toContain("failed save"); expect(state.draft).toEqual(typed);
+    expect(mocks.generate).not.toHaveBeenCalled();
+    mocks.refetch.mockResolvedValueOnce({ data: { ...initial, revision: 5 } });
+    await act(async () => { await state.reload(); });
+    expect(state.document!.revision).toBe(5); expect(state.draft).toEqual(typed);
+    expect(state.title).toBe("Synthetic typed file title"); expect(state.claimNumber).toBe("SYNTHETIC-REFERENCE");
+    expect(state.dirty).toBe(true); expect(state.recoveryConflict).toBeNull();
+    expect(state.recoveryNotice).toContain("inputs were kept"); expect(state.reviewedId).toBeNull();
+    expect(mocks.save).toHaveBeenCalledOnce(); expect(mocks.generate).not.toHaveBeenCalled(); expect(mocks.fetch).not.toHaveBeenCalled();
+    const saved = { ...initial, revision: 6, title: state.title, claimNumber: state.claimNumber, draft: typed };
+    mocks.save.mockResolvedValueOnce(saved); mocks.generate.mockResolvedValueOnce({ ...saved, revision: 7 });
+    await act(async () => { await state.generate(); });
+    expect(mocks.save.mock.calls[1][0]).toMatchObject({ revision: 5, draft: typed, title: "Synthetic typed file title" });
+    expect(mocks.generate).toHaveBeenCalledWith({ id: ID, revision: 6 }); expect(state.draft).toEqual(typed); expect(state.error).toBeNull();
+  });
+
+  it("keeps conflicting local inputs and latches fresh concurrent saved changes until an explicit choice, never replaying a write", async () => {
+    await render();
+    await act(async () => state.changeTitle("My current unsaved title"));
+    const fresh = { ...sample(), revision: 9, title: "Other saved title" };
+    mocks.refetch.mockResolvedValue({ data: fresh });
+    await act(async () => { await state.reload(); });
+    expect(state.title).toBe("My current unsaved title"); expect(state.document).toBe(fresh); expect(state.recoveryConflict).toBe(fresh);
+    await act(async () => { await state.reload(); await state.generate(); });
+    expect(state.recoveryConflict).toBe(fresh); expect(state.error).toContain("changed elsewhere");
+    expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.generate).not.toHaveBeenCalled();
+    await act(async () => state.resolveRecovery("keep-local"));
+    expect(state.title).toBe("My current unsaved title"); expect(state.recoveryConflict).toBeNull(); expect(state.error).toBeNull(); expect(state.dirty).toBe(true);
+    expect(mocks.save).not.toHaveBeenCalled();
+    mocks.save.mockResolvedValueOnce({ ...fresh, title: state.title, revision: 10 });
+    await act(async () => { await state.save(); });
+    expect(mocks.save).toHaveBeenCalledWith(expect.objectContaining({ revision: 9, title: "My current unsaved title" }));
+  });
+
+  it("adopts reviewed saved inputs only after explicit conflict resolution without saving, uploading or generating", async () => {
+    await render();
+    await act(async () => state.changeTitle("Unsaved title"));
+    const fresh = { ...sample(), title: "Reviewed saved title", revision: 8 };
+    mocks.refetch.mockResolvedValueOnce({ data: fresh });
+    await act(async () => { await state.reload(); });
+    expect(state.title).toBe("Unsaved title");
+    await act(async () => state.resolveRecovery("use-saved"));
+    expect(state.title).toBe(fresh.title); expect(state.draft).toEqual(fresh.draft); expect(state.dirty).toBe(false);
+    expect(state.recoveryConflict).toBeNull(); expect(state.reviewedId).toBeNull();
+    expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.generate).not.toHaveBeenCalled(); expect(mocks.fetch).not.toHaveBeenCalled();
+  });
+
+  it("recognizes a previously uncertain save already confirmed by the fresh read and never resends it automatically", async () => {
+    await render();
+    await act(async () => state.changeTitle("Server committed title"));
+    mocks.save.mockRejectedValueOnce(new Error("Synthetic response lost"));
+    await act(async () => { await state.save(); });
+    const fresh = { ...sample(), title: "Server committed title", revision: 5 };
+    mocks.refetch.mockResolvedValueOnce({ data: fresh });
+    await act(async () => { await state.reload(); });
+    expect(state.title).toBe(fresh.title); expect(state.dirty).toBe(false); expect(state.recoveryConflict).toBeNull();
+    expect(mocks.save).toHaveBeenCalledOnce(); expect(mocks.generate).not.toHaveBeenCalled(); expect(mocks.fetch).not.toHaveBeenCalled();
   });
 });

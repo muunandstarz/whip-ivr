@@ -8,13 +8,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { lazyAvowTool } from "@/components/avowprint/lazyAvowTool";
-import TLPacketForm from "@/components/avowprint/TLPacketForm";
+import TLPacketForm, { focusTLPacketIssue } from "@/components/avowprint/TLPacketForm";
 import AvowCccPrefill from "@/components/avowprint/AvowCccPrefill";
 import AvowFileTitle from "@/components/avowprint/AvowFileTitle";
 import { avowSigningEmailSubject, nextTLFileTitle } from "@shared/avowprintFileTitle";
 import { useAvowDocument } from "@/components/avowprint/useAvowDocument";
 import { trpc } from "@/lib/trpc";
-import { addSuggestedTLOwnerFields, avowDraftValidationMessage, hasTLCoOwner, hasTLPoaRepresentative, syncTLOwnerRecipients, validateRecipientForSend, validateSigningFields, validateTLRequiredSigning, validateTLDraft, workspaceDraftSchema, type TLDraft, type AvowLibraryScope, type AvowDocument } from "@shared/avowprint";
+import { addSuggestedTLOwnerFields, avowDraftValidationMessage, hasTLCoOwner, hasTLPoaRepresentative, isTLPoaRequired, syncTLOwnerRecipients, validateRecipientForSend, validateSigningFields, validateTLRequiredSigning, workspaceDraftSchema, type TLDraft, type AvowLibraryScope, type AvowDocument } from "@shared/avowprint";
 import { AvowBrand } from "@/components/avowprint/AvowBrand";
 import { AvowPacketSources } from "@/components/avowprint/AvowPacketSources";
 import { AvowReviewFields } from "@/components/avowprint/AvowReviewFields";
@@ -22,6 +22,8 @@ import { AvowCompletionCopy } from "@/components/avowprint/AvowCompletionCopy";
 import { CompanyAvowPrivacy } from "@/components/avowprint/CompanyAvowPrivacy";
 import { validateWorkflowAttachments } from "@shared/avowWorkspaceWorkflows";
 import { avowSourceKey } from "@shared/avowprintSourceKey";
+import { tlPacketPreparationIssues } from "@shared/tlPacketOptions";
+import { normalizeTLApprovedHandler, syncTLHandlerCopyRecipients, validateTLHandlerCopy } from "@shared/tlHandlerCopies";
 import type { AvowFieldSizeValidation } from "@shared/avowprintFieldSize";
 import { AvowLibrary, type DeleteDraftTarget } from "@/components/avowprint/AvowLibrary";
 import { AvowWalkthrough } from "@/components/avowprint/AvowWalkthrough";
@@ -110,7 +112,6 @@ export function AvowEditor({ id, onBack, nativeAdmin, claimsAccess = true, compa
   }, [id]);
   const reloadDriveFile = useCallback(async () => {
     const current = documentState.current;
-    if (current.dirty && !window.confirm("Reload the saved file and discard these unsaved changes?")) throw new Error("Reload cancelled. Check saved files before importing again.");
     await current.reload();
   }, [id]);
   const [tab, setTab] = useState<"prepare" | "fields" | "preview">("prepare");
@@ -146,6 +147,7 @@ export function AvowEditor({ id, onBack, nativeAdmin, claimsAccess = true, compa
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const editorRef = useRef<HTMLDivElement>(null);
   const [sourceFocus, setSourceFocus] = useState(0);
+  const [packetIssueFocus, setPacketIssueFocus] = useState<string | null>(null);
   const [sentRequestCreated, setSentRequestCreated] = useState(false);
   const deleteTrigger = useRef<HTMLButtonElement>(null);
   const deleteCancel = useRef<HTMLButtonElement>(null);
@@ -163,6 +165,12 @@ export function AvowEditor({ id, onBack, nativeAdmin, claimsAccess = true, compa
     if (source && !source.disabled) { source.focus(); source.scrollIntoView?.({ block: "center", behavior: "instant" }); }
     setSourceFocus(0);
   }, [sourceFocus, tab]);
+  useEffect(() => {
+    if (!packetIssueFocus || tab !== "prepare" || busy) return;
+    const form = editorRef.current?.querySelector<HTMLElement>('[aria-label="Total loss packet form"]');
+    if (form && focusTLPacketIssue(form, packetIssueFocus)) setPacketIssueFocus(null);
+  }, [packetIssueFocus, tab, busy]);
+  function jumpToPacketIssue(issue: string) { setTab("prepare"); setPacketIssueFocus(issue); }
   const signingReady = signing.isFetchedAfterMount && !signing.error;
   if (sentRequestCreated || (signingReady && signing.data?.some(request => request.documentId === id))) retainedRequestSeen.current = true;
   const hasSentRequests = retainedRequestSeen.current;
@@ -240,17 +248,19 @@ export function AvowEditor({ id, onBack, nativeAdmin, claimsAccess = true, compa
   const tlFieldErrors = preview ? validateTLRequiredSigning(draft, preview.suggestedFields ?? [], preview.pages) : [];
   const fieldErrors = preview ? [...validateSigningFields(draft.recipients, draft.fields, preview.pages), ...tlFieldErrors] : ["Generate a preview PDF first."];
   const missingSlots = draft.tl ? (["ccc", "license", "registration", "title"] as const).filter(slot => !draft.attachments[slot].length && !draft.tl!.unavailable[slot].trim()) : [];
-  const generationErrors = draft.tl ? validateTLDraft(draft.tl) : [
+  const generationErrors = draft.tl ? tlPacketPreparationIssues(draft.tl, draft.attachments, file.assets) : [
     ...(draft.composition ? (draft.composition.body.trim() ? [] : ["Write your document text before generating a signing version."]) : draft.attachments.document.length > 0 ? [] : ["Write a document from scratch or add PDFs before generating a signing version."]),
     ...validateWorkflowAttachments(draft.workflow, draft.attachments.document),
   ];
-  const canGenerate = !busy && generationErrors.length === 0 && missingSlots.length === 0;
+  const handlerCopyErrors = validateTLHandlerCopy(draft, readiness.data?.completionCopyEmail);
+  const canGenerate = !busy && !state.recoveryConflict && generationErrors.length === 0 && missingSlots.length === 0;
   const uploadMessage = state.uploadProgress
     ? state.uploadProgress.phase === "preparing" ? "Preparing files for upload. Keep this page open."
       : state.uploadProgress.phase === "processing" ? "Checking uploaded files and preparing pages. Keep this page open."
       : `Uploading files${state.uploadProgress.uploadedBytes > 0 ? ` — ${(state.uploadProgress.uploadedBytes / (1024 * 1024)).toFixed(1)} of ${(state.uploadProgress.totalBytes / (1024 * 1024)).toFixed(1)} MB transferred` : ""}. Keep this page open.`
     : null;
   const prepareIssue = busy ? uploadMessage || "Saving changes or preparing your PDF. Please wait."
+    : state.recoveryConflict ? "Review the saved changes and choose which inputs to keep before continuing. Your current inputs are still here."
     : isTL ? generationErrors[0] || (missingSlots.length ? `Upload ${missingSlots[0]} or explain why it is unavailable.` : null)
     : draft.composition && !draft.composition.body.trim() ? "Write your document text, or remove the written cover to continue."
     : !draft.composition && !draft.attachments.document.length ? companyWorkspace ? "Upload files, choose Write, or import from Drive to continue." : "Upload files or choose Write to continue."
@@ -279,7 +289,7 @@ export function AvowEditor({ id, onBack, nativeAdmin, claimsAccess = true, compa
     : missingSlots.length ? "Return to Step 1 to complete the required source attachments."
     : fieldsNeedWorkingPdf ? "Return to Step 1 and choose Continue to step 2 to refresh the working PDF after document or title changes."
     : recipientErrors[0] || fieldDraftError || fieldErrors[0] || sizeReviewIssue || (signatureSizeRejected ? "Adjust the affected signature in Place fields, then generate and review a new PDF." : null);
-  const canSend = !busy && current && fieldStepComplete && fieldErrors.length === 0 && !fieldDraftError && sizesReady && !signatureSizeRejected && !!readiness.data?.enabled && readiness.data?.completionCopyReady !== false && generationErrors.length === 0 && missingSlots.length === 0 && state.reviewedId === file.currentVersion?.id && renderedId === file.currentVersion?.id;
+  const canSend = !busy && !state.recoveryConflict && current && fieldStepComplete && handlerCopyErrors.length === 0 && fieldErrors.length === 0 && !fieldDraftError && sizesReady && !signatureSizeRejected && !!readiness.data?.enabled && readiness.data?.completionCopyReady !== false && generationErrors.length === 0 && missingSlots.length === 0 && state.reviewedId === file.currentVersion?.id && renderedId === file.currentVersion?.id;
   sendGate.current = () => live.current && canSend && (!requiresSizeCheck || currentSizesValid()) && !!file.currentVersion && state.isCurrentReview(file.currentVersion.id) && renderedGate.current === file.currentVersion.id && (!requiresFieldStep || (fieldFinalGate.current?.versionId === file.currentVersion.id && fieldFinalGate.current.inputs === generationInputs));
   async function continueToFields() {
     if (!canGenerate) return;
@@ -292,6 +302,9 @@ export function AvowEditor({ id, onBack, nativeAdmin, claimsAccess = true, compa
     if (!canGenerate || (finalFields && (tab !== "fields" || !canFinalizeFields || (requiresSizeCheck && !currentSizesValid())))) return;
     fieldFinalGate.current = null; setFieldFinal(null); renderedGate.current = null; setRenderedId(null); state.setReviewedId(null);
     setCheckpointError(null); setNotice(null);
+    // Explicit Continue/final-generate action only. The native save freezes
+    // these visible copy recipients with the preview; Send never repairs them.
+    state.change(previous => syncTLHandlerCopyRecipients(previous, readiness.data?.completionCopyEmail));
     const result = await state.generate(isTL && finalFields ? { finalizeFields: true } : undefined);
     if (result && live.current) {
       if (result.currentVersion) workingSource.current = { versionId: result.currentVersion.id, inputs: avowSourceKey(result.draft, result.title, result.claimNumber) };
@@ -331,7 +344,10 @@ export function AvowEditor({ id, onBack, nativeAdmin, claimsAccess = true, compa
   }
   function changeTL(tl: TLDraft) {
     changeDraft(previous => {
-      if (!hasTLCoOwner(tl) && !hasTLPoaRepresentative(tl) && (!previous.tl || (!hasTLCoOwner(previous.tl) && !hasTLPoaRepresentative(previous.tl)))) return { ...previous, tl };
+      if (!hasTLCoOwner(tl) && !hasTLPoaRepresentative(tl) && (!previous.tl || (!hasTLCoOwner(previous.tl) && !hasTLPoaRepresentative(previous.tl)))) {
+        const next = { ...previous, tl };
+        return syncTLHandlerCopyRecipients(previous.tl && isTLPoaRequired(previous.tl) && !isTLPoaRequired(tl) ? syncTLOwnerRecipients(next) : next, readiness.data?.completionCopyEmail);
+      }
       // Bind any legacy custom-ID owner using the old identity before a name or
       // email correction, then follow that stable recipient in the new draft.
       let next = { ...syncTLOwnerRecipients(previous), tl };
@@ -343,7 +359,7 @@ export function AvowEditor({ id, onBack, nativeAdmin, claimsAccess = true, compa
         const removedIds = new Set(["co-owner", ...(matches.length === 1 ? [matches[0].id] : [])]);
         next = { ...next, recipients: next.recipients.filter(recipient => !removedIds.has(recipient.id)), fields: next.fields.filter(field => !removedIds.has(field.recipientId)) };
       }
-      return syncTLOwnerRecipients(next);
+      return syncTLHandlerCopyRecipients(syncTLOwnerRecipients(next), readiness.data?.completionCopyEmail);
     });
   }
   async function removeDraft() {
@@ -393,9 +409,10 @@ export function AvowEditor({ id, onBack, nativeAdmin, claimsAccess = true, compa
   const recipientAside = ((isTL || tab !== "prepare") && <aside aria-label="Recipient sidebar" className="min-w-0 space-y-3 company-recipient-sidebar company-avow-recipient-rail avow-compact-recipient-rail xl:col-start-2 xl:row-start-1"><AvowRecipients compact={compactEditor} selectedRecipientId={selectedRecipientId} onSelectedRecipientChange={setSelectedRecipientId} draft={draft} onChange={changeDraft} disabled={busy} />{draft.tl && <Button className="w-full min-h-11 gap-2" variant="outline" disabled={busy || !canCarryOwners} onClick={() => changeDraft(previous => syncTLOwnerRecipients(previous))}><FileSignature aria-hidden="true" className="h-4 w-4" />{hasCoOwner ? "Use owner names & emails" : "Use claimant name & email"}</Button>}
         <details className="avow-compact-setup rounded-xl border border-border bg-card p-3 text-card-foreground"><summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 text-sm font-medium"><ShieldCheck aria-hidden="true" className="h-4 w-4" />Signing setup<span className="ml-auto text-xs text-muted-foreground">{readiness.isLoading ? "Checking…" : readiness.data?.enabled && !readiness.error ? "Ready" : "Needs attention"}</span></summary>{nativeSetup}</details>
         {!readiness.isLoading && (readiness.error || !readiness.data?.enabled) && <p role="alert" className="text-xs text-amber-800 dark:text-amber-200">{readiness.error ? "Signing setup could not be checked. Open Signing setup for details." : readiness.data?.reasons[0] || "Signing setup needs attention before sending."}</p>}
-        {isTL && (generationErrors.length > 0 || missingSlots.length > 0) && <details className="rounded-xl border border-border bg-card p-3 text-card-foreground"><summary className="min-h-11 cursor-pointer text-sm font-semibold">Packet details need attention ({generationErrors.length + missingSlots.length})</summary><ul className="mt-2 list-disc space-y-1 pl-4 text-xs">{generationErrors.map(message => <li key={message}>{message}</li>)}{missingSlots.map(slot => <li key={slot}>Upload {slot} or document why it is unavailable.</li>)}</ul></details>}
+        {isTL && generationErrors.length > 0 && <details className="rounded-xl border border-border bg-card p-3 text-card-foreground"><summary className="min-h-11 cursor-pointer text-sm font-semibold">Packet details need attention ({generationErrors.length})</summary><ul className="mt-2 list-disc space-y-1 pl-4 text-xs">{generationErrors.map(message => <li key={message}><button type="button" disabled={busy} className="min-h-11 text-left underline focus-visible:ring-2" onClick={() => jumpToPacketIssue(message)}>{message}</button></li>)}</ul></details>}
         <AvowCompletionCopy compact={compactEditor} email={readiness.data?.completionCopyEmail} ready={readiness.data?.completionCopyReady} loading={readiness.isLoading} />
-        {isTL && <details className="rounded-xl border border-border bg-card p-4 text-card-foreground text-xs"><summary className="cursor-pointer font-semibold">Title & odometer execution</summary><p className="mt-2 text-muted-foreground">The official state form is preserved. Maryland’s titling/odometer e-signature guidance calls for stronger identity proofing than an email link alone. Confirm the applicable title-execution process before relying on an electronically signed POA. The title clerk’s signature remains blank.</p></details>}
+        {isTL && handlerCopyErrors.length > 0 && <div role="status" className="rounded-lg border border-amber-200 p-3 text-xs text-amber-900 dark:text-amber-200"><button type="button" disabled={busy} className="min-h-11 text-left underline focus-visible:ring-2" onClick={() => jumpToPacketIssue(handlerCopyErrors[0])}>{handlerCopyErrors[0]}</button><p>Working drafts can still be saved and prepared; this must be resolved before Send.</p></div>}
+        {draft.tl && isTLPoaRequired(draft.tl) && <details className="rounded-xl border border-border bg-card p-4 text-card-foreground text-xs"><summary className="cursor-pointer font-semibold">Title &amp; odometer execution</summary><p className="mt-2 text-muted-foreground">The official state form is preserved. Maryland’s titling/odometer e-signature guidance calls for stronger identity proofing than an email link alone. Confirm the applicable title-execution process before relying on an electronically signed POA. The title clerk’s signature remains blank.</p></details>}
       </aside>);
   const documentSteps = <div className="avow-stepper company-preparation__steps" role="tablist" aria-label="Document steps">{([["prepare", "1 · Add document", UploadCloud], ["fields", "2 · Recipients & fields", FileSignature], ["preview", "3 · Review & send", Eye]] as const).map(([value, label, Icon]) => <button key={value} role="tab" aria-selected={tab === value} aria-current={tab === value ? "step" : undefined} disabled={companyWorkspace && (busy || (value === "fields" && !canGenerate))} onClick={() => { if (companyWorkspace && value === "fields" && tab !== "fields") void continueToFields(); else setTab(value); }} className={`flex items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold focus-visible:ring-2 ${tab === value ? "bg-blue-100 text-blue-950 dark:bg-blue-950/50 dark:text-blue-200" : "border border-border bg-card text-card-foreground"}`}><Icon aria-hidden="true" className="h-4 w-4 shrink-0" /><span>{label}</span></button>)}</div>;
   if ((hasSentRequests && !editingNewVersion) || !signingReady) {
@@ -420,7 +437,8 @@ export function AvowEditor({ id, onBack, nativeAdmin, claimsAccess = true, compa
       <div hidden={tab !== "prepare"}><AvowFileTitle title={state.title} tl={draft.tl} onTitleChange={changeTitle} onTLChange={changeTL} disabled={busy} /></div>
       {tab !== "prepare" && <p className="break-words text-sm"><strong>{state.title}</strong>{draft.tl.claimNumber && <span className="ml-2 text-xs text-muted-foreground">{draft.tl.claimNumber}</span>}</p>}
     </div> : companyPrivacy}
-    {(operationError || notice) && <div className={`rounded-lg border p-3 text-sm ${operationError ? "border-red-200 bg-red-50 text-red-900 dark:bg-red-950/30 dark:text-red-200" : "border-teal-200 bg-teal-50 text-teal-900 dark:bg-teal-950/30 dark:text-teal-200"}`} role={operationError ? "alert" : "status"}>{operationError || notice}{sizeRejectedError && <Button className="avow-primary ml-3" disabled={busy} onClick={() => { invalidateFieldReview(); setTab("fields"); }}>Adjust signature fields</Button>}{isTL && state.error && /Attachment .+\.pdf|total-loss packet could not be rendered|unsupported.*PDF/i.test(state.error) && <button type="button" className="ml-3 underline" disabled={busy} onClick={() => { setTab("prepare"); setSourceFocus(previous => previous + 1); }}>Review packet sources</button>}{state.error && <button className="ml-3 underline" disabled={busy} onClick={() => { if (!dirty || window.confirm("Reload the saved file and discard these unsaved changes?")) { invalidateFieldReview(); void state.reload(); } }}>Reload saved file</button>}</div>}
+    {(operationError || notice) && <div className={`rounded-lg border p-3 text-sm ${operationError ? "border-red-200 bg-red-50 text-red-900 dark:bg-red-950/30 dark:text-red-200" : "border-teal-200 bg-teal-50 text-teal-900 dark:bg-teal-950/30 dark:text-teal-200"}`} role={operationError ? "alert" : "status"}>{operationError || notice}{sizeRejectedError && <Button className="avow-primary ml-3" disabled={busy} onClick={() => { invalidateFieldReview(); setTab("fields"); }}>Adjust signature fields</Button>}{isTL && state.error && /Attachment .+\.pdf|total-loss packet could not be rendered|unsupported.*PDF/i.test(state.error) && <button type="button" className="ml-3 underline" disabled={busy} onClick={() => { setTab("prepare"); setSourceFocus(previous => previous + 1); }}>Review packet sources</button>}{state.error && <><p className="mt-2 text-xs">Your current inputs are still here. Correct the details or check saved status without discarding them; nothing will be sent automatically.</p><button type="button" className="mt-2 min-h-11 underline" disabled={busy} onClick={() => { invalidateFieldReview(); void state.reload(); }}>Check saved status · keep my inputs</button></>}</div>}
+    {state.recoveryNotice && <section role="status" aria-label="Draft recovery" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950 dark:bg-amber-950/30 dark:text-amber-100"><p>{state.recoveryNotice}</p>{state.recoveryConflict && <><details className="mt-2"><summary className="min-h-11 cursor-pointer font-semibold">Review the saved draft before choosing</summary><p className="mt-2 break-words"><strong>Saved title:</strong> {state.recoveryConflict.title}</p><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs">{JSON.stringify(state.recoveryConflict.draft, null, 2)}</pre><p className="mt-2 text-xs">Your current inputs remain in the form. Choosing them allows an explicit save against this checked revision; it does not generate or send.</p></details><div className="mt-2 flex flex-wrap gap-2"><Button variant="outline" disabled={busy} onClick={() => state.resolveRecovery("keep-local")}>Keep my current inputs</Button><Button variant="outline" disabled={busy} onClick={() => { if (window.confirm("Replace the current unsaved inputs with the saved draft you just reviewed?")) state.resolveRecovery("use-saved"); }}>Use reviewed saved draft</Button></div></>}</section>}
     <details hidden={compactEditor && !hasSentRequests} open={historyOpen} onToggle={event => setHistoryOpen(event.currentTarget.open)} className="rounded-xl border border-teal-200 bg-teal-50/40 p-4 text-foreground dark:border-teal-800 dark:bg-teal-950/20">
       <summary className="cursor-pointer rounded text-sm font-semibold text-teal-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 dark:text-teal-100">Signing status &amp; completed copies</summary>
       <p className="mt-2 text-xs leading-relaxed text-muted-foreground">Open this file’s signing requests to see who has signed and download the completed signed PDF and audit history. Earlier signed versions stay here when you edit a new draft.</p>
@@ -431,7 +449,7 @@ export function AvowEditor({ id, onBack, nativeAdmin, claimsAccess = true, compa
       {recipientAside}
       <div className="min-w-0 space-y-4 xl:col-start-1 xl:row-start-1">
         {tab === "prepare" && isTL && draft.tl && <div className="space-y-4">
-          <TLPacketForm value={draft.tl} onChange={changeTL} assets={file.assets} attachments={draft.attachments} onAttachmentsChange={attachments => changeDraft(previous => ({ ...previous, attachments }))} onUpload={(slot, files) => { invalidateFieldReview(); return state.upload(slot, files, { throwOnError: true }); }} disabled={busy} prefill={<AvowCccPrefill document={file} draft={draft} change={changeDraft} disabled={busy} />} />
+          <TLPacketForm value={draft.tl} onChange={changeTL} assets={file.assets} attachments={draft.attachments} onAttachmentsChange={attachments => changeDraft(previous => ({ ...previous, attachments }))} onUpload={(slot, files) => { invalidateFieldReview(); return state.upload(slot, files, { throwOnError: true }); }} disabled={busy} verifiedHandlerCopyEmail={normalizeTLApprovedHandler(draft.tl.handlerName)?.email} senderCopyEmail={readiness.data?.completionCopyEmail} copyMetadataPending={readiness.isLoading} prefill={<AvowCccPrefill document={file} draft={draft} change={changeDraft} disabled={busy} />} />
           <section aria-label="Continue document preparation" className="company-preparation__continue space-y-2">
             <Button className="avow-primary min-h-11 gap-2" aria-label={busy ? "Preparing document…" : "Continue to step 2"} aria-describedby="avow-tl-prepare-status" disabled={!canGenerate} onClick={() => void continueToFields()}>{busy ? "Preparing document…" : "Continue"}<ChevronRight aria-hidden="true" className="h-4 w-4" /></Button>
             <p id="avow-tl-prepare-status" role="status" aria-live="polite" className={prepareIssue ? "text-sm text-muted-foreground" : "sr-only"}>{prepareIssue || "Ready to continue"}</p>
