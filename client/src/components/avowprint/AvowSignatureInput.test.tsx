@@ -92,6 +92,16 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 describe("native bounded signature canvas", () => {
+  it("keeps drawn and typed mark controls inside the same paper theme boundary", async () => {
+    const boundary = host.querySelector("[data-avow-signature-input]");
+    expect(boundary).not.toBeNull();
+    expect(boundary!.contains(host.querySelector("canvas"))).toBe(true);
+    await click("Type signature");
+    expect(host.querySelector("[data-avow-signature-input]")).toBe(boundary);
+    expect(boundary!.contains(host.querySelector("input"))).toBe(true);
+    expect(changes).toHaveBeenCalledWith("");
+  });
+
   it.each(["mouse", "touch", "pen"])(
     "draws meaningful %s strokes and emits only valid normalized vectors",
     async pointerType => {

@@ -304,6 +304,7 @@ vi.mock("@/lib/trpc", () => {
 });
 
 import AvowCompanyWorkspace, { AvowWorkspaceJoin } from "./AvowWorkspace";
+import { ThemeProvider } from "@/contexts/ThemeContext";
 import { CompanyAvowMembers } from "@/components/avowprint/CompanyAvowMembers";
 import { CompanyApplicationAccess } from "@/components/avowprint/CompanyApplicationAccess";
 import {
@@ -435,11 +436,50 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
+  localStorage.removeItem("whip-theme");
+  document.documentElement.classList.remove("dark", "high-contrast");
   vi.unstubAllEnvs();
 });
 async function render(node: React.ReactNode) {
   await act(async () => root.render(node));
 }
+describe("AvowPrint appearance in the real company shell", () => {
+  it("toggles in place without losing a typed library search or invoking a mutation", async () => {
+    localStorage.setItem("whip-theme", "light");
+    await render(<ThemeProvider><AvowCompanyWorkspace /></ThemeProvider>);
+    const search = host.querySelector<HTMLInputElement>('input[placeholder="Search title or reference"]')!;
+    expect(search).not.toBeNull();
+    await fill(search, "Keep my document search");
+    const toggle = host.querySelector<HTMLButtonElement>('button[aria-label="Switch to dark mode"]')!;
+    expect(toggle.closest(".company-masthead__actions")).not.toBeNull();
+    await act(async () => toggle.click());
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+    expect(host.querySelector('input[placeholder="Search title or reference"]')).toBe(search);
+    expect(search.value).toBe("Keep my document search");
+    expect(localStorage.getItem("whip-theme")).toBe("dark");
+    expect(m.navigate).not.toHaveBeenCalled();
+    for (const mutation of [m.create, m.profile, m.logout, m.invite, m.setPrivacy, m.setPrivacyPreference]) {
+      expect(mutation).not.toHaveBeenCalled();
+    }
+    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Switch to light mode"]')!.click());
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
+    expect(search.value).toBe("Keep my document search");
+  });
+
+  it("offers the toggle before sign-in without changing Google sign-in links", async () => {
+    localStorage.setItem("whip-theme", "light");
+    m.access = { ...m.access, googleAuthenticated: false, authorized: false };
+    await render(<ThemeProvider><AvowCompanyWorkspace /></ThemeProvider>);
+    const login = Array.from(host.querySelectorAll("a")).find(a => a.textContent?.includes("Continue with Google"))!;
+    const href = login.getAttribute("href");
+    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Switch to dark mode"]')!.click());
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+    expect(login.getAttribute("href")).toBe(href);
+    expect(host.textContent).toContain("Big plans.");
+    expect(m.logout).not.toHaveBeenCalled();
+    expect(m.create).not.toHaveBeenCalled();
+  });
+});
 async function click(text: string) {
   const button = Array.from(host.querySelectorAll("button")).find(
     button => button.textContent === text

@@ -45,6 +45,7 @@ export function AvowDrawnSignaturePreview({ value }: { value: string }) {
       width={600}
       height={180}
       role="img"
+      data-avow-signature-input
       aria-label="Your drawn signature"
       className="block aspect-[10/3] w-full rounded border border-slate-200 bg-white"
     />
@@ -184,7 +185,7 @@ export function AvowSignatureInput({
     publish();
   };
   return (
-    <div className="mt-2">
+    <div className="mt-2" data-avow-signature-input>
       <div
         role="group"
         aria-label="Signature method"

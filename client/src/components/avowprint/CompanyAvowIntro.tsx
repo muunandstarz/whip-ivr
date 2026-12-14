@@ -3,6 +3,7 @@ import { ArrowUpRight, FileSignature } from "lucide-react";
 import { isAvowPrintCompanyHost } from "@/lib/avowCompanyHost";
 import { AvowBrand } from "./AvowBrand";
 import { CompanyAvowBeta } from "./CompanyAvowBeta";
+import { AvowThemeToggle } from "./AvowThemeToggle";
 import "./CompanyAvowIntro.css";
 
 export type CompanyAvowIntroProps = {
@@ -105,9 +106,12 @@ export function CompanyAvowIntro({
             <AvowBrand publicMode />
             <CompanyAvowBeta publicMode />
           </div>
-          <span className="company-avow-intro__workspace-label">
-            Company workspace
-          </span>
+          <div className="company-avow-intro__header-actions">
+            <span className="company-avow-intro__workspace-label">
+              Company workspace
+            </span>
+            <AvowThemeToggle />
+          </div>
         </header>
 
         <main className="company-avow-intro__hero" aria-labelledby={headingId}>

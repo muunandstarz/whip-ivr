@@ -121,6 +121,28 @@
     border-color: #355183;
   }
 
+  /* Embedded native editors need the same selected step as the full app. */
+  .dark .avow-compact-editor--native .avow-stepper > button[aria-selected="true"] {
+    background: #182b52;
+    color: #c6d7ff;
+  }
+  /* These controls/statuses belong to source preparation, not document paper. */
+  .dark .avow-compact-editor .company-preparation__sources select {
+    color-scheme: dark;
+    background: var(--background);
+    border-color: var(--border);
+    color: var(--foreground);
+  }
+  .dark .avow-compact-editor .company-preparation__sources > [role="status"].text-blue-700 {
+    color: #a9c8ff;
+  }
+  .dark .avow-compact-editor .company-preparation__sources > [role="status"].text-teal-800 {
+    color: #b2ead8;
+  }
+  .dark .avow-compact-editor .company-preparation__sources > [role="alert"] {
+    color: #ffc4c4;
+  }
+
   /* Keep every specialist option and source control; only shorten spacing.
      Source IDs remain in retained metadata/evidence, not in the visible editor. */
   .avow-compact-editor [aria-label="File title and signing email subject"],

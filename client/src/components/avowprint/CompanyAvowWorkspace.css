@@ -626,6 +626,20 @@
       height: 24px;
     }
   }
+  @media (max-width: 400px) {
+    /* Reserve the top-right row for the toggle, logout, and Whip logo.
+       The brand and Beta can wrap; no branding or account action is hidden. */
+    .avow-masthead--company .avow-brand {
+      flex-wrap: wrap;
+      row-gap: 4px;
+    }
+    .avow-masthead--company .avow-brand > img {
+      width: 88px;
+    }
+    .avow-masthead--company .company-workspace__signout {
+      padding-inline: 8px;
+    }
+  }
   @media (max-width: 360px) {
     .company-home__stats {
       grid-template-columns: minmax(0, 1fr);

@@ -112,6 +112,13 @@
 .dark .company-recipients__assign[aria-pressed="true"] { color: #d7e4ff; background: #22365e; }
 .dark .company-recipients__warning { color: #f9cf8a; }
 .dark .company-recipients__remove { color: #ffb8b8; }
+@media screen {
+  .dark .company-recipients__title > svg { color: #a9c8ff; }
+  .dark .company-recipients :is(button, input, select):focus-visible { outline-color: #a9c8ff; }
+  @media (forced-colors: active) {
+    .dark .company-recipients :is(button, input, select):focus-visible { outline-color: Highlight; }
+  }
+}
 /* Apply this class to the existing company-only <aside>, with recipients first in DOM order. */
 .company-avow-recipient-rail { min-width: 0; align-self: start; }
 @media (min-width: 1280px) {

@@ -29,6 +29,7 @@ import { avowSourceKey } from "@shared/avowprintSourceKey";
 import type { AvowFieldSizeValidation } from "@shared/avowprintFieldSize";
 import { AvowLibrary, type DeleteDraftTarget } from "@/components/avowprint/AvowLibrary";
 import { AvowWalkthrough } from "@/components/avowprint/AvowWalkthrough";
+import { AvowThemeToggle } from "@/components/avowprint/AvowThemeToggle";
 import "./AvowPrint.css";
 import "@/components/avowprint/AvowCompactEditor.css";
 
@@ -515,7 +516,7 @@ export function AvowWorkspace({ kind, id, onOpen, onBack }: { kind: Kind; id?: s
   if (!user) return <p className="p-6">Sign in to use AvowPrint.</p>;
   const identity = `${user.id}:${user.role}:${user.handlerProfileId ?? "native"}`;
   return <div className="space-y-4">
-    <div className="flex flex-wrap items-center justify-end gap-2"><AvowWalkthrough key={`${identity}:${kind}:${blocked}`} kind={kind} /></div>
+    <div className="flex flex-wrap items-center justify-end gap-2"><AvowThemeToggle /><AvowWalkthrough key={`${identity}:${kind}:${blocked}`} kind={kind} /></div>
     {blocked ? <div className="rounded-xl border border-border bg-card p-6 text-card-foreground"><h2 className="font-semibold">Exit Handler View to use AvowPrint</h2><p className="mt-2 text-sm text-muted-foreground">Signing files belong to your native account. Return to your own account before opening or sending them.</p></div> : id && uuid.test(id) ? <AvowEditor key={`${identity}:${id}`} id={id} onBack={onBack} nativeAdmin={user.role === "admin"} /> : <AvowList key={`${identity}:${kind}`} kind={kind} onOpen={onOpen} />}
   </div>;
 }

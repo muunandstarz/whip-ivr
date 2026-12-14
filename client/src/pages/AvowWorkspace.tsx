@@ -19,6 +19,7 @@ import { CompanyAvowPrivacy, CompanyAvowPrivacyPreferences } from "@/components/
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AvowBrand } from "@/components/avowprint/AvowBrand";
+import { AvowThemeToggle } from "@/components/avowprint/AvowThemeToggle";
 import {
   CompanyAvowLibrary,
   COMPANY_VISIBILITY,
@@ -109,6 +110,7 @@ function CompanyShell({
           <CompanyAvowBeta />
         </div>
         <div className="company-masthead__actions">
+          <AvowThemeToggle />
           {actions}
           <img
             src="/manus-storage/public/whip-official-email_e2c32253.png"

@@ -16,8 +16,15 @@ const STORAGE_KEY = "whip-theme";
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<Theme>(() => {
-    const stored = localStorage.getItem(STORAGE_KEY) as Theme | null;
-    return stored ?? "light";
+    try {
+      const stored = localStorage.getItem(STORAGE_KEY);
+      if (stored === "light" || stored === "dark" || stored === "high-contrast") {
+        return stored;
+      }
+    } catch {
+      // Storage can be unavailable or blocked; the theme still works in memory.
+    }
+    return "light";
   });
 
   useEffect(() => {
@@ -25,11 +32,15 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     root.classList.remove("dark", "high-contrast");
     if (theme === "dark") root.classList.add("dark");
     if (theme === "high-contrast") root.classList.add("high-contrast");
-    localStorage.setItem(STORAGE_KEY, theme);
+    try {
+      localStorage.setItem(STORAGE_KEY, theme);
+    } catch {
+      // A persistence failure must not prevent applying or changing the theme.
+    }
   }, [theme]);
 
   const setTheme = (t: Theme) => setThemeState(t);
-  const toggleTheme = () => setTheme(theme === "light" ? "dark" : "light");
+  const toggleTheme = () => setThemeState(current => current === "light" ? "dark" : "light");
 
   return (
     <ThemeContext.Provider value={{ theme, setTheme, toggleTheme, switchable: true }}>
@@ -38,8 +49,13 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** For shared controls that can also render outside the application provider. */
+export function useOptionalTheme() {
+  return useContext(ThemeContext);
+}
+
 export function useTheme() {
-  const context = useContext(ThemeContext);
+  const context = useOptionalTheme();
   if (!context) throw new Error("useTheme must be used within ThemeProvider");
   return context;
 }

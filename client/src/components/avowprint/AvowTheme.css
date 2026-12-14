@@ -1,0 +1,166 @@
+/* Avow screen chrome only. Never recolor original PDFs, signing marks or print.
+   The named document/paper boundaries also protect nested utility-class content. */
+@media screen {
+  .avow-theme-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    border: 1px solid #c5d0e2;
+    border-radius: 10px;
+    background: #ffffff;
+    color: #365b94;
+    cursor: pointer;
+    transition: background-color 160ms ease, border-color 160ms ease;
+  }
+  .avow-theme-toggle > svg {
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+  }
+  .avow-theme-toggle:hover:not(:disabled) {
+    border-color: #6487b7;
+    background: #edf3ff;
+  }
+  .avow-theme-toggle:focus-visible {
+    outline: 3px solid #35619b;
+    outline-offset: 3px;
+  }
+  .avow-theme-toggle:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+  .dark .avow-theme-toggle {
+    border-color: #526787;
+    background: #14223a;
+    color: #c6d7ff;
+  }
+  .dark .avow-theme-toggle:hover:not(:disabled) {
+    border-color: #8ba9db;
+    background: #1b2e4d;
+  }
+  .dark .avow-theme-toggle:focus-visible {
+    outline-color: #a9c8ff;
+  }
+
+  .avow-sign__header-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 12px;
+    min-width: 0;
+  }
+
+  .dark .avow-sign {
+    --background: #080f20;
+    --foreground: #e8edf7;
+    --border: #334563;
+    --muted: #14223a;
+    --muted-foreground: #bdc9dc;
+    --ring: #a9c8ff;
+    color-scheme: dark;
+    background-color: #080f20;
+    color: #e8edf7;
+  }
+
+  /* Explicit light islands. Only the wrapper changes, not viewer/overlay rules.
+     Existing signature/adoption dialogs remain light, including typed initials. */
+  .avow-sign :is(.avow-sign__document, .avow-sign__paper, [role="dialog"], [data-avow-signature-input], [aria-label="Your signature toolbar"], [aria-label="Your initials toolbar"]) {
+    --background: #ffffff;
+    --foreground: #0f172a;
+    --border: #e2e8f0;
+    --muted: #f1f5f9;
+    --muted-foreground: #64748b;
+    --ring: #2457eb;
+    color-scheme: light;
+    background-color: #ffffff;
+    color: #0f172a;
+  }
+
+  /* PublicMode uses the exact black artwork. A light backing preserves it. */
+  .dark .avow-sign .avow-brand > img {
+    padding: 6px 8px;
+    border-radius: 5px;
+    background: #ffffff;
+  }
+  .dark .avow-sign .avow-brand > span {
+    border-color: #526787;
+    color: #bdc9dc;
+  }
+  .dark .avow-sign .avow-brand > span > span {
+    color: #e8edf7;
+  }
+
+  /* The public page intentionally ships explicit light Tailwind utilities.
+     Adapt only its chrome utilities; every selector excludes the document,
+     signature input, signature toolbar and all light adoption/field dialogs.
+     Named aliases allow gradual JSX cleanup without adding more overrides. */
+  .dark .avow-sign :is(.avow-sign__surface, .avow-sign__secondary, .bg-white):not(:where(.avow-sign__document, .avow-sign__document *, .avow-sign__paper, .avow-sign__paper *, [role="dialog"], [role="dialog"] *, [data-avow-signature-input], [data-avow-signature-input] *, [aria-label="Your signature toolbar"], [aria-label="Your signature toolbar"] *, [aria-label="Your initials toolbar"], [aria-label="Your initials toolbar"] *)) {
+    background-color: #101c30;
+  }
+  .dark .avow-sign :is(.avow-sign__notice, .bg-slate-50, .bg-slate-100):not(:where(.avow-sign__document, .avow-sign__document *, .avow-sign__paper, .avow-sign__paper *, [role="dialog"], [role="dialog"] *, [data-avow-signature-input], [data-avow-signature-input] *, [aria-label="Your signature toolbar"], [aria-label="Your signature toolbar"] *, [aria-label="Your initials toolbar"], [aria-label="Your initials toolbar"] *)) {
+    background-color: #14223a;
+  }
+  .dark .avow-sign :is(.avow-sign__heading, .text-slate-800, .text-slate-900, .text-slate-950):not(:where(.avow-sign__document, .avow-sign__document *, .avow-sign__paper, .avow-sign__paper *, [role="dialog"], [role="dialog"] *, [data-avow-signature-input], [data-avow-signature-input] *, [aria-label="Your signature toolbar"], [aria-label="Your signature toolbar"] *, [aria-label="Your initials toolbar"], [aria-label="Your initials toolbar"] *)) {
+    color: #e8edf7;
+  }
+  .dark .avow-sign :is(.avow-sign__muted, .text-slate-500, .text-slate-600, .text-slate-700):not(:where(.avow-sign__document, .avow-sign__document *, .avow-sign__paper, .avow-sign__paper *, [role="dialog"], [role="dialog"] *, [data-avow-signature-input], [data-avow-signature-input] *, [aria-label="Your signature toolbar"], [aria-label="Your signature toolbar"] *, [aria-label="Your initials toolbar"], [aria-label="Your initials toolbar"] *)) {
+    color: #bdc9dc;
+  }
+  .dark .avow-sign :is(.avow-sign__divider, .border-slate-200, .border-slate-300):not(:where(.avow-sign__document, .avow-sign__document *, .avow-sign__paper, .avow-sign__paper *, [role="dialog"], [role="dialog"] *, [data-avow-signature-input], [data-avow-signature-input] *, [aria-label="Your signature toolbar"], [aria-label="Your signature toolbar"] *, [aria-label="Your initials toolbar"], [aria-label="Your initials toolbar"] *)) {
+    border-color: #334563;
+  }
+  .dark .avow-sign :is(.avow-sign__accent, .text-blue-700, .text-blue-800):not(:where(.avow-sign__document, .avow-sign__document *, .avow-sign__paper, .avow-sign__paper *, [role="dialog"], [role="dialog"] *, [data-avow-signature-input], [data-avow-signature-input] *, [aria-label="Your signature toolbar"], [aria-label="Your signature toolbar"] *, [aria-label="Your initials toolbar"], [aria-label="Your initials toolbar"] *)) {
+    color: #a9c8ff;
+  }
+  .dark .avow-sign :is(.avow-sign__error, .text-red-700, .text-red-800):not(:where(.avow-sign__document, .avow-sign__document *, .avow-sign__paper, .avow-sign__paper *, [role="dialog"], [role="dialog"] *, [data-avow-signature-input], [data-avow-signature-input] *, [aria-label="Your signature toolbar"], [aria-label="Your signature toolbar"] *, [aria-label="Your initials toolbar"], [aria-label="Your initials toolbar"] *)) {
+    color: #ffc4c4;
+  }
+  .dark .avow-sign :is(.avow-sign__warning, .text-amber-800, .text-amber-900):not(:where(.avow-sign__document, .avow-sign__document *, .avow-sign__paper, .avow-sign__paper *, [role="dialog"], [role="dialog"] *, [data-avow-signature-input], [data-avow-signature-input] *, [aria-label="Your signature toolbar"], [aria-label="Your signature toolbar"] *, [aria-label="Your initials toolbar"], [aria-label="Your initials toolbar"] *)) {
+    color: #ffe0a3;
+  }
+  .dark .avow-sign :is(.avow-sign__success, .text-teal-700, .text-teal-800):not(:where(.avow-sign__document, .avow-sign__document *, .avow-sign__paper, .avow-sign__paper *, [role="dialog"], [role="dialog"] *, [data-avow-signature-input], [data-avow-signature-input] *, [aria-label="Your signature toolbar"], [aria-label="Your signature toolbar"] *, [aria-label="Your initials toolbar"], [aria-label="Your initials toolbar"] *)) {
+    color: #b2ead8;
+  }
+  .dark .avow-sign .bg-red-50:not(:where(.avow-sign__document, .avow-sign__document *, .avow-sign__paper, .avow-sign__paper *, [role="dialog"], [role="dialog"] *, [data-avow-signature-input], [data-avow-signature-input] *, [aria-label="Your signature toolbar"], [aria-label="Your signature toolbar"] *, [aria-label="Your initials toolbar"], [aria-label="Your initials toolbar"] *)) {
+    background-color: #391d25;
+  }
+  .dark .avow-sign .bg-amber-50:not(:where(.avow-sign__document, .avow-sign__document *, .avow-sign__paper, .avow-sign__paper *, [role="dialog"], [role="dialog"] *, [data-avow-signature-input], [data-avow-signature-input] *, [aria-label="Your signature toolbar"], [aria-label="Your signature toolbar"] *, [aria-label="Your initials toolbar"], [aria-label="Your initials toolbar"] *)) {
+    background-color: #3e3018;
+  }
+  .dark .avow-sign .bg-teal-50:not(:where(.avow-sign__document, .avow-sign__document *, .avow-sign__paper, .avow-sign__paper *, [role="dialog"], [role="dialog"] *, [data-avow-signature-input], [data-avow-signature-input] *, [aria-label="Your signature toolbar"], [aria-label="Your signature toolbar"] *, [aria-label="Your initials toolbar"], [aria-label="Your initials toolbar"] *)) {
+    background-color: #153d34;
+    border-color: #387464;
+  }
+  .dark .avow-sign :is(.hover\:bg-slate-50, .hover\:bg-blue-50):hover:not(:where(.avow-sign__document, .avow-sign__document *, .avow-sign__paper, .avow-sign__paper *, [role="dialog"], [role="dialog"] *, [data-avow-signature-input], [data-avow-signature-input] *, [aria-label="Your signature toolbar"], [aria-label="Your signature toolbar"] *, [aria-label="Your initials toolbar"], [aria-label="Your initials toolbar"] *)) {
+    background-color: #1b2e4d;
+  }
+  .dark .avow-sign :is(.hover\:text-slate-900, .hover\:text-blue-700):hover:not(:where(.avow-sign__document, .avow-sign__document *, .avow-sign__paper, .avow-sign__paper *, [role="dialog"], [role="dialog"] *, [data-avow-signature-input], [data-avow-signature-input] *, [aria-label="Your signature toolbar"], [aria-label="Your signature toolbar"] *, [aria-label="Your initials toolbar"], [aria-label="Your initials toolbar"] *)) {
+    color: #c6d7ff;
+  }
+  .dark .avow-sign .focus-visible\:ring-offset-white:focus-visible:not(:where(.avow-sign__document, .avow-sign__document *, .avow-sign__paper, .avow-sign__paper *, [role="dialog"], [role="dialog"] *, [data-avow-signature-input], [data-avow-signature-input] *, [aria-label="Your signature toolbar"], [aria-label="Your signature toolbar"] *, [aria-label="Your initials toolbar"], [aria-label="Your initials toolbar"] *)) {
+    --tw-ring-offset-color: #080f20;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .avow-theme-toggle { transition: none; }
+  }
+  @media (forced-colors: active) {
+    .avow-theme-toggle,
+    .dark .avow-theme-toggle {
+      border-color: ButtonText;
+      background: ButtonFace;
+      color: ButtonText;
+    }
+    .avow-theme-toggle:focus-visible,
+    .dark .avow-theme-toggle:focus-visible {
+      outline-color: Highlight;
+    }
+  }
+}

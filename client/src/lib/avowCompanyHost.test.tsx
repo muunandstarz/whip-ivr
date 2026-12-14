@@ -25,7 +25,7 @@ const m = vi.hoisted(() => ({
 vi.mock("@/components/ui/sonner", () => ({ Toaster: () => null }));
 vi.mock("@/components/ui/tooltip", () => ({ TooltipProvider: ({ children }: any) => children }));
 vi.mock("@/components/ErrorBoundary", () => ({ default: ({ children }: any) => children }));
-vi.mock("@/contexts/ThemeContext", () => ({ ThemeProvider: ({ children }: any) => children }));
+vi.mock("@/contexts/ThemeContext", () => ({ ThemeProvider: ({ children }: any) => children, useOptionalTheme: () => undefined }));
 vi.mock("@/components/avowprint/CompanyApplicationAccess", () => ({
   CompanyApplicationAccess: ({ children }: any) => { m.claimsAccess(); return children; },
 }));

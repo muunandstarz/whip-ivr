@@ -124,6 +124,12 @@ Owner directs major company AvowPrint improvements to carry into standalone and 
 
 The simplified screen presentation now applies to all three variants. Existing native authentication and document scope determine access independently of compact styling. Shared styling remains screen-only and local to AvowPrint; unrelated Claims and Document Generator screens, immutable PDFs and printing are unchanged.
 
+## AvowPrint appearance
+
+Provide a compact, accessible light/dark toggle in company AvowPrint, including sign-in, native standalone and embedded Total Loss, and private signing-page chrome. Remember only the appearance choice in the existing browser-local theme preference; do not add account/database reads, network requests, dependencies or document caching. Retain the existing light default and high-contrast mode. Storage restrictions must not prevent opening the app or changing the current appearance. Theme changes must preserve the current document, unsaved input, recipients, signing state, permissions and exact rendered-review gates without navigation or reload.
+
+Keep AvowPrint/Whip branding and the top-right logout/Whip grouping readable without mobile overflow. Use dark navy surfaces and readable text, controls, errors and focus indicators; keep PDF pages, signatures, source bytes and generated/downloaded/printed documents in their original colors. This appearance request does not authorize publication or changes to unrelated features.
+
 ## Compact signature boxes
 
 The signature field should fit the signature mark, not a separate printed full name, timestamp and request ID column. For new requests, keep those complete details in the readable completion certificate and retained audit record. Naturally scale the cursive mark or drawn ink within compact bounds without distortion, ellipsis or clipping; reject only genuinely impossible/unsupported marks with useful guidance. Start manual fields around 120 × 24 points and allow resizing down to 60 × 12 points; line-aware suggestions may use a bounded 180-point portion of a longer actual signing line instead of covering its full width. Keep the actual baseline and remain within a clear blank area. Never shrink or move existing placed fields automatically.

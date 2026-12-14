@@ -7,6 +7,8 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { AvowBrand } from "@/components/avowprint/AvowBrand";
+import { AvowThemeToggle } from "@/components/avowprint/AvowThemeToggle";
+import "@/components/avowprint/AvowTheme.css";
 import {
   AvowDrawnSignaturePreview,
   AvowSignatureInput,
@@ -310,15 +312,18 @@ export default function AvowSign() {
     };
   }, []);
   return (
-    <div className="flex min-h-screen flex-col bg-white font-sans text-slate-900 antialiased [color-scheme:light] [--background:#fff] [--foreground:#0f172a] [--border:#e2e8f0] [--muted:#f1f5f9] [--muted-foreground:#64748b] [--ring:#2457eb]">
+    <div className="avow-sign flex min-h-screen flex-col bg-white font-sans text-slate-900 antialiased [color-scheme:light] [--background:#fff] [--foreground:#0f172a] [--border:#e2e8f0] [--muted:#f1f5f9] [--muted-foreground:#64748b] [--ring:#2457eb]">
       <header className="border-b border-slate-200 bg-white px-4 py-5 sm:px-8">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-6 gap-y-4">
           <AvowBrand publicMode />
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:flex-col sm:items-end sm:gap-y-1.5">
+          <div className="avow-sign__header-actions">
+            <AvowThemeToggle />
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:flex-col sm:items-end sm:gap-y-1.5">
             <span className="font-medium text-slate-700">
               Private invitation
             </span>
             <span className="text-slate-500">Native electronic signing</span>
+            </div>
           </div>
         </div>
       </header>
@@ -2022,7 +2027,7 @@ function SignerSession({
           ) : pdf?.status === "ready" &&
             pdf.url &&
             pdf.completed === completed ? (
-            <div ref={documentHost}>
+            <div ref={documentHost} className="avow-sign__document">
               <DocgenPdfPreview
                 src={pdf.url}
                 title={

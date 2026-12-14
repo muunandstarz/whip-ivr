@@ -1,5 +1,5 @@
-/* This public entry stays paper-light, including inside the app's .dark theme.
-   Explicit local colors and publicMode branding keep every surface legible. */
+/* Light is the default; screen-only dark chrome is scoped below.
+   Stationery paper and the original publicMode branding remain unaltered. */
 .company-avow-intro {
   --intro-ink: #303641;
   --intro-muted: #5e6878;
@@ -552,5 +552,125 @@
 
   .company-avow-intro__google-link[aria-disabled="true"] {
     color: GrayText;
+  }
+}
+
+/* Only entry chrome changes with the app theme, never printed stationery. */
+@media screen {
+  .company-avow-intro__header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) max-content;
+  }
+
+  .company-avow-intro__header-actions {
+    display: flex;
+    align-items: center;
+    justify-self: end;
+    gap: 12px;
+  }
+
+  .company-avow-intro__header .avow-brand {
+    max-width: 100%;
+  }
+
+  .company-avow-intro__header .avow-brand > img {
+    min-width: 0;
+    max-width: 100%;
+    flex-shrink: 1;
+  }
+
+  .company-avow-intro__header .avow-brand > span {
+    flex-shrink: 0;
+  }
+
+  .dark .company-avow-intro {
+    --intro-ink: #e8edf7;
+    --intro-muted: #bdc9dc;
+    --intro-blue: #a9c8ff;
+    color-scheme: dark;
+    background-color: #080f20;
+    background-image: radial-gradient(ellipse at 95% 30%, #182944 0, transparent 54%);
+  }
+
+  .dark .company-avow-intro__google-link {
+    border-color: #526787;
+    color: var(--intro-ink);
+    background: #14223a;
+    box-shadow: 0 4px 0 #050b17;
+  }
+
+  .dark .company-avow-intro__google-link > svg:last-child {
+    color: var(--intro-muted);
+  }
+
+  .dark .company-avow-intro__google-link[href]:hover {
+    border-color: #8ba9db;
+    background: #1b2e4d;
+    box-shadow: 0 4px 0 #050b17;
+  }
+
+  .dark .company-avow-intro__google-link:focus-visible {
+    outline-color: #a9c8ff;
+  }
+
+  .dark .company-avow-intro__google-link[aria-disabled="true"] {
+    color: var(--intro-muted);
+    background: #101c30;
+    box-shadow: none;
+  }
+
+  .dark .company-avow-intro__error {
+    border-color: #8b435b;
+    color: #ffd1df;
+    background: #391d2c;
+  }
+
+  .dark .company-avow-intro__footer {
+    border-color: #334563;
+  }
+
+  /* The supplied black wordmarks are not recolored or inverted. */
+  .dark .company-avow-intro .avow-brand > img,
+  .dark .company-avow-intro__whip-logo {
+    padding: 6px 8px;
+    border-radius: 5px;
+    background: #ffffff;
+  }
+
+  .dark .company-avow-intro .avow-brand > span {
+    color: var(--intro-muted);
+    border-color: #526787;
+  }
+
+  .dark .company-avow-intro .avow-brand > span > span {
+    color: var(--intro-ink);
+  }
+
+  @media (max-width: 700px) {
+    .company-avow-intro__header-actions {
+      flex-direction: column-reverse;
+      align-items: flex-end;
+      gap: 6px;
+    }
+    .company-avow-intro__header-actions .company-avow-intro__workspace-label {
+      width: auto;
+      max-width: 92px;
+      text-align: right;
+    }
+    .company-avow-intro__header .avow-brand {
+      gap: 6px;
+    }
+    .company-avow-intro__header .avow-brand > span {
+      padding-left: 6px;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .dark .company-avow-intro__google-link:focus-visible {
+      outline-color: Highlight;
+    }
+    .dark .company-avow-intro__google-link[aria-disabled="true"] {
+      color: GrayText;
+    }
   }
 }
