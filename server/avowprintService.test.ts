@@ -16,7 +16,7 @@ import { assertAvowActor, avowPrintService, createAvowPrintService, decryptAvowB
 import { isAvowPrivateStorageKey } from "./_core/storageProxy";
 import { validateAvowSignablePdf } from "./avowprintSeal";
 
-beforeAll(() => { process.env.DATABASE_URL = ""; });
+beforeAll(() => { for (const name of ["DATABASE_URL", "DRIZZLE_DATABASE_URL", "TEST_DATABASE_URL", "MYSQL_URL", "DB_URL"]) process.env[name] = ""; });
 const user = (id = 1): AvowContext => ({ user: { id, name: `Test user ${id}`, role: "user", handlerProfileId: null }, req: { headers: {} } });
 const admin: AvowContext = { user: { id: 10, name: "Native admin", role: "admin", handlerProfileId: null }, req: { headers: {} } };
 const copy = <T>(x: T): T => x === undefined ? x : JSON.parse(JSON.stringify(x));
@@ -311,6 +311,38 @@ describe("AvowPrint encrypted container and legacy namespace guard", () => {
   });
 });
 
+
+describe("optional deletion hint must not hide confirmed mutations", () => {
+  it("returns confirmed create, save, upload and generate DTOs/CAS revisions despite signing-history read failure", async () => {
+    const b = mockBackend();
+    vi.mocked(b.repo.hasSigningRequests!).mockRejectedValue(new Error("Synthetic optional eligibility failure"));
+    let doc = await b.service.create(user(), { kind: "standalone", title: "Confirmed synthetic draft" });
+    expect(doc).toMatchObject({ revision: 1, canDeleteDraft: false });
+    doc = await b.service.save(user(), { id: doc.id, revision: doc.revision, draft: doc.draft, title: "Confirmed saved title" });
+    expect(doc).toMatchObject({ revision: 2, canDeleteDraft: false, title: "Confirmed saved title" });
+    const bytes = await pdf();
+    doc = await b.service.upload(user(), { id: doc.id, revision: doc.revision, slot: "document", files: [{ filename: "synthetic.pdf", bytes }] });
+    expect(doc).toMatchObject({ revision: 3, canDeleteDraft: false, assets: [{ sha256: sha256(bytes) }] });
+    doc = await b.service.generate(user(), { id: doc.id, revision: doc.revision });
+    expect(doc).toMatchObject({ revision: 4, canDeleteDraft: false, currentVersion: { revision: 4, sha256: sha256(bytes) } });
+    expect(b.state.docs[0].revision).toBe(doc.revision); expect(b.repo.cas).toHaveBeenCalledTimes(3);
+    expect(b.state.events.map(event => event.type)).toEqual(["created", "draft_saved", "assets_uploaded", "version_frozen"]);
+    expect(doc.versions).toHaveLength(1); expect(doc.events).toHaveLength(4);
+    expect(JSON.stringify(doc)).not.toMatch(/eligibility failure|storageKey|avowprint-private|TEST-ONLY/);
+    // Required destructive eligibility is NOT swallowed or granted.
+    await expect(b.service.deleteDraft(user(), { id: doc.id, revision: doc.revision })).rejects.toThrow("Synthetic optional eligibility failure");
+    expect(b.state.docs[0].revision).toBe(4); expect(b.state.events.some(event => event.type === "draft_deleted")).toBe(false);
+  });
+
+  it("does not bypass native ownership when the optional hint is unavailable", async () => {
+    const b = await standalone();
+    vi.mocked(b.repo.hasSigningRequests!).mockRejectedValue(new Error("Synthetic optional eligibility failure"));
+    vi.mocked(b.repo.hasSigningRequests!).mockClear();
+    await expect(b.service.get(user(2), { id: b.doc.id })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(b.service.save(user(2), { id: b.doc.id, revision: b.doc.revision, draft: b.doc.draft })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(b.repo.hasSigningRequests).not.toHaveBeenCalled(); expect(b.state.docs[0].revision).toBe(b.doc.revision);
+  });
+});
 
 describe("owner-only never-sent draft deletion", () => {
   it("tombstones a draft with retained encrypted originals and audit, hides it and denies all reads and writes", async () => {

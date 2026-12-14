@@ -334,14 +334,15 @@ export function avowPublicOrigin(): string {
       url.password ||
       url.search ||
       url.hash ||
-      url.pathname !== "/"
+      url.pathname !== "/" ||
+      url.origin === AVOW_WORKSPACE_ORIGIN
     )
       throw new Error();
     return url.origin;
   } catch {
     return fail(
       "PRECONDITION_FAILED",
-      "Configure an HTTPS AvowPrint public application origin without path, credentials or query."
+      "Configure an HTTPS native Claims Desk application origin without path, credentials or query, not the company-only AvowPrint hostname."
     );
   }
 }
@@ -775,7 +776,9 @@ export function createAvowPrintSigningService(
     repo: AvowSigningRepository,
     row: RequestRow,
     actor?: AvowActor
-  ): Promise<AvowRequest & { ownerUserId: number; readOnly: boolean; canWrite: boolean }> {
+  ): Promise<
+    AvowRequest & { ownerUserId: number; readOnly: boolean; canWrite: boolean }
+  > {
     const [rr, ee, kk, dd, ss] = await Promise.all([
       repo.recipients(row.id),
       repo.events(row.id),
@@ -787,14 +790,126 @@ export function createAvowPrintSigningService(
     // Once enabled, database failures must surface rather than hide schedules.
     let reminders: AvowSigningReminderRow[] = [];
     if (repo.reminders) {
-      try { reminders = await repo.reminders(row.id); }
-      catch (error) { if ((deps.reminders?.deployed ?? avowReminderDeploymentReady)()) throw error; }
+      try {
+        reminders = await repo.reminders(row.id);
+      } catch (error) {
+        if ((deps.reminders?.deployed ?? avowReminderDeploymentReady)())
+          throw error;
+      }
     }
-    const company = !!permissions && await permissions.scope(row.documentId);
+    const company = !!permissions && (await permissions.scope(row.documentId));
     if (actor) await permissions?.resource(actor, row.documentId, "read");
-    const canWrite = !actor || row.ownerUserId === actor.id || (!company && actor.role === "admin");
+    const canWrite =
+      !actor ||
+      row.ownerUserId === actor.id ||
+      (!company && actor.role === "admin");
+    const deliveryProgress = canWrite
+      ? (() => {
+          const destinations: NonNullable<
+            AvowRequest["deliveryProgress"]
+          >["destinations"] = [];
+          const frozen = row.snapshot.recipients;
+          for (const recipient of frozen) {
+            const current = rr.find(r => r.recipientId === recipient.id);
+            const invitation = dd.find(
+              d => d.recipientId === recipient.id && d.kind === "invitation"
+            );
+            // Future signing stages and copy-only recipients have no invitation
+            // outbox row. Do not fabricate a failed/pending email for them.
+            if (invitation) {
+              destinations.push({
+                recipientId: recipient.id,
+                kind: "invitation",
+                status: invitation?.status ?? "pending",
+                attempts: invitation?.attempts ?? 0,
+                ...(invitation?.lastAttemptAt != null
+                  ? { lastAttemptAt: invitation.lastAttemptAt }
+                  : {}),
+                email: current?.signer.email ?? recipient.email,
+                ...((current?.signer.name ?? recipient.name)
+                  ? { name: current?.signer.name ?? recipient.name }
+                  : {}),
+              });
+            }
+            const completion = dd.find(
+              d => d.recipientId === recipient.id && d.kind === "completion"
+            );
+            if (completion)
+              destinations.push({
+                recipientId: recipient.id,
+                kind: "completion",
+                status: completion.status,
+                attempts: completion.attempts,
+                ...(completion.lastAttemptAt != null
+                  ? { lastAttemptAt: completion.lastAttemptAt }
+                  : {}),
+                email: current?.signer.email ?? recipient.email,
+                ...((current?.signer.name ?? recipient.name)
+                  ? { name: current?.signer.name ?? recipient.name }
+                  : {}),
+              });
+          }
+          const sender = dd.find(
+            d => d.recipientId === "sender" && d.kind === "sender_completion"
+          );
+          if (sender)
+            destinations.push({
+              recipientId: "sender",
+              kind: "sender_completion",
+              status: sender.status,
+              attempts: sender.attempts,
+              ...(sender.lastAttemptAt != null
+                ? { lastAttemptAt: sender.lastAttemptAt }
+                : {}),
+              email: row.snapshot.senderEmail,
+            });
+          const active = eligible(row, rr);
+          const runnable = destinations.some(d => {
+            if (d.status !== "pending" && d.status !== "failed") return false;
+            if (d.kind === "invitation")
+              return (
+                row.status === "active" &&
+                row.expiresAt > deps.now() &&
+                active.includes(d.recipientId) &&
+                !rr.find(r => r.recipientId === d.recipientId)?.revokedAt
+              );
+            if (row.status !== "completed") return false;
+            if (d.kind === "sender_completion") return !!row.snapshot.senderEmail;
+            const recipient = rr.find(candidate => candidate.recipientId === d.recipientId);
+            return !!recipient && recipient.revokedAt == null;
+          });
+          const signers = frozen.filter(r => r.role === "signer");
+          const immutableEvidence =
+            signers.length > 0 &&
+            signers.every(r => ss.some(s => s.recipientId === r.id));
+          const awaitingCompletion =
+            immutableEvidence &&
+            row.status !== "completed" &&
+            !["declined", "voided"].includes(row.status);
+          const completionRecoverable = awaitingCompletion && hasValidCompletionEvidence(row, rr, ss);
+          const oversized =
+            row.completed?.size != null &&
+            row.completed.size > RENTAL_GMAIL_MAX_PDF_BYTES &&
+            destinations.some(
+              d => d.kind !== "invitation" && d.status === "failed"
+            );
+          return {
+            destinations,
+            canRetry: !oversized && (runnable || completionRecoverable),
+            awaitingCompletion,
+            ...(oversized
+              ? {
+                  blockedReason:
+                    "The completed PDF exceeds the 20 MB email attachment limit. Download the retained completed PDF from this file.",
+                }
+              : awaitingCompletion && !completionRecoverable ? { blockedReason: "Saved signing evidence cannot be finalized for this request. Retained signatures are unchanged; review the signing history before creating a new version." } : {}),
+          };
+        })()
+      : undefined;
     return {
-      ownerUserId: row.ownerUserId, readOnly: !canWrite, canWrite,
+      ownerUserId: row.ownerUserId,
+      readOnly: !canWrite,
+      canWrite,
       id: row.id,
       documentId: row.documentId,
       avowId: row.snapshot.avowId,
@@ -807,11 +922,41 @@ export function createAvowPrintSigningService(
       routing: row.snapshot.routing,
       recipients: row.snapshot.recipients.map(r => {
         const recipient = rr.find(s => s.recipientId === r.id)!;
-        const delivery = dd.find(d => d.recipientId === r.id && d.kind === "invitation");
-        const reason = canWrite ? resendBlocked(row, recipient, delivery, rr, ss) : "Only the sender can manage this company file.";
-        const correctionReason = canWrite ? correctionBlocked(row, recipient, delivery, rr, ss) : "Only the sender can manage this company file.";
+        const delivery = dd.find(
+          d => d.recipientId === r.id && d.kind === "invitation"
+        );
+        const reason = canWrite
+          ? resendBlocked(row, recipient, delivery, rr, ss)
+          : "Only the sender can manage this company file.";
+        const correctionReason = canWrite
+          ? correctionBlocked(row, recipient, delivery, rr, ss)
+          : "Only the sender can manage this company file.";
         const reminder = reminders.find(m => m.recipientId === r.id);
-        return { ...clone(recipient.signer), ...(reminder ? { reminder: { id: reminder.id, status: reminder.status, repeatDays: reminder.repeatDays, ...(reminder.nextAt != null ? { nextAt: reminder.nextAt } : {}) } } : {}), resend: { allowed: !reason, invitationAttempts: delivery?.attempts ?? 0, ...(reason ? { reason } : {}) }, correction: { allowed: !correctionReason, invitationAttempts: delivery?.attempts ?? 0, ...(correctionReason ? { reason: correctionReason } : {}) } };
+        return {
+          ...clone(recipient.signer),
+          ...(reminder
+            ? {
+                reminder: {
+                  id: reminder.id,
+                  status: reminder.status,
+                  repeatDays: reminder.repeatDays,
+                  ...(reminder.nextAt != null
+                    ? { nextAt: reminder.nextAt }
+                    : {}),
+                },
+              }
+            : {}),
+          resend: {
+            allowed: !reason,
+            invitationAttempts: delivery?.attempts ?? 0,
+            ...(reason ? { reason } : {}),
+          },
+          correction: {
+            allowed: !correctionReason,
+            invitationAttempts: delivery?.attempts ?? 0,
+            ...(correctionReason ? { reason: correctionReason } : {}),
+          },
+        };
       }),
       fields: clone(row.snapshot.fields),
       events: ee.map(publicAvowEvent),
@@ -832,6 +977,7 @@ export function createAvowPrintSigningService(
         : {}),
       trust: kk?.trust ?? "self-issued",
       nextRecipientIds: eligible(row, rr),
+      ...(deliveryProgress ? { deliveryProgress } : {}),
     };
   }
   async function publicDto(
@@ -1005,97 +1151,188 @@ export function createAvowPrintSigningService(
       await queueDelivery(repo, row, id, "invitation");
     }
   }
-  async function flushDeliveries(requestId: string, onlyDeliveryId?: string, reminderClaim?: { taskUid: string; id: string; revision: number; attempts: number }, nativeActor?: AvowActor) {
+  async function flushDeliveries(
+    requestId: string,
+    onlyDeliveryId?: string,
+    reminderClaim?: {
+      taskUid: string;
+      id: string;
+      revision: number;
+      attempts: number;
+    },
+    nativeActor?: AvowActor
+  ) {
     const repo = await deps.repository();
     const candidates = (await repo.deliveries(requestId)).filter(
-      d => (!onlyDeliveryId || d.id === onlyDeliveryId) && (!reminderClaim || d.attempts === reminderClaim.attempts) && (d.status === "pending" || d.status === "failed")
+      d =>
+        (!onlyDeliveryId || d.id === onlyDeliveryId) &&
+        (!reminderClaim || d.attempts === reminderClaim.attempts) &&
+        (d.status === "pending" || d.status === "failed")
     );
     for (const candidate of candidates) {
       // Commit a conservative uncertain marker BEFORE network. A worker crash or
       // commit loss after Gmail acceptance must never result in blind resend.
-      const job = await repo.transaction(async tx => {
-        const row = await tx.request(requestId, true);
-        if (!row || ["voided", "declined"].includes(row.status)) return null;
-        if (nativeActor) await requestAccess(nativeActor, row, "write");
-        if (reminderClaim) {
-          const reminder = await tx.reminderByTaskUid?.(reminderClaim.taskUid);
-          if (!reminder || reminder.requestId !== requestId || reminder.id !== reminderClaim.id || reminder.revision !== reminderClaim.revision || reminder.status !== "paused") return null;
-          if (!await authorizedReminderOwner(tx, row)) return null;
-        }
-        const delivery = (await tx.deliveries(requestId)).find(
-          d => d.id === candidate.id
-        );
-        if (!delivery || delivery.attempts !== candidate.attempts || !["pending", "failed"].includes(delivery.status))
-          return null;
-        const recipient = (await tx.recipients(requestId)).find(
-          r => r.recipientId === delivery.recipientId
-        );
-        if (reminderClaim && (!recipient || recipient.signer.role !== "signer" || !["invited", "viewed"].includes(recipient.signer.status) || recipient.signer.declinedAt != null || (await tx.submissions(requestId)).some(s => s.recipientId === delivery.recipientId))) return null;
-        if (
-          delivery.kind === "invitation" &&
-          (!recipient ||
-            recipient.revokedAt ||
-            row.expiresAt <= deps.now() ||
-            !eligible(row, await tx.recipients(requestId)).includes(
-              delivery.recipientId
-            ))
-        )
-          return null;
-        if (delivery.kind !== "invitation" && row.status !== "completed")
-          return null;
-        // Only the persisted document registry selects company email links.
-        // Request hosts and principals never choose a document's application.
-        const company = !!permissions && await permissions.scope(row.documentId);
-        const origin = company ? AVOW_WORKSPACE_ORIGIN : deps.origin();
-        let to: string;
-        let actionUrl: string;
-        if (delivery.kind === "sender_completion") {
-          to = row.snapshot.senderEmail;
-          actionUrl = `${origin}/avowprint/${company ? "workspace/" : ""}${encodeURIComponent(row.documentId)}`;
-        } else {
-          if (!recipient || recipient.revokedAt) return null;
-          const token = decryptSmall(
-            recipient.tokenEncrypted,
-            `token:${recipient.id}`,
-            recipient.tokenHash,
-            43
-          ).toString();
-          to = recipient.signer.email;
-          actionUrl = `${origin}/avowprint/sign#token=${token}`;
-        }
-        await tx.patchDelivery(delivery.id, {
-          status: "uncertain",
-          attempts: delivery.attempts + 1,
-          lastAttemptAt: deps.now(),
-        });
-        await addEvent(
-          tx,
-          row.id,
-          "notification_attempt",
-          "Gmail API notification attempt started; acceptance or inbox delivery is not yet established.",
-          delivery.recipientId === "sender" ? undefined : delivery.recipientId
-        );
-        return {
-          delivery, recipient, to, title: row.snapshot.title,
-          emailInput: {
-            kind: delivery.kind,
-            documentKind: row.snapshot.source.manifest.kind === "total_loss" ? "tl_packet" as const : "standalone" as const,
+      let job: any;
+      try {
+        job = await repo.transaction(async tx => {
+          const row = await tx.request(requestId, true);
+          if (!row || ["voided", "declined"].includes(row.status)) return null;
+          if (nativeActor) await requestAccess(nativeActor, row, "write");
+          if (reminderClaim) {
+            const reminder = await tx.reminderByTaskUid?.(
+              reminderClaim.taskUid
+            );
+            if (
+              !reminder ||
+              reminder.requestId !== requestId ||
+              reminder.id !== reminderClaim.id ||
+              reminder.revision !== reminderClaim.revision ||
+              reminder.status !== "paused"
+            )
+              return null;
+            if (!(await authorizedReminderOwner(tx, row))) return null;
+          }
+          const delivery = (await tx.deliveries(requestId)).find(
+            d => d.id === candidate.id
+          );
+          if (
+            !delivery ||
+            delivery.attempts !== candidate.attempts ||
+            !["pending", "failed"].includes(delivery.status)
+          )
+            return null;
+          const recipient = (await tx.recipients(requestId)).find(
+            r => r.recipientId === delivery.recipientId
+          );
+          if (
+            reminderClaim &&
+            (!recipient ||
+              recipient.signer.role !== "signer" ||
+              !["invited", "viewed"].includes(recipient.signer.status) ||
+              recipient.signer.declinedAt != null ||
+              (await tx.submissions(requestId)).some(
+                s => s.recipientId === delivery.recipientId
+              ))
+          )
+            return null;
+          if (
+            delivery.kind === "invitation" &&
+            (!recipient ||
+              recipient.revokedAt ||
+              row.expiresAt <= deps.now() ||
+              !eligible(row, await tx.recipients(requestId)).includes(
+                delivery.recipientId
+              ))
+          )
+            return null;
+          if (delivery.kind !== "invitation" && row.status !== "completed")
+            return null;
+          // Only the persisted document registry selects company email links.
+          // Request hosts and principals never choose a document's application.
+          const company =
+            !!permissions && (await permissions.scope(row.documentId));
+          const origin = company ? AVOW_WORKSPACE_ORIGIN : deps.origin();
+          let to: string;
+          let actionUrl: string;
+          if (delivery.kind === "sender_completion") {
+            to = row.snapshot.senderEmail;
+            const id = encodeURIComponent(row.documentId);
+            actionUrl = company
+              ? `${origin}/avowprint/workspace/${id}`
+              : row.snapshot.source.manifest.kind === "total_loss"
+                ? `${origin}/doc-generator?tab=tl-settlement&file=${id}`
+                : `${origin}/avowprint/${id}`;
+          } else {
+            if (!recipient || recipient.revokedAt) return null;
+            const token = decryptSmall(
+              recipient.tokenEncrypted,
+              `token:${recipient.id}`,
+              recipient.tokenHash,
+              43
+            ).toString();
+            to = recipient.signer.email;
+            actionUrl = `${origin}/avowprint/sign#token=${token}`;
+          }
+          await tx.patchDelivery(delivery.id, {
+            status: "uncertain",
+            attempts: delivery.attempts + 1,
+            lastAttemptAt: deps.now(),
+          });
+          await addEvent(
+            tx,
+            row.id,
+            "notification_attempt",
+            "Gmail API notification attempt started; acceptance or inbox delivery is not yet established.",
+            delivery.recipientId === "sender" ? undefined : delivery.recipientId
+          );
+          return {
+            delivery,
+            recipient,
+            to,
             title: row.snapshot.title,
-            avowId: row.snapshot.avowId,
-            claimNumber: row.snapshot.claimNumber ?? undefined,
-            recipientName: delivery.kind === "sender_completion" ? undefined : recipient?.signer.name,
-            actionUrl,
-            expiresAt: delivery.kind === "sender_completion" ? undefined : row.expiresAt,
-            // The requesting account email was resolved and frozen at send time.
-            // Do not pair a different document signatory's name with this address.
-            handlerEmail: row.snapshot.senderEmail,
-            copyOnly: recipient?.signer.role === "cc",
-          },
-          isCompletion: delivery.kind !== "invitation",
-          completed: row.completed,
-          filename: `AvowPrint-${row.snapshot.avowId.replace(/[^A-Za-z0-9_-]/g, "_")}-completed.pdf`,
-        };
-      });
+            emailInput: {
+              kind: delivery.kind,
+              documentKind:
+                row.snapshot.source.manifest.kind === "total_loss"
+                  ? ("tl_packet" as const)
+                  : ("standalone" as const),
+              title: row.snapshot.title,
+              avowId: row.snapshot.avowId,
+              claimNumber: row.snapshot.claimNumber ?? undefined,
+              recipientName:
+                delivery.kind === "sender_completion"
+                  ? undefined
+                  : recipient?.signer.name,
+              actionUrl,
+              expiresAt:
+                delivery.kind === "sender_completion"
+                  ? undefined
+                  : row.expiresAt,
+              // The requesting account email was resolved and frozen at send time.
+              // Do not pair a different document signatory's name with this address.
+              handlerEmail: row.snapshot.senderEmail,
+              copyOnly: recipient?.signer.role === "cc",
+            },
+            isCompletion: delivery.kind !== "invitation",
+            completed: row.completed,
+            filename: `AvowPrint-${row.snapshot.avowId.replace(/[^A-Za-z0-9_-]/g, "_")}-completed.pdf`,
+          };
+        });
+      } catch {
+        try {
+          await repo.transaction(async tx => {
+            const current = await tx.request(requestId, true);
+            const delivery = (await tx.deliveries(requestId)).find(
+              d =>
+                d.id === candidate.id &&
+                d.attempts === candidate.attempts &&
+                (d.status === "pending" || d.status === "failed")
+            );
+            if (!current || !delivery || ["voided", "declined"].includes(current.status)) return;
+            if (nativeActor) await requestAccess(nativeActor, current, "write");
+            if (reminderClaim) {
+              const reminder = await tx.reminderByTaskUid?.(reminderClaim.taskUid);
+              if (!reminder || reminder.id !== reminderClaim.id || reminder.revision !== reminderClaim.revision || reminder.status !== "paused" || !await authorizedReminderOwner(tx, current)) return;
+            }
+            await tx.patchDelivery(delivery.id, {
+              status: "failed",
+              lastAttemptAt: deps.now(),
+            });
+            await addEvent(
+              tx,
+              requestId,
+              "notification_failed",
+              "Notification could not be prepared for this destination. Review this delivery and correct the addressed recipient if needed.",
+              delivery.recipientId === "sender"
+                ? undefined
+                : delivery.recipientId
+            );
+          });
+        } catch {
+          /* persistence is retried by the owner */
+        }
+        continue;
+      }
       if (!job) continue;
       let status: DeliveryRow["status"] = "accepted";
       let messageId: string | null = null;
@@ -1103,10 +1340,12 @@ export function createAvowPrintSigningService(
       try {
         let pdfAttachment: AvowNotificationInput["pdfAttachment"];
         if (job.isCompletion) {
-          preparationError = "The retained completed PDF could not be verified for email. No attachment email was sent; the saved signing evidence is unchanged.";
+          preparationError =
+            "The retained completed PDF could not be verified for email. No attachment email was sent; the saved signing evidence is unchanged.";
           if (!job.completed) throw new Error("Missing retained completion");
           if (job.completed.size > RENTAL_GMAIL_MAX_PDF_BYTES) {
-            preparationError = "The completed PDF exceeds the 20 MB email attachment limit. No attachment email was sent; download the retained completed PDF from this file.";
+            preparationError =
+              "The completed PDF exceeds the 20 MB email attachment limit. No attachment email was sent; download the retained completed PDF from this file.";
             throw new Error("Completion exceeds attachment limit");
           }
           // Authenticate/decrypt the persisted FINAL artifact, never regenerate,
@@ -1121,13 +1360,24 @@ export function createAvowPrintSigningService(
             const current = await tx.request(requestId, true);
             if (!current) return false;
             if (reminderClaim) {
-              const reminder = await tx.reminderByTaskUid?.(reminderClaim.taskUid);
-              if (!reminder || reminder.requestId !== requestId || reminder.id !== reminderClaim.id || reminder.revision !== reminderClaim.revision || reminder.status !== "paused" || !await authorizedReminderOwner(tx, current)) return false;
+              const reminder = await tx.reminderByTaskUid?.(
+                reminderClaim.taskUid
+              );
+              if (
+                !reminder ||
+                reminder.requestId !== requestId ||
+                reminder.id !== reminderClaim.id ||
+                reminder.revision !== reminderClaim.revision ||
+                reminder.status !== "paused" ||
+                !(await authorizedReminderOwner(tx, current))
+              )
+                return false;
             }
             if (nativeActor) await requestAccess(nativeActor, current, "write");
             return true;
           });
-          if (!authorized) throw new Error("Current send authorization unavailable");
+          if (!authorized)
+            throw new Error("Current send authorization unavailable");
         }
         const result = await deps.notify({
           to: job.to,
@@ -1148,60 +1398,98 @@ export function createAvowPrintSigningService(
             ? "uncertain"
             : "failed";
       }
-      await repo.transaction(async tx => {
-        const row = await tx.request(requestId, true);
-        if (!row) return;
-        await tx.patchDelivery(job.delivery.id, { status, messageId });
-        const recipient = (await tx.recipients(requestId)).find(
-          r => r.recipientId === job.delivery.recipientId
-        );
-        if (recipient) {
-          const signer = clone(recipient.signer);
-          signer.delivery = status === "uncertain" ? "pending" : status;
-          if (status === "accepted") delete signer.deliveryError;
-          else
-            signer.deliveryError =
-              status === "uncertain"
-                ? "Gmail acceptance is uncertain. No automatic resend; review sender mail history before any new invitation."
-                : preparationError ?? "Gmail rejected the notification before acceptance. Retry is available.";
-          await tx.patchRecipient(recipient.id, {
-            signer,
-            revokedAt: recipient.revokedAt,
+      try {
+        await repo.transaction(async tx => {
+          const row = await tx.request(requestId, true);
+          if (!row) return;
+          await tx.patchDelivery(job.delivery.id, { status, messageId });
+          const recipient = (await tx.recipients(requestId)).find(
+            r => r.recipientId === job.delivery.recipientId
+          );
+          if (recipient) {
+            const signer = clone(recipient.signer);
+            signer.delivery = status === "uncertain" ? "pending" : status;
+            if (status === "accepted") delete signer.deliveryError;
+            else
+              signer.deliveryError =
+                status === "uncertain"
+                  ? "Gmail acceptance is uncertain. No automatic resend; review sender mail history before any new invitation."
+                  : (preparationError ??
+                    "Gmail rejected the notification before acceptance. Retry is available.");
+            await tx.patchRecipient(recipient.id, {
+              signer,
+              revokedAt: recipient.revokedAt,
+            });
+          }
+          await addEvent(
+            tx,
+            requestId,
+            status === "accepted"
+              ? "notification_accepted"
+              : status === "failed"
+                ? "notification_failed"
+                : "notification_uncertain",
+            status === "accepted"
+              ? "Gmail API accepted the notification; this is not confirmation of inbox delivery."
+              : status === "failed"
+                ? (preparationError ??
+                  "Notification failed before Gmail API acceptance; pending/failed delivery can be retried.")
+                : "Notification acceptance is uncertain; automatic resend is blocked to avoid duplicate delivery.",
+            recipient?.recipientId
+          );
+        });
+      } catch {
+        try {
+          await repo.transaction(async tx => {
+            const current = await tx.request(requestId, true);
+            const delivery = (await tx.deliveries(requestId)).find(
+              d => d.id === job.delivery.id
+            );
+            if (!current || !delivery || delivery.status !== "uncertain")
+              return;
+            await tx.patchDelivery(delivery.id, {
+              status: "uncertain",
+              messageId,
+            });
+            await addEvent(
+              tx,
+              requestId,
+              "notification_uncertain",
+              "Notification outcome could not be committed after the provider call; automatic resend is blocked.",
+              delivery.recipientId === "sender"
+                ? undefined
+                : delivery.recipientId
+            );
           });
+        } catch {
+          /* leave the marker untouched when persistence is unavailable */
         }
-        await addEvent(
-          tx,
-          requestId,
-          status === "accepted"
-            ? "notification_accepted"
-            : status === "failed"
-              ? "notification_failed"
-              : "notification_uncertain",
-          status === "accepted"
-            ? "Gmail API accepted the notification; this is not confirmation of inbox delivery."
-            : status === "failed"
-              ? preparationError ?? "Notification failed before Gmail API acceptance; pending/failed delivery can be retried."
-              : "Notification acceptance is uncertain; automatic resend is blocked to avoid duplicate delivery.",
-          recipient?.recipientId
-        );
-      });
+      }
     }
+  }
+  function hasValidCompletionEvidence(row: RequestRow, rr: RecipientRow[], ss: SubmissionRow[]) {
+    const signers = row.snapshot.recipients.filter(recipient => recipient.role === "signer");
+    return signers.length > 0 && ss.length === signers.length && signers.every(signer => {
+      const recipient = rr.find(candidate => candidate.recipientId === signer.id);
+      const submission = ss.find(candidate => candidate.recipientId === signer.id);
+      const evidence = submission?.evidence;
+      return !!recipient && recipient.revokedAt == null && !!submission &&
+        Number.isFinite(submission.signedAt) && submission.signedAt < row.expiresAt &&
+        evidence?.signedAt === submission.signedAt && evidence.sourceSha256 === row.snapshot.source.sha256 &&
+        evidence.consent?.sha256 === row.snapshot.consent.sha256 && evidence.consent.text === row.snapshot.consent.text && evidence.consent.version === row.snapshot.consent.version;
+    });
   }
   async function finalize(requestId: string, nativeActor?: AvowActor) {
     const repo = await deps.repository();
     await repo.transaction(async tx => {
       const row = await tx.request(requestId, true);
       if (row && nativeActor) await requestAccess(nativeActor, row, "write");
-      if (!row || row.status !== "active" || row.expiresAt <= deps.now())
-        return;
+      if (!row || !["active", "completing"].includes(row.status)) return;
       const rr = await tx.recipients(row.id);
       const ss = await tx.submissions(row.id);
-      const signers = row.snapshot.recipients.filter(r => r.role === "signer");
-      if (
-        ss.length !== signers.length ||
-        signers.some(r => !ss.some(s => s.recipientId === r.id))
-      )
-        return;
+      // Expiry blocks new signatures, not recovery of valid evidence captured
+      // before expiry. Never complete with missing, late or mismatched evidence.
+      if (!hasValidCompletionEvidence(row, rr, ss)) return;
       // Request-row lock held through sealing/storage: concurrent submissions and
       // retry calls cannot create a second completion. Evidence committed earlier.
       await tx.patchRequest(row.id, { status: "completing" });
@@ -1343,7 +1631,8 @@ export function createAvowPrintSigningService(
       } catch {
         // No evidence deletion/overwrite. Next exact duplicate submit or explicit
         // owner retryDelivery will attempt final assembly again from originals.
-        await tx.patchRequest(row.id, { status: "active" });
+        // All valid signatures are already retained. Keep the visible finalizing
+        // state instead of falsely requesting more signatures or hiding at expiry.
         await addEvent(
           tx,
           row.id,

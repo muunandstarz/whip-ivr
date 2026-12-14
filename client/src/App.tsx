@@ -18,6 +18,7 @@ import { isAvowPrintCompanySurface } from "./lib/avowCompanyHost";
 import { preloadClaimsDeskRoute } from "./lib/claimsDeskRoutePreload";
 import { companyAvowManifestForSurface } from "@shared/avowCompanyPwa";
 import { applyCompanyAvowPwaHead } from "./lib/avowCompanyPwa";
+import { isPublicAvowSigningPathname } from "@shared/avowPublicSigningPath";
 
 // Stable module-scope components defer unvisited pages without resetting state.
 const IntakeDetail = lazy(() => import("./pages/IntakeDetail"));
@@ -102,6 +103,12 @@ function RentalHandoffRoute() {
   return <RentalHandoffPwa><RentalHandoff /></RentalHandoffPwa>;
 }
 
+function PublicSigningRoute() {
+  // Wouter accepts case variants and decodes pathnames. Those are not part of
+  // the public signer policy, even after Claims admission has succeeded.
+  return isPublicAvowSigningPathname(window.location.pathname) ? <AvowSign /> : <NotFound />;
+}
+
 function MedicalBillReviewRoute() {
   return <DocGenerator initialTab="pip-bill-review" />;
 }
@@ -158,7 +165,7 @@ function Router() {
       <Route path="/rental-handoff/:id" component={RentalHandoffRoute} />
       <Route path="/rental-handoff" component={RentalHandoffRoute} />
       <Route path="/doc-generator" component={DocumentGeneratorRoute} />
-      <Route path="/avowprint/sign" component={AvowSign} />
+      <Route path="/avowprint/sign" component={PublicSigningRoute} />
       <Route path="/avowprint/join" component={AvowWorkspaceJoin} />
       <Route path="/avowprint/workspace/:id" component={AvowCompanyWorkspace} />
       <Route path="/avowprint/workspace" component={AvowCompanyWorkspace} />
@@ -195,7 +202,7 @@ function AppInner() {
   useErrorReporter();
   const [location] = useLocation();
   const rentalWorkspace = location === "/rental-handoff" || location.startsWith("/rental-handoff/");
-  const publicSigning = location === "/avowprint/sign";
+  const publicSigning = isPublicAvowSigningPathname(window.location.pathname);
   return (
     <>
       <Suspense fallback={<RouteLoading />}><Router /></Suspense>
@@ -212,21 +219,24 @@ function AppInner() {
 function App() {
   const [location] = useLocation();
   const companyHost = isAvowPrintCompanySurface();
+  // Use the raw browser pathname: Wouter's location can already be decoded.
+  // Do not redirect or touch the fragment; AvowSign captures and removes it.
+  const publicSigning = isPublicAvowSigningPathname(window.location.pathname);
   const companyManifest = companyAvowManifestForSurface(companyHost, location);
   useEffect(() => {
     if (!companyManifest) return;
     return applyCompanyAvowPwaHead(document, companyManifest);
   }, [companyManifest]);
   useEffect(() => {
-    if (companyHost || location === "/avowprint/sign" || location === "/avowprint/join" || location === "/avowprint/workspace" || location.startsWith("/avowprint/workspace/")) return;
+    if (companyHost || publicSigning || location === "/avowprint/join" || location === "/avowprint/workspace" || location.startsWith("/avowprint/workspace/")) return;
     // Download only this route's code while fresh auth/admission checks run.
     // Do not mount the route or prefetch any application data before admission.
     // A failed speculative download is handled by the normal lazy boundary.
     void preloadClaimsDeskRoute(location)?.catch(() => {});
-  }, [companyHost, location]);
+  }, [companyHost, location, publicSigning]);
   // External recipients must not initialize the Aircall SDK, microphone,
   // internal directory, or handler-preview providers.
-  if (location === "/avowprint/sign") return (
+  if (publicSigning) return (
     <ErrorBoundary><ThemeProvider><TooltipProvider><Toaster /><Suspense fallback={<RouteLoading />}><AvowSign /></Suspense></TooltipProvider></ThemeProvider></ErrorBoundary>
   );
   // Company employees retain their neutral SSO session, without mounting Claims

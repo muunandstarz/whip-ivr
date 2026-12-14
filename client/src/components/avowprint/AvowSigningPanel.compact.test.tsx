@@ -115,6 +115,69 @@ describe("shared compact signing history", () => {
     expect(host.querySelectorAll("a[download]")).toHaveLength(2);
   });
 
+  it("shows requester and signer final-copy status separately and safely retries a failed completed copy", async () => {
+    mocks.data = [request({ deliveryProgress: { canRetry: true, awaitingCompletion: false, destinations: [
+      { recipientId: "signer", kind: "completion", status: "accepted", attempts: 1, email: "signer@example.invalid", name: "Synthetic Signer" },
+      { recipientId: "sender", kind: "sender_completion", status: "failed", attempts: 1, email: "sender@example.invalid" },
+    ] } })];
+    await render();
+    expect(host.textContent).toContain("Signed PDF ready · 1 of 2 copy emails accepted");
+    expect(host.textContent).toContain("Your completed copy · sender@example.invalid · Delivery failed");
+    expect(host.textContent).toContain("Email acceptance is not confirmation of inbox delivery.");
+    await click("Retry final copies");
+    expect(mocks.retry).toHaveBeenCalledOnce(); expect(mocks.retry).toHaveBeenCalledWith({ id: ID });
+    expect(mocks.void).not.toHaveBeenCalled(); expect(mocks.resend).not.toHaveBeenCalled();
+  });
+
+  it.each(["active", "completing"] as const)("exposes safe completion recovery with signatures retained for %s", async status => {
+    mocks.data = [request({ status, deliveryProgress: { canRetry: true, awaitingCompletion: true, destinations: [] } })];
+    await render();
+    expect(host.textContent).toContain("Signatures saved. Final PDF needs attention.");
+    await click("Retry completion"); expect(mocks.retry).toHaveBeenCalledWith({ id: ID });
+    expect(mocks.void).not.toHaveBeenCalled();
+  });
+
+  it.each(["uncertain", "accepted"] as const)("does not offer retry for completed %s-only email destinations", async status => {
+    mocks.data = [request({ deliveryProgress: { canRetry: false, awaitingCompletion: false, destinations: [
+      { recipientId: "sender", kind: "sender_completion", status, attempts: 1, email: "sender@example.invalid" },
+    ] } })];
+    await render();
+    expect(Array.from(host.querySelectorAll("button")).map(item => item.textContent)).toEqual(["Refresh"]);
+    if (status === "uncertain") {
+      expect(host.textContent).toContain("Acceptance unknown"); expect(host.textContent).toContain("will not be blindly resent");
+    } else expect(host.textContent).toContain("1 of 1 copy emails accepted");
+    expect(mocks.retry).not.toHaveBeenCalled();
+  });
+
+  it.each(["voided", "declined"] as const)("never retries revoked %s requests even if a stale DTO suggests retry", async status => {
+    mocks.data = [request({ status, deliveryProgress: { canRetry: true, awaitingCompletion: false, destinations: [] } })];
+    await render(); expect(host.textContent).toContain("Delivery is stopped");
+    expect(Array.from(host.querySelectorAll("button")).map(item => item.textContent)).toEqual(["Refresh"]);
+    expect(mocks.retry).not.toHaveBeenCalled(); expect(mocks.void).not.toHaveBeenCalled();
+  });
+
+  it.each(["reject", "returned-error"])("keeps a confirmed recovery separate from optional history refresh failure (%s)", async mode => {
+    mocks.data = [request({ status: "active" })];
+    if (mode === "reject") mocks.refresh.mockRejectedValueOnce(new Error("Synthetic refresh unavailable"));
+    else mocks.refresh.mockResolvedValueOnce({ error: new Error("Synthetic refresh unavailable") });
+    await render(); await click("Retry failed delivery");
+    expect(mocks.retry).toHaveBeenCalledOnce();
+    expect(host.textContent).toContain("The action was confirmed, but signing history could not refresh.");
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(button("Retry failed delivery").disabled).toBe(false);
+  });
+
+  it("does not duplicate a pending recovery or dispatch anything on render", async () => {
+    mocks.data = [request({ status: "active" })];
+    let finish!: (value: AvowRequest) => void;
+    mocks.retry.mockImplementationOnce(() => new Promise<AvowRequest>(resolve => { finish = resolve; }));
+    await render(); expect(mocks.retry).not.toHaveBeenCalled();
+    await click("Retry failed delivery"); await click("Retry failed delivery");
+    expect(mocks.retry).toHaveBeenCalledOnce(); expect(button("Retry failed delivery").disabled).toBe(true);
+    await act(async () => finish(request()));
+    expect(button("Retry failed delivery").disabled).toBe(false);
+  });
+
   it("retains the fetched-after-mount gate, honest expected-send empty state and query errors", async () => {
     mocks.fetched = false; await render(); expect(host.querySelector("article")).toBeNull();
     mocks.fetched = true; mocks.data = []; await render({ expectedSent: true });

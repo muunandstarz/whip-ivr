@@ -58,7 +58,7 @@ function isDraft(file: LibraryFile) {
 function matchesStatus(file: LibraryFile, filter: StatusFilter) {
   if (filter === "Completed") return !!file.signing?.latestCompleted;
   if (filter === "Awaiting signatures")
-    return file.signing?.awaitingSignatures === true;
+    return file.signing?.awaitingSignatures === true || file.signing?.latestRequest?.status === "completing";
   if (filter === "Drafts") return isDraft(file);
   return true;
 }
@@ -242,7 +242,7 @@ export function AvowLibrary({
                 ? filter === "Completed"
                   ? "Completed versions appear here, even when a file has a newer draft. Try All to see your other saved files."
                   : filter === "Awaiting signatures"
-                    ? "Files with an unexpired request awaiting signatures appear here. Try All to see drafts and completed versions."
+                    ? "Files with an unexpired request awaiting signatures or a signed PDF still finalizing appear here. Try All to see drafts and completed versions."
                     : "Files with a current unsent draft or PDF appear here. Try All to see signing history."
                 : query.trim()
                   ? "Try another title, claim reference or AvowPrint ID."
@@ -326,9 +326,9 @@ export function AvowLibrary({
                       </p>
                     )}
                     {signing.awaitingSignatures &&
-                      request?.status !== "active" && (
+                      request?.status !== "active" && request?.status !== "completing" && (
                         <p>
-                          Earlier request awaiting signatures · reopen file for
+                          Earlier request awaiting signatures or finalizing · reopen file for
                           details
                         </p>
                       )}

@@ -3,6 +3,7 @@ import { isCompanyAvowDevelopmentPreview } from "./avowCompanyPreview";
 import { AVOW_COMPANY_FAVICON } from "../../shared/avowCompanyBrand";
 import { AVOW_COMPANY_HEAD_BACKUP, AVOW_COMPANY_INSTALL_META, AVOW_COMPANY_MANIFEST, AVOW_COMPANY_PWA_ASSETS, AVOW_COMPANY_TITLE, AVOW_COMPANY_TOUCH_ICON, AVOW_WORKSPACE_MANIFEST, companyAvowManifestForSurface } from "../../shared/avowCompanyPwa";
 import { isAvowUploadTransportRoute } from "./avowUploadRoutes";
+import { isPublicAvowSigningPathname } from "../../shared/avowPublicSigningPath";
 
 const COMPANY_HOST = "avowprint.drivewhip.com";
 const COMPANY_ORIGIN = `https://${COMPANY_HOST}`;
@@ -25,8 +26,9 @@ export function companyAvowPageStatus(rawPath: string): 200 | 404 | null {
       rawPath.startsWith("/@") || rawPath.startsWith("/node_modules/")) return null;
   if (isCompanyAvowDevelopmentPreview() && ["/__manus__/debug-collector.js", "/__manus__/logs"].includes(rawPath)) return null;
   if (rawPath.includes("%") || rawPath.includes("\\")) return 404;
+  if (isPublicAvowSigningPathname(rawPath)) return 200;
   const path = rawPath === "/" ? rawPath : rawPath.replace(/\/$/, "");
-  return ["/", "/index.html", "/avowprint/workspace", "/avowprint/join", "/avowprint/sign"].includes(path) ||
+  return ["/", "/index.html", "/avowprint/workspace", "/avowprint/join"].includes(path) ||
     /^\/avowprint\/workspace\/[A-Za-z0-9_-]+$/.test(path) ? 200 : 404;
 }
 

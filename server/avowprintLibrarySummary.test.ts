@@ -184,10 +184,9 @@ describe("AvowPrint personal library signing summaries", () => {
     });
     expect(file.signing?.latestCompleted?.id).toBe("newer");
   });
-  it("does not call expired, finalizing, declined or voided requests awaiting signatures", async () => {
+  it("does not call expired active, declined or voided requests pending", async () => {
     for (const row of [
       request("expired", { expiresAt: NOW }),
-      request("finalizing", { status: "completing" }),
       request("declined", { status: "declined" }),
       request("voided", { status: "voided" }),
     ]) {
@@ -196,6 +195,13 @@ describe("AvowPrint personal library signing summaries", () => {
         (await b.service.list(owner()))[0].signing?.awaitingSignatures
       ).toBe(false);
     }
+  });
+  it.each([NOW - 1, NOW + 500])("keeps finalization pending with invitation expiry %s without completed artifacts", async expiresAt => {
+    const b = backend([document()], [request("finalizing", { status: "completing", expiresAt })]);
+    const [file] = await b.service.list(owner());
+    expect(file.signing?.awaitingSignatures).toBe(true);
+    expect(file.signing?.latestRequest?.status).toBe("completing");
+    expect(file.signing?.latestCompleted).toBeUndefined();
   });
   it("returns only exact retained request endpoints, never snapshots, private keys, tokens, recipients or phantom artifacts", async () => {
     const unsafe = {

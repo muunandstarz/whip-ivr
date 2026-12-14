@@ -136,6 +136,13 @@ export function registerAvowPrintApi(app: Express, overrides: Partial<AvowApiDep
   function parseBody(req: Request, res: Response, parser: express.RequestHandler) {
     return new Promise<void>((resolve, reject) => parser(req, res, error => error ? reject(error) : resolve()));
   }
+  function finishUpload(ctx: AvowContext, id: string, sessionId: string, revision?: number) {
+    // The durable claim is already non-replayable. Cleanup must never hold a
+    // confirmed response (or a failure response) hostage to a storage outage.
+    void Promise.resolve().then(() => deps.staging.finish(ctx, id, sessionId, revision)).catch(() => {
+      console.warn("AvowPrint upload staging cleanup failed. The claim remains non-replayable until expiry.");
+    });
+  }
   app.post(stagingBase, async (req, res) => {
     try {
       const { id, ctx } = await uploadContext(req, res);
@@ -169,13 +176,13 @@ export function registerAvowPrintApi(app: Express, overrides: Partial<AvowApiDep
       try { doc = await deps.service.upload(ctx, { id, ...claimed.manifest, files: claimed.files }); }
       catch (error) {
         // Failure may itself be uncertain; final claims are never reset/replayed.
-        await deps.staging.finish(ctx, id, sessionId).catch(() => undefined);
+        finishUpload(ctx, id, sessionId);
         throw error;
       }
       // A cleanup outage must not turn a confirmed normal-service result into
       // a retryable mutation. The claimed session remains locked until TTL.
-      await deps.staging.finish(ctx, id, sessionId, doc.revision).catch(() => undefined);
       res.json(doc);
+      finishUpload(ctx, id, sessionId, doc.revision);
     } catch (error) { apiError(res, error); }
   });
   app.get(`${stagingBase}/:sessionId`, async (req, res) => {

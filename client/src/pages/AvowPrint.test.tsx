@@ -23,6 +23,9 @@ const mocks = vi.hoisted(() => ({
   } | null,
   loading: false,
   impersonating: false,
+  routeId: null as string | null,
+  search: "",
+  navigate: vi.fn(),
   data: null as AvowDocument | null,
   fetched: true,
   getError: null as Error | null,
@@ -58,6 +61,7 @@ const mocks = vi.hoisted(() => ({
     readiness: vi.fn(),
     requests: vi.fn(),
   },
+  queryMount: vi.fn(),
   privacy: { confidential: false, revision: 2, canChange: true, available: false },
   privacyQuery: vi.fn(),
   privacyMount: vi.fn(),
@@ -111,9 +115,9 @@ vi.mock("wouter", () => ({
       {children}
     </a>
   ),
-  useLocation: () => ["/avowprint", vi.fn()],
-  useRoute: () => [false, null],
-  useSearch: () => "",
+  useLocation: () => ["/avowprint", mocks.navigate],
+  useRoute: () => mocks.routeId ? [true, { id: mocks.routeId }] : [false, null],
+  useSearch: () => mocks.search,
 }));
 vi.mock("@/components/DocgenPdfPreview", () => ({
   default: (props: NonNullable<typeof mocks.pdf>) => {
@@ -165,6 +169,8 @@ vi.mock("@/lib/trpc", () => {
   ) => ({
     useQuery: (input: unknown, options: unknown) => {
       mocks.queries[key](input, options);
+      const id = (input as { id?: string; documentId?: string } | undefined)?.id ?? (input as { documentId?: string } | undefined)?.documentId;
+      React.useEffect(() => { mocks.queryMount(key, id); }, [key, id]);
       return {
         data: data(),
         isSuccess: true,
@@ -236,7 +242,7 @@ vi.mock("@/lib/trpc", () => {
     },
   };
 });
-import { AvowEditor, AvowWorkspace } from "./AvowPrint";
+import AvowPrint, { AvowEditor, AvowWorkspace, TotalLossWorkspace } from "./AvowPrint";
 
 const ID = "11111111-1111-4111-8111-111111111111";
 const OTHER = "22222222-2222-4222-8222-222222222222";
@@ -530,6 +536,8 @@ beforeEach(() => {
   mocks.user = { id: 1, role: "admin", handlerProfileId: null };
   mocks.loading = false;
   mocks.impersonating = false;
+  mocks.routeId = null;
+  mocks.search = "";
   mocks.data = sample();
   mocks.fetched = true;
   mocks.getError = null;
@@ -3718,5 +3726,81 @@ describe("fresh company document handoff wiring", () => {
     expect(labelInput("File title").value).toBe("Fresh native reload");
     expect(mocks.queries.get).toHaveBeenLastCalledWith({ id: ID }, expect.objectContaining({ enabled: false }));
     expect(mocks.refetch).toHaveBeenCalledOnce();
+  });
+});
+
+
+describe("legacy native detail Back chooses the loaded document library", () => {
+  const mutations = () => [mocks.save, mocks.generate, mocks.send, mocks.deleteDraft, mocks.create, mocks.setup, mocks.fetch];
+  const getMounts = () => mocks.queryMount.mock.calls.filter(([key]) => key === "get");
+
+  it.each([true, false])("uses actual loaded TL kind %s without redirecting or adding a document read", async tl => {
+    mocks.routeId = ID; mocks.data = sample(tl);
+    const saved = structuredClone(mocks.data);
+    await act(async () => root.render(<AvowPrint />));
+    expect(mocks.navigate).not.toHaveBeenCalled();
+    expect(getMounts()).toEqual([["get", ID]]);
+    expect(mocks.queries.list).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-avow-variant]')?.getAttribute("data-avow-variant")).toBe(tl ? "total_loss" : "standalone");
+    await click(button(tl ? "Total Loss file library" : "Saved files"));
+    expect(mocks.navigate.mock.calls).toEqual([[tl ? "/doc-generator?tab=tl-settlement" : "/avowprint"]]);
+    expect(mocks.data).toEqual(saved);
+    expect(getMounts()).toEqual([["get", ID]]);
+    expect(mocks.refetch).not.toHaveBeenCalled();
+    mutations().forEach(fn => expect(fn).not.toHaveBeenCalled());
+    if (tl) {
+      mocks.search = "tab=tl-settlement"; mocks.list = [saved];
+      await act(async () => root.render(<TotalLossWorkspace />));
+      expect(container.querySelector("h1")?.textContent).toBe("Total Loss file library");
+      expect(container.querySelector('[aria-label="Open file: Synthetic file"]')).not.toBeNull();
+      expect(mocks.queries.list.mock.calls.at(-1)?.[0]).toEqual({ kind: "total_loss", query: undefined, scope: "my_files" });
+      expect(getMounts()).toEqual([["get", ID]]);
+      mutations().forEach(fn => expect(fn).not.toHaveBeenCalled());
+    }
+  });
+
+  it("keeps dirty TL title and specialist input mounted on cancelled Back, then opens its correct library only on confirmation", async () => {
+    mocks.routeId = ID; mocks.data = sample(true);
+    const saved = structuredClone(mocks.data);
+    await act(async () => root.render(<AvowPrint />));
+    const editor = container.querySelector('[data-avow-variant="total_loss"]');
+    await change(labelInput("File title"), "Unsaved legacy packet title");
+    await act(async () => mocks.tl!.onChange({ ...mocks.tl!.value, edits: { opening: "Unsaved specialist wording" } }));
+    expect(container.textContent).toContain("Unsaved changes");
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    await click(button("Total Loss file library"));
+    expect(confirm.mock.calls).toEqual([["Leave without saving these changes? Your earlier saved versions will remain unchanged."]]);
+    expect(mocks.navigate).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-avow-variant="total_loss"]')).toBe(editor);
+    expect(labelInput("File title").value).toBe("Unsaved legacy packet title");
+    expect(mocks.tl!.value.edits).toEqual({ opening: "Unsaved specialist wording" });
+    expect(getMounts()).toEqual([["get", ID]]);
+    confirm.mockReturnValue(true);
+    await click(button("Total Loss file library"));
+    expect(mocks.navigate.mock.calls).toEqual([["/doc-generator?tab=tl-settlement"]]);
+    expect(mocks.data).toEqual(saved);
+    expect(getMounts()).toEqual([["get", ID]]);
+    expect(mocks.refetch).not.toHaveBeenCalled();
+    mutations().forEach(fn => expect(fn).not.toHaveBeenCalled());
+  });
+
+  it("chooses the TL library from retained sent-file status as well as the editable preparation screen", async () => {
+    mocks.routeId = ID; mocks.data = sample(true); mocks.history = [request()];
+    await act(async () => root.render(<AvowPrint />));
+    expect(container.querySelector('[aria-label="Sent file signing status"]')).not.toBeNull();
+    await click(button("Total Loss file library"));
+    expect(mocks.navigate.mock.calls).toEqual([["/doc-generator?tab=tl-settlement"]]);
+    expect(getMounts()).toEqual([["get", ID]]);
+    mutations().forEach(fn => expect(fn).not.toHaveBeenCalled());
+  });
+
+  it.each(["impersonating", "signed out"])("does not use a legacy TL route to bypass %s native admission", async blocked => {
+    mocks.routeId = ID; mocks.data = sample(true);
+    if (blocked === "impersonating") mocks.impersonating = true; else mocks.user = null;
+    await act(async () => root.render(<AvowPrint />));
+    expect(container.querySelector('[data-avow-variant]')).toBeNull();
+    expect(getMounts()).toEqual([]);
+    expect(mocks.navigate).not.toHaveBeenCalled();
+    mutations().forEach(fn => expect(fn).not.toHaveBeenCalled());
   });
 });

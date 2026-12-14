@@ -37,7 +37,7 @@ describe("Claims Desk route download boundaries", () => {
   it("keeps the softphone outside route suspense, public signing outside internal providers, and Mailroom gated", () => {
     const inner = app.slice(app.indexOf('function AppInner()'), app.indexOf('function App()'));
     expect(inner.indexOf('</Suspense>')).toBeLessThan(inner.indexOf('<FloatingSoftphone />'));
-    const publicBranch = app.slice(app.indexOf('if (location === "/avowprint/sign")'), app.indexOf('// Company employees'));
+    const publicBranch = app.slice(app.indexOf('if (publicSigning)'), app.indexOf('// Company employees'));
     expect(publicBranch).toContain('<AvowSign />');
     expect(publicBranch).not.toMatch(/<SoftphoneProvider|<ImpersonationProvider|<FloatingSoftphone/);
     expect(app).toContain('if (enabled !== true) return <MailFeaturePaused');

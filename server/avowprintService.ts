@@ -476,7 +476,10 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
       repo.versions(doc.id),
       permissions ? permissions.scope(doc.id) : false,
       actor && doc.ownerUserId === actor.id && repo.hasSigningRequests
-        ? repo.hasSigningRequests(doc.id).then(exists => !exists) : false,
+        // This optional UI hint must not hide a confirmed mutation. Unknown
+        // signing history never grants deletion; deleteDraft still checks under
+        // its native lock. Required metadata and the final ACL fence still fail.
+        ? repo.hasSigningRequests(doc.id).then(exists => !exists).catch(() => false) : false,
     ]);
     // Keep the deletion-history read AFTER eligibility, as before. Reuse that
     // same current history for the returned DTO instead of loading it twice.
@@ -521,7 +524,9 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
         viewOnly: true, ownerName: row.ownerName?.trim() || "Handler",
         createdAt: row.createdAt, updatedAt: row.completedAt ?? row.createdAt,
         signing: {
-          awaitingSignatures: row.status === "active" && row.expiresAt > deps.now(),
+          // Finalization retains valid signatures and may finish after expiry.
+          // It stays pending, never completed without the retained completion.
+          awaitingSignatures: row.status === "completing" || (row.status === "active" && row.expiresAt > deps.now()),
           latestRequest: { id: row.id, versionNumber: row.versionNumber, status: row.status, createdAt: row.createdAt, expiresAt: row.expiresAt, isCurrentVersion: false },
           ...(row.status === "completed" ? { latestCompleted: {
             id: row.id, versionNumber: row.versionNumber,
@@ -611,7 +616,7 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
           ...personalSummary(doc),
           signing: {
             awaitingSignatures: history.some(
-              r => r.status === "active" && r.expiresAt > now
+              r => r.status === "completing" || (r.status === "active" && r.expiresAt > now)
             ),
             ...(latest
               ? {

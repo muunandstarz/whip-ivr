@@ -103,7 +103,7 @@ describe("code-only Claims route preload", () => {
     expect(code.default).toBe(expected.default);
     expect(state.mounted).toEqual([]);
   });
-  it.each(["/avowprint/sign", "/avowprint/join", "/avowprint/workspace", "/avowprint/workspace/11111111-1111-4111-8111-111111111111"])("does not preload Claims or mount internal providers on %s", async path => {
+  it.each(["/avowprint/sign", "/avowprint/sign/", "/avowprint/join", "/avowprint/workspace", "/avowprint/workspace/11111111-1111-4111-8111-111111111111"])("does not preload Claims or mount internal providers on %s", async path => {
     const { preload } = await render(path); expect(preload).not.toHaveBeenCalled(); expect(state.imported).toEqual([]); expect(state.mounted).toEqual([]);
   });
   it("does not preload Claims home on a company hostname root", async () => {

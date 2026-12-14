@@ -1,9 +1,10 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { TRPCError } from "@trpc/server";
 import { emptyAttachments } from "../shared/avowprint";
 import type { AvowDocumentRow, AvowEventRow } from "../drizzle/avowprintSchema";
 import { createAvowPrintService, type AvowPermissionPolicy, type AvowRepository } from "./avowprintService";
 
+beforeAll(() => { for (const name of ["DATABASE_URL", "DRIZZLE_DATABASE_URL", "TEST_DATABASE_URL", "MYSQL_URL", "DB_URL"]) process.env[name] = ""; });
 const id = "10000000-0000-4000-8000-000000000001";
 const actor = { id: 7, role: "user" as const, avowGoogleVerified: true as const };
 function fixture() {
@@ -96,6 +97,30 @@ describe("native detail read budget and final permission fence", () => {
     const result = await f.service.get({ user: actor }, { id });
     expect(result.canDeleteDraft).toBe(false);
     expect(result.events).toMatchObject([{ type: "draft_deleted" }]);
+  });
+
+  it("returns complete detail with deletion disabled when only optional signing eligibility rejects", async () => {
+    const f = fixture();
+    vi.mocked(f.repo.hasSigningRequests!).mockRejectedValue(new Error("Synthetic optional eligibility outage"));
+    const result = await f.service.get({ user: actor }, { id });
+    expect(result).toMatchObject({ id, revision: 1, canWrite: true, canDeleteDraft: false, draft: f.doc.draft, assets: [], versions: [], events: [] });
+    expect(f.repo.events).toHaveBeenCalledTimes(2); expect(f.trace.at(-1)).toBe("acl");
+  });
+
+  it("still denies the final ACL fence when the optional eligibility read rejects after revocation", async () => {
+    const f = fixture(); let revoked = false;
+    vi.mocked(f.repo.hasSigningRequests!).mockImplementation(async () => { revoked = true; throw new Error("Synthetic optional eligibility outage"); });
+    vi.mocked(f.permissions.resource).mockImplementation(async () => { if (revoked) throw new TRPCError({ code: "NOT_FOUND" }); });
+    await expect(f.service.get({ user: actor }, { id })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(f.permissions.resource).toHaveBeenCalledTimes(3); expect(f.repo.events).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["assets", "versions", "scope", "events"])("does not swallow required %s read failure alongside an optional outage", async required => {
+    const f = fixture();
+    vi.mocked(f.repo.hasSigningRequests!).mockRejectedValue(new Error("Synthetic optional eligibility outage"));
+    if (required === "scope") vi.mocked(f.permissions.scope).mockResolvedValueOnce(true).mockRejectedValueOnce(new Error("Synthetic required scope failure"));
+    else vi.mocked(f.repo[required as "assets" | "versions" | "events"]).mockRejectedValueOnce(new Error(`Synthetic required ${required} failure`));
+    await expect(f.service.get({ user: actor }, { id })).rejects.toThrow(`Synthetic required ${required} failure`);
   });
 
   it("retains deletion protection for sent files and rejects deletion tombstones", async () => {

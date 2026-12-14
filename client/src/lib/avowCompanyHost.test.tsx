@@ -86,6 +86,7 @@ async function render(hostname: string, path = "/", search = "") {
   vi.spyOn(window.location, "hostname", "get").mockReturnValue(hostname);
   m.path = path;
   m.search = search;
+  window.history.replaceState(null, "", `${path}${search ? `?${search}` : ""}`);
   await act(async () => root.render(<Router hook={routeHook} searchHook={searchHook}><App /></Router>));
 }
 

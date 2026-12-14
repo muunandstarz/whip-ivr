@@ -88,7 +88,7 @@ function AvowList({ kind, onOpen }: { kind: Kind; onOpen: (id: string) => void }
   </div>;
 }
 
-export function AvowEditor({ id, onBack, nativeAdmin, claimsAccess = true, companyWorkspace = false, companyUserId, initialDocument }: { id: string; onBack: () => void; nativeAdmin: boolean; claimsAccess?: boolean; companyWorkspace?: boolean; companyUserId?: number; /** Fresh same-mount company admission DTO; see useAvowDocument. */ initialDocument?: AvowDocument }) {
+export function AvowEditor({ id, onBack, nativeAdmin, claimsAccess = true, companyWorkspace = false, companyUserId, initialDocument }: { id: string; onBack: (kind?: Kind) => void; nativeAdmin: boolean; claimsAccess?: boolean; companyWorkspace?: boolean; companyUserId?: number; /** Fresh same-mount company admission DTO; see useAvowDocument. */ initialDocument?: AvowDocument }) {
   // Shared presentation only. Company identity, source permissions, privacy,
   // native generation and the Total Loss server checkpoint remain independent.
   const compactEditor = true;
@@ -191,7 +191,9 @@ export function AvowEditor({ id, onBack, nativeAdmin, claimsAccess = true, compa
       fieldFinalGate.current = null; setFieldFinal(null); renderedGate.current = null; setRenderedId(null); state.setReviewedId(null);
     }
   }, [dirty, generationInputs, file?.currentVersion?.id, state.setReviewedId]);
-  function back() { if (!dirty || window.confirm("Leave without saving these changes? Your earlier saved versions will remain unchanged.")) onBack(); }
+  // Legacy /avowprint/:id links can contain TL files. Use the authorized DTO
+  // only when leaving; never redirect/remount the editor or discard local edits.
+  function back() { if (!dirty || window.confirm("Leave without saving these changes? Your earlier saved versions will remain unchanged.")) onBack(file?.kind); }
   sendGate.current = null;
   function invalidateFieldReview() { setPendingFieldReview(null); fieldFinalGate.current = null; setFieldFinal(null); renderedGate.current = null; setRenderedId(null); state.setReviewedId(null); }
   function changeTitle(title: string) { if (!busy) { invalidateFieldReview(); state.changeTitle(title); } }
@@ -215,7 +217,7 @@ export function AvowEditor({ id, onBack, nativeAdmin, claimsAccess = true, compa
     });
     if (composed.title !== undefined) changeTitle(composed.title);
   }
-  if (!file || !draft) return <div className="space-y-4"><Button variant="outline" onClick={onBack}><ArrowLeft className="h-4 w-4" />Back to files</Button>{state.query.error ? <div role="alert" className="rounded-xl border border-red-200 p-5 text-sm"><p>{state.query.error.message}</p><Button className="mt-3" variant="outline" onClick={() => void state.query.refetch()}>Retry</Button></div> : <p role="status">Opening your saved file…</p>}</div>;
+  if (!file || !draft) return <div className="space-y-4"><Button variant="outline" onClick={() => onBack()}><ArrowLeft className="h-4 w-4" />Back to files</Button>{state.query.error ? <div role="alert" className="rounded-xl border border-red-200 p-5 text-sm"><p>{state.query.error.message}</p><Button className="mt-3" variant="outline" onClick={() => void state.query.refetch()}>Retry</Button></div> : <p role="status">Opening your saved file…</p>}</div>;
   const isTL = file.kind === "total_loss";
   const companyPrivacy = companyWorkspace && !isTL ? <CompanyAvowPrivacy id={id} currentUserId={companyUserId} sourceKey={`${sourceInputs}:${file.currentVersion?.id ?? ""}`} title={state.title} /> : null;
   const requiresFieldStep = isTL || companyWorkspace;
@@ -344,7 +346,7 @@ export function AvowEditor({ id, onBack, nativeAdmin, claimsAccess = true, compa
       try { return await deleteDraft.mutateAsync({ id: file.id, revision: file.revision }); }
       catch (error) { if (live.current) setDeleteError(error instanceof Error ? error.message : "Could not delete the draft. Retry or reload the saved file."); throw error; }
     });
-    if (result && live.current) { setDeleteOpen(false); onBack(); }
+    if (result && live.current) { setDeleteOpen(false); onBack(file.kind); }
   }
   async function dispatch() {
     if (dispatchLock.current || !sendGate.current?.() || !file?.currentVersion || sendSnapshot.current.versionId !== file.currentVersion.id || sendSnapshot.current.sha256 !== file.currentVersion.sha256 || sendSnapshot.current.revision !== file.revision) return;
@@ -506,7 +508,7 @@ export function AvowEditor({ id, onBack, nativeAdmin, claimsAccess = true, compa
   </div>;
 }
 
-export function AvowWorkspace({ kind, id, onOpen, onBack }: { kind: Kind; id?: string | null; onOpen: (id: string) => void; onBack: () => void }) {
+export function AvowWorkspace({ kind, id, onOpen, onBack }: { kind: Kind; id?: string | null; onOpen: (id: string) => void; onBack: (kind?: Kind) => void }) {
   const { user, loading } = useAuth(); const { isImpersonating } = useImpersonation();
   const blocked = isImpersonating || (user?.role === "admin" && user.handlerProfileId != null);
   if (loading) return <p role="status" className="p-6">Loading your account…</p>;
@@ -526,5 +528,5 @@ export function TotalLossWorkspace() {
 
 export default function AvowPrint() {
   const [, params] = useRoute("/avowprint/:id"); const [, navigate] = useLocation();
-  return <WhipLayout><main className="avow-app min-w-0"><header className="avow-masthead"><AvowBrand /><p className="avow-masthead__label"><span className="avow-masthead__dot" aria-hidden="true" />Documents & signatures</p></header><div className="avow-app__body"><AvowWorkspace kind="standalone" id={params?.id} onOpen={id => navigate(`/avowprint/${id}`)} onBack={() => navigate("/avowprint")} /></div></main></WhipLayout>;
+  return <WhipLayout><main className="avow-app min-w-0"><header className="avow-masthead"><AvowBrand /><p className="avow-masthead__label"><span className="avow-masthead__dot" aria-hidden="true" />Documents & signatures</p></header><div className="avow-app__body"><AvowWorkspace kind="standalone" id={params?.id} onOpen={id => navigate(`/avowprint/${id}`)} onBack={kind => navigate(kind === "total_loss" ? "/doc-generator?tab=tl-settlement" : "/avowprint")} /></div></main></WhipLayout>;
 }

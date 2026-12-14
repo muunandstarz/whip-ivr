@@ -2,12 +2,15 @@ import { httpBatchLink, httpBatchStreamLink, splitLink } from "@trpc/client";
 import superjson from "superjson";
 import type { AppRouter } from "../../../server/routers";
 import { isAvowPrintCompanySurface } from "./avowCompanyHost";
+import { isPublicAvowSigningPathname } from "@shared/avowPublicSigningPath";
 
 /** Preserve the session, preview and private-signing boundaries for both links. */
 export const claimsDeskFetch: typeof fetch = (input, init) => {
-  if (window.location.pathname === "/avowprint/sign") {
+  if (isPublicAvowSigningPathname(window.location.pathname)) {
+    const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+    headers.delete("x-impersonate-handler-id");
     return globalThis.fetch(input, {
-      ...(init ?? {}), credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer",
+      ...(init ?? {}), headers, credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer",
     });
   }
   // Read the current in-memory selection, never an obsolete persisted identity.

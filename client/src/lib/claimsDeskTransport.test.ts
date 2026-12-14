@@ -83,15 +83,39 @@ describe("Claims Desk progressive query transport", () => {
     expect(new Headers(options.headers).has("x-impersonate-handler-id")).toBe(false);
   });
 
-  it("keeps private signing credential-free, uncached and without a referrer or preview identity", async () => {
+  it.each(["avowprint.drivewhip.com", "whipclaimsivr.com"].flatMap(hostname => ["/avowprint/sign", "/avowprint/sign/"].map(pathname => [hostname, pathname])))("keeps private signing credential-free, uncached and without a referrer or preview identity on %s%s", async (hostname, pathname) => {
     const fetch = vi.fn().mockResolvedValue(new Response("ok"));
     vi.stubGlobal("fetch", fetch);
-    Object.assign(window, { location: { pathname: "/avowprint/sign" }, __whipActiveImpersonation: "72" });
-    const headers = new Headers({ "content-type": "application/json" });
-    await claimsDeskFetch("/api/trpc/avowprintSigning.status", { method: "POST", body: "private-test", headers });
+    Object.assign(window, { location: { pathname, hostname, search: "?utm_source=synthetic", hash: "#token=" + "A".repeat(43) }, __whipActiveImpersonation: "72" });
+    const headers = new Headers({ "content-type": "application/json", "x-impersonate-handler-id": "99", "x-existing": "kept", Authorization: `Bearer ${"A".repeat(43)}` });
+    await claimsDeskFetch("/api/avowprint/sign/document", { method: "POST", body: "private-test", headers, credentials: "include", cache: "force-cache", referrerPolicy: "unsafe-url" });
     const options = fetch.mock.calls[0][1] as RequestInit;
     expect(options).toMatchObject({ credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer", method: "POST", body: "private-test" });
     expect(new Headers(options.headers).has("x-impersonate-handler-id")).toBe(false);
+    expect(new Headers(options.headers).get("authorization")).toBe(`Bearer ${"A".repeat(43)}`);
+    expect(new Headers(options.headers).get("x-existing")).toBe("kept");
+    expect(headers.get("x-impersonate-handler-id")).toBe("99");
+    expect(String(fetch.mock.calls[0][0])).not.toContain("A".repeat(43));
+  });
+
+  it("preserves a Request's private bearer header while removing its preview identity on the slash page", async () => {
+    const fetch = vi.fn().mockResolvedValue(new Response("ok")); vi.stubGlobal("fetch", fetch);
+    Object.assign(window, { location: { pathname: "/avowprint/sign/" }, __whipActiveImpersonation: "72" });
+    const request = new Request("https://example.invalid/api/avowprint/sign/document", { method: "POST", headers: { Authorization: "Bearer synthetic-private", "x-impersonate-handler-id": "99" }, credentials: "include" });
+    await claimsDeskFetch(request);
+    const options = fetch.mock.calls[0][1] as RequestInit;
+    expect(options.credentials).toBe("omit"); expect(options.cache).toBe("no-store"); expect(options.referrerPolicy).toBe("no-referrer");
+    expect(new Headers(options.headers).get("authorization")).toBe("Bearer synthetic-private");
+    expect(new Headers(options.headers).has("x-impersonate-handler-id")).toBe(false);
+  });
+
+  it.each(["/avowprint/sign/child", "/avowprint/sign-extra", "/avowprint/sign//", "/avowprint/Sign", "/avowprint/%73ign", "/avowprint/sign%2f"])("does not apply public credential policy to unsupported native pathname %s", async pathname => {
+    const fetch = vi.fn().mockResolvedValue(new Response("ok")); vi.stubGlobal("fetch", fetch);
+    Object.assign(window, { location: { pathname, hostname: "whipclaimsivr.com" }, __whipActiveImpersonation: "72" });
+    await claimsDeskFetch("/api/trpc/auth.me");
+    const options = fetch.mock.calls[0][1] as RequestInit;
+    expect(options.credentials).toBe("include"); expect(options.cache).toBeUndefined();
+    expect(new Headers(options.headers).get("x-impersonate-handler-id")).toBe("72");
   });
 });
 

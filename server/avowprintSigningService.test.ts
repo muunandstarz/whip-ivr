@@ -121,6 +121,8 @@ function memoryRepository(initial: State) {
     insertRecipient: async r => {
       if (state.recipients.some(x => x.tokenHash === r.tokenHash))
         throw new Error("duplicate token");
+      if (state.recipients.some(x => x.requestId === r.requestId && x.recipientId === r.recipientId))
+        throw new Error("duplicate recipient");
       insert(state.recipients, r);
     },
     insertSubmission: async r => {
@@ -971,7 +973,7 @@ describe("guarded submission receipt fast path", () => {
     await f.service.submit(access, f.submit("r0"));
     const input = f.submit("r1");
     f.assemble.mockRejectedValueOnce(new Error("synthetic seal failure"));
-    expect(await f.service.submit(access, input)).toMatchObject({ status: "active", completed: false, recipient: { status: "signed" } });
+    expect(await f.service.submit(access, input)).toMatchObject({ status: "completing", completed: false, recipient: { status: "signed" } });
     const evidence = copy(f.state().submissions);
     expect(evidence).toHaveLength(2);
     expect(f.state().requests[0].completed).toBeNull();
@@ -1378,7 +1380,7 @@ describe("immutable evidence and completion", () => {
     const earlier = copy(f.state().submissions[0]);
     f.assemble.mockRejectedValueOnce(new Error("isolated failure"));
     expect((await f.service.submit(access, f.submit("r1"))).status).toBe(
-      "active"
+      "completing"
     );
     expect(f.state().submissions).toHaveLength(2);
     expect(f.state().submissions[0]).toEqual(earlier);
@@ -1531,6 +1533,22 @@ describe("honest outbox and bounded rate limit", () => {
     } finally {
       if (prev === undefined) delete process.env.AVOWPRINT_PUBLIC_ORIGIN;
       else process.env.AVOWPRINT_PUBLIC_ORIGIN = prev;
+    }
+  });
+  it.each(["AVOWPRINT_PUBLIC_ORIGIN", "PUBLIC_APP_URL"])("rejects a company-only native origin from %s before broken native links can be emitted", variable => {
+    const primary = process.env.AVOWPRINT_PUBLIC_ORIGIN, secondary = process.env.PUBLIC_APP_URL;
+    try {
+      delete process.env.AVOWPRINT_PUBLIC_ORIGIN;
+      delete process.env.PUBLIC_APP_URL;
+      process.env[variable] = "https://avowprint.drivewhip.com";
+      expect(() => avowPublicOrigin()).toThrow(/native Claims Desk.*company-only/);
+      expect(() => assertAvowNativeOrigin({ origin: "https://avowprint.drivewhip.com" })).toThrow(/native Claims Desk/);
+      process.env[variable] = "https://whipclaimsivr.com";
+      expect(avowPublicOrigin()).toBe("https://whipclaimsivr.com");
+      expect(() => assertAvowNativeOrigin({ origin: "https://whipclaimsivr.com" })).not.toThrow();
+    } finally {
+      if (primary === undefined) delete process.env.AVOWPRINT_PUBLIC_ORIGIN; else process.env.AVOWPRINT_PUBLIC_ORIGIN = primary;
+      if (secondary === undefined) delete process.env.PUBLIC_APP_URL; else process.env.PUBLIC_APP_URL = secondary;
     }
   });
   it("accepts all four registered app origins only without explicit origin configuration", () => {
@@ -2637,7 +2655,7 @@ describe("persisted document scope native email links (synthetic only)", () => {
     expect(f.permissions.scope).toHaveBeenCalledWith(f.doc.id);
   });
 
-  it.each(["https://legacy-override.example.test", "https://whipclaimsivr.com"])("keeps already-issued legacy TL email links at %s", async origin => {
+  it.each(["https://legacy-override.example.test", "https://whipclaimsivr.com"])("keeps legacy TL signer capabilities at %s and returns the requester to Total Loss", async origin => {
     const f = await scopedFixture(false, origin);
     const row = await f.service.send(f.context, f.sendInput);
     // Model an existing issued TL request without generating a new TL source.
@@ -2656,7 +2674,13 @@ describe("persisted document scope native email links (synthetic only)", () => {
     await f.service.submit(access, f.submit("r1"));
     const completions = f.notify.mock.calls.filter(([mail]) => mail.pdfAttachment).map(([mail]) => mail);
     expect(completions).toHaveLength(4);
-    expect(completions.find(mail => mail.to === "owner@example.test")!.text).toContain(`${origin}/avowprint/${f.doc.id}`);
+    const requester = completions.find(mail => mail.to === "owner@example.test")!;
+    expect(requester.text).toContain(`${origin}/doc-generator?tab=tl-settlement&file=${f.doc.id}`);
+    expect(requester.html).toContain(`href="${origin}/doc-generator?tab=tl-settlement&amp;file=${f.doc.id}"`);
+    for (const mail of completions.filter(mail => mail !== requester)) {
+      const recipient = f.state().recipients.find(recipient => recipient.signer.email === mail.to)!;
+      expect(mail.text).toContain(`${origin}/avowprint/sign#token=${f.token(recipient.recipientId)}`);
+    }
     for (const mail of completions) { expect(mail.text).not.toContain(`${companyOrigin}/avowprint/`); expect(mail.text).not.toContain("/avowprint/workspace/"); expect(mail.pdfAttachment!.bytes).toEqual(f.sealed); }
     expect(f.state().requests[0].snapshot).toEqual(frozen); expect(f.state().submissions[0]).toEqual(signed);
   });
@@ -2864,5 +2888,305 @@ describe("frozen compact-v2 native request policy", () => {
     expect(f.state().requests[0].audit).toBeNull();
     expect(f.state().submissions).toEqual(immutable);
     expect(assemble).not.toHaveBeenCalled();
+  });
+});
+
+
+describe("destination isolation and owner delivery progress", () => {
+  const history = async (f: Awaited<ReturnType<typeof fixture>>, context = owner) =>
+    (await f.service.requests(context, { documentId: f.doc.id }))[0];
+
+  it("isolates a corrupt first eligible token while later signer, CC and requester copies still reach their destinations", async () => {
+    const f = await fixture({ routing: "parallel", orders: [1, 1], cc: true });
+    const insertRecipient = f.repo.insertRecipient.bind(f.repo);
+    let firstToken = "";
+    const insertion = vi.spyOn(f.repo, "insertRecipient").mockImplementation(async row => {
+      if (row.recipientId === "r0") {
+        firstToken = decryptAvowBytes(Buffer.from(row.tokenEncrypted, "base64"), `token:${row.id}`, secret, row.tokenHash, 43).toString();
+        const damaged = Buffer.from(row.tokenEncrypted, "base64");
+        damaged[damaged.length - 1] ^= 1;
+        row = { ...row, tokenEncrypted: damaged.toString("base64") };
+      }
+      return insertRecipient(row);
+    });
+    const sent = await f.service.send(owner, f.sendInput);
+    insertion.mockRestore();
+    expect(f.state().deliveries.find(d => d.recipientId === "r0" && d.kind === "invitation")).toMatchObject({ status: "failed", attempts: 0 });
+    expect(f.state().deliveries.find(d => d.recipientId === "r1" && d.kind === "invitation")).toMatchObject({ status: "accepted", attempts: 1 });
+    expect(f.notify.mock.calls.map(([m]) => m.to)).toEqual(["signer1@example.test"]);
+    expect(sent.deliveryProgress).toMatchObject({ canRetry: true, destinations: expect.arrayContaining([{ recipientId: "r0", kind: "invitation", status: "failed", attempts: 0, lastAttemptAt: f.now(), email: "signer0@example.test", name: "Signer 0" }]) });
+    expect(f.state().events.filter(e => e.type === "notification_failed" && e.recipientId === "r0")).toHaveLength(1);
+    // The valid original token remains usable by hash; only encrypted dispatch preparation is broken.
+    await f.service.submit(access, { ...f.submit("r1"), token: firstToken, values: { signature0: "Signer 0" } });
+    expect((await f.service.submit(access, f.submit("r1"))).status).toBe("completed");
+    expect(f.state().deliveries.find(d => d.recipientId === "r0" && d.kind === "completion")).toMatchObject({ status: "failed", attempts: 0 });
+    const copies = f.notify.mock.calls.filter(([m]) => m.pdfAttachment);
+    expect(copies.map(([m]) => m.to).sort()).toEqual(["copy@example.test", "owner@example.test", "signer1@example.test"]);
+    expect(copies.every(([m]) => m.pdfAttachment!.bytes.equals(f.sealed))).toBe(true);
+    expect(f.state().deliveries.filter(d => d.kind !== "invitation" && d.recipientId !== "r0").every(d => d.status === "accepted")).toBe(true);
+    expect((await history(f)).deliveryProgress).toMatchObject({ canRetry: true, awaitingCompletion: false, destinations: expect.arrayContaining([expect.objectContaining({ recipientId: "r0", kind: "completion", status: "failed" })]) });
+  });
+
+  it.each(["invitation", "completion"] as const)("rolls back a one-shot accepted %s outcome commit, keeps it uncertain and continues later destinations without duplicate retry", async kind => {
+    const f = await fixture({ routing: "parallel", orders: [1, 1], cc: true });
+    let sent: { id: string };
+    if (kind === "completion") {
+      sent = await f.service.send(owner, f.sendInput);
+      await f.service.submit(access, f.submit("r0"));
+    }
+    const insertEvent = f.repo.insertEvent.bind(f.repo);
+    let faults = 0;
+    let partialWrite: State | undefined;
+    const persistence = vi.spyOn(f.repo, "insertEvent").mockImplementation(async event => {
+      await insertEvent(event);
+      if (!faults && event.type === "notification_accepted" && event.recipientId === "r0" && f.state().deliveries.some(d => d.recipientId === "r0" && d.kind === kind && d.status === "accepted")) {
+        faults++;
+        partialWrite = copy(f.state());
+        throw new Error("synthetic post-provider outcome commit failure");
+      }
+    });
+    if (kind === "invitation") sent = await f.service.send(owner, f.sendInput);
+    else await f.service.submit(access, f.submit("r1"));
+    persistence.mockRestore();
+    expect(faults).toBe(1);
+    expect(partialWrite!.deliveries.find(d => d.recipientId === "r0" && d.kind === kind)!.status).toBe("accepted");
+    const first = f.state().deliveries.find(d => d.recipientId === "r0" && d.kind === kind)!;
+    expect(first).toMatchObject({ status: "uncertain", attempts: 1, messageId: expect.any(String), lastAttemptAt: f.now() });
+    const acceptedBefore = partialWrite!.events.filter(e => e.type === "notification_accepted" && e.recipientId === "r0").length;
+    expect(f.state().events.filter(e => e.type === "notification_accepted" && e.recipientId === "r0")).toHaveLength(acceptedBefore - 1);
+    expect(f.state().events.filter(e => e.type === "notification_uncertain" && e.recipientId === "r0")).toHaveLength(1);
+    expect(f.state().deliveries.find(d => d.recipientId === "r1" && d.kind === kind)).toMatchObject({ status: "accepted", attempts: 1 });
+    if (kind === "completion") {
+      expect(f.notify.mock.calls.filter(([m]) => m.pdfAttachment).map(([m]) => m.to).sort()).toEqual(["copy@example.test", "owner@example.test", "signer0@example.test", "signer1@example.test"]);
+      expect(f.state().deliveries.filter(d => d.kind !== "invitation" && d.recipientId !== "r0").every(d => d.status === "accepted")).toBe(true);
+    }
+    const retained = copy(f.state()), calls = f.notify.mock.calls.length;
+    await Promise.all([f.service.retryDelivery(owner, { id: sent!.id }), f.service.retryDelivery(owner, { id: sent!.id })]);
+    expect(f.notify).toHaveBeenCalledTimes(calls);
+    expect(f.state()).toEqual(retained);
+    expect((await history(f)).deliveryProgress?.canRetry).toBe(false);
+  });
+
+  it.each(["assembly", "storage"] as const)("recovers a pre-expiry fully signed packet after %s failure and expiry without changing signatures or retained final bytes", async failure => {
+    let f!: Awaited<ReturnType<typeof fixture>>;
+    let failedPut = false;
+    f = await fixture({ routing: "parallel", orders: [1, 1], cc: true, dependencies: failure === "storage" ? { put: async (key, bytes) => {
+      if (!failedPut) { failedPut = true; throw new Error("synthetic private storage failure"); }
+      f.storage.set(key, Buffer.from(bytes));
+      return { key };
+    } } : {} });
+    const sent = await f.service.send(owner, f.sendInput);
+    await f.service.submit(access, f.submit("r0"));
+    const finalInput = f.submit("r1");
+    if (failure === "assembly") f.assemble.mockRejectedValueOnce(new Error("synthetic assembly failure"));
+    expect(await f.service.submit(access, finalInput)).toMatchObject({ status: "completing", completed: false });
+    const evidence = copy(f.state().submissions), frozen = copy(f.state().requests[0].snapshot), versions = copy(f.state().versions);
+    expect(evidence).toHaveLength(2);
+    expect(evidence.every(s => s.signedAt < sent.expiresAt)).toBe(true);
+    expect(f.state().requests[0]).toMatchObject({ completed: null, audit: null });
+    expect(f.state().events.filter(e => e.type === "completion_failed")).toHaveLength(1);
+    f.clock(sent.expiresAt + 1);
+    const waiting = (await history(f)).deliveryProgress;
+    expect(await f.service.retryDelivery(owner, { id: sent.id })).toMatchObject({ status: "completed", deliveryProgress: { awaitingCompletion: false, canRetry: false } });
+    expect(waiting).toMatchObject({ awaitingCompletion: true, canRetry: true });
+    expect(f.state().submissions).toEqual(evidence);
+    expect(f.state().requests[0].snapshot).toEqual(frozen);
+    expect(f.state().versions).toEqual(versions);
+    const artifact = await f.service.ownerArtifact(owner, { id: sent.id, kind: "completed" });
+    expect(artifact.bytes).toEqual(f.sealed);
+    expect(artifact.sha256).toBe(sha256(f.sealed));
+    const copies = f.notify.mock.calls.filter(([m]) => m.pdfAttachment);
+    expect(copies.map(([m]) => m.to).sort()).toEqual(["copy@example.test", "owner@example.test", "signer0@example.test", "signer1@example.test"]);
+    expect(copies.every(([m]) => m.pdfAttachment!.bytes.equals(artifact.bytes))).toBe(true);
+    expect(f.assemble).toHaveBeenCalledTimes(2);
+    expect(f.assemble.mock.calls[1][0].submissions.map(s => s.receiptSha256)).toEqual(evidence.map(s => s.receiptSha256));
+    expect(f.state().events.filter(e => e.type === "completed")).toHaveLength(1);
+    const retained = copy(f.state().requests[0]), calls = f.notify.mock.calls.length;
+    await f.service.retryDelivery(owner, { id: sent.id });
+    expect(f.state().requests[0]).toEqual(retained);
+    expect(f.notify).toHaveBeenCalledTimes(calls);
+    expect(f.assemble).toHaveBeenCalledTimes(2);
+    await expect(f.service.publicDocument(access, { token: finalInput.token, completed: true })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(f.service.submit(access, finalInput)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(f.state().submissions).toEqual(evidence);
+  });
+
+  it.each(["missing", "post-expiry"] as const)("does not finalize %s immutable evidence even when every recipient is marked signed", async fault => {
+    const f = await fixture({ routing: "parallel", orders: [1, 1] });
+    const sent = await f.service.send(owner, f.sendInput);
+    await f.service.submit(access, f.submit("r0"));
+    f.assemble.mockRejectedValueOnce(new Error("synthetic assembly unavailable"));
+    await f.service.submit(access, f.submit("r1"));
+    expect(f.state().recipients.every(r => r.signer.status === "signed")).toBe(true);
+    if (fault === "missing") f.state().submissions.splice(1, 1);
+    else {
+      f.state().submissions[1].signedAt = sent.expiresAt + 1;
+      f.state().submissions[1].evidence.signedAt = sent.expiresAt + 1;
+    }
+    const evidence = copy(f.state().submissions), calls = f.notify.mock.calls.length;
+    f.clock(sent.expiresAt + 2);
+    f.assemble.mockClear();
+    expect((await history(f)).deliveryProgress).toMatchObject({ canRetry: false, awaitingCompletion: fault !== "missing", ...(fault === "post-expiry" ? { blockedReason: expect.stringMatching(/evidence cannot be finalized/i) } : {}) });
+    expect((await f.service.retryDelivery(owner, { id: sent.id })).status).toBe("completing");
+    expect(f.assemble).not.toHaveBeenCalled();
+    expect(f.notify).toHaveBeenCalledTimes(calls);
+    expect(f.state().submissions).toEqual(evidence);
+    expect(f.state().requests[0]).toMatchObject({ completed: null, audit: null });
+    expect(f.state().deliveries.every(d => d.kind === "invitation")).toBe(true);
+    expect(f.state().events.filter(e => e.type === "completed")).toHaveLength(0);
+  });
+
+  it("computes progress per actor from the existing delivery read, without leaking it to read-only company or Team actors", async () => {
+    const permissions = {
+      scope: vi.fn(async () => true),
+      applications: vi.fn(async () => ({ claimsDesk: true, workspace: true, workspaceAdmin: false, companyOwner: false })),
+      resource: vi.fn(async () => {}),
+    };
+    const f = await fixture({ dependencies: { permissions } });
+    const companyOwner = { ...owner, user: { ...owner.user, avowGoogleVerified: true as const } };
+    const teammate = { user: { id: 71, role: "user", avowGoogleVerified: true as const }, req: { headers: {} } };
+    await f.service.send(companyOwner, f.sendInput);
+    const deliveries = vi.spyOn(f.repo, "deliveries");
+    const before = copy(f.state()), calls = f.notify.mock.calls.length;
+    for (const context of [companyOwner, teammate, { ...admin, user: { ...admin.user, avowGoogleVerified: true as const } }, companyOwner]) {
+      deliveries.mockClear();
+      const dto = (await f.service.requests(context, { documentId: f.doc.id }))[0];
+      expect(deliveries).toHaveBeenCalledTimes(1);
+      expect(deliveries).toHaveBeenCalledWith(dto.id);
+      if (context.user.id === owner.user.id) expect(dto).toMatchObject({ canWrite: true, readOnly: false, deliveryProgress: { canRetry: false, awaitingCompletion: false, destinations: [expect.objectContaining({ recipientId: "r0", status: "accepted", email: "signer0@example.test" })] } });
+      else {
+        expect(dto).toMatchObject({ canWrite: false, readOnly: true });
+        expect(dto).not.toHaveProperty("deliveryProgress");
+      }
+      expect(JSON.stringify(dto)).not.toMatch(/tokenEncrypted|tokenHash|storageKey/);
+    }
+    permissions.scope.mockResolvedValue(false);
+    deliveries.mockClear();
+    const team = await f.service.teamRequest({ user: { id: 71, role: "user" } }, { id: f.state().requests[0].id });
+    expect(team).not.toHaveProperty("deliveryProgress");
+    expect(deliveries).not.toHaveBeenCalled();
+    expect((await history(f, admin)).deliveryProgress).toBeDefined();
+    expect(f.state()).toEqual(before);
+    expect(f.notify).toHaveBeenCalledTimes(calls);
+  });
+
+  it("reports the frozen requesting account and effective corrected recipient email rather than changed profiles or snapshot recipient addresses", async () => {
+    const f = await fixture();
+    const lookup = vi.spyOn(f.repo, "ownerEmail").mockResolvedValue("requesting.admin@example.test");
+    f.notify.mockRejectedValueOnce(new Error("synthetic initial invitation rejection"));
+    const sent = await f.service.send(admin, f.sendInput), frozen = copy(f.state().requests[0].snapshot);
+    lookup.mockResolvedValue("changed.account@example.test");
+    await f.service.correctRecipient(admin, { id: sent.id, recipientId: "r0", expectedName: "Signer 0", expectedEmail: "signer0@example.test", invitationAttempts: 1, name: "Corrected Signer", email: "corrected@example.test", confirmSamePerson: true });
+    await f.service.submit(access, f.submit("r0", { signature0: "Corrected Signer" }));
+    lookup.mockClear();
+    const dto = await history(f, admin);
+    expect(dto.deliveryProgress).toEqual({ canRetry: false, awaitingCompletion: false, destinations: [
+      { recipientId: "r0", kind: "invitation", status: "accepted", attempts: 2, lastAttemptAt: f.now(), email: "corrected@example.test", name: "Corrected Signer" },
+      { recipientId: "r0", kind: "completion", status: "accepted", attempts: 1, lastAttemptAt: f.now(), email: "corrected@example.test", name: "Corrected Signer" },
+      { recipientId: "sender", kind: "sender_completion", status: "accepted", attempts: 1, lastAttemptAt: f.now(), email: "requesting.admin@example.test" },
+    ] });
+    expect(lookup).not.toHaveBeenCalled();
+    expect(f.state().requests[0].snapshot).toEqual(frozen);
+    expect(f.state().requests[0].ownerUserId).toBe(owner.user.id);
+    expect(f.notify.mock.calls.filter(([m]) => m.pdfAttachment).map(([m]) => m.to).sort()).toEqual(["corrected@example.test", "requesting.admin@example.test"]);
+  });
+
+  it.each(["pending", "failed"] as const)("offers owner retry for a completed %s destination and sends only that copy with the retained artifact", async status => {
+    const f = await fixture();
+    const sent = await f.service.send(owner, f.sendInput);
+    const patchDelivery = f.repo.patchDelivery.bind(f.repo);
+    let faults = 0;
+    const persistence = vi.spyOn(f.repo, "patchDelivery").mockImplementation(async (id, patch) => {
+      const delivery = f.state().deliveries.find(d => d.id === id)!;
+      if (status === "pending" && faults < 2 && delivery.kind === "completion" && ["uncertain", "failed"].includes(patch.status!)) {
+        faults++;
+        throw new Error("synthetic claim and failure persistence unavailable");
+      }
+      return patchDelivery(id, patch);
+    });
+    if (status === "failed") f.notify.mockRejectedValueOnce(new Error("synthetic completion rejection"));
+    await f.service.submit(access, f.submit("r0"));
+    persistence.mockRestore();
+    expect(faults).toBe(status === "pending" ? 2 : 0);
+    expect(f.state().deliveries.find(d => d.kind === "completion")!.status).toBe(status);
+    expect(f.state().deliveries.find(d => d.kind === "sender_completion")!.status).toBe("accepted");
+    const dto = await history(f), evidence = copy(f.state().submissions), retained = copy(f.state().requests[0]);
+    expect(dto).toMatchObject({ status: "completed", deliveryProgress: { canRetry: true, awaitingCompletion: false, destinations: expect.arrayContaining([expect.objectContaining({ recipientId: "r0", kind: "completion", status })]) } });
+    f.notify.mockClear();
+    expect((await f.service.retryDelivery(owner, { id: sent.id })).deliveryProgress?.canRetry).toBe(false);
+    expect(f.notify).toHaveBeenCalledTimes(1);
+    expect(f.notify.mock.calls[0][0]).toMatchObject({ to: "signer0@example.test", pdfAttachment: { bytes: f.sealed } });
+    expect(f.state().submissions).toEqual(evidence);
+    expect(f.state().requests[0]).toEqual(retained);
+    expect(f.assemble).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["accepted", "uncertain"] as const)("does not offer retry or duplicate mail when completed destinations are all %s/accepted", async status => {
+    const f = await fixture();
+    const sent = await f.service.send(owner, f.sendInput);
+    if (status === "uncertain") f.notify.mockRejectedValueOnce(Object.assign(new Error("synthetic provider ambiguity"), { deliveryUncertain: true }));
+    await f.service.submit(access, f.submit("r0"));
+    expect((await history(f)).deliveryProgress).toMatchObject({ canRetry: false, awaitingCompletion: false, destinations: expect.arrayContaining([expect.objectContaining({ kind: "completion", status })]) });
+    const before = copy(f.state()), calls = f.notify.mock.calls.length;
+    await f.service.retryDelivery(owner, { id: sent.id });
+    expect(f.state()).toEqual(before);
+    expect(f.notify).toHaveBeenCalledTimes(calls);
+    expect(f.assemble).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not offer or dispatch retry for revoked requests, revoked recipients or ineligible sequential destinations", async () => {
+    const f = await fixture({ orders: [1, 2] });
+    const sent = await f.service.send(owner, f.sendInput);
+    await f.repo.insertDelivery({ ...copy(f.state().deliveries[0]), id: randomUUID(), recipientId: "r1", status: "failed", attempts: 0, messageId: null, lastAttemptAt: null });
+    const before = copy(f.state()), calls = f.notify.mock.calls.length;
+    expect((await history(f)).deliveryProgress?.canRetry).toBe(false);
+    await f.service.retryDelivery(owner, { id: sent.id });
+    expect(f.state()).toEqual(before);
+    expect(f.notify).toHaveBeenCalledTimes(calls);
+    f.state().deliveries[0].status = "failed";
+    f.state().recipients[0].revokedAt = f.now();
+    expect((await history(f)).deliveryProgress?.canRetry).toBe(false);
+    await f.service.retryDelivery(owner, { id: sent.id });
+    expect(f.notify).toHaveBeenCalledTimes(calls);
+    for (const status of ["voided", "declined"] as const) {
+      f.state().requests[0].status = status;
+      expect((await history(f)).deliveryProgress?.canRetry).toBe(false);
+      await expect(f.service.retryDelivery(owner, { id: sent.id })).rejects.toMatchObject({ code: "CONFLICT" });
+    }
+    expect(f.notify).toHaveBeenCalledTimes(calls);
+    const completed = await fixture();
+    const completedSent = await completed.service.send(owner, completed.sendInput);
+    completed.notify.mockRejectedValueOnce(new Error("synthetic rejected signer completion"));
+    await completed.service.submit(access, completed.submit("r0"));
+    completed.state().recipients[0].revokedAt = completed.now();
+    expect(completed.state().deliveries.find(d => d.kind === "completion")!.status).toBe("failed");
+    expect(completed.state().deliveries.find(d => d.kind === "sender_completion")!.status).toBe("accepted");
+    expect((await history(completed)).deliveryProgress?.canRetry).toBe(false);
+    const completedBefore = copy(completed.state()), completedCalls = completed.notify.mock.calls.length;
+    await completed.service.retryDelivery(owner, { id: completedSent.id });
+    expect(completed.notify).toHaveBeenCalledTimes(completedCalls);
+    expect(completed.state()).toEqual(completedBefore);
+  });
+
+  it("explains the over-20-MB attachment block and never repeats notify or reseals on owner retry", async () => {
+    const f = await fixture({ cc: true });
+    const large = Buffer.alloc(20 * 1024 * 1024 + 1, 32);
+    large.write("%PDF-");
+    f.assemble.mockResolvedValueOnce({ bytes: large, pages: 2, sha256: sha256(large), certificateFingerprint: "a".repeat(64) });
+    const sent = await f.service.send(owner, f.sendInput);
+    await f.service.submit(access, f.submit("r0"));
+    const dto = await history(f), evidence = copy(f.state().submissions), retained = copy(f.state().requests[0]);
+    expect(dto.deliveryProgress).toMatchObject({ canRetry: false, awaitingCompletion: false, blockedReason: expect.stringMatching(/20 MB.*Download/i) });
+    expect(dto.deliveryProgress!.destinations.filter(d => d.kind !== "invitation")).toHaveLength(3);
+    expect(dto.deliveryProgress!.destinations.filter(d => d.kind !== "invitation").every(d => d.status === "failed")).toBe(true);
+    const calls = f.notify.mock.calls.length;
+    expect(calls).toBe(1);
+    await Promise.all([f.service.retryDelivery(owner, { id: sent.id }), f.service.retryDelivery(owner, { id: sent.id })]);
+    expect(f.notify).toHaveBeenCalledTimes(calls);
+    expect(f.assemble).toHaveBeenCalledTimes(1);
+    expect(f.state().submissions).toEqual(evidence);
+    expect(f.state().requests[0]).toEqual(retained);
+    expect((await history(f)).deliveryProgress).toMatchObject({ canRetry: false, blockedReason: dto.deliveryProgress!.blockedReason });
+    expect((await f.service.ownerArtifact(owner, { id: sent.id, kind: "completed" })).bytes.equals(large)).toBe(true);
   });
 });
