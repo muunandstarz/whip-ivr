@@ -183,7 +183,7 @@ describe("TL source-first workflow", () => {
       Array.from(
         sources.querySelectorAll<HTMLElement>("[data-upload-slot]")
       ).map(item => item.dataset.uploadSlot)
-    ).toEqual(["ccc", "license", "registration", "title"]);
+    ).toEqual(["ccc", "license", "registration", "title", "document"]);
     expect(sources.nextElementSibling).toBe(prefill);
     expect(prefill.nextElementSibling).toBe(details);
     expect(details.textContent).toContain("Packet details");
@@ -218,7 +218,7 @@ describe("TL source-first workflow", () => {
       1
     );
     expect(sources.contains(zone("poa"))).toBe(true);
-    expect(container.querySelectorAll("[data-upload-slot]")).toHaveLength(5);
+    expect(container.querySelectorAll("[data-upload-slot]")).toHaveLength(6);
     expect(container.querySelectorAll('[name="vehicleMake"]')).toHaveLength(1);
     expect(sources.contains(input("vehicleMake"))).toBe(false);
   });
@@ -444,15 +444,24 @@ describe("TL controlled fields and variants", () => {
     expect(input("poaRepresentativeEmail").value).toBe("");
     expect(input("poaRepresentativeEmail").type).toBe("email");
     expect(container.textContent).toContain("Owners never sign these boxes.");
-    await change(input("poaRepresentativeEmail"), "representative@example.test");
-    expect(latestDraft.poaRepresentativeEmail).toBe("representative@example.test");
+    await change(
+      input("poaRepresentativeEmail"),
+      "representative@example.test"
+    );
+    expect(latestDraft.poaRepresentativeEmail).toBe(
+      "representative@example.test"
+    );
     expect(latestDraft.handlerName).toBe(props.value.handlerName);
     expect(container.querySelector('input[value="Samantha Stone"]')).toBeNull();
     await click(input("differentPoa"));
     expect(input("poaRepresentativeEmail")).toBeNull();
-    expect(latestDraft.poaRepresentativeEmail).toBe("representative@example.test");
+    expect(latestDraft.poaRepresentativeEmail).toBe(
+      "representative@example.test"
+    );
     await click(input("differentPoa"));
-    expect(input("poaRepresentativeEmail").value).toBe("representative@example.test");
+    expect(input("poaRepresentativeEmail").value).toBe(
+      "representative@example.test"
+    );
     await change(input("poaRepresentativeEmail"), "");
     expect(latestDraft.poaRepresentativeEmail).toBe("");
     expect(latestDraft.handlerName).toBe(props.value.handlerName);
@@ -483,67 +492,116 @@ describe("TL controlled fields and variants", () => {
 });
 
 describe("TL POA selection independent of claim state", () => {
-  it.each(["NJ", "VA", "CA"])("defaults new %s drafts to Maryland without a required POA upload", async claimState => {
-    props.value = sample({ claimState });
-    await render();
-    expect(input("differentPoa").checked).toBe(false);
-    expect(labelInput("Use a different POA (upload required)")).toBe(input("differentPoa"));
-    expect(latestDraft.poaMode).toBe("maryland");
-    expect(container.textContent).toContain("Supplied authentic Maryland");
-    expect(container.querySelector('[data-upload-slot="poa"]')).toBeNull();
-    expect(container.textContent).not.toContain("one actual approved state POA PDF upload is required");
-    expect(props.onChange).not.toHaveBeenCalled();
-    expect(props.onAttachmentsChange).not.toHaveBeenCalled();
-  });
-  it.each(["maryland", "uploaded"] as const)("claim-state edits preserve explicit %s choice and every other field/selection", async poaMode => {
-    props.value = sample({ poaMode, edits: { middle: "Literal edited POA paragraph" }, coOwnerName: "Cached Owner" });
-    props.attachments.poa = poaMode === "uploaded" ? ["saved-poa"] : [];
-    props.assets = [asset("saved-poa", "poa", "application/pdf")];
-    const before = structuredClone(props.value), selections = structuredClone(props.attachments);
-    await render();
-    await change(input("claimState"), "NJ");
-    expect(latestDraft).toEqual({ ...before, claimState: "NJ" });
-    expect(latestAttachments).toEqual(selections);
-    expect(input("differentPoa").checked).toBe(poaMode === "uploaded");
-    expect(props.onAttachmentsChange).not.toHaveBeenCalled();
-  });
+  it.each(["NJ", "VA", "CA"])(
+    "defaults new %s drafts to Maryland without a required POA upload",
+    async claimState => {
+      props.value = sample({ claimState });
+      await render();
+      expect(input("differentPoa").checked).toBe(false);
+      expect(labelInput("Use a different POA (upload required)")).toBe(
+        input("differentPoa")
+      );
+      expect(latestDraft.poaMode).toBe("maryland");
+      expect(container.textContent).toContain("Supplied authentic Maryland");
+      expect(container.querySelector('[data-upload-slot="poa"]')).toBeNull();
+      expect(container.textContent).not.toContain(
+        "one actual approved state POA PDF upload is required"
+      );
+      expect(props.onChange).not.toHaveBeenCalled();
+      expect(props.onAttachmentsChange).not.toHaveBeenCalled();
+    }
+  );
+  it.each(["maryland", "uploaded"] as const)(
+    "claim-state edits preserve explicit %s choice and every other field/selection",
+    async poaMode => {
+      props.value = sample({
+        poaMode,
+        edits: { middle: "Literal edited POA paragraph" },
+        coOwnerName: "Cached Owner",
+      });
+      props.attachments.poa = poaMode === "uploaded" ? ["saved-poa"] : [];
+      props.assets = [asset("saved-poa", "poa", "application/pdf")];
+      const before = structuredClone(props.value),
+        selections = structuredClone(props.attachments);
+      await render();
+      await change(input("claimState"), "NJ");
+      expect(latestDraft).toEqual({ ...before, claimState: "NJ" });
+      expect(latestAttachments).toEqual(selections);
+      expect(input("differentPoa").checked).toBe(poaMode === "uploaded");
+      expect(props.onAttachmentsChange).not.toHaveBeenCalled();
+    }
+  );
   it("requires an uploaded PDF in explicit uploaded mode even for Maryland claims", async () => {
-    props.value = sample({ claimState: "MD", poaMode: "uploaded", poaFormName: "Synthetic approved form", poaFormNumber: "SYN-1" });
+    props.value = sample({
+      claimState: "MD",
+      poaMode: "uploaded",
+      poaFormName: "Synthetic approved form",
+      poaFormNumber: "SYN-1",
+    });
     await render();
     expect(input("differentPoa").checked).toBe(true);
-    expect(container.textContent).toContain("one actual approved state POA PDF upload is required");
+    expect(container.textContent).toContain(
+      "one actual approved state POA PDF upload is required"
+    );
     expect(zone("poa")).not.toBeNull();
-    expect(container.textContent).toContain("place appropriate signing/text fields later");
+    expect(container.textContent).toContain(
+      "place appropriate signing/text fields later"
+    );
     props.assets = [asset("saved-poa", "poa", "application/pdf")];
     await render();
-    await click(zone("poa").querySelector('button[aria-label="Select saved-poa.pdf for packet"]')!);
+    await click(
+      zone("poa").querySelector(
+        'button[aria-label="Select saved-poa.pdf for packet"]'
+      )!
+    );
     expect(latestAttachments.poa).toEqual(["saved-poa"]);
-    expect(container.textContent).not.toContain("one actual approved state POA PDF upload is required");
+    expect(container.textContent).not.toContain(
+      "one actual approved state POA PDF upload is required"
+    );
   });
-  it.each(["MD", "NJ"])("renders legacy %s drafts without rewriting their original POA selection", async claimState => {
-    props.value = sample({ claimState }); delete props.value.poaMode;
-    const before = structuredClone(props.value);
-    await render();
-    expect(input("differentPoa").checked).toBe(claimState !== "MD");
-    expect(latestDraft).toEqual(before);
-    expect(Object.hasOwn(latestDraft, "poaMode")).toBe(false);
-    expect(container.textContent).toContain("retains its original state-based POA choice");
-    expect(props.onChange).not.toHaveBeenCalled();
-  });
+  it.each(["MD", "NJ"])(
+    "renders legacy %s drafts without rewriting their original POA selection",
+    async claimState => {
+      props.value = sample({ claimState });
+      delete props.value.poaMode;
+      const before = structuredClone(props.value);
+      await render();
+      expect(input("differentPoa").checked).toBe(claimState !== "MD");
+      expect(latestDraft).toEqual(before);
+      expect(Object.hasOwn(latestDraft, "poaMode")).toBe(false);
+      expect(container.textContent).toContain(
+        "retains its original state-based POA choice"
+      );
+      expect(props.onChange).not.toHaveBeenCalled();
+    }
+  );
   it("explicitly switches a legacy uploaded draft to Maryland and persists that choice", async () => {
-    props.value = sample({ claimState: "NJ", poaFormName: "Synthetic approved form", poaFormNumber: "SYN-1" });
+    props.value = sample({
+      claimState: "NJ",
+      poaFormName: "Synthetic approved form",
+      poaFormNumber: "SYN-1",
+    });
     delete props.value.poaMode;
     props.assets = [asset("saved-poa", "poa", "application/pdf")];
     props.attachments.poa = ["saved-poa"];
-    const before = structuredClone(props.value), selections = structuredClone(props.attachments);
+    const before = structuredClone(props.value),
+      selections = structuredClone(props.attachments);
     await render();
     await click(input("differentPoa"));
-    expect(latestDraft).toEqual({ ...before, poaMode: "maryland", poaFormName: "Restricted Power of Attorney", poaFormNumber: "VR-470 (12-25)" });
+    expect(latestDraft).toEqual({
+      ...before,
+      poaMode: "maryland",
+      poaFormName: "Restricted Power of Attorney",
+      poaFormNumber: "VR-470 (12-25)",
+    });
     expect(latestAttachments).toEqual({ ...selections, poa: [] });
     expect(props.assets).toHaveLength(1); // retained source is not deleted
     props.value = tlDraftSchema.parse(JSON.parse(JSON.stringify(latestDraft)));
     props.attachments = structuredClone(latestAttachments);
-    await act(async () => { root.unmount(); root = createRoot(container); });
+    await act(async () => {
+      root.unmount();
+      root = createRoot(container);
+    });
     await render();
     expect(input("differentPoa").checked).toBe(false);
     await change(input("claimState"), "VA");
@@ -563,7 +621,10 @@ describe("TL POA selection independent of claim state", () => {
     await change(input("poaFormName"), "Synthetic approved form");
     await change(input("poaFormNumber"), "SYN-1");
     props.value = tlDraftSchema.parse(JSON.parse(JSON.stringify(latestDraft)));
-    await act(async () => { root.unmount(); root = createRoot(container); });
+    await act(async () => {
+      root.unmount();
+      root = createRoot(container);
+    });
     await render();
     expect(input("differentPoa").checked).toBe(true);
     await change(input("claimState"), "MD");
@@ -755,7 +816,7 @@ describe("TL independent attachment selection", () => {
       ccc: [pdf.id],
     };
     await render();
-    expect(container.querySelectorAll("[data-upload-slot]")).toHaveLength(4);
+    expect(container.querySelectorAll("[data-upload-slot]")).toHaveLength(5);
     const img = zone("license").querySelector("img")!;
     expect(img.getAttribute("src")).toBe(image.url);
     expect(img.alt).toContain(image.filename);
@@ -1016,5 +1077,562 @@ describe("TL literal wording overrides", () => {
     expect(latestDraft.edits.opening).toBe("Synthetic replacement");
     await change(area, original);
     expect(latestDraft.edits).toEqual({});
+  });
+});
+
+const titleReturnSection = () =>
+  container.querySelector<HTMLElement>(
+    '[aria-label="Title return & shipping label"]'
+  )!;
+const labelPicker = () => input("shippingLabel");
+const shippingPDF = (name = "synthetic-label.pdf") =>
+  new File(["synthetic shipping label"], name, { type: "application/pdf" });
+async function browseLabel(files: File[]) {
+  const picker = labelPicker();
+  await act(async () => {
+    Object.defineProperty(picker, "files", {
+      configurable: true,
+      value: files,
+    });
+    picker.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
+
+describe("TL title return and shipping label", () => {
+  it("defaults new drafts to enabled and shows honest missing-label guidance without rewriting on mount", async () => {
+    expect(initialTLDraft("2026-12-01").titleReturnInstructions).toBe(true);
+    props.value.unavailable = {
+      ccc: "Reviewed missing CCC",
+      license: "Reviewed missing license",
+      registration: "Reviewed missing registration",
+      title: "Reviewed missing title",
+    };
+    const before = structuredClone(props.value);
+    await render();
+    expect(input("titleReturnInstructions").checked).toBe(true);
+    expect(titleReturnSection().textContent).toContain(
+      "No shipping label selected. Preview is allowed"
+    );
+    expect(titleReturnSection().textContent).toContain("no label is enclosed");
+    expect(titleReturnSection().textContent).toContain(
+      "contact the claim handler"
+    );
+    expect(titleReturnSection().querySelector('[role="alert"]')).toBeNull();
+    expect(
+      container.querySelector('[aria-label="Packet validation issues"]')
+    ).toBeNull();
+    expect(latestDraft).toEqual(before);
+    expect(props.onChange).not.toHaveBeenCalled();
+    expect(props.onAttachmentsChange).not.toHaveBeenCalled();
+    expect(props.onUpload).not.toHaveBeenCalled();
+  });
+
+  it("keeps a historical absent flag off until an explicit user change, preserving manual wording and all selections", async () => {
+    delete props.value.titleReturnInstructions;
+    props.value.edits = {
+      middle: "Historical manual disposition instructions",
+    };
+    props.attachments.title = ["saved-title"];
+    props.assets = [asset("saved-title", "title")];
+    const before = structuredClone(props.value),
+      selections = structuredClone(props.attachments);
+    await render();
+    expect(input("titleReturnInstructions").checked).toBe(false);
+    expect(input("titleReturnInstructions").disabled).toBe(false);
+    expect(labelPicker().disabled).toBe(true);
+    expect(titleReturnSection().textContent).toContain("Enable it explicitly");
+    expect(Object.hasOwn(latestDraft, "titleReturnInstructions")).toBe(false);
+    expect(props.onChange).not.toHaveBeenCalled();
+    expect(props.onAttachmentsChange).not.toHaveBeenCalled();
+    await click(input("titleReturnInstructions"));
+    expect(latestDraft).toEqual({ ...before, titleReturnInstructions: true });
+    expect(latestAttachments).toEqual(selections);
+    expect(props.onChange).toHaveBeenCalledTimes(1);
+    expect(labelPicker().disabled).toBe(false);
+  });
+
+  it.each(["drop", "browse"])(
+    "passes the actual single File to native document upload by %s, with no inferred source ID",
+    async method => {
+      await render();
+      expect(labelPicker().getAttribute("accept")).toBe(".pdf,application/pdf");
+      expect(labelPicker().multiple).toBe(false);
+      const file = shippingPDF();
+      if (method === "drop") await drop("document", [file]);
+      else await browseLabel([file]);
+      expect(props.onUpload).toHaveBeenCalledTimes(1);
+      expect(props.onUpload).toHaveBeenCalledWith("document", [file]);
+      expect(vi.mocked(props.onUpload).mock.calls[0][1][0]).toBe(file);
+      expect(latestAttachments.document).toEqual([]);
+      expect(props.onAttachmentsChange).not.toHaveBeenCalled();
+      expect(titleReturnSection().textContent).toContain(
+        "No shipping label selected"
+      );
+      expect(titleReturnSection().textContent).not.toContain("Source ID:");
+    }
+  );
+
+  it.each([
+    ["image.png", "image/png"],
+    ["wrong.pdf", "image/png"],
+    ["wrong.txt", "application/pdf"],
+    ["wrong.pdf.exe", "application/pdf"],
+  ])(
+    "rejects non-PDF extension/MIME combination %s / %s before upload",
+    async (name, type) => {
+      await render();
+      await drop("document", [new File(["synthetic"], name, { type })]);
+      expect(
+        titleReturnSection().querySelector('[role="alert"]')?.textContent
+      ).toContain("PDF files only");
+      expect(props.onUpload).not.toHaveBeenCalled();
+      expect(props.onAttachmentsChange).not.toHaveBeenCalled();
+    }
+  );
+
+  it("rejects multiple, empty and oversized actual Files without losing existing selections", async () => {
+    const original = asset("saved-label", "document", "application/pdf");
+    props.assets = [original, asset("saved-license")];
+    props.attachments.document = [original.id];
+    props.attachments.license = ["saved-license"];
+    const before = structuredClone(props.attachments);
+    await render();
+    await browseLabel([shippingPDF("one.pdf"), shippingPDF("two.pdf")]);
+    expect(titleReturnSection().textContent).toContain(
+      "requires exactly one PDF"
+    );
+    await drop("document", [
+      new File([], "empty.pdf", { type: "application/pdf" }),
+    ]);
+    expect(titleReturnSection().textContent).toContain("Empty files");
+    const large = shippingPDF("large.pdf");
+    Object.defineProperty(large, "size", { value: 50 * 1024 * 1024 + 1 });
+    await drop("document", [large]);
+    expect(titleReturnSection().textContent).toContain("50 MB or smaller");
+    expect(latestAttachments).toEqual(before);
+    expect(props.onUpload).not.toHaveBeenCalled();
+  });
+
+  it("accepts an uppercase PDF extension with absent browser MIME and the exact 50 MB boundary", async () => {
+    await render();
+    const file = new File(["synthetic"], "LABEL.PDF", { type: "" });
+    Object.defineProperty(file, "size", { value: 50 * 1024 * 1024 });
+    await browseLabel([file]);
+    expect(props.onUpload).toHaveBeenCalledTimes(1);
+    expect(props.onUpload).toHaveBeenCalledWith("document", [file]);
+    expect(titleReturnSection().querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it("retains an existing label, unrelated sources, notes and manual edits on upload failure", async () => {
+    const original = asset("saved-label", "document", "application/pdf");
+    props.assets = [original, asset("saved-license")];
+    props.attachments.document = [original.id];
+    props.attachments.license = ["saved-license"];
+    props.value.unavailable.ccc = "Reviewed historical CCC note";
+    props.value.edits = {
+      instructions: "Literal manual acceptance instructions",
+    };
+    props.onUpload = vi
+      .fn()
+      .mockRejectedValue(new Error("Synthetic label upload failure"));
+    const before = structuredClone(props.value),
+      selections = structuredClone(props.attachments);
+    await render();
+    await browseLabel([shippingPDF("replacement.pdf")]);
+    expect(
+      titleReturnSection().querySelector('[role="alert"]')?.textContent
+    ).toContain("Synthetic label upload failure");
+    expect(latestAttachments).toEqual(selections);
+    expect(latestDraft).toEqual(before);
+    expect(titleReturnSection().textContent).toContain(original.filename);
+    expect(props.onAttachmentsChange).not.toHaveBeenCalled();
+    expect(props.onChange).not.toHaveBeenCalled();
+    expect(labelPicker().disabled).toBe(false);
+  });
+
+  it("uses only the parent-supplied successful DTO's exact ID, filename and pages", async () => {
+    const saved = {
+      ...asset("server-exact-id-42", "document", "application/pdf"),
+      filename: "reviewed-label.pdf",
+      pages: 2,
+    };
+    const unrelated = asset("saved-license");
+    props.attachments.license = [unrelated.id];
+    function SavedDTOHarness() {
+      const [assets, setAssets] = useState([unrelated]);
+      const [attachments, setAttachments] = useState(props.attachments);
+      latestAttachments = attachments;
+      return (
+        <TLPacketForm
+          {...props}
+          assets={assets}
+          attachments={attachments}
+          onUpload={async (slot, files) => {
+            await props.onUpload(slot, files);
+            setAssets([unrelated, saved]);
+            setAttachments(current => ({ ...current, document: [saved.id] }));
+          }}
+          onAttachmentsChange={next => {
+            props.onAttachmentsChange(next);
+            setAttachments(next);
+          }}
+        />
+      );
+    }
+    await act(async () => root.render(<SavedDTOHarness />));
+    const file = shippingPDF("local-name-never-an-id.pdf");
+    await drop("document", [file]);
+    expect(latestAttachments.document).toEqual([saved.id]);
+    expect(latestAttachments.license).toEqual([unrelated.id]);
+    expect(titleReturnSection().textContent).toContain(
+      "Source ID: server-exact-id-42"
+    );
+    expect(titleReturnSection().textContent).toContain("reviewed-label.pdf");
+    expect(titleReturnSection().textContent).toContain("2 pages · 2 KB");
+    expect(titleReturnSection().textContent).not.toContain(
+      "No shipping label selected"
+    );
+    expect(titleReturnSection().textContent).not.toContain(
+      "local-name-never-an-id"
+    );
+    expect(props.onAttachmentsChange).not.toHaveBeenCalled();
+  });
+
+  it("removes and reuses one retained original with private source links, preserving unrelated selections", async () => {
+    const original = asset("saved-label", "document", "application/pdf");
+    const other = asset("other-label", "document", "application/pdf");
+    props.assets = [original, other, asset("saved-license")];
+    props.attachments.document = [original.id];
+    props.attachments.license = ["saved-license"];
+    await render();
+    const link = titleReturnSection().querySelector<HTMLAnchorElement>(
+      `a[aria-label="Open ${original.filename} in a new tab"]`
+    )!;
+    expect(link.getAttribute("href")).toBe(original.url);
+    expect(link.target).toBe("_blank");
+    expect(link.rel).toContain("noopener");
+    await click(button("Remove shipping label selection"));
+    expect(latestAttachments.document).toEqual([]);
+    expect(props.onAttachmentsChange).toHaveBeenCalledWith({
+      ...props.attachments,
+      document: [],
+    });
+    await click(
+      titleReturnSection().querySelector(
+        `button[aria-label="Select ${original.filename} for packet"]`
+      )!
+    );
+    expect(latestAttachments.document).toEqual([original.id]);
+    await click(
+      titleReturnSection().querySelector(
+        `button[aria-label="Select ${other.filename} for packet"]`
+      )!
+    );
+    expect(latestAttachments.document).toEqual([other.id]);
+    expect(latestAttachments.license).toEqual(["saved-license"]);
+    expect(props.assets).toHaveLength(3);
+    expect(props.onUpload).not.toHaveBeenCalled();
+  });
+
+  it("keeps an admitted PDF selectable when native filename truncation removes its extension", async () => {
+    const original = {
+      ...asset("native-truncated-label", "document", "application/pdf"),
+      filename: `${"a".repeat(237)}.pdf`.slice(0, 240),
+    };
+    expect(/\.pdf$/i.test(original.filename)).toBe(false);
+    props.assets = [original];
+    props.attachments.document = [original.id];
+    await render();
+    expect(titleReturnSection().textContent).not.toContain("not a valid PDF");
+    await click(button("Remove shipping label selection"));
+    expect(latestAttachments.document).toEqual([]);
+    const select = titleReturnSection().querySelector<HTMLButtonElement>(
+      `button[aria-label="Select ${original.filename} for packet"]`
+    )!;
+    expect(select.disabled).toBe(false);
+    await click(select);
+    expect(latestAttachments.document).toEqual([original.id]);
+    expect(titleReturnSection().textContent).toContain("Source ID: native-truncated-label");
+    expect(props.assets).toEqual([original]);
+    expect(props.onUpload).not.toHaveBeenCalled();
+  });
+
+  it("never opens an unsafe shipping-label URL and rejects retained non-PDF sources for selection", async () => {
+    const unsafe = {
+      ...asset("unsafe-label", "document", "application/pdf"),
+      url: "https://foreign.invalid/label.pdf",
+    };
+    const image = asset("not-a-label", "document");
+    props.assets = [unsafe, image];
+    props.attachments.document = [unsafe.id];
+    await render();
+    expect(titleReturnSection().querySelector("a")?.getAttribute("href")).toBe(
+      image.url
+    );
+    expect(
+      titleReturnSection().querySelector(
+        'a[aria-label="Open unsafe-label.pdf in a new tab"]'
+      )
+    ).toBeNull();
+    expect(titleReturnSection().textContent).toContain(
+      "Private source link unavailable"
+    );
+    expect(
+      titleReturnSection().querySelector<HTMLButtonElement>(
+        `button[aria-label="Select ${image.filename} for packet"]`
+      )!.disabled
+    ).toBe(true);
+    await click(
+      titleReturnSection().querySelector(
+        `button[aria-label="Select ${image.filename} for packet"]`
+      )!
+    );
+    expect(latestAttachments.document).toEqual([unsafe.id]);
+    await click(button("Remove shipping label selection"));
+    expect(latestAttachments.document).toEqual([]);
+  });
+
+  it("blocks generation after disabling instructions without silently discarding the selected label", async () => {
+    const original = asset("saved-label", "document", "application/pdf");
+    props.assets = [original];
+    props.attachments.document = [original.id];
+    props.value.edits = { middle: "Manual historical text" };
+    await render();
+    await click(input("titleReturnInstructions"));
+    expect(latestDraft.titleReturnInstructions).toBe(false);
+    expect(latestDraft.edits).toEqual(props.value.edits);
+    expect(latestAttachments.document).toEqual([original.id]);
+    expect(labelPicker().disabled).toBe(true);
+    expect(
+      titleReturnSection().querySelector('[role="alert"]')?.textContent
+    ).toContain("enable title-return instructions or remove");
+    expect(button("Remove shipping label selection").disabled).toBe(false);
+    expect(
+      container.querySelector('[aria-label="Packet validation issues"]')
+        ?.textContent
+    ).toContain("Shipping label requires variant 1");
+    expect(props.onAttachmentsChange).not.toHaveBeenCalled();
+    await click(button("Remove shipping label selection"));
+    expect(latestAttachments.document).toEqual([]);
+    expect(titleReturnSection().querySelector('[role="alert"]')).toBeNull();
+    expect(props.assets).toEqual([original]);
+    expect(
+      titleReturnSection()
+        .querySelector<HTMLAnchorElement>("a")
+        ?.getAttribute("href")
+    ).toBe(original.url);
+  });
+
+  it.each(["2", "3", "4"] as const)(
+    "retains options and sources when switching to inapplicable variant %s and makes removal explicit",
+    async variant => {
+      const original = asset("saved-label", "document", "application/pdf");
+      props.assets = [original];
+      props.attachments.document = [original.id];
+      props.value.edits = { middle: "Literal variant-independent manual text" };
+      await render();
+      await change(input("variant") as unknown as HTMLSelectElement, variant);
+      expect(latestDraft.titleReturnInstructions).toBe(true);
+      expect(latestDraft.edits).toEqual(props.value.edits);
+      expect(latestAttachments.document).toEqual([original.id]);
+      expect(input("titleReturnInstructions").disabled).toBe(true);
+      expect(labelPicker().disabled).toBe(true);
+      expect(titleReturnSection().textContent).toContain(
+        "Variants 2–4 do not add a title-return page or shipping label"
+      );
+      expect(titleReturnSection().textContent).not.toContain(
+        "sign the original title"
+      );
+      expect(titleReturnSection().textContent).not.toContain(
+        "No shipping label selected"
+      );
+      expect(
+        titleReturnSection().querySelector('[role="alert"]')?.textContent
+      ).toContain("Generation is blocked");
+      expect(button("Remove shipping label selection").disabled).toBe(false);
+      await drop("document", [shippingPDF()]);
+      expect(props.onUpload).not.toHaveBeenCalled();
+      expect(props.onAttachmentsChange).not.toHaveBeenCalled();
+      await click(button("Remove shipping label selection"));
+      expect(latestAttachments.document).toEqual([]);
+      expect(props.assets).toEqual([original]);
+      await change(input("variant") as unknown as HTMLSelectElement, "1");
+      expect(input("titleReturnInstructions").checked).toBe(true);
+      expect(labelPicker().disabled).toBe(false);
+    }
+  );
+
+  it.each(["2", "3", "4"] as const)(
+    "does not mutate an absent historical flag on inapplicable variant %s at mount",
+    async variant => {
+      props.value = sample({ variant });
+      delete props.value.titleReturnInstructions;
+      const before = structuredClone(props.value);
+      await render();
+      expect(latestDraft).toEqual(before);
+      expect(input("titleReturnInstructions").checked).toBe(false);
+      expect(input("titleReturnInstructions").disabled).toBe(true);
+      expect(titleReturnSection().querySelector('[role="alert"]')).toBeNull();
+      expect(props.onChange).not.toHaveBeenCalled();
+      expect(props.onAttachmentsChange).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(["missing", "wrong-slot"])(
+    "shows missing/mismatched source %s in the existing validation issues with explicit removal",
+    async id => {
+      props.assets = [asset("wrong-slot", "title", "application/pdf")];
+      props.attachments.document = [id];
+      await render();
+      expect(titleReturnSection().textContent).toContain(
+        `Selected shipping-label source ${id} is missing or in a mismatched slot`
+      );
+      expect(
+        container.querySelector('[aria-label="Packet validation issues"]')
+          ?.textContent
+      ).toContain("Shipping label has a missing or mismatched selected source");
+      await click(button("Remove missing selection"));
+      expect(latestAttachments.document).toEqual([]);
+      expect(props.assets).toHaveLength(1);
+    }
+  );
+
+  it("shows blockers for selected invalid or multiple labels instead of claiming their inclusion", async () => {
+    props.assets = [
+      asset("label-image", "document"),
+      asset("good-label", "document", "application/pdf"),
+    ];
+    props.attachments.document = ["label-image", "good-label"];
+    await render();
+    expect(titleReturnSection().textContent).toContain(
+      "Select only one shipping-label PDF before generating"
+    );
+    expect(titleReturnSection().textContent).toContain(
+      "selected shipping label is not a valid PDF"
+    );
+    const issues = container.querySelector(
+      '[aria-label="Packet validation issues"]'
+    )!.textContent;
+    expect(issues).toContain("Select only one shipping-label PDF");
+    expect(issues).toContain("Shipping label must be one actual PDF");
+    await click(button("Remove shipping label selection"));
+    expect(latestAttachments.document).toEqual([]);
+    expect(props.assets).toHaveLength(2);
+  });
+
+  it("gates label uploads, toggle, removal and source selection with the same disabled form state", async () => {
+    const selected = asset("saved-label", "document", "application/pdf");
+    const retained = asset("retained-label", "document", "application/pdf");
+    props.assets = [selected, retained];
+    props.attachments.document = [selected.id];
+    props.disabled = true;
+    await render();
+    expect(input("titleReturnInstructions").disabled).toBe(true);
+    expect(labelPicker().disabled).toBe(true);
+    expect(button("Remove shipping label selection").disabled).toBe(true);
+    await click(input("titleReturnInstructions"));
+    await click(button("Remove shipping label selection"));
+    await click(
+      titleReturnSection().querySelector(
+        `button[aria-label="Select ${retained.filename} for packet"]`
+      )!
+    );
+    await browseLabel([shippingPDF()]);
+    await drop("document", [shippingPDF()]);
+    expect(props.onUpload).not.toHaveBeenCalled();
+    expect(props.onChange).not.toHaveBeenCalled();
+    expect(props.onAttachmentsChange).not.toHaveBeenCalled();
+    expect(
+      titleReturnSection()
+        .querySelector<HTMLAnchorElement>("a")!
+        .getAttribute("href")
+    ).toBeNull();
+  });
+
+  it("prevents same-turn duplicate label uploads and cross-slot uploads while pending", async () => {
+    let finish!: () => void;
+    props.onUpload = vi.fn(
+      () =>
+        new Promise<void>(resolve => {
+          finish = resolve;
+        })
+    );
+    props.assets = [asset("saved-label", "document", "application/pdf")];
+    props.attachments.document = ["saved-label"];
+    await render();
+    const file = shippingPDF();
+    await act(async () => {
+      for (let i = 0; i < 2; i++) {
+        const event = new Event("drop", { bubbles: true, cancelable: true });
+        Object.defineProperty(event, "dataTransfer", {
+          value: { files: [file] },
+        });
+        container
+          .querySelector('[data-upload-slot="document"]')!
+          .dispatchEvent(event);
+      }
+    });
+    expect(props.onUpload).toHaveBeenCalledTimes(1);
+    expect(props.onUpload).toHaveBeenCalledWith("document", [file]);
+    expect(input("titleReturnInstructions").disabled).toBe(true);
+    expect(input("claimNumber").disabled).toBe(true);
+    expect(button("Remove shipping label selection").disabled).toBe(true);
+    expect(titleReturnSection().textContent).toContain("Saving shipping label");
+    await drop("ccc", [shippingPDF("ccc.pdf")]);
+    await browseLabel([shippingPDF("second.pdf")]);
+    await click(input("titleReturnInstructions"));
+    await click(button("Remove shipping label selection"));
+    expect(props.onUpload).toHaveBeenCalledTimes(1);
+    expect(props.onAttachmentsChange).not.toHaveBeenCalled();
+    expect(props.onChange).not.toHaveBeenCalled();
+    await act(async () => finish());
+    expect(labelPicker().disabled).toBe(false);
+    expect(latestAttachments.document).toEqual(["saved-label"]);
+  });
+
+  it("keeps title-return content labeled, keyboard-accessible and shrinkable with long filenames and IDs", async () => {
+    const long = {
+      ...asset(`label-${"x".repeat(100)}`, "document", "application/pdf"),
+      filename: `${"Long shipping label filename ".repeat(12)}.pdf`,
+    };
+    props.assets = [long];
+    props.attachments.document = [long.id];
+    await render();
+    const section = titleReturnSection();
+    expect(section.className).toContain("min-w-0");
+    expect(
+      section.querySelector('[data-upload-slot="document"]')!.className
+    ).toContain("min-w-0");
+    expect(labelPicker().className).toContain("w-full min-w-0");
+    for (const control of [input("titleReturnInstructions"), labelPicker()]) {
+      expect(
+        section.querySelector(`label[for="${control.id}"]`)
+      ).not.toBeNull();
+      const describedBy = control.getAttribute("aria-describedby")!;
+      expect(document.getElementById(describedBy)).not.toBeNull();
+      control.focus();
+      expect(document.activeElement).toBe(control);
+    }
+    expect(section.textContent).toContain(
+      "printed seller / owner signature labels"
+    );
+    expect(section.textContent).toContain("co-owner signatures");
+    expect(section.textContent).toContain(
+      "buyer, dealer and lien areas untouched"
+    );
+    expect(section.textContent).toContain(
+      "No return address, tracking, postage or deadline is guessed"
+    );
+    expect(section.textContent).toContain(
+      "verified and appended by the server"
+    );
+    expect(section.querySelector("li p")!.className).toContain("break-words");
+    expect(section.textContent).toContain(long.filename);
+    const order = container.querySelector(
+      '[aria-label="Total loss packet form"]'
+    )!.firstElementChild!.textContent;
+    expect(order).toContain(
+      "title → title-return instructions → selected shipping-label PDF (if provided)"
+    );
   });
 });

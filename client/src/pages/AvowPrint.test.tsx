@@ -603,6 +603,8 @@ describe("AvowPrint frozen source review", () => {
     expect(mocks.generate).toHaveBeenCalledOnce();
     expect(button("2 · Recipients & fields").getAttribute("aria-selected")).toBe("true");
     expect(button("3 · Review & send").getAttribute("aria-selected")).toBe("false");
+    // The editor is intentionally lazy: wait for its real mocked import to settle.
+    await act(async () => { await import("@/components/avowprint/AvowFieldEditor"); });
     expect(mocks.field!.disabled).toBe(false); expect(mocks.pdf).toBeNull();
     expect(container.querySelector('[aria-label="Recipients and routing"]')).not.toBeNull();
     expect(button("Continue to review")).toBeDefined();

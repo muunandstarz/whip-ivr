@@ -34,7 +34,7 @@ export type TLPacketFormProps = {
 };
 
 type PacketSlot = (typeof packetSlots)[number];
-type UploadSlot = PacketSlot | "poa";
+type UploadSlot = PacketSlot | "poa" | "document";
 type TextKey = {
   [K in keyof TLDraft]-?: NonNullable<TLDraft[K]> extends string ? K : never;
 }[keyof TLDraft];
@@ -70,6 +70,8 @@ export function validateTLUpload(
   if (!files.length) return "Choose at least one file.";
   if (slot === "poa" && files.length !== 1)
     return "The approved state POA requires exactly one PDF.";
+  if (slot === "document" && files.length !== 1)
+    return "The shipping label requires exactly one PDF.";
   if (files.length > 20) return "Upload no more than 20 files in one request.";
   if (files.some(file => file.size <= 0))
     return "Empty files cannot be uploaded.";
@@ -84,10 +86,13 @@ export function validateTLUpload(
     const image =
       ["jpg", "jpeg", "png", "webp"].includes(extension || "") &&
       (!file.type || imageTypes.includes(file.type));
-    return !pdf && !(slot !== "ccc" && slot !== "poa" && image);
+    return (
+      !pdf &&
+      !(slot !== "ccc" && slot !== "poa" && slot !== "document" && image)
+    );
   });
   if (invalid)
-    return `${invalid.name}: ${slot === "ccc" || slot === "poa" ? "PDF files only." : "Use PDF, JPEG, PNG or WebP files."}`;
+    return `${invalid.name}: ${slot === "ccc" || slot === "poa" || slot === "document" ? "PDF files only." : "Use PDF, JPEG, PNG or WebP files."}`;
   return null;
 }
 
@@ -122,11 +127,13 @@ function AssetSource({
   asset,
   selected,
   disabled,
+  selectionDisabled = disabled,
   onToggle,
 }: {
   asset: AvowAsset;
   selected: boolean;
   disabled: boolean;
+  selectionDisabled?: boolean;
   onToggle: () => void;
 }) {
   const url = privateAssetURL(asset);
@@ -173,7 +180,7 @@ function AssetSource({
             )}
             <button
               type="button"
-              disabled={disabled}
+              disabled={selectionDisabled}
               onClick={onToggle}
               className={buttonClass}
               aria-label={`${selected ? "Remove" : "Select"} ${asset.filename} ${selected ? "from packet" : "for packet"}`}
@@ -441,6 +448,292 @@ function UploadZone({
   );
 }
 
+/** Recipient guidance and a single real source; no draft migration or optimistic source IDs. */
+function TitleReturnSection({
+  value,
+  assets,
+  selectedIds,
+  busy,
+  uploading,
+  error,
+  onChange,
+  onSelect,
+  onUpload,
+}: {
+  value: TLDraft;
+  assets: AvowAsset[];
+  selectedIds: string[];
+  busy: boolean;
+  uploading: boolean;
+  error?: string;
+  onChange: (enabled: boolean) => void;
+  onSelect: (ids: string[]) => void;
+  onUpload: (files: File[]) => void;
+}) {
+  const id = useId();
+  const [dragging, setDragging] = useState(false);
+  const applicable = value.variant === "1";
+  const enabled = applicable && value.titleReturnInstructions === true;
+  const uploadDisabled = busy || !enabled;
+  const sources = assets.filter(asset => asset.slot === "document");
+  const retained = sources.filter(asset => !selectedIds.includes(asset.id));
+  const selected = selectedIds.map(assetId =>
+    sources.find(asset => asset.id === assetId)
+  );
+  return (
+    <section
+      data-tl-title-return
+      aria-label="Title return & shipping label"
+      aria-labelledby={`${id}-heading`}
+      className="mt-5 min-w-0 rounded-xl border border-teal-200 bg-teal-50/20 p-4"
+    >
+      <h3 id={`${id}-heading`} className="text-sm font-semibold text-slate-800">
+        Title return & shipping label
+      </h3>
+      <label
+        htmlFor={`${id}-enabled`}
+        className="mt-3 flex items-start gap-3 text-sm font-medium text-slate-800"
+      >
+        <input
+          id={`${id}-enabled`}
+          name="titleReturnInstructions"
+          type="checkbox"
+          checked={value.titleReturnInstructions === true}
+          disabled={busy || !applicable}
+          aria-describedby={`${id}-help`}
+          onChange={event => onChange(event.target.checked)}
+          className="mt-0.5 size-4 shrink-0 accent-teal-600 focus-visible:ring-2 focus-visible:ring-teal-500"
+        />
+        Add recipient title-return instructions (Whip takes the vehicle only)
+      </label>
+      <div
+        id={`${id}-help`}
+        className="mt-2 space-y-2 text-xs leading-relaxed text-slate-600"
+      >
+        {applicable ? (
+          <>
+            <p>
+              When enabled, the recipient page explains where and how to sign
+              the original title: follow the printed seller / owner signature
+              labels, include required co-owner signatures, and leave buyer,
+              dealer and lien areas untouched. If the title is unclear, contact
+              the claim handler before signing.
+            </p>
+            <p>
+              A shipping label is described as enclosed only when an actual
+              selected PDF is verified and appended by the server. No return
+              address, tracking, postage or deadline is guessed.
+            </p>
+            {value.titleReturnInstructions === undefined && (
+              <p>
+                This saved draft has no title-return option enabled. Enable it
+                explicitly to add the recipient page.
+              </p>
+            )}
+            {!enabled && (
+              <p>
+                Instructions are off. Existing manual document wording is
+                unchanged.
+              </p>
+            )}
+          </>
+        ) : (
+          <p>
+            Not applicable to this settlement variant. Variants 2–4 do not add a
+            title-return page or shipping label. Saved options, sources and
+            manual wording are retained, not changed automatically.
+          </p>
+        )}
+      </div>
+      {selectedIds.length > 0 && !enabled && (
+        <p role="alert" className="mt-3 break-words text-sm text-rose-700">
+          Generation is blocked:{" "}
+          {applicable
+            ? "enable title-return instructions or remove the selected shipping label."
+            : "choose variant 1 with title-return instructions enabled, or remove the selected shipping label."}{" "}
+          The retained original will not be deleted.
+        </p>
+      )}
+      {enabled && selectedIds.length === 0 && (
+        <p role="status" className="mt-3 text-sm text-amber-900">
+          No shipping label selected. Preview is allowed; the recipient page
+          will say no label is enclosed and direct the owner to contact the
+          claim handler for return arrangements.
+        </p>
+      )}
+      {selectedIds.length > 1 && (
+        <p role="alert" className="mt-3 break-words text-sm text-rose-700">
+          Select only one shipping-label PDF before generating. Remove the extra
+          selections; originals are retained.
+        </p>
+      )}
+      {selected.some(source => source && !isShippingLabelPDF(source)) && (
+        <p role="alert" className="mt-3 break-words text-sm text-rose-700">
+          The selected shipping label is not a valid PDF. Remove it or replace
+          it with one actual PDF before generating.
+        </p>
+      )}
+      <div
+        data-upload-slot="document"
+        aria-disabled={uploadDisabled}
+        onDragOver={event => {
+          event.preventDefault();
+          if (!uploadDisabled) setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={event => {
+          event.preventDefault();
+          setDragging(false);
+          if (!uploadDisabled) onUpload(Array.from(event.dataTransfer.files));
+        }}
+        className={`mt-3 min-w-0 rounded-lg border-2 border-dashed p-4 ${dragging && !uploadDisabled ? "border-teal-500 bg-teal-50" : "border-slate-300 bg-white"} ${uploadDisabled ? "opacity-60" : ""}`}
+      >
+        <label
+          htmlFor={`${id}-files`}
+          className="block text-sm font-medium text-slate-700"
+        >
+          Shipping label PDF — browse or drop one file
+        </label>
+        <p
+          id={`${id}-upload-help`}
+          className="mt-1 text-xs leading-relaxed text-slate-600"
+        >
+          One PDF, up to 50 MB. Uploading replaces only the shipping-label
+          selection; all original sources remain available. Selection is
+          confirmed by the saved record, never inferred from a filename.
+        </p>
+        <input
+          id={`${id}-files`}
+          name="shippingLabel"
+          type="file"
+          accept=".pdf,application/pdf"
+          disabled={uploadDisabled}
+          aria-describedby={`${id}-upload-help${error ? ` ${id}-error` : ""}`}
+          onChange={event => {
+            const files = Array.from(event.target.files || []);
+            event.target.value = "";
+            if (!uploadDisabled && files.length) onUpload(files);
+          }}
+          className="mt-3 block w-full min-w-0 text-xs text-slate-700 file:mr-2 file:rounded-md file:border file:border-slate-300 file:bg-white file:px-3 file:py-2 file:font-medium file:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 disabled:cursor-not-allowed"
+        />
+      </div>
+      {uploading && (
+        <p role="status" className="mt-3 text-sm text-teal-700">
+          Saving shipping label… Selection will update from the saved record.
+        </p>
+      )}
+      {error && (
+        <p
+          id={`${id}-error`}
+          role="alert"
+          className="mt-3 break-words text-sm text-rose-700"
+        >
+          {error}
+        </p>
+      )}
+      <p className="mt-3 text-xs font-medium text-slate-600">
+        Selected shipping label: {selectedIds.length}{" "}
+        {selectedIds.length === 1 ? "file" : "files"}
+      </p>
+      {selectedIds.length > 0 && (
+        <>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => onSelect([])}
+            className={`${buttonClass} mt-2`}
+          >
+            Remove shipping label selection
+          </button>
+          <ul className="mt-2 space-y-2">
+            {selectedIds.map((assetId, index) =>
+              selected[index] ? (
+                <AssetSource
+                  key={`${assetId}-${index}`}
+                  asset={selected[index]!}
+                  selected
+                  disabled={busy}
+                  onToggle={() =>
+                    onSelect(selectedIds.filter(item => item !== assetId))
+                  }
+                />
+              ) : (
+                <li
+                  key={`${assetId}-${index}`}
+                  className="min-w-0 break-all rounded-lg border border-rose-200 p-3 text-xs text-rose-700"
+                >
+                  Selected shipping-label source {assetId} is missing or in a
+                  mismatched slot.
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      onSelect(selectedIds.filter(item => item !== assetId))
+                    }
+                    className={`${buttonClass} mt-2`}
+                  >
+                    Remove missing selection
+                  </button>
+                </li>
+              )
+            )}
+          </ul>
+        </>
+      )}
+      <details className="mt-4 min-w-0 border-t border-slate-200 pt-3">
+        <summary className="cursor-pointer rounded text-xs font-medium text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+          Retained shipping-label originals ({sources.length})
+        </summary>
+        <p className="mt-2 text-xs leading-relaxed text-slate-600">
+          Select one original PDF to replace the shipping-label selection.
+          Removing a selection never deletes its source.
+        </p>
+        {retained.length ? (
+          <ul className="mt-3 space-y-2">
+            {retained.map(source => (
+              <li key={source.id} className="min-w-0">
+                <ul>
+                  <AssetSource
+                    asset={source}
+                    selected={false}
+                    disabled={busy}
+                    selectionDisabled={
+                      uploadDisabled || !isShippingLabelPDF(source)
+                    }
+                    onToggle={() => onSelect([source.id])}
+                  />
+                </ul>
+                {!isShippingLabelPDF(source) && (
+                  <p className="mt-1 break-words text-xs text-rose-700">
+                    Not a valid shipping-label PDF; upload one PDF instead.
+                  </p>
+                )}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-2 text-xs text-slate-500">
+            {sources.length
+              ? "All retained originals are selected above."
+              : "No shipping-label originals retained yet."}
+          </p>
+        )}
+      </details>
+    </section>
+  );
+}
+
+function isShippingLabelPDF(asset: AvowAsset): boolean {
+  return (
+    asset.slot === "document" &&
+    asset.mimeType === "application/pdf" &&
+    asset.pages > 0 &&
+    Number.isInteger(asset.pages) &&
+    asset.size > 0 &&
+    asset.size <= 50 * MB
+  );
+}
+
 /** A controlled editor only: persistence, source identity, generation and navigation belong to its parent. */
 export function TLPacketForm({
   value,
@@ -475,13 +768,20 @@ export function TLPacketForm({
   const useMarylandPoa = () => {
     if (busy) return;
     change({ poaMode: "maryland", ...MD_FORM });
-    if (attachments.poa.length) onAttachmentsChange({ ...attachments, poa: [] });
+    if (attachments.poa.length)
+      onAttachmentsChange({ ...attachments, poa: [] });
   };
   const updateNote = (slot: PacketSlot, note: string) =>
     change({ unavailable: { ...value.unavailable, [slot]: note } });
   const selectSources = (slot: UploadSlot, ids: string[]) => {
     if (busy) return;
-    if (slot !== "poa" && ids.length) {
+    if (
+      slot === "document" &&
+      ids.length &&
+      (value.variant !== "1" || value.titleReturnInstructions !== true)
+    )
+      return;
+    if (slot !== "poa" && slot !== "document" && ids.length) {
       setEmptyUnavailable(flags => ({ ...flags, [slot]: false }));
       if (value.unavailable[slot])
         onChange({
@@ -500,6 +800,11 @@ export function TLPacketForm({
   };
   const upload = async (slot: UploadSlot, files: File[]) => {
     if (disabled || uploadLock.current) return;
+    if (
+      slot === "document" &&
+      (value.variant !== "1" || value.titleReturnInstructions !== true)
+    )
+      return;
     const error = validateTLUpload(slot, files);
     setUploadErrors(errors => ({ ...errors, [slot]: error || undefined }));
     if (error) return;
@@ -510,7 +815,7 @@ export function TLPacketForm({
       // replaces only this slot and clears its unavailable note on success.
       // Do not optimistically clear the persisted note: failed uploads must retain it.
       await onUpload(slot, files);
-      if (slot !== "poa")
+      if (slot !== "poa" && slot !== "document")
         setEmptyUnavailable(flags => ({ ...flags, [slot]: false }));
     } catch (error) {
       setUploadErrors(errors => ({
@@ -556,7 +861,7 @@ export function TLPacketForm({
         `${slotLabels[slot]} cannot have both selected files and an unavailable note.`
       );
   }
-  for (const slot of [...packetSlots, "poa"] as const) {
+  for (const slot of [...packetSlots, "poa", "document"] as const) {
     if (
       attachments[slot].some(
         assetId =>
@@ -564,7 +869,26 @@ export function TLPacketForm({
       )
     )
       errors.push(
-        `${slotLabels[slot]} has a missing or mismatched selected source.`
+        `${slot === "document" ? "Shipping label" : slotLabels[slot]} has a missing or mismatched selected source.`
+      );
+  }
+  if (attachments.document.length) {
+    if (value.variant !== "1" || value.titleReturnInstructions !== true)
+      errors.push(
+        "Shipping label requires variant 1 with title-return instructions enabled. Enable the applicable option or explicitly remove the label selection; originals are retained."
+      );
+    if (attachments.document.length !== 1)
+      errors.push("Select only one shipping-label PDF before generating.");
+    if (
+      attachments.document.some(assetId => {
+        const source = assets.find(
+          asset => asset.id === assetId && asset.slot === "document"
+        );
+        return source && !isShippingLabelPDF(source);
+      })
+    )
+      errors.push(
+        "Shipping label must be one actual PDF, 50 MB or smaller, with valid page metadata. Remove or replace the invalid selection."
       );
   }
   if (!maryland) {
@@ -724,8 +1048,11 @@ export function TLPacketForm({
             </h2>
             <p className="mt-1 text-xs leading-relaxed text-slate-500">
               Order: letter → release → POA → CCC → driver’s license →
-              registration → title. Four independent zones; nothing is inferred
-              from filenames.
+              registration → title
+              {value.variant === "1" && value.titleReturnInstructions === true
+                ? " → title-return instructions → selected shipping-label PDF (if provided)."
+                : "."}{" "}
+              Four independent source zones; nothing is inferred from filenames.
             </p>
           </div>
         </div>
@@ -788,9 +1115,13 @@ export function TLPacketForm({
             />
             Use a different POA (upload required)
           </label>
-          <p id={`${id}-poa-help`} className="mt-2 text-xs leading-relaxed text-slate-600">
+          <p
+            id={`${id}-poa-help`}
+            className="mt-2 text-xs leading-relaxed text-slate-600"
+          >
             New packets use the supplied Maryland POA for every claim state.
-            {value.poaMode === undefined && " This saved draft retains its original state-based POA choice until you explicitly select a form."}
+            {value.poaMode === undefined &&
+              " This saved draft retains its original state-based POA choice until you explicitly select a form."}
           </p>
           {maryland ? (
             <div className="mt-4 rounded-lg border border-violet-100 bg-violet-50/40 p-4 text-sm leading-relaxed text-slate-700">
@@ -811,7 +1142,8 @@ export function TLPacketForm({
                 identity-proofing requirements are not satisfied merely by an
                 email link.
               </p>
-              {(value.poaMode === undefined || attachments.poa.length > 0 ||
+              {(value.poaMode === undefined ||
+                attachments.poa.length > 0 ||
                 value.poaFormName !== MD_FORM.poaFormName ||
                 value.poaFormNumber !== MD_FORM.poaFormNumber) && (
                 <button
@@ -828,11 +1160,10 @@ export function TLPacketForm({
             <div className="mt-4 space-y-4">
               <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm leading-relaxed text-amber-900">
                 A different POA requires an actual approved form upload and its
-                correct form name / number. The Maryland
-                VR-470 must never be relabeled. Uploading is not legal approval;
-                verify the form before use. Its fields are not guessed or
-                auto-filled: place appropriate signing/text fields later in the
-                PDF editor.
+                correct form name / number. The Maryland VR-470 must never be
+                relabeled. Uploading is not legal approval; verify the form
+                before use. Its fields are not guessed or auto-filled: place
+                appropriate signing/text fields later in the PDF editor.
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
                 {field("poaFormName", "Approved state POA form name", {
@@ -857,6 +1188,19 @@ export function TLPacketForm({
             </div>
           )}
         </div>
+        <TitleReturnSection
+          value={value}
+          assets={assets}
+          selectedIds={attachments.document}
+          busy={busy}
+          uploading={uploading === "document"}
+          error={uploadErrors.document}
+          onChange={titleReturnInstructions =>
+            change({ titleReturnInstructions })
+          }
+          onSelect={ids => selectSources("document", ids)}
+          onUpload={files => void upload("document", files)}
+        />
       </section>
 
       {prefill}
@@ -1088,7 +1432,8 @@ export function TLPacketForm({
               <div key={row.id} className="flex justify-between gap-4 py-1">
                 <dt className="break-words">{row.label} (post-tax)</dt>
                 <dd className="shrink-0 tabular-nums">
-                  {row.type === "addition" ? "+" : "−"}{tlMoney(row.cents)}
+                  {row.type === "addition" ? "+" : "−"}
+                  {tlMoney(row.cents)}
                 </dd>
               </div>
             ))}
@@ -1153,7 +1498,8 @@ export function TLPacketForm({
           Power of attorney · all four variants
         </summary>
         <p className="mt-3 text-sm leading-relaxed text-slate-600">
-          Page 3 is a power of attorney in every variant. {maryland
+          Page 3 is a power of attorney in every variant.{" "}
+          {maryland
             ? "The Maryland form fills both owners’ details, VIN, vehicle and title information from this draft. Verify these against the title and odometer disclosure."
             : "The uploaded form is preserved as supplied. These draft details do not auto-fill it; place its signing/text fields in the PDF editor."}
         </p>
@@ -1168,14 +1514,23 @@ export function TLPacketForm({
         </div>
         {maryland && (
           <div className="mt-4 rounded-lg border border-violet-200 bg-violet-50/50 p-3">
-            <h3 className="text-sm font-semibold text-violet-900">POA representative signing</h3>
+            <h3 className="text-sm font-semibold text-violet-900">
+              POA representative signing
+            </h3>
             <p className="mt-2 text-xs leading-relaxed text-slate-600">
-              The approved form names Samantha Stone, Title Clerk. Enter her signing email to add a separate AvowPrint recipient and the representative signature, execution-capacity and date boxes on page 3. Owners never sign these boxes.
+              The approved form names Samantha Stone, Title Clerk. Enter her
+              signing email to add a separate AvowPrint recipient and the
+              representative signature, execution-capacity and date boxes on
+              page 3. Owners never sign these boxes.
             </p>
-            {field("poaRepresentativeEmail", "Maryland POA representative email", {
-              type: "email",
-              help: "Use owner names & emails (or Use claimant name & email), then Add suggested TL signature fields. Leave blank only if representative execution will be completed separately; no email is guessed.",
-            })}
+            {field(
+              "poaRepresentativeEmail",
+              "Maryland POA representative email",
+              {
+                type: "email",
+                help: "Use owner names & emails (or Use claimant name & email), then Add suggested TL signature fields. Leave blank only if representative execution will be completed separately; no email is guessed.",
+              }
+            )}
           </div>
         )}
         <fieldset className="mt-4 space-y-3">

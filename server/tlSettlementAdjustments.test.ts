@@ -93,6 +93,8 @@ describe("post-tax settlement adjustment calculation", () => {
 describe("strict optional settlement adjustment schema", () => {
   it("does not initialize the optional property and preserves a known HEAD legacy draft hash", () => {
     const draft = sample();
+    // This exact historical hash predates the explicit new-draft opt-in.
+    delete draft.titleReturnInstructions;
     expect(Object.hasOwn(initialTLDraft(), "settlementAdjustments")).toBe(false);
     expect(Object.hasOwn(tlDraftSchema.parse(draft), "settlementAdjustments")).toBe(false);
     expect(hash(tlDraftSchema.parse(draft))).toBe("5d9b8b83b709bcc3f50f185aeff775e2f891bbb64ef79aefbef16ac647945b9d");

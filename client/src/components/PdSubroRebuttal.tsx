@@ -53,6 +53,77 @@ const accepted = [
   "image/jpeg",
   "image/webp",
 ] as const;
+const NOTE_MAX_CHARACTERS = 8000;
+const NOTE_MAX_BYTES = 32 * 1024;
+const noteExample =
+  "Cover rear bumper repair and refinish. Do not cover front fender or hood repairs; those are unrelated.";
+function validateNote(text: string, allowEmpty = false) {
+  if (
+    text.length > NOTE_MAX_CHARACTERS ||
+    new TextEncoder().encode(text).byteLength > NOTE_MAX_BYTES
+  )
+    throw new Error(
+      "Coverage note must be at most 8000 characters and 32 KiB; nothing is truncated."
+    );
+  if (
+    /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/.test(text) ||
+    /[\ud800-\udbff](?![\udc00-\udfff])|(?:^|[^\ud800-\udbff])[\udc00-\udfff]/.test(
+      text
+    )
+  )
+    throw new Error("Coverage note must be UTF-8 plain text, not binary data.");
+  if (!allowEmpty && !text.trim())
+    throw new Error(
+      "Choose or paste a nonempty UTF-8 plain-text coverage note."
+    );
+  if (!allowEmpty && /^(?:https?:\/\/|www\.)\S+$/i.test(text.trim()))
+    throw new Error(
+      "Paste coverage instructions, not a URL. Links are never fetched."
+    );
+  return text;
+}
+function readNote(file: File, readers: Set<FileReader>): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    readers.add(reader);
+    const finish = () => readers.delete(reader);
+    reader.onerror = () => {
+      finish();
+      reject(new Error("The local coverage note could not be read."));
+    };
+    reader.onabort = () => {
+      finish();
+      reject(new Error("Coverage note reading was canceled."));
+    };
+    reader.onload = () => {
+      finish();
+      try {
+        if (!(reader.result instanceof ArrayBuffer))
+          throw new Error("The local coverage note could not be read.");
+        const text = new TextDecoder("utf-8", {
+          fatal: true,
+          ignoreBOM: true,
+        }).decode(reader.result);
+        resolve(validateNote(text));
+      } catch {
+        reject(
+          new Error(
+            "Choose a nonempty UTF-8 plain-text .txt note up to 8000 characters and 32 KiB; binary, invalid encoding, and oversized notes are not accepted."
+          )
+        );
+      }
+    };
+    reader.readAsArrayBuffer(file);
+  });
+}
+function decisionLabel(decision: PdSubroLine["decision"]) {
+  return {
+    allow: "Allow — covered in full",
+    exclude: "Not covered — excluded from payment",
+    needs_review: "Needs review — unresolved",
+    reduce: "Reduce per documented review",
+  }[decision];
+}
 function readBase64(file: File, readers: Set<FileReader>): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -105,6 +176,7 @@ export default function PdSubroRebuttal({
     proposal: PdSubroProposal;
     revision: number;
     run: number;
+    mode: PdSubroInput["mode"];
   } | null>(null);
   const [proposalReviewed, setProposalReviewed] = useState(false);
   const [handlerReviewed, setHandlerReviewed] = useState(false);
@@ -124,6 +196,9 @@ export default function PdSubroRebuttal({
     mounted = useRef(true),
     nextId = useRef(0);
   const readers = useRef(new Set<FileReader>());
+  const noteReaders = useRef(new Set<FileReader>());
+  const noteEpoch = useRef(0);
+  const [noteLoading, setNoteLoading] = useState(false);
   const callback = useRef(onDraftChange);
   callback.current = onDraftChange;
   useEffect(() => {
@@ -134,6 +209,9 @@ export default function PdSubroRebuttal({
       run.current++;
       readers.current.forEach(reader => reader.abort());
       readers.current.clear();
+      noteEpoch.current++;
+      noteReaders.current.forEach(reader => reader.abort());
+      noteReaders.current.clear();
     };
   }, []);
   useEffect(() => {
@@ -143,7 +221,14 @@ export default function PdSubroRebuttal({
       /* Invalid in-progress input is not persisted. */
     }
   }, [form, lines]);
+  const retireNoteRead = () => {
+    noteEpoch.current++;
+    noteReaders.current.forEach(reader => reader.abort());
+    noteReaders.current.clear();
+    setNoteLoading(false);
+  };
   const invalidate = () => {
+    retireNoteRead();
     revision.current++;
     setPending(null);
     setProposalReviewed(false);
@@ -155,8 +240,95 @@ export default function PdSubroRebuttal({
     setError("");
   };
   const updateForm = (key: keyof PdSubroForm, value: string) => {
+    if (key === "reviewNote") {
+      retireNoteRead();
+      try {
+        validateNote(value, true);
+      } catch (failure) {
+        setError(
+          `${(failure as Error).message} Current note and rows were preserved.`
+        );
+        return;
+      }
+      if (value !== form.reviewNote)
+        setLines(previous =>
+          previous.map(row =>
+            row.decisionSource === "coverage_note"
+              ? {
+                  ...row,
+                  decision: "needs_review",
+                  supported: row.demanded,
+                  reason: "",
+                  evidence: "",
+                  aiReasoning: "",
+                  evidenceConfirmed: false,
+                }
+              : { ...row, evidenceConfirmed: false }
+          )
+        );
+    }
     invalidate();
     setForm(previous => ({ ...previous, [key]: value }));
+  };
+  const importNoteText = (text: string) => {
+    retireNoteRead();
+    try {
+      updateForm("reviewNote", validateNote(text));
+    } catch (failure) {
+      setError(
+        `${(failure as Error).message} Current note and rows were preserved.`
+      );
+    }
+  };
+  const importNoteFiles = async (files: File[]) => {
+    retireNoteRead();
+    const ownEpoch = noteEpoch.current;
+    const ownRevision = revision.current;
+    const current = () =>
+      mounted.current &&
+      noteEpoch.current === ownEpoch &&
+      revision.current === ownRevision;
+    const selected = files[0];
+    if (
+      files.length !== 1 ||
+      !selected ||
+      !/\.txt$/i.test(selected.name) ||
+      (selected.type !== "" && selected.type !== "text/plain") ||
+      selected.size < 1 ||
+      selected.size > NOTE_MAX_BYTES
+    ) {
+      setError(
+        "Choose one nonempty UTF-8 plain-text .txt note up to 8000 characters and 32 KiB. Current note and rows were preserved."
+      );
+      return;
+    }
+    setError("");
+    setNoteLoading(true);
+    try {
+      const text = await readNote(selected, noteReaders.current);
+      if (current()) updateForm("reviewNote", text);
+    } catch (failure) {
+      if (current())
+        setError(
+          `${(failure as Error).message} Current note and rows were preserved.`
+        );
+    } finally {
+      if (current()) setNoteLoading(false);
+    }
+  };
+  const receiveNoteTransfer = (transfer: DataTransfer | null) => {
+    retireNoteRead();
+    if (transfer?.files.length) {
+      void importNoteFiles(Array.from(transfer.files));
+      return;
+    }
+    if (!transfer || !Array.from(transfer.types).includes("text/plain")) {
+      setError(
+        "Paste or drop plain text or one .txt file, not HTML or a URL. Current note and rows were preserved."
+      );
+      return;
+    }
+    importNoteText(transfer.getData("text/plain"));
   };
   const updateLine = (id: string, patch: Partial<PdSubroLine>) => {
     invalidate();
@@ -164,9 +336,17 @@ export default function PdSubroRebuttal({
       previous.map(row => {
         if (row.id !== id) return row;
         const result = { ...row, ...patch };
-        if (!Object.prototype.hasOwnProperty.call(patch, "evidenceConfirmed"))
+        const actualEdit = Object.entries(patch).some(
+          ([key, value]) =>
+            key !== "evidenceConfirmed" &&
+            row[key as keyof PdSubroLine] !== value
+        );
+        if (actualEdit) {
+          result.decisionSource = "manual";
           result.evidenceConfirmed = false;
+        }
         if (patch.decision === "allow") result.supported = result.demanded;
+        if (result.decision === "exclude") result.supported = "0.00";
         if (patch.demanded !== undefined && result.decision === "allow")
           result.supported = patch.demanded;
         return result;
@@ -194,6 +374,7 @@ export default function PdSubroRebuttal({
     setFile(selected);
   };
   const requestProposal = async (mode: PdSubroInput["mode"]) => {
+    retireNoteRead();
     const ownRevision = revision.current,
       ownRun = ++run.current;
     setPending(null);
@@ -209,6 +390,10 @@ export default function PdSubroRebuttal({
       revision.current === ownRevision &&
       run.current === ownRun;
     try {
+      if (mode === "coverage" && !form.reviewNote.trim())
+        throw new Error(
+          "Enter a coverage note describing what is and is not covered."
+        );
       const input: PdSubroInput = {
         mode,
         manualSource: sourceMode === "manual" ? manualSource : "",
@@ -243,7 +428,12 @@ export default function PdSubroRebuttal({
         await (analyze ?? rpc.mutateAsync)(input)
       );
       if (!current()) return;
-      setPending({ proposal: result, revision: ownRevision, run: ownRun });
+      setPending({
+        proposal: result,
+        revision: ownRevision,
+        run: ownRun,
+        mode,
+      });
     } catch (failure) {
       if (current())
         setError(
@@ -264,7 +454,49 @@ export default function PdSubroRebuttal({
       return;
     const proposal = pending.proposal;
     invalidate();
-    setLines(proposal.lines.map(row => ({ ...row, evidenceConfirmed: false })));
+    const manualDecisions = lines.filter(
+      row =>
+        row.decisionSource !== "coverage_note" &&
+        row.decision !== "needs_review"
+    );
+    const applied = proposal.lines.map(row => {
+      const manual =
+        pending.mode === "coverage"
+          ? manualDecisions.find(previous => previous.id === row.id)
+          : undefined;
+      const original =
+        pending.mode === "coverage"
+          ? lines.find(previous => previous.id === row.id)
+          : undefined;
+      return {
+        ...(manual ?? row),
+        ...(original
+          ? {
+              description: original.description,
+              demanded: original.demanded,
+              sourcePage: original.sourcePage,
+            }
+          : {}),
+        evidenceConfirmed: false,
+      };
+    });
+    if (pending.mode === "coverage")
+      for (const previous of lines)
+        if (!applied.some(row => row.id === previous.id))
+          applied.push({
+            ...previous,
+            ...(previous.decisionSource === "coverage_note"
+              ? {
+                  decision: "needs_review" as const,
+                  supported: previous.demanded,
+                  reason: "",
+                  evidence: "",
+                  aiReasoning: "",
+                }
+              : {}),
+            evidenceConfirmed: false,
+          });
+    setLines(applied);
     setForm(previous => ({
       ...previous,
       headerDemanded: proposal.headerDemanded || previous.headerDemanded,
@@ -410,16 +642,60 @@ export default function PdSubroRebuttal({
           </label>
         ))}
       </div>
-      <label htmlFor="pd-subro-reviewNote" className="block">
-        Optional handler review note (use adjustments exactly as written)
+      <fieldset className="min-w-0 border rounded-lg p-4 space-y-3">
+        <legend>Coverage note</legend>
+        <label htmlFor="pd-subro-reviewNote" className="block">
+          Coverage note — what is / is not covered
+        </label>
         <textarea
           id="pd-subro-reviewNote"
           className="block w-full border rounded p-2"
           rows={4}
           value={form.reviewNote}
+          placeholder={noteExample}
+          aria-describedby="pd-subro-note-help"
           onChange={event => updateForm("reviewNote", event.target.value)}
+          onPaste={event => {
+            event.preventDefault();
+            receiveNoteTransfer(event.clipboardData);
+          }}
+          onDragOver={event => event.preventDefault()}
+          onDrop={event => {
+            event.preventDefault();
+            receiveNoteTransfer(event.dataTransfer);
+          }}
         />
-      </label>
+        <p id="pd-subro-note-help" className="text-sm">
+          Example: {noteExample} Paste or drop plain text to replace the exact
+          note, or browse one UTF-8 .txt file. Up to 8000 characters / 32 KiB;
+          no truncation, HTML rendering, URL fetching, PDF/Word import, or OCR.
+          Only the note text is saved, never its file or bytes. Editing the note
+          retires prior coverage-note decisions; manual overrides stay.
+        </p>
+        <p>
+          {form.reviewNote.length} / {NOTE_MAX_CHARACTERS} characters
+        </p>
+        <label htmlFor="pd-subro-note-file">Browse .txt coverage note</label>
+        <input
+          id="pd-subro-note-file"
+          type="file"
+          accept=".txt,text/plain"
+          aria-describedby="pd-subro-note-help"
+          onChange={event => {
+            const selected = Array.from(event.target.files ?? []);
+            event.target.value = "";
+            void importNoteFiles(selected);
+          }}
+        />
+        <button
+          id="pd-subro-note-clear"
+          type="button"
+          onClick={() => updateForm("reviewNote", "")}
+        >
+          Clear coverage note
+        </button>
+        {noteLoading && <p role="status">Reading local coverage note…</p>}
+      </fieldset>
       <label htmlFor="pd-subro-instructions" className="block">
         Handler instructions: items to allow / not deduct / reduce / leave for
         review
@@ -432,14 +708,26 @@ export default function PdSubroRebuttal({
         />
       </label>
       <p className="text-sm">
-        Enter binding allow/reduce/needs-review decisions below. Reductions
-        require your exact supported amount, exact review-note reason, and
-        documented evidence confirmation. Claude may explain proposals, but
-        cannot turn missing photos into proof or invent taxes, duplicates,
-        policy, authority, or payments. A note is handler evidence, not a fresh
-        legal opinion.
+        Enter binding allow/exclude/reduce/needs-review decisions below.
+        Exclusions and reductions require your exact supported amount, exact
+        note reason, and documented evidence confirmation. Claude may explain
+        proposals, but cannot turn missing photos into proof or invent taxes,
+        duplicates, policy, authority, or payments. A note is handler evidence,
+        not a fresh legal opinion.
       </p>
       <div className="flex flex-wrap gap-3">
+        <button
+          id="pd-subro-coverage"
+          type="button"
+          className="!border-[#ff6221] !bg-[#ff6221] !text-white"
+          disabled={
+            !form.reviewNote.trim() ||
+            (sourceMode === "upload" ? !file : !manualSource.trim())
+          }
+          onClick={() => void requestProposal("coverage")}
+        >
+          Match coverage note to repairs with Claude
+        </button>
         <button
           id="pd-subro-extract"
           type="button"
@@ -491,7 +779,7 @@ export default function PdSubroRebuttal({
                     </td>
                     <td>{row.demanded}</td>
                     <td>{row.supported}</td>
-                    <td>{row.decision}</td>
+                    <td>{decisionLabel(row.decision)}</td>
                     <td>
                       {row.reason}
                       <br />
@@ -511,8 +799,8 @@ export default function PdSubroRebuttal({
               checked={proposalReviewed}
               onChange={event => setProposalReviewed(event.target.checked)}
             />
-            I reviewed this proposal against the current source and handler
-            instructions.
+            I reviewed this proposal against the current source, coverage note,
+            and handler instructions.
           </label>
           <button
             id="pd-subro-apply"
@@ -611,7 +899,16 @@ export default function PdSubroRebuttal({
                       <option value="reduce">
                         Reduce per documented review
                       </option>
+                      <option value="exclude">
+                        Not covered — excluded from payment
+                      </option>
                     </select>
+                    <p>{decisionLabel(row.decision)}</p>
+                    <p>
+                      {row.decisionSource === "coverage_note"
+                        ? "Coverage-note proposal — editable; confirm evidence before finalizing"
+                        : "Manual handler decision / override"}
+                    </p>
                   </td>
                   <td>
                     <textarea
@@ -690,6 +987,20 @@ export default function PdSubroRebuttal({
       {sourceWarnings.map((warning, index) => (
         <p key={`source-${index}`}>{warning}</p>
       ))}
+      <p id="pd-subro-coverage-summary" aria-label="Applied coverage summary">
+        Applied coverage: Covered{" "}
+        {
+          lines.filter(
+            row => row.decision === "allow" || row.decision === "reduce"
+          ).length
+        }
+        {" · "}Excluded {lines.filter(row => row.decision === "exclude").length}
+        {" · "}Unresolved{" "}
+        {lines.filter(row => row.decision === "needs_review").length}. Excluded
+        demand rows remain in the table and demand total; supported payment is
+        0.00. Undo an exclusion with Allow, or use Needs review / Reduce for a
+        manual override.
+      </p>
       <div aria-label="Exact cent totals">
         Demanded {dollar(totals.demanded)} · Supported{" "}
         {dollar(totals.supported)} · Less adjustments{" "}
@@ -712,6 +1023,7 @@ export default function PdSubroRebuttal({
             type="checkbox"
             checked={handlerReviewed}
             onChange={event => {
+              retireNoteRead();
               setHandlerReviewed(event.target.checked);
               setPreview(null);
             }}
@@ -725,6 +1037,7 @@ export default function PdSubroRebuttal({
             type="checkbox"
             checked={authorityApproved}
             onChange={event => {
+              retireNoteRead();
               setAuthorityApproved(event.target.checked);
               setPreview(null);
             }}
@@ -737,6 +1050,7 @@ export default function PdSubroRebuttal({
             type="checkbox"
             checked={paymentIssuedConfirmed}
             onChange={event => {
+              retireNoteRead();
               setPaymentIssuedConfirmed(event.target.checked);
               setPreview(null);
             }}

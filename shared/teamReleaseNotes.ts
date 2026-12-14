@@ -7,6 +7,12 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-tl-title-return-20261214', publishedAt: Date.parse('2026-12-14T22:15:00Z'), source: 'release',
+    title: 'Title-return instructions and a real shipping-label enclosure',
+    message: 'New Whip-takes-the-vehicle packets include a separate page explaining the original-title signing and return steps. Attach the actual return-label PDF in the generator; the packet says a label is included only when that selected PDF is appended, while saved and completed versions stay unchanged.',
+    actionLabel: 'Open TL Settlement & Release', actionHref: '/doc-generator?tab=tl-settlement',
+  },
+  {
     id: 'release-january-welcome-celebration-20261214', publishedAt: Date.parse('2026-12-14T20:16:00Z'), source: 'release',
     title: 'January welcome and a New Year greeting',
     message: 'The bulletin will introduce Testny Woodard, Injury Specialist, ahead of the January 4 start using the existing welcome timing. On your first Claims Home visit on January 1, a short New Year greeting and colorful burst will appear, with a quiet static version for reduced motion.',
@@ -25,9 +31,9 @@ export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
     actionLabel: 'Open AvowPrint', actionHref: '/avowprint',
   },
   {
-    id: 'release-pd-subro-response-20261214', publishedAt: Date.parse('2026-12-14T18:56:00Z'), source: 'release',
-    title: 'Respond to an adverse subrogation demand',
-    message: 'Subro Rebuttal Letter accepts a full demand or estimate and offers an editable Claude proposal for instructed allowances, reductions and reasons; manual line entry remains available. Review the current evidence and exact totals before exporting, and confirm authority and payment status before using payment-issued wording.',
+    id: 'release-pd-subro-response-20261214', publishedAt: Date.parse('2026-12-14T22:06:00Z'), source: 'release',
+    title: 'Use a coverage note to build your Subro rebuttal',
+    message: 'Paste or drop a plain-text coverage note with the demand or estimate, then ask Claude to match covered repairs and exclusions before reviewing and applying the proposal. Excluded costs come out of the covered amount but remain in the explained deductions; manual overrides, exact totals and payment-status review are preserved.',
     actionLabel: 'Open Subro Rebuttal Letter', actionHref: '/doc-generator?tab=subro-rebuttal',
   },
   {

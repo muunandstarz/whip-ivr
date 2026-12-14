@@ -4,6 +4,7 @@ import sharp from "sharp";
 import { PDFDict, PDFDocument, PDFFont, PDFName, PDFPage, PDFTextField, rgb } from "pdf-lib";
 import { hasTLCoOwner, hasTLPoaRepresentative, MARYLAND_POA_FORM, packetSlots, resolveTLPoaMode, slotLabels, validateTLDraft, type AttachmentSlot, type AvowField, type TLDraft } from "../shared/avowprint";
 import { buildTLContent, type TLContent } from "../shared/tlSettlementContent";
+import { buildTLTitleReturnContent, isTLTitleReturnApplicable, validateTLTitleReturnLabelSelection } from "../shared/tlTitleReturnContent";
 import { tlSettlementAssets } from "./tlSettlementAssets";
 import { storageGetSignedUrl } from "./storage";
 import { assertAvowTLSourcePdf, prepareAvowTLApprovedMarylandTemplate, prepareAvowTLStaticPdf } from "./avowprintSeal";
@@ -259,6 +260,7 @@ async function appendPdf(doc: PDFDocument, file: TLAttachment) {
   // Existing vector/text appearances, all pages and displayed orientation survive;
   // no PDF-to-image round trip and no active catalog objects silently discarded.
   for (const page of await doc.copyPages(source, source.getPageIndices())) doc.addPage(page);
+  return source.getPageCount();
 }
 async function imageOnPage(doc: PDFDocument, page: PDFPage, file: TLAttachment, box: { x: number; y: number; width: number; height: number }) {
   let normalized: Awaited<ReturnType<typeof normalizeTLImage>>;
@@ -284,7 +286,27 @@ function validateAttachments(draft: TLDraft, attachments: TLAttachments) {
     if (files.length && note) throw new Error(`${slotLabels[slot]} cannot have both uploads and an unavailable note.`);
     if (slot === "ccc" && files.some(file => !pdfFile(file))) throw new Error("CCC valuation accepts PDF only.");
   }
-  if (attachments.document?.length) throw new Error("The standalone document slot is not part of a total-loss packet.");
+  const labels = attachments.document ?? [];
+  const errors = validateTLTitleReturnLabelSelection(draft, labels.length);
+  if (errors.length) throw new Error(errors.join(" "));
+  // Never turn an image into a label PDF or trust its filename / selected count.
+  if (labels.some(file => !pdfFile(file))) throw new Error("The return shipping label must be a PDF file, not an image.");
+}
+
+function renderTitleReturnInstructions(page: PDFPage, draft: TLDraft, regular: PDFFont, bold: PDFFont, includedLabel: boolean) {
+  const content = buildTLTitleReturnContent(draft, includedLabel);
+  if (!content) return;
+  // The official letter stationery includes blank claim-detail captions. Mask
+  // that area on this NEW page only; retain its approved header and footer.
+  page.drawRectangle({ x: LEFT, y: 568, width: WIDTH, height: 62, color: rgb(1, 1, 1) });
+  line(page, bold, content.title, LEFT, 690.3, 13);
+  let y = paragraph(page, regular, content.introduction, 667, { size: 10, minY: 60, section: "Title return instructions" });
+  for (const section of content.sections) {
+    y -= 7;
+    line(page, bold, section.heading, LEFT, y, 10.5);
+    y -= 17;
+    for (const text of section.paragraphs) y = paragraph(page, regular, text, y, { size: 10, minY: 60, section: "Title return instructions" });
+  }
 }
 
 /** Production Node/TS entrypoint. No local fixture paths, database access, signing, or production sends. */
@@ -330,6 +352,16 @@ export async function renderTotalLossPacket(draft: TLDraft, attachments: TLAttac
       }
     }
     if (doc.getPageCount() > MAX_PAGES) throw new Error("The packet exceeds 250 pages.");
+  }
+  if (isTLTitleReturnApplicable(draft)) {
+    if (doc.getPageCount() + 1 > MAX_PAGES) throw new Error("The title-return instructions exceed the packet's 250-page limit.");
+    const [instructions] = await doc.copyPages(source, [0]);
+    doc.addPage(instructions);
+    const label = attachments.document?.[0];
+    // Successful strict preparation and copying of the actual selected PDF is
+    // the ONLY basis for asserting inclusion. Failures return no packet/version.
+    const includedLabelPages = label ? await appendPdf(doc, label) : 0;
+    renderTitleReturnInstructions(instructions, draft, regular, bold, includedLabelPages > 0);
   }
   doc.setTitle(`${draft.claimNumber} Total Loss Package`); doc.setAuthor("Whip Claims Management");
   doc.setSubject("Total loss settlement packet — unsigned preview"); doc.setProducer("Whip AvowPrint / pdf-lib");

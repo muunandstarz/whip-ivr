@@ -396,3 +396,32 @@ Matched final six-case loading benchmark passes. Default requested JS 37→21, r
 Testny Woodard / Injury Specialist / January 4 interpreted as 2027: December 21 upcoming, January 4–10 first-week welcome, January 11 removal; existing priority rule January 1–4, no unconfirmed holiday closure. January 1 Eastern first native Home visit uses opaque per-viewer/browser/year acknowledgement, short nonblocking star/confetti, reduced motion and safe blocked-storage/crypto skip. No external automation is required.
 
 Five dated linked source notes are ready. No live announcements/messages, additional KB page, schema/dependency/customer/provider/sign/email/schedule/hosting change. Mailroom remains suspended. Auto-publish verified false at 20:22 UTC. Finish the intended-only canonical checkpoint and connected mirror; Preview remains unpublished owner review.
+
+
+## December 14 — Subro coverage-note follow-up
+
+1. Refresh clean main and review current scalar/Claude/component paths; reuse existing reviewNote, native model and source bounds.
+2. In parallel implement shared/server coverage extraction/classification/exclusion and local text-note UI/retirement/pending Apply, with distinct file ownership. Preserve current manual/review contracts and exact demand totals.
+3. Run actual shared/tRPC/component regressions with all database aliases blank, full TypeScript/reference/build, and intercepted desktop/mobile production note-to-repair/PDF review checks. No live provider/customer actions.
+4. Add a dated linked source note, record actual results/limitations and append ledger; reconcile canonical main and save/mirror with automatic publication still false.
+
+## December 14 — Total Loss title-return follow-up
+
+1. Preserve the completed Subro coverage-note work and corrected 27-group production browser acceptance; inspect one new final recipient PDF. Annie's actual DV source remains pending, with native parser investigation recorded and no unverified runtime-fix claim.
+2. Implement native title-return content/rendering/actual label selection and the existing Total Loss form in parallel with non-overlapping ownership. Preserve six-slot legacy manifests, original page/field geometry, exact review and native immutable signing/history.
+3. Verify real synthetic native packets with/without actual labels, all four dispositions, co-owners, mismatched/unsafe/multi-label sources and capacity; verify rendered UI uploads, exact selected IDs, failures, removals and legacy opt-in. Use fully intercepted native desktop/mobile app flows and inspect the newly generated instructions page once.
+4. Run affected combined regressions with every database alias empty, full TypeScript/reference/build and HTTP checks; record actual limits, add one dated Total Loss-linked source note and append the ledger. Freshly reconcile canonical main, commit only intended files and sync the connected mirror with automatic publishing off. No live customer/provider/email/signing/schedule/hosting actions or additional KB page.
+
+
+### Follow-up integration status — December 14, 2026, 22:36 UTC
+
+The Subro coverage-note and native Total Loss title-return/actual label implementation is complete. The final 43 explicit affected files pass 1,647 tests; full TypeScript, reference freshness, client/server production build and diff checks pass with every database alias blank. Historical JSON/hash/page/source/field assertions were preserved through explicit legacy fixtures, not revised expected values or dropped tests. The lazy-field assertion now waits for its actual deferred child; application loading behavior is unchanged. Independent read-only review's native-truncated-filename defect was corrected and covered by a rendered removal/reuse test; no other confirmed cross-layer defect was reported.
+
+The final production-assets browser pass and intended-only canonical checkpoint/mirror remain the last acceptance steps. Auto-publish is false. No live Claude/customer/DB/provider/email/signing/schedule/DNS/hosting operation, additional KB page or Mailroom action is authorized or performed. Annie's source-specific DV upload incident remains pending the actual failed report, with five isolated investigation tests and no runtime-fix claim. Keep the already completed loading/SOP/January changes and all immutable sent/completed packet history intact.
+
+
+### Final follow-up acceptance — December 14, 2026, 22:38 UTC
+
+All current implementation and acceptance steps are complete: 43 explicit affected files/1,647 tests; full TypeScript/reference freshness/client-server build/diff; earlier Subro 27-group production flow and final Total Loss 24-group three-profile production upload/native-PDF flow. The synthetic label is actually appended as two pages, not merely named as an enclosure. Legacy absent-flag packet behavior, original signature/source geometry and retained/frozen/completed copies remain covered by unchanged assertions and new native fingerprints. The UI's admitted-filename truncation bug is fixed with persistent coverage. Preserved failing logs distinguish the historical fixture updates from harness-only Chromium/READY/canvas mismatches.
+
+All nine protected runtime/schema/dependency source hashes, local/forwarded Preview HTTP 200 and route manifest pass. Publication is off. Save only the intended implementation/tests/requirements/architecture/plan/ledger and normal-sync the existing connected mirror; no force push or publication. The actual failed DV report remains pending from Annie; no runtime DV fix or real Claude/provider/email/signing/DB/schedule action is claimed. No further KB migration page or Mailroom/Mail Bot work.

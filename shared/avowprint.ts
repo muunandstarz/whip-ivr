@@ -33,6 +33,8 @@ export const tlDraftSchema = z.object({
   adjustedValue: text, taxRate: text, dmvFee: text, salvage: text,
   // No default/transform: parsing an immutable legacy manifest must not add this property.
   settlementAdjustments: tlSettlementAdjustmentsSchema.optional(),
+  // New drafts opt in explicitly; legacy frozen manifests remain byte-for-byte shaped as saved.
+  titleReturnInstructions: z.boolean().optional(),
   handlerName: text, operatorName: text, storageFacility: text,
   vehicleMake: text, modelYear: text, titleNumber: text, mileage: text,
   coOwnerName: text, coOwnerStreet: text, coOwnerCity: text, coOwnerState: text, coOwnerZip: text,
@@ -58,7 +60,7 @@ export function resolveTLPoaMode(draft: TLDraft): "maryland" | "uploaded" {
   return draft.poaMode ?? (/^MD$/i.test(state) || state === "Maryland" ? "maryland" : "uploaded");
 }
 export function initialTLDraft(date = new Date().toISOString().slice(0, 10)): TLDraft {
-  return { variant: "1", letterDate: date, claimantName: "", street: "", city: "", state: "MD", zip: "", claimantEmail: "", salutation: "", claimNumber: "", dateOfLoss: "", vehicle: "", vin: "", claimState: "MD", adjustedValue: "", taxRate: "", dmvFee: "0.00", salvage: "", handlerName: "Giovanni Cabrera", operatorName: "", storageFacility: "", vehicleMake: "", modelYear: "", titleNumber: "", mileage: "", hasCoOwner: false, coOwnerEmail: "", coOwnerName: "", coOwnerStreet: "", coOwnerCity: "", coOwnerState: "", coOwnerZip: "", notActualMileage: false, excessMileage: false, poaMode: "maryland", ...MARYLAND_POA_FORM, unavailable: { ccc: "", license: "", registration: "", title: "" }, edits: {} };
+  return { variant: "1", titleReturnInstructions: true, letterDate: date, claimantName: "", street: "", city: "", state: "MD", zip: "", claimantEmail: "", salutation: "", claimNumber: "", dateOfLoss: "", vehicle: "", vin: "", claimState: "MD", adjustedValue: "", taxRate: "", dmvFee: "0.00", salvage: "", handlerName: "Giovanni Cabrera", operatorName: "", storageFacility: "", vehicleMake: "", modelYear: "", titleNumber: "", mileage: "", hasCoOwner: false, coOwnerEmail: "", coOwnerName: "", coOwnerStreet: "", coOwnerCity: "", coOwnerState: "", coOwnerZip: "", notActualMileage: false, excessMileage: false, poaMode: "maryland", ...MARYLAND_POA_FORM, unavailable: { ccc: "", license: "", registration: "", title: "" }, edits: {} };
 }
 const recipientText = z.string().regex(/^[^\u0000-\u001f\u007f-\u009f]*$/, "Remove control characters.");
 export const recipientSchema = z.object({ id: z.string().min(1).max(80), name: recipientText.trim().min(1).max(256), email: recipientText.trim().email().max(320), role: z.enum(["signer", "cc"]), order: z.number().int().min(1).max(100), authentication: z.literal("email"), tlOwner: z.enum(["claimant", "co-owner"]).optional(), tlRepresentative: z.boolean().optional() }).strict();

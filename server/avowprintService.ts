@@ -17,6 +17,7 @@ import { avowSigningRequests, avowSigningRecipients } from "../drizzle/avowprint
 import { avowWorkspaceDocuments } from "../drizzle/avowWorkspaceSchema";
 import type { AvowRequestStatus } from "../shared/avowprintNative";
 import { validateWorkflowAttachments } from "../shared/avowWorkspaceWorkflows";
+import { validateTLTitleReturnLabelSelection } from "../shared/tlTitleReturnContent";
 import { assembleWorkspacePacket } from "./avowWorkspacePacket";
 import { inspectWorkspaceImage, workspaceImagePdf } from "./avowWorkspaceImage";
 import { inspectWorkspaceDocx, workspaceDocxPdf, WORKSPACE_DOCX_MIME } from "./avowWorkspaceDocx";
@@ -410,10 +411,19 @@ export function validateSelection(doc: AvowDocumentRow, draft: AvowDraft, assets
   if ((doc.kind === "total_loss") !== (draft.tl !== null)) bad("Total-loss files require a TL draft; standalone documents must not contain one.");
   if (Buffer.byteLength(JSON.stringify(draft)) > 2 * 1024 * 1024) bad("Draft exceeds the 2 MB metadata limit.");
   if ((draft.composition || draft.workflow) && doc.kind !== "standalone") bad("Written covers and company workflows are available for standalone documents only. Total Loss uses its existing packet forms.");
+  if (draft.tl) {
+    const errors = validateTLTitleReturnLabelSelection(draft.tl, draft.attachments.document.length);
+    if (errors.length) bad(errors.join(" "));
+  }
   const selected: AvowAssetRow[] = []; const seen = new Set<string>();
   for (const [slot, ids] of Object.entries(draft.attachments)) {
-    if (ids.length && ((doc.kind === "standalone" && slot !== "document") || (doc.kind === "total_loss" && slot === "document"))) bad("Attachment slot is not available for this document kind.");
-    for (const id of ids) { const asset = assets.find(a => a.id === id && a.documentId === doc.id && a.slot === slot); if (!asset || seen.has(id)) bad("Every selected attachment must belong to this document and slot, without duplicates."); seen.add(id); selected.push(asset!); }
+    if (ids.length && doc.kind === "standalone" && slot !== "document") bad("Attachment slot is not available for this document kind.");
+    for (const id of ids) {
+      const asset = assets.find(a => a.id === id && a.documentId === doc.id && a.slot === slot);
+      if (!asset || seen.has(id)) bad("Every selected attachment must belong to this document and slot, without duplicates.");
+      if (draft.tl && slot === "document" && (asset!.mimeType !== "application/pdf" || !Number.isSafeInteger(asset!.pages) || asset!.pages < 1 || asset!.pages > MAX_PAGES || !Number.isSafeInteger(asset!.size) || asset!.size < 1 || asset!.size > MAX_FILE_BYTES)) bad("The return shipping label must be one validated PDF within the 50-MB / 250-page source limits.");
+      seen.add(id); selected.push(asset!);
+    }
     if (draft.tl && ["ccc", "license", "registration", "title"].includes(slot) && ids.length && draft.tl.unavailable[slot as keyof typeof draft.tl.unavailable].trim()) bad("A slot cannot have both selected files and an unavailable note.");
   }
   if (draft.workflow) {
@@ -720,7 +730,13 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
       if (input.append !== undefined && typeof input.append !== "boolean") bad("Choose whether to append document sources using true or false.");
       if (input.append !== undefined && input.slot !== "document") bad("Appending is available for document sources only.");
       if (input.slot === "poa" && input.files.length !== 1) bad("This slot accepts exactly one PDF.");
-      if ((originalDoc.kind === "standalone" && input.slot !== "document") || (originalDoc.kind === "total_loss" && input.slot === "document")) bad("Attachment slot is not available for this document kind.");
+      if (originalDoc.kind === "standalone" && input.slot !== "document") bad("Attachment slot is not available for this document kind.");
+      if (originalDoc.kind === "total_loss" && input.slot === "document") {
+        if (!originalDoc.draft.tl) bad("Total-loss files require a TL draft.");
+        const count = (input.append === true ? originalDoc.draft.attachments.document.length : 0) + input.files.length;
+        const errors = validateTLTitleReturnLabelSelection(originalDoc.draft.tl!, count);
+        if (errors.length) bad(errors.join(" "));
+      }
       const formats = input.slot === "document" ? await standaloneSourceFormats(originalDoc, actor) : { docx: false, word: false, images: false };
       const selectedCount = input.append === true ? originalDoc.draft.attachments.document.length : 0;
       if (input.slot === "document" && selectedCount + input.files.length > 20) bad(`A signing document can contain at most 20 selected ${formats.docx || formats.images ? "source files" : "PDFs"}. Remove a source before adding more.`);
@@ -748,6 +764,7 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
         if (draft.attachments[input.slot].length > 20) bad(`A document can contain at most 20 selected ${formats.docx || formats.images ? "source files" : "PDFs"}.`);
         if (input.slot === "document" && draft.workflow) for (const step of draft.workflow.steps) step.assetIds = step.assetIds.filter(id => draft.attachments.document.includes(id));
         if (draft.tl && ["ccc", "license", "registration", "title"].includes(input.slot)) draft.tl.unavailable[input.slot as keyof typeof draft.tl.unavailable] = "";
+        if (current.kind === "total_loss" && input.slot === "document") validateSelection(current, draft, [...await tx.assets(current.id), ...rows]);
         const patch: DocumentPatch = { draft, currentVersionId: null, revision: current.revision + 1, updatedAt: deps.now() };
         if (!await tx.cas(current.id, input.revision, patch)) conflict(); await tx.insertAssets(rows);
         await tx.event(event(current, actor, "assets_uploaded", `${rows.length} original file(s) retained in ${input.slot}; only that slot's selection ${input.append === true ? "appended" : "replaced"}. No signing occurred.`)); return { ...current, ...patch } as AvowDocumentRow;
@@ -808,7 +825,16 @@ export function createAvowPrintService(overrides: Partial<AvowDependencies> = {}
         const errors = validateTLDraft(draft.tl!); if (errors.length) bad(errors.join(" "));
         for (const slot of ["ccc", "license", "registration", "title"] as const) if (!draft.attachments[slot].length && !draft.tl!.unavailable[slot].trim()) bad(`Upload ${slot} files or enter a reviewed unavailable note.`);
         const attachments: RenderAttachments = {};
-        for (const asset of selected) { const normalized = await normalizeAttachment(await readBytes(asset), asset.mimeType); (attachments[asset.slot] ??= []).push({ filename: asset.filename, ...normalized }); }
+        for (const asset of selected) {
+          const original = await readBytes(asset);
+          if (asset.slot === "document") {
+            // Recheck actual original bytes BEFORE generic image normalization.
+            const admitted = await inspectUpload(original, "document");
+            if (admitted.mimeType !== "application/pdf" || admitted.pages !== asset.pages) bad("The selected return shipping-label PDF does not match its retained admission metadata. Upload it again; no frozen version was replaced.");
+          }
+          const normalized = await normalizeAttachment(original, asset.mimeType);
+          (attachments[asset.slot] ??= []).push({ filename: asset.filename, ...normalized });
+        }
         // Rendering and storage deliberately occur outside the transaction/lock.
         try {
           rendered = await deps.render(draft.tl!, attachments);

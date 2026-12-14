@@ -260,3 +260,174 @@ describe("page-17 subrogation rebuttal deterministic contract", () => {
     ).toBe(false);
   });
 });
+
+describe("handler coverage-note shared contract", () => {
+  const excluded = () => ({
+    ...line(),
+    decision: "exclude" as const,
+    decisionSource: "coverage_note" as const,
+    supported: "0.00",
+    reason: "Fictional repair operation is not covered — pre-existing damage.",
+    evidence:
+      "Handler coverage note: Fictional repair operation is not covered — pre-existing damage.",
+  });
+  const allowed = () => ({
+    ...line(),
+    id: "L2",
+    description: "Covered repair",
+    demanded: "200.29",
+    supported: "200.29",
+    decision: "allow" as const,
+  });
+  it("retains excluded original demand in totals, deductions, header reconciliation and prior-payment net", () => {
+    expect(
+      pdSubroTotals([excluded(), allowed()], "300.30", "10.01")
+    ).toMatchObject({
+      demanded: 30030,
+      supported: 20029,
+      adjustments: 10001,
+      priorPayments: 1001,
+      payment: 19028,
+      blockers: [],
+      headerMismatch: false,
+    });
+    expect(
+      pdSubroTotals([excluded(), allowed()], "200.29", "10.01").headerMismatch
+    ).toBe(true);
+    expect(
+      pdSubroTotals([excluded()], "100.01", "0.01").blockers.join(" ")
+    ).toContain("exceed supported");
+  });
+  it("requires exclusion to support zero and have exact reason, evidence and a fresh confirmation", () => {
+    for (const change of [
+      { supported: "0.01" },
+      { reason: " " },
+      { evidence: "" },
+      { evidenceConfirmed: false },
+    ]) {
+      expect(
+        pdSubroTotals([{ ...excluded(), ...change }], "100.01", "0.00").blockers
+          .length
+      ).toBeGreaterThan(0);
+    }
+    expect(
+      pdSubroTotals(
+        [{ ...excluded(), supported: "100.01" }],
+        "100.01",
+        "0.00"
+      ).blockers.join(" ")
+    ).toContain("exactly zero");
+    expect(
+      pdSubroTotals(
+        [{ ...excluded(), evidenceConfirmed: false }],
+        "100.01",
+        "0.00"
+      ).blockers.join(" ")
+    ).toContain("confirmed documented evidence");
+    expect(() =>
+      buildPdSubroLetter(
+        { ...form(), priorPayments: "0.00" },
+        [{ ...excluded(), evidenceConfirmed: false }],
+        reviewed,
+        false
+      )
+    ).toThrow("confirmed documented evidence");
+  });
+  it("keeps excluded repairs in the recipient/PDF adjustment body with exact not-covered reason, never raw note or instructions", () => {
+    const f = {
+      ...form(),
+      headerDemanded: "300.30",
+      priorPayments: "10.01",
+      approvedAmount: "190.28",
+      reviewNote: `PRIVATE HANDLER CONTEXT. ${excluded().reason} Unmatched repairs need review.`,
+      instructions: "PRIVATE DOCUMENT GENERATION INSTRUCTIONS",
+    };
+    const letter = buildPdSubroLetter(
+      f,
+      [excluded(), allowed()],
+      reviewed,
+      true
+    );
+    expect(letter).toContain(
+      `Fictional repair operation | $100.01 | $0.00 | $100.01 | Not covered: ${excluded().reason}`
+    );
+    expect(letter).toContain("$300.30");
+    expect(letter).toContain("$190.28");
+    expect(letter).not.toContain(f.reviewNote);
+    expect(letter).not.toContain(f.instructions);
+    expect(letter).not.toContain("PRIVATE HANDLER CONTEXT");
+  });
+  it("restores empty/legacy scalar v1 drafts and optional coverage/manual provenance without restoring confirmations", () => {
+    expect(restorePdSubroDraft()).toEqual({
+      form: emptyPdSubroForm(),
+      lines: [],
+    });
+    expect(
+      restorePdSubroDraft(serializePdSubroDraft(emptyPdSubroForm(), [])).lines
+    ).toEqual([]);
+    const legacy = restorePdSubroDraft({
+      pdSubroRebuttalDraft: JSON.stringify({
+        version: 1,
+        form: form(),
+        lines: [line()],
+      }),
+    });
+    expect(legacy.lines[0].decisionSource).toBeUndefined();
+    expect(legacy.lines[0].evidenceConfirmed).toBe(false);
+    const current = restorePdSubroDraft(
+      serializePdSubroDraft(form(), [
+        excluded(),
+        { ...allowed(), decisionSource: "manual" },
+      ])
+    );
+    expect(current.lines.map(row => row.decisionSource)).toEqual([
+      "coverage_note",
+      "manual",
+    ]);
+    expect(current.lines.map(row => row.evidenceConfirmed)).toEqual([
+      false,
+      false,
+    ]);
+    expect(current.lines[0].demanded).toBe("100.01");
+    expect(current.lines[0].decision).toBe("exclude");
+    expect(current.lines[0].reason).toBe(excluded().reason);
+  });
+  it("allows coverage with zero or existing rows using only a nonempty existing reviewNote", () => {
+    const request = {
+      mode: "coverage",
+      manualSource: "Fictional repair operation 100.01",
+      reviewNote: excluded().reason,
+      instructions: "",
+      lines: [],
+      headerDemanded: "",
+    };
+    expect(pdSubroInputSchema.safeParse(request).success).toBe(true);
+    expect(
+      pdSubroInputSchema.safeParse({ ...request, lines: [excluded()] }).success
+    ).toBe(true);
+    expect(
+      pdSubroInputSchema.safeParse({ ...request, reviewNote: " \n " }).success
+    ).toBe(false);
+    expect(
+      pdSubroInputSchema.safeParse({
+        ...request,
+        coverageNote: excluded().reason,
+      }).success
+    ).toBe(false);
+    expect(
+      pdSubroInputSchema.safeParse({
+        ...request,
+        mode: "review",
+        lines: [],
+        reviewNote: "",
+      }).success
+    ).toBe(false);
+    expect(
+      pdSubroInputSchema.safeParse({
+        ...request,
+        mode: "extract",
+        reviewNote: "",
+      }).success
+    ).toBe(true);
+  });
+});

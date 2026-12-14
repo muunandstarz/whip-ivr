@@ -40,6 +40,7 @@ describe("recipient draft versus strict send contract", () => {
   });
   it("preserves immutable legacy TL snapshots without adding optional contact properties", () => {
     const tl = initialTLDraft("2026-12-08"); delete tl.hasCoOwner; delete tl.coOwnerEmail; delete tl.poaMode;
+    delete tl.titleReturnInstructions;
     const input = { ...draft(), tl, recipients: [{ ...recipient, name: "Synthetic", email: "synthetic@example.invalid" }] };
     const before = JSON.stringify(input);
     expect(JSON.stringify(workspaceDraftSchema.parse(input))).toBe(before);

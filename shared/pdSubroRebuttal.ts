@@ -33,7 +33,8 @@ export const pdSubroLineSchema = z
     description: z.string().max(240),
     demanded: pdSubroAmountSchema,
     supported: pdSubroAmountSchema,
-    decision: z.enum(["allow", "reduce", "needs_review"]),
+    decision: z.enum(["allow", "reduce", "exclude", "needs_review"]),
+    decisionSource: z.enum(["manual", "coverage_note"]).optional(),
     reason: z.string().max(1200),
     evidence: z.string().max(1200),
     evidenceConfirmed: z.boolean(),
@@ -156,15 +157,21 @@ export function pdSubroTotals(
         `${label}: supported amount cannot exceed demanded amount.`
       );
     if (row.decision === "needs_review")
-      blockers.push(`${label}: choose allow or reduce after handler review.`);
+      blockers.push(
+        `${label}: choose allow, reduce or exclude after handler review.`
+      );
     if (row.decision === "allow" && s !== d)
       blockers.push(`${label}: an allowed item must not be deducted.`);
+    if (row.decision === "exclude" && s !== 0)
+      blockers.push(
+        `${label}: a not-covered item must have exactly zero supported charges.`
+      );
     if (
-      row.decision === "reduce" &&
+      (row.decision === "reduce" || row.decision === "exclude") &&
       (!row.reason.trim() || !row.evidence.trim() || !row.evidenceConfirmed)
     )
       blockers.push(
-        `${label}: a reduction requires the exact handler reason and confirmed documented evidence.`
+        `${label}: a reduction or exclusion requires the exact handler reason and confirmed documented evidence.`
       );
     if (row.decision === "reduce" && s === d)
       blockers.push(`${label}: choose allow when no adjustment is proposed.`);
@@ -207,7 +214,7 @@ export function pdSubroTotals(
 }
 export const pdSubroInputSchema = z
   .object({
-    mode: z.enum(["extract", "review"]),
+    mode: z.enum(["extract", "review", "coverage"]),
     upload: z
       .object({
         fileName: z.string().min(1).max(180),
@@ -244,6 +251,12 @@ export const pdSubroInputSchema = z
         code: "custom",
         message:
           "Extract or enter meaningful lines before reviewing adjustments.",
+      });
+    if (input.mode === "coverage" && !input.reviewNote.trim())
+      ctx.addIssue({
+        code: "custom",
+        message:
+          "Enter a nonempty handler coverage note before classifying coverage.",
       });
     if (JSON.stringify(input).length > PD_SUBRO_MAX_BASE64 + 100_000)
       ctx.addIssue({
@@ -378,5 +391,5 @@ export function buildPdSubroLetter(
   const payment = final
     ? `Payment of ${usd(totals.payment)} is being issued to ${form.payee} and will be sent to ${form.paymentAddress}.`
     : `Proposed payment of ${usd(totals.payment)} to ${form.payee} at ${form.paymentAddress} remains pending payment authority and handler confirmation. This draft does not state that payment has been issued.`;
-  return `${final ? "" : "DRAFT — NOT FINAL; PAYMENT NOT CONFIRMED\n\n"}${form.date}\n${form.carrier}\nAttn: ${form.adjuster}\n${form.carrierAddress}\n\nSubject                       Response to subrogation demand\nYour claim no.                ${form.carrierClaimNumber}\nOur claim no.                 ${form.whipClaimNumber}\nDate of loss                  ${form.dateOfLoss}\nYour insured / vehicle        ${form.insured} / ${form.vehicle}\n\nDear ${form.adjuster},\n\nWe received your demand dated ${form.demandDate} for ${usd(totals.demanded)} for repairs to your insured's ${form.vehicle}. Our review of the supplied demand or repair estimate and handler-verified documented evidence supports ${usd(totals.supported)} of the ${usd(totals.demanded)} in claimed charges. ${form.liabilityPosition}\nThe adjustments are as follows.\n\nLine | Demanded | Supported | Adjustment | Reason\n${lines.map(row => `${row.description} | ${usd(pdSubroCents(row.demanded))} | ${usd(pdSubroCents(row.supported))} | ${usd(pdSubroCents(row.demanded) - pdSubroCents(row.supported))} | ${row.reason}`).join("\n")}\n\nTotal demanded                ${usd(totals.demanded)}\nLess adjustments              ${usd(totals.adjustments)}\nLess prior payments           ${usd(totals.priorPayments)}\n${final ? "Payment issued" : "Proposed payment (pending)"}          ${usd(totals.payment)}\n${totals.headerMismatch ? "\nDRAFT REVIEW FLAG: source/header total differs from entered lines; reconcile before final export.\n" : ""}\n${payment} If you dispute any adjusted line, send the documentation supporting that line and we will review it. This letter does not waive any right or defense.\n\nRespectfully,\n${form.handler}\nClaims Adjuster\nWhip Claims Management`;
+  return `${final ? "" : "DRAFT — NOT FINAL; PAYMENT NOT CONFIRMED\n\n"}${form.date}\n${form.carrier}\nAttn: ${form.adjuster}\n${form.carrierAddress}\n\nSubject                       Response to subrogation demand\nYour claim no.                ${form.carrierClaimNumber}\nOur claim no.                 ${form.whipClaimNumber}\nDate of loss                  ${form.dateOfLoss}\nYour insured / vehicle        ${form.insured} / ${form.vehicle}\n\nDear ${form.adjuster},\n\nWe received your demand dated ${form.demandDate} for ${usd(totals.demanded)} for repairs to your insured's ${form.vehicle}. Our review of the supplied demand or repair estimate and handler-verified documented evidence supports ${usd(totals.supported)} of the ${usd(totals.demanded)} in claimed charges. ${form.liabilityPosition}\nThe adjustments are as follows.\n\nLine | Demanded | Supported | Adjustment | Reason\n${lines.map(row => `${row.description} | ${usd(pdSubroCents(row.demanded))} | ${usd(pdSubroCents(row.supported))} | ${usd(pdSubroCents(row.demanded) - pdSubroCents(row.supported))} | ${row.decision === "exclude" ? "Not covered: " : ""}${row.reason}`).join("\n")}\n\nTotal demanded                ${usd(totals.demanded)}\nLess adjustments              ${usd(totals.adjustments)}\nLess prior payments           ${usd(totals.priorPayments)}\n${final ? "Payment issued" : "Proposed payment (pending)"}          ${usd(totals.payment)}\n${totals.headerMismatch ? "\nDRAFT REVIEW FLAG: source/header total differs from entered lines; reconcile before final export.\n" : ""}\n${payment} If you dispute any adjusted line, send the documentation supporting that line and we will review it. This letter does not waive any right or defense.\n\nRespectfully,\n${form.handler}\nClaims Adjuster\nWhip Claims Management`;
 }
