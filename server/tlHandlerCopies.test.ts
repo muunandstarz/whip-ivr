@@ -6,13 +6,26 @@ const contact = (id = "manual", role: "cc" | "signer" = "cc", address = email): 
 const draft = (): AvowDraft => ({ tl: { ...initialTLDraft(), handlerName: "Monique Scott" }, recipients: [], fields: [], routing: "mixed", attachments: { ...emptyAttachments(), poa: ["retained-original"] } });
 describe("approved TL handler completion copies", () => {
   it("normalizes both approved Cabrera labels using the owner's exact confirmed mailbox without rewriting wording", () => {
-    for (const label of [" Gioni  Cabrera ", "Giovanni Cabrera", "GIONI CABRERA"]) expect(normalizeTLApprovedHandler(label)).toMatchObject({ label: "Gioni Cabrera", canonicalName: "Giovanni Cabrera", email: "geovanni.cabrera@drivewhip.com" });
+    for (const label of [" Gioni  Cabrera ", "Giovanni Cabrera", "GIONI CABRERA"]) expect(normalizeTLApprovedHandler(label)).toMatchObject({ label: "Giovanni Cabrera", canonicalName: "Giovanni Cabrera", email: "geovanni.cabrera@drivewhip.com" });
     expect(normalizeTLApprovedHandler("unknown historical handler")).toBeNull();
     const d = draft(); d.tl!.handlerName = "Giovanni Cabrera";
     const next = syncTLHandlerCopyRecipients(d);
     expect(next.tl!.handlerName).toBe("Giovanni Cabrera");
-    expect(next.recipients).toEqual([{ id: "tl-handler-copy:cabrera", name: "Gioni Cabrera", email: "geovanni.cabrera@drivewhip.com", role: "cc", order: 100, authentication: "email" }]);
+    expect(next.recipients).toEqual([{ id: "tl-handler-copy:cabrera", name: "Giovanni Cabrera", email: "geovanni.cabrera@drivewhip.com", role: "cc", order: 100, authentication: "email" }]);
     expect(syncTLHandlerCopyRecipients(next)).toBe(next); expect(validateTLHandlerCopy(next)).toEqual([]);
+  });
+  it("corrects only the managed legacy copy name on explicit sync, retaining email, placement and original draft", () => {
+    const d = draft(); d.tl!.handlerName = "Gioni Cabrera";
+    const legacy = syncTLHandlerCopyRecipients(d);
+    legacy.recipients[0].name = "Gioni Cabrera";
+    const before = structuredClone(legacy);
+    const next = syncTLHandlerCopyRecipients(legacy);
+    expect(legacy).toEqual(before);
+    expect(next.recipients).toEqual([{ ...before.recipients[0], name: "Giovanni Cabrera" }]);
+    expect(next.tl!.handlerName).toBe("Gioni Cabrera");
+    expect(next.recipients[0].email).toBe("geovanni.cabrera@drivewhip.com");
+    expect(syncTLHandlerCopyRecipients(next)).toBe(next);
+    expect(validateTLHandlerCopy(next)).toEqual([]);
   });
   it("adds exactly one strict native copy-only row without fields or literal wording changes", () => {
     const d = draft(), before = structuredClone(d), next = syncTLHandlerCopyRecipients(d);

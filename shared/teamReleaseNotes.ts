@@ -9,7 +9,7 @@ export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
     id: 'release-tl-preparation-recovery-20261214', publishedAt: Date.parse('2026-12-14T23:25:00Z'), source: 'release',
     title: 'Simpler Total Loss preparation without lost inputs',
-    message: 'POA is included only when Whip acquires the vehicle; select the packet state and either Gioni Cabrera or Monique Scott, with automatic handler and requester completion copies. Missing-item links take you to the needed field, and checking saved status keeps current inputs with an explicit choice if another saved draft conflicts.',
+    message: 'POA is included only when Whip acquires the vehicle; select the packet state and either Giovanni Cabrera or Monique Scott, with automatic handler and requester completion copies. Missing-item links take you to the needed field, and checking saved status keeps current inputs with an explicit choice if another saved draft conflicts.',
     actionLabel: 'Open TL Settlement & Release', actionHref: '/doc-generator?tab=tl-settlement',
   },
   {

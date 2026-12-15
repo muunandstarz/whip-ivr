@@ -1580,9 +1580,8 @@ export function TLPacketForm({
               id={`${id}-handlerName-help`}
               className="mt-2 text-xs text-slate-600"
             >
-              Title: Claims Adjuster. The existing Giovanni Cabrera identity is
-              displayed as Gioni Cabrera; saved wording is not rewritten on
-              opening.
+              Title: Claims Adjuster. Select Giovanni Cabrera or Monique Scott;
+              saved wording is not rewritten when opening a draft.
             </p>
             <p className="mt-2 text-xs text-slate-600" role="status">
               {copyMetadataPending

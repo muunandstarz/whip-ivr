@@ -35,11 +35,11 @@ describe("TL packet options and parent blocker contract", () => {
     });
   });
   it("normalizes only the two approved identities including the existing Cabrera alias", () => {
-    expect(tlLetterHandlers).toEqual(["Gioni Cabrera", "Monique Scott"]);
+    expect(tlLetterHandlers).toEqual(["Giovanni Cabrera", "Monique Scott"]);
     expect(normalizeTLLetterHandler(" Giovanni   Cabrera ")).toBe(
-      "Gioni Cabrera"
+      "Giovanni Cabrera"
     );
-    expect(normalizeTLLetterHandler("GIONI CABRERA")).toBe("Gioni Cabrera");
+    expect(normalizeTLLetterHandler("GIONI CABRERA")).toBe("Giovanni Cabrera");
     expect(normalizeTLLetterHandler("Monique Scott")).toBe("Monique Scott");
     expect(normalizeTLLetterHandler("Other Cabrera")).toBeNull();
   });

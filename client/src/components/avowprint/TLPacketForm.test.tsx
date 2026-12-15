@@ -375,7 +375,7 @@ describe("TL controlled fields and variants", () => {
       handlerName: "Monique Scott",
     });
     expect(props.value).toEqual(before);
-    expect(input("handlerName").value).toBe("Gioni Cabrera");
+    expect(input("handlerName").value).toBe("Giovanni Cabrera");
     expect(props.onAttachmentsChange).not.toHaveBeenCalled();
     expect(props.onUpload).not.toHaveBeenCalled();
   });
@@ -1846,16 +1846,16 @@ describe("TL approved handler dropdown", () => {
       const select = input("handlerName") as unknown as HTMLSelectElement;
       expect(
         Array.from(select.options).map(option => option.textContent)
-      ).toEqual(["Gioni Cabrera", "Monique Scott"]);
+      ).toEqual(["Giovanni Cabrera", "Monique Scott"]);
       expect(select.value).toBe(
-        handlerName === "Giovanni Cabrera" ? "Gioni Cabrera" : handlerName
+        handlerName === "Gioni Cabrera" ? "Giovanni Cabrera" : handlerName
       );
       expect(latestDraft.handlerName).toBe(handlerName);
       expect(props.onChange).not.toHaveBeenCalled();
       await change(select, "Monique Scott");
       expect(latestDraft.handlerName).toBe("Monique Scott");
-      await change(select, "Gioni Cabrera");
-      expect(latestDraft.handlerName).toBe("Gioni Cabrera");
+      await change(select, "Giovanni Cabrera");
+      expect(latestDraft.handlerName).toBe("Giovanni Cabrera");
     }
   );
   it("retains an unsupported historical handler visibly until an explicit approved choice", async () => {

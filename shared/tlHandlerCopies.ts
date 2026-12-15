@@ -2,9 +2,9 @@ import { recipientSchema, type AvowDraft, type AvowRecipientDraft } from "./avow
 
 /** Owner-approved identities, not guessed mailbox conventions. Jasmine confirmed
  * Cabrera's exact mailbox on December 14, 2026; preserve its geovanni spelling. */
-export type TLApprovedHandler = { key: "cabrera" | "monique-scott"; label: "Gioni Cabrera" | "Monique Scott"; canonicalName: string; handlerId: number; email: string | null };
+export type TLApprovedHandler = { key: "cabrera" | "monique-scott"; label: "Giovanni Cabrera" | "Monique Scott"; canonicalName: string; handlerId: number; email: string | null };
 export const TL_APPROVED_HANDLERS: readonly TLApprovedHandler[] = [
-  { key: "cabrera", label: "Gioni Cabrera", canonicalName: "Giovanni Cabrera", handlerId: 330001, email: "geovanni.cabrera@drivewhip.com" },
+  { key: "cabrera", label: "Giovanni Cabrera", canonicalName: "Giovanni Cabrera", handlerId: 330001, email: "geovanni.cabrera@drivewhip.com" },
   { key: "monique-scott", label: "Monique Scott", canonicalName: "Monique Scott", handlerId: 5490001, email: "monique.scott@drivewhip.com" },
 ];
 export const TL_HANDLER_COPY_PREFIX = "tl-handler-copy:";
@@ -12,7 +12,7 @@ export const TL_MAX_COPY_RECIPIENTS = 20;
 const identity = (value: string) => value.trim().replace(/\s+/g, " ").toLowerCase();
 const mailbox = (value: string) => value.trim().toLowerCase();
 export function normalizeTLApprovedHandler(value: string): TLApprovedHandler | null {
-  return TL_APPROVED_HANDLERS.find(handler => identity(handler.label) === identity(value) || identity(handler.canonicalName) === identity(value)) ?? null;
+  return TL_APPROVED_HANDLERS.find(handler => identity(handler.label) === identity(value) || identity(handler.canonicalName) === identity(value) || (handler.key === "cabrera" && identity(value) === "gioni cabrera")) ?? null;
 }
 export function isTLManagedHandlerCopy(recipient: Pick<AvowRecipientDraft, "id">): boolean {
   return TL_APPROVED_HANDLERS.some(handler => recipient.id === `${TL_HANDLER_COPY_PREFIX}${handler.key}`);
@@ -38,7 +38,9 @@ export function syncTLHandlerCopyRecipients(draft: AvowDraft, requesterEmail?: s
     ? draft.recipients.find(recipient => removableManagedCopy(draft, recipient) &&
       recipient.id === `${TL_HANDLER_COPY_PREFIX}${handler.key}` && validDestination(recipient, email))
     : undefined;
-  const recipients = draft.recipients.filter(recipient => recipient === retain || !removableManagedCopy(draft, recipient));
+  const recipients = draft.recipients.filter(recipient => recipient === retain || !removableManagedCopy(draft, recipient)).map(recipient =>
+    recipient === retain && handler && identity(recipient.name) === "gioni cabrera"
+      ? { ...recipient, name: handler.label } : recipient);
   if (handler && email && mailbox(requesterEmail ?? "") !== mailbox(email) &&
       !recipients.some(recipient => validDestination(recipient, email)) &&
       recipients.filter(recipient => recipient.role === "cc").length < TL_MAX_COPY_RECIPIENTS && recipients.length < 30 &&
@@ -55,7 +57,7 @@ export function validateTLHandlerCopy(draft: AvowDraft, requesterEmail?: string 
   if (!draft.tl) return [];
   const errors: string[] = [];
   const handler = normalizeTLApprovedHandler(draft.tl.handlerName);
-  if (!handler) errors.push("Choose Gioni Cabrera or Monique Scott as the letter handler before sending. The historical handler value is retained; select deliberately, then save, generate and review a fresh preview.");
+  if (!handler) errors.push("Choose Giovanni Cabrera or Monique Scott as the letter handler before sending. The historical handler value is retained; select deliberately, then save, generate and review a fresh preview.");
   else if (!handler.email) errors.push(`${handler.label}'s verified handler copy email is unavailable. Ask the owner to supply the verified address, or deliberately select Monique Scott, then save, generate and review a fresh preview. Plain save and working preview remain available; nothing has been sent.`);
   if (draft.recipients.filter(recipient => recipient.role === "cc").length > TL_MAX_COPY_RECIPIENTS)
     errors.push("Use at most 20 copy-only recipients, including the automatic letter-handler copy. Remove an unused copy, then save, generate and review a fresh preview.");

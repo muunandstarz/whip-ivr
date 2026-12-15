@@ -2636,3 +2636,8 @@ Save intended source/tests/additive migrations/official asset/docs after fresh c
 - [x] Investigate Annie's actual590061DVREPORT.pdf:6835757bytes38image-onlypages, below50MB100page limits; current multipart intake and all38nativepage renders pass offline. Two persistent synthetic38page/7MiB+oversize native API regressions pass; no production DV cap/reader change justified, no prior screenshot reopened.
 - [ ] Identify the actual failed hosted DV provider/timeout/review-recording stage from fresh failure evidence; size-only cause and end-to-end repair remain unverified.
 - [x] Keep Mailroom/Mail Bot indefinitely off/hidden/unscheduled under299–301; company AvowPrint work remains separate.
+
+## December14 — Handler spelling correction,17:09MST
+
+- [x] Owner confirms Giovanni Cabrera is the correct displayed name; replace Gioni in active dropdown, copy-name creation and validation guidance, retaining old saved draft alias without mount/history rewrites. Exact geovanni.cabrera@drivewhip.com email remains unchanged. Explicit sync corrects only old managed copy label; canonical copies remain idempotent. Existing linked TL team note corrected in place, no new announcement.
+- [x] Focused271tests5files plus final132rendered form tests pass; full TypeScript/referencefreshness/finalbuild/diff pass with all6DBaliasesblank. Save normal intended-only unpublished checkpoint/mirror; no publication/customer/DB/email/signing actions.

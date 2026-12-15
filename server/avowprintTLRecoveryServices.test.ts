@@ -175,9 +175,9 @@ describe("native frozen Total Loss handler-copy send", () => {
   it("uses Cabrera's owner-confirmed exact mailbox in frozen native completion without post-preview insertions", async () => {
     const b = await signingFixture();
     const d = b.state.versions[0].manifest.draft;
-    d.tl!.handlerName = "Gioni Cabrera";
+    d.tl!.handlerName = "Giovanni Cabrera";
     const managed = d.recipients.find(recipient => recipient.role === "cc")!;
-    Object.assign(managed, { id: "tl-handler-copy:cabrera", name: "Gioni Cabrera", email: "geovanni.cabrera@drivewhip.com" });
+    Object.assign(managed, { id: "tl-handler-copy:cabrera", name: "Giovanni Cabrera", email: "geovanni.cabrera@drivewhip.com" });
     b.state.documents[0].draft = clone(d);
     const before = clone(d);
     await b.service.send(context, b.input);

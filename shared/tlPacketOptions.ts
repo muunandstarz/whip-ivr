@@ -85,13 +85,13 @@ export function tlPacketStateName(value: string): string {
 }
 
 /** Labels are approved; email addresses must come from verified staff directory data. */
-export const tlLetterHandlers = ["Gioni Cabrera", "Monique Scott"] as const;
+export const tlLetterHandlers = ["Giovanni Cabrera", "Monique Scott"] as const;
 export type TLLetterHandler = (typeof tlLetterHandlers)[number];
 export function normalizeTLLetterHandler(
   value: string
 ): TLLetterHandler | null {
   if (["gioni cabrera", "giovanni cabrera"].includes(identity(value)))
-    return "Gioni Cabrera";
+    return "Giovanni Cabrera";
   return identity(value) === "monique scott" ? "Monique Scott" : null;
 }
 
@@ -264,7 +264,7 @@ export function tlPacketPreparationIssues(
   errors.push(...tlPacketStateReviewIssues(value));
   if (!selectedHandler)
     errors.push(
-      "Letter handler needs an explicit approved choice. The saved handler is retained; choose Gioni Cabrera or Monique Scott."
+      "Letter handler needs an explicit approved choice. The saved handler is retained; choose Giovanni Cabrera or Monique Scott."
     );
   if (
     value.claimantEmail &&
