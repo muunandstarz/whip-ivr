@@ -63,7 +63,7 @@ const Training = lazy(() => import("./pages/Training"));
 const TrainingPresenter = lazy(() => import("./pages/TrainingPresenter"));
 const ResourceIndex = lazy(() => import("./pages/ReferenceHub"));
 const ClaimsDeskHome = lazy(() => import("./pages/ClaimsDeskHome"));
-const AvowPrint = lazy(() => import("./pages/AvowPrint"));
+const AvowPrint = lazy(() => import("./pages/AvowStandalone"));
 const AvowSign = lazy(() => import("./pages/AvowSign"));
 const AvowCompanyWorkspace = lazy(() => import("./pages/AvowWorkspace"));
 const AvowWorkspaceJoin = lazy(() => import("./pages/AvowWorkspace").then(module => ({ default: module.AvowWorkspaceJoin })));

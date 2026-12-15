@@ -8,7 +8,12 @@ export function preloadClaimsDeskRoute(location: string): Promise<unknown> | und
     return import("@/pages/ClaimsDeskHome");
   }
   if (path === "/avowprint" || /^\/avowprint\/[^/]+$/.test(path) && !["/avowprint/sign", "/avowprint/join", "/avowprint/workspace"].includes(path)) {
-    return import("@/pages/AvowPrint");
+    // Exact saved-file entry can overlap both code downloads with admission.
+    // Never preload the editor for a library, unsupported ID or public signer.
+    if (/^\/avowprint\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(path)) {
+      return Promise.all([import("@/pages/AvowStandalone"), import("@/pages/AvowPrint")]).then(([page]) => page);
+    }
+    return import("@/pages/AvowStandalone");
   }
   if (["/doc-generator", "/medical-bill-review", "/pip-bill-review"].includes(path)) {
     return import("@/pages/DocGenerator");

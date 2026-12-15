@@ -105,7 +105,9 @@ describe("Insurance Direct DV guidance and per-report review", () => {
     expect(standalone).toContain('href="https://dvcalc-unkzbfqd.manus.space/agent-login" target="_blank" rel="noopener noreferrer"');
     expect(review).toContain('Opening the calculator does not submit');
     expect(standalone).not.toContain('event.data?.type === "dv-calculator-result"');
-    expect(review).not.toMatch(/setInterval|postMessage|localStorage|sessionStorage/);
+    expect(review).not.toMatch(/postMessage|localStorage|sessionStorage/);
+    // The interval updates elapsed UI time only; mount never requests or polls.
+    expect(review).toContain("setInterval(() => setElapsed");
   });
   it("saves input-only progress and never restores completed source approval", () => {
     const persistence = standalone.slice(standalone.indexOf('const draftData ='), standalone.indexOf('// A preview belongs'));
@@ -125,7 +127,7 @@ describe("Insurance Direct DV guidance and per-report review", () => {
     expect(apply).not.toMatch(/setDailyRate|setCustomRate|liabilityStatement:/);
     expect(review).toContain('dvReportConflicts(latest.current, result.report)');
     expect(review).toContain('onApply(result.report)');
-    expect(review).toContain('requestId.current += 1; controller.current?.abort()');
+    expect(review).toMatch(/requestId\.current \+= 1;[^\n]*controller\.current\?\.abort\(\)/);
   });
   it("offers manual completed-source use only for genuine reader failures", () => {
     expect(review).toContain('{manualAllowed &&');

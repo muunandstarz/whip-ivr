@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { DV_REPORT_MAX_BYTES, DV_REPORT_MAX_PAGES, buildDvReportReference, dvReportConflicts, type DvReportFacts } from "@shared/insuranceDirectDv";
+import { DV_REPORT_MAX_BYTES, DV_REPORT_MAX_PAGES, DV_REPORT_CLIENT_TIMEOUT_MS, DV_REPORT_TIMEOUT_MESSAGE, buildDvReportReference, dvReportConflicts, type DvReportFacts } from "@shared/insuranceDirectDv";
 
 export interface InsuranceDirectDvReviewProps {
   current: { claimNumber: string; vin: string; dvAmount: string; dvMethod: string; prelossValue: string; postlossValue: string };
@@ -20,6 +20,11 @@ export default function InsuranceDirectDvReview({ current, confirmed, onApply, o
   const [error, setError] = useState("");
   const [manualAllowed, setManualAllowed] = useState(false);
   const requestId = useRef(0);
+  const sourceFile = useRef<File | null>(null);
+  const deadline = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clock = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [elapsed, setElapsed] = useState(0);
+  const stopTimers = () => { if (deadline.current !== null) clearTimeout(deadline.current); if (clock.current !== null) clearInterval(clock.current); deadline.current = null; clock.current = null; };
   const controller = useRef<AbortController | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const latest = useRef(current); latest.current = current;
@@ -34,19 +39,25 @@ export default function InsuranceDirectDvReview({ current, confirmed, onApply, o
     const sourceMatches = report && ((report.vin && report.vin.toUpperCase() === current.vin.toUpperCase()) || (ownClaim && ownClaim === current.claimNumber));
     if (fillsBlanksOnly && sourceMatches && !dvReportConflicts(current, report!).length) { appliedIdentity.current = identity; return; }
     appliedIdentity.current = identity;
-    requestId.current += 1; controller.current?.abort();
+    requestId.current += 1; stopTimers(); controller.current?.abort(); sourceFile.current = null;
     setReport(null); setBusy(false); setError(""); setManualAllowed(false);
     if (input.current) input.current.value = "";
     onSourceFile?.(null);
   }, [identity]);
-  useEffect(() => () => { requestId.current += 1; controller.current?.abort(); }, []);
+  useEffect(() => () => { requestId.current += 1; stopTimers(); controller.current?.abort(); sourceFile.current = null; }, []);
 
   const clear = () => {
-    requestId.current += 1; controller.current?.abort();
+    requestId.current += 1; stopTimers(); controller.current?.abort(); sourceFile.current = null;
     setReport(null); setBusy(false); setError(""); setManualAllowed(false);
     if (input.current) input.current.value = "";
     onSourceFile?.(null);
     onInvalidate();
+  };
+  const cancelReading = () => {
+    requestId.current += 1; stopTimers(); controller.current?.abort();
+    setBusy(false); setManualAllowed(false);
+    setError("Reading cancelled. Your report is still attached and your entries are unchanged. Retry when ready.");
+    if (input.current) input.current.value = "";
   };
   const readReport = async (file: File) => {
     clear();
@@ -56,9 +67,18 @@ export default function InsuranceDirectDvReview({ current, confirmed, onApply, o
     }
     // The original File stays in browser memory only, never in a persisted draft.
     onSourceFile?.(file);
+    sourceFile.current = file;
     const id = ++requestId.current;
     const abort = new AbortController(); controller.current = abort;
-    setBusy(true);
+    setBusy(true); setElapsed(0);
+    const started = Date.now();
+    clock.current = setInterval(() => setElapsed(Math.floor((Date.now() - started) / 1000)), 1000);
+    deadline.current = setTimeout(() => {
+      if (id !== requestId.current) return;
+      requestId.current += 1; stopTimers(); abort.abort();
+      setBusy(false); setManualAllowed(false); setError(DV_REPORT_TIMEOUT_MESSAGE);
+      if (input.current) input.current.value = "";
+    }, DV_REPORT_CLIENT_TIMEOUT_MS);
     const payload = new FormData(); payload.append("file", file); payload.append("claimNumber", current.claimNumber.trim());
     try {
       const response = await fetch("/api/insurance-direct/dv-report/analyze", { method: "POST", credentials: "include", body: payload, signal: abort.signal });
@@ -82,7 +102,7 @@ export default function InsuranceDirectDvReview({ current, confirmed, onApply, o
       if (id === requestId.current) setError(failure instanceof Error ? failure.message : "The reader failed. Retry; your form was not changed.");
     } finally {
       payload.delete("file");
-      if (id === requestId.current) { setBusy(false); if (input.current) input.current.value = ""; }
+      if (id === requestId.current) { stopTimers(); setBusy(false); if (input.current) input.current.value = ""; }
     }
   };
 
@@ -90,7 +110,8 @@ export default function InsuranceDirectDvReview({ current, confirmed, onApply, o
     <h3 className="text-sm font-semibold">Upload Completed DV Report</h3>
     <p className="text-xs leading-5 text-muted-foreground">Up to {DV_REPORT_MAX_BYTES / (1024 * 1024)} MB / {DV_REPORT_MAX_PAGES} PDF pages. Report-supported facts and the final DV opinion prefill automatically; correct anything below before downloading. Opening the calculator does not submit a request. The uploaded DV report is attached automatically to your demand PDF. It stays in browser memory only, not saved in drafts or server storage.</p>
     <input ref={input} id="lou-dv-report-file" type="file" accept="application/pdf,image/png,image/jpeg,image/webp,.pdf" className="hidden" onChange={event => { const file = event.currentTarget.files?.[0]; if (file) void readReport(file); }} />
-    <div className="flex flex-wrap gap-2"><Button id="lou-dv-read-report" size="sm" variant="outline" disabled={busy} onClick={() => input.current?.click()}>{busy ? "Reading and prefilling…" : "Upload Completed DV Report"}</Button>{(report || error || busy) && <Button id="lou-dv-reset-review" size="sm" variant="outline" onClick={clear}>{busy ? "Cancel Reading" : "Clear Report"}</Button>}</div>
+    <div className="flex flex-wrap gap-2"><Button id="lou-dv-read-report" size="sm" variant="outline" disabled={busy} onClick={() => input.current?.click()}>{busy ? "Reading and prefilling…" : "Upload Completed DV Report"}</Button>{error && sourceFile.current && !busy && <Button id="lou-dv-retry-report" size="sm" variant="outline" onClick={() => { const file = sourceFile.current; if (file) void readReport(file); }}>Retry Reading</Button>}{(report || error || busy) && <Button id="lou-dv-reset-review" size="sm" variant="outline" onClick={busy ? cancelReading : clear}>{busy ? "Cancel Reading" : "Clear Report"}</Button>}</div>
+    {busy && <p id="lou-dv-read-progress" role="status" className="text-xs text-muted-foreground">Reading all report pages and saving the review · {elapsed}s elapsed. This request stops within two minutes; your entries stay intact.</p>}
     {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
     {report && <div className="rounded-md border border-border bg-background/80 p-3 space-y-2 text-xs leading-5">
       <p><strong>Final DV:</strong> ${report.dvAmount} <span className="text-muted-foreground">· {report.dvSourcePage || "Final report opinion"}</span></p>

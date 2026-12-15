@@ -3,7 +3,7 @@ import React, { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import InsuranceDirectDvReview, { type InsuranceDirectDvReviewProps } from "./InsuranceDirectDvReview";
-import type { DvReportFacts } from "@shared/insuranceDirectDv";
+import { DV_REPORT_CLIENT_TIMEOUT_MS, DV_REPORT_TIMEOUT_MESSAGE, type DvReportFacts } from "@shared/insuranceDirectDv";
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true; (globalThis as any).React = React;
 const report: DvReportFacts = { reportId: "TEST-DV-01", reportDate: "2026-11-01", appraiser: "Synthetic Appraisal", methodology: "Market comparison", claimNumber: "RCK-1000-111111-222222", claimNumberRole: "our", claimantName: "Synthetic claimant", vehicleYear: "2024", vehicleMake: "Tesla", vehicleModel: "Model 3", vin: "5YJ3E1EA0PF000001", dateOfLoss: "2026-10-01", repairFacility: "Synthetic shop", dvAmount: "1250.00", adjustedVehicleValue: "25000.00", prelossValue: "", postlossValue: "", carfaxReported: true, dvSourcePage: "Section 4, page 86", warnings: [] };
 let container: HTMLDivElement, root: Root, props: InsuranceDirectDvReviewProps, fetcher: ReturnType<typeof vi.fn>;
@@ -22,7 +22,7 @@ beforeEach(() => {
   props = { current: { claimNumber: report.claimNumber, vin: report.vin, dvAmount: "", dvMethod: "", prelossValue: "", postlossValue: "" }, confirmed: false, onApply: vi.fn(), onInvalidate: vi.fn(), onManualConfirm: vi.fn(), onSourceFile: vi.fn() };
   container = document.createElement("div"); document.body.append(container); root = createRoot(container);
 });
-afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals(); });
+afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 describe("Completed DV report automatic prefill", () => {
   it("does not request, poll or import on mount", async () => {
     await mount(); expect(fetcher).not.toHaveBeenCalled(); expect(props.onApply).not.toHaveBeenCalled(); expect(container.querySelector("#lou-dv-manual-fallback")).toBeNull(); expect(container.textContent).toContain("Opening the calculator does not submit a request");
@@ -111,3 +111,50 @@ describe("Completed DV report automatic prefill", () => {
     expect(props.onSourceFile).toHaveBeenLastCalledWith(null);
   });
  });
+
+describe("Bounded DV reading and same-source recovery", () => {
+  async function startPending(file: File) {
+    await mount(); vi.useFakeTimers();
+    const input = container.querySelector<HTMLInputElement>("#lou-dv-report-file")!;
+    Object.defineProperty(input, "files", { configurable: true, value: [file] });
+    await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+  }
+  it.each(["headers", "body"])("ends an indefinitely pending %s without applying or detaching the report", async stage => {
+    let resolve!: (value: any) => void;
+    const pending = new Promise(done => { resolve = done; });
+    fetcher.mockImplementationOnce(() => stage === "headers" ? pending : Promise.resolve({ ok: true, headers: new Headers({ "content-type": "application/json" }), json: () => pending }));
+    const file = new File(["%PDF-1.7 synthetic"], "same.pdf", { type: "application/pdf" });
+    await startPending(file);
+    expect(button("lou-dv-read-report").disabled).toBe(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(DV_REPORT_CLIENT_TIMEOUT_MS); });
+    expect(button("lou-dv-read-report").disabled).toBe(false);
+    expect(fetcher.mock.calls[0][1].signal.aborted).toBe(true);
+    expect(props.onSourceFile).toHaveBeenLastCalledWith(file);
+    expect(container.textContent).toContain(DV_REPORT_TIMEOUT_MESSAGE);
+    expect(container.querySelector("#lou-dv-manual-fallback")).toBeNull();
+    expect(props.onApply).not.toHaveBeenCalled();
+    await act(async () => resolve(stage === "headers" ? success() : { report, currency: "USD", amountUnit: "dollars" }));
+    expect(props.onApply).not.toHaveBeenCalled();
+    await click("lou-dv-retry-report");
+    expect(props.onApply).toHaveBeenCalledOnce();
+    expect(props.onSourceFile).toHaveBeenLastCalledWith(file);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it("keeps the exact source on Cancel Reading and retries it without another file selection", async () => {
+    fetcher.mockImplementationOnce(() => new Promise(() => undefined));
+    const file = new File(["%PDF-1.7 synthetic"], "cancel.pdf", { type: "application/pdf" });
+    await startPending(file); await click("lou-dv-reset-review");
+    expect(props.onSourceFile).toHaveBeenLastCalledWith(file);
+    expect(container.textContent).toContain("Reading cancelled");
+    expect(vi.getTimerCount()).toBe(0);
+    await click("lou-dv-retry-report");
+    expect(props.onApply).toHaveBeenCalledOnce();
+  });
+  it("retires the deadline on identity change and does not keep a wrong-claim attachment", async () => {
+    fetcher.mockImplementationOnce(() => new Promise(() => undefined));
+    await startPending(new File(["%PDF-1.7 synthetic"], "other.pdf", { type: "application/pdf" }));
+    props.current = { ...props.current, vin: "OTHER-VIN" }; await mount();
+    expect(vi.getTimerCount()).toBe(0); expect(props.onSourceFile).toHaveBeenLastCalledWith(null);
+    expect(container.querySelector("#lou-dv-retry-report")).toBeNull();
+  });
+});

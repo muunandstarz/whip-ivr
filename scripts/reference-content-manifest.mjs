@@ -80,6 +80,7 @@ export const REFERENCE_CONTENT_MANIFEST = [
   ] },
   { href: "/avowprint", mode: "static-help-only", sources: [
     jsx(page("AvowPrint"), ["AvowWorkspace", "AvowEditor"]),
+    jsx(component("avowprint/AvowNativeWorkspace"), ["AvowNativeWorkspace"]),
     jsx(component("avowprint/AvowLibrary"), ["AvowLibrary"]),
   ] },
   { href: "/rental-handoff", mode: "static-help-only", sources: [jsx(page("RentalHandoff"), ["RentalHandoff", "RentalList", "NewRental", "ExistingRental", "RentalEditor", "HandoffHeading", "Stepper", "PacketHistory"])] },

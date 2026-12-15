@@ -3,6 +3,11 @@ export const DV_REPORT_MAX_BYTES = 50 * 1024 * 1024;
 export const DV_REPORT_MAX_PAGES = 100;
 /** Maximum images per visual batch; complete longer scans use sequential batches. */
 export const DV_REPORT_MAX_VISION_PAGES = 8;
+/** Complete processing must finish before the published gateway's response window. */
+export const DV_REPORT_ANALYSIS_TIMEOUT_MS = 80_000;
+export const DV_REPORT_REVIEW_TIMEOUT_MS = 5_000;
+export const DV_REPORT_CLIENT_TIMEOUT_MS = 120_000;
+export const DV_REPORT_TIMEOUT_MESSAGE = "Automatic reading took too long and was stopped. Your report is still attached and your entries are unchanged. Retry reading the attached report.";
 
 export const DV_OPTIONAL_FACT_FIELDS = [
   "ourClaimNumber", "carrierClaimNumber", "carrierName", "carrierAdjusterName",

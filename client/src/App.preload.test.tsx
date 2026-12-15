@@ -3,12 +3,16 @@ import React, { act, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const state = vi.hoisted(() => ({ admitted: false, company: false, imported: [] as string[], mounted: [] as string[] }));
+const state = vi.hoisted(() => ({ admitted: false, company: false, imported: [] as string[], mounted: [] as string[], editorImported: vi.fn() }));
 // These factories execute only when the corresponding actual dynamic import is
 // requested. Mounted pages/providers are recorded separately from code downloads.
-vi.mock("@/pages/AvowPrint", () => {
+vi.mock("@/pages/AvowStandalone", () => {
   state.imported.push("AvowPrint");
   return { default: () => { useEffect(() => { state.mounted.push("AvowPrint"); }, []); return <div>Real route fixture: AvowPrint</div>; } };
+});
+vi.mock("@/pages/AvowPrint", () => {
+  state.editorImported();
+  return { AvowEditor: () => <div>Native editor fixture</div> };
 });
 vi.mock("@/pages/ClaimsDeskHome", () => {
   state.imported.push("ClaimsDeskHome");
@@ -58,6 +62,7 @@ vi.mock("@/lib/trpc", () => ({ trpc: { settings: { getMailFeatureControls: { use
 let root: Root; let host: HTMLDivElement;
 beforeEach(() => {
   vi.resetModules(); state.admitted = false; state.company = false; state.imported = []; state.mounted = [];
+  state.editorImported.mockClear();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("React", React);
   host = document.createElement("div"); document.body.append(host); root = createRoot(host);
@@ -79,6 +84,7 @@ describe("code-only Claims route preload", () => {
     expect(preload).toHaveBeenCalledOnce();
     expect(state.imported).toEqual(["AvowPrint"]);
     expect(state.mounted).toEqual([]);
+    expect(state.editorImported).not.toHaveBeenCalled();
     expect(host.textContent).toContain("Checking application access");
     state.admitted = true;
     await act(async () => root.render(<App />));
@@ -86,6 +92,15 @@ describe("code-only Claims route preload", () => {
     expect(host.textContent).not.toContain("Opening page");
     expect(state.imported).toEqual(["AvowPrint"]);
     expect(state.mounted).toEqual(expect.arrayContaining(["AvowPrint", "ImpersonationProvider", "SoftphoneProvider"]));
+  });
+  it("overlaps only an exact native saved-file editor import with fresh admission without mounting it", async () => {
+    const { preload } = await render("/avowprint/11111111-1111-4111-8111-111111111111");
+    const code = await preload.mock.results[0].value;
+    const expected = await import("@/pages/AvowStandalone");
+    expect(state.editorImported).toHaveBeenCalledOnce();
+    expect(code.default).toBe(expected.default);
+    expect(state.mounted).toEqual([]);
+    expect(host.textContent).toContain("Checking application access");
   });
   it.each([
     ["/", "ClaimsDeskHome"], ["/my-dashboard", "ClaimsDeskHome"],
@@ -102,7 +117,7 @@ describe("code-only Claims route preload", () => {
       DocGenerator: () => import("@/pages/DocGenerator"),
       IntakeWorkspace: () => import("@/pages/IntakeWorkspace"),
       ClaimsWorkspace: () => import("@/pages/ClaimsWorkspace"),
-      AvowPrint: () => import("@/pages/AvowPrint"),
+      AvowPrint: () => import("@/pages/AvowStandalone"),
       ReferenceHub: () => import("@/pages/ReferenceHub"),
     };
     const expected = await chunks[chunk]();

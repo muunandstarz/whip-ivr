@@ -7,6 +7,18 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-native-avowprint-light-entry-20261215', publishedAt: Date.parse('2026-12-15T22:14:00Z'), source: 'release',
+    title: 'Lighter standalone AvowPrint opening',
+    message: 'The standalone file library opens without downloading the full document editor; saved files still open in the native workspace. The existing official local logo mark appears while the full wordmark loads or if its image service fails.',
+    actionLabel: 'Open Standalone AvowPrint', actionHref: '/avowprint',
+  },
+  {
+    id: 'release-insurance-direct-dv-recovery-20261215', publishedAt: Date.parse('2026-12-15T22:04:00Z'), source: 'release',
+    title: 'Retry a stalled DV report without losing your entries',
+    message: 'Insurance Direct stops a stalled report read and lets you retry the same attached report without clearing entered facts. Reading all pages and recording the review have separate limits, and incomplete or conflicting results are never applied.',
+    actionLabel: 'Open Insurance Direct / Loss of Use', actionHref: '/doc-generator?tab=lou-calculator',
+  },
+  {
     id: 'release-insurance-direct-dv-reader-20261215', publishedAt: Date.parse('2026-12-15T20:52:00Z'), source: 'release',
     title: 'Scanned DV report reader compatibility',
     message: 'Insurance Direct uses a corrected scanned-PDF reading format and distinguishes failed automatic reading from unavailable service. Conflicting report identities stay blocked, and supported report facts still prefill with the original appraisal attached to the demand.',

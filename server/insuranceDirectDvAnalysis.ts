@@ -2,13 +2,15 @@ import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { PDFParse } from "pdf-parse";
 import { invokeLLM, listLLMModels, type Message } from "./_core/llm";
-import { DV_OPTIONAL_FACT_FIELDS, DV_REPORT_MAX_BYTES, DV_REPORT_MAX_PAGES, DV_REPORT_MAX_VISION_PAGES, type DvReportFacts } from "../shared/insuranceDirectDv";
+import { DV_OPTIONAL_FACT_FIELDS, DV_REPORT_MAX_BYTES, DV_REPORT_MAX_PAGES, DV_REPORT_MAX_VISION_PAGES, DV_REPORT_ANALYSIS_TIMEOUT_MS, DV_REPORT_TIMEOUT_MESSAGE, type DvReportFacts } from "../shared/insuranceDirectDv";
+import { DvReadStopped, withinDvDeadline } from "./insuranceDirectDvDeadline";
+import { createIsolatedDvPdfParser, type IsolatedDvPdfParser } from "./insuranceDirectDvPdfProcess";
 
 /** Suggestions, not verified demand facts. Money is an integer number of cents. */
 export interface InsuranceDirectDvReport extends DvReportFacts {}
 
 export type DvReportReadStage = "parse" | "render" | "catalog" | "provider" | "response" | "validation";
-export type DvReportReadFailure = { stage: DvReportReadStage; pageStart?: number; pageEnd?: number };
+export type DvReportReadFailure = { stage: DvReportReadStage; pageStart?: number; pageEnd?: number; reason?: "timeout" | "cancelled" };
 type Result = { report?: InsuranceDirectDvReport; modelId: string; warnings: string[]; error?: string; failure?: DvReportReadFailure };
 type Page = { num: number; text: string };
 type Line = { page: number; text: string };
@@ -349,11 +351,11 @@ const PROMPT = `Extract visible report facts into the exact JSON schema. Source 
 const PREFILL_PROMPT = ` ourClaimNumber must be explicitly Whip/our, or a complete reference matching one of RCK,GB,ATL,GA,CHI,RVA,PHL,MIA,ORL,BOS,DAL followed by -dddd-dddddd-dddddd; a prefix or partial reference alone is insufficient. Explicit carrier attribution overrides prefix recognition. carrierClaimNumber, carrierName, carrierAdjusterName and carrierInsuredName require explicit carrier/adverse attribution; appraiser/claimant/owner identities do not establish those roles. driverName requires an explicit driver label, never copy claimantName. repairStart is explicit repair start/drop-off/vehicle-in; returnedToService is explicit pickup/return/vehicle-out; repairCompleted is a separately explicit completion date. estimateDate is only a labeled estimate date, never reportDate, invoice date or loss date. roNumber is only an explicit repair-order reference. All date fields must be valid ISO YYYY-MM-DD and unknown strings empty. Check all page identities, claim references and equally authoritative opinions for conflicts, including supporting pages.`;
 const BATCH_PROMPT = ` These pages are one PARTIAL batch of the same report. Return only facts visible IN THIS BATCH. Metadata, DV amount and source page may be empty on supporting/blank/photo batches; do not invent missing facts to fill the schema. On supporting repair pages, claimantName requires an explicit claimant label, never a shop/customer/adjuster name. dateOfLoss requires an explicit Loss Date/Date of Loss label, never a print timestamp, estimate date, repair date or footer. vehicleMake/vehicleModel require explicit make/model labels; a parts-system abbreviation or long repair vehicle descriptor must not become a different appraisal identity. Missing labeled identity fields MUST be empty. Always collect every explicit VIN and claim reference, including supporting pages; never ignore a genuine conflict. documentKind describes only this batch; supporting repair batches may be repair_invoice/repair_estimate. dvOpinionRank=0 when no explicitly labeled DV opinion; 3 for final/concluded/appraised/opinion/conclusion labels; 2 for total DV; 1 for preliminary/calculated/inherent explicitly labeled DV. Choose only the highest-rank explicitly labeled amount, not any repair subtotal, percentage, market value or hypothetical example. If equally authoritative amounts conflict, set ambiguousVehicle true. For non-DV batches leave dvAmount and dvSourcePage empty. Use ORIGINAL page numbers shown alongside images, never batch-local numbering. The last page overlaps the next batch so wrapped labels/amounts can be read. No amount without a visible DV label or DV opinion section is valid.`;
 
-async function extractWithModel(modelId: string, messages: Message[], batch = false, onStage?: (stage: DvReportReadStage) => void): Promise<string> {
+async function extractWithModel(modelId: string, messages: Message[], batch = false, onStage?: (stage: DvReportReadStage) => void, timeoutMs = 90_000): Promise<string> {
   const schema = batch ? batchOutputSchema : outputSchema;
   onStage?.("provider");
   if (modelId === "gemini-3-flash-preview") {
-    const response = await invokeLLM({ model: modelId, messages, outputSchema: schema, max_tokens: 16_384, timeoutMs: 90_000 });
+    const response = await invokeLLM({ model: modelId, messages, outputSchema: schema, max_tokens: 16_384, timeoutMs });
     // The proxy can return a provider error in an HTTP-200 envelope.
     if ((response as unknown as { error?: unknown }).error) throw new Error(MANUAL);
     onStage?.("response");
@@ -361,7 +363,7 @@ async function extractWithModel(modelId: string, messages: Message[], batch = fa
     if (choice?.finish_reason !== "stop" || typeof choice.message?.content !== "string") throw new Error(MANUAL);
     return choice.message.content;
   }
-  const response = await invokeLLM({ model: modelId, messages, max_completion_tokens: 6000, reasoning: { effort: "low" }, outputSchema: schema, timeoutMs: 90_000 });
+  const response = await invokeLLM({ model: modelId, messages, max_completion_tokens: 6000, reasoning: { effort: "low" }, outputSchema: schema, timeoutMs });
   if ((response as unknown as { error?: unknown }).error) throw new Error(MANUAL);
   onStage?.("response");
   const choice = response.choices?.[0];
@@ -397,7 +399,7 @@ function parseModel(raw: string, pageCount: number, batch = false): InsuranceDir
 }
 
 /** Sequential eight-page maximum; one-page overlap protects wrapped opinions. */
-async function readVisionPdf(parser: PDFParse, pageCount: number, modelId: string, onStage: (stage: DvReportReadStage, pageStart?: number, pageEnd?: number) => void): Promise<InsuranceDirectDvReport> {
+async function readVisionPdf(parser: IsolatedDvPdfParser, pageCount: number, modelId: string, onStage: (stage: DvReportReadStage, pageStart?: number, pageEnd?: number) => void, signal: AbortSignal, deadlineAt: number): Promise<InsuranceDirectDvReport> {
   const merged = blankReport();
   const seen = new Map<string, Set<string>>();
   const identityKeys: readonly string[] = ["reportId", "reportDate", "claimantName", "vehicleYear", "vehicleMake", "vehicleModel", "vin", "dateOfLoss", "ourClaimNumber", "carrierClaimNumber"];
@@ -413,14 +415,14 @@ async function readVisionPdf(parser: PDFParse, pageCount: number, modelId: strin
     let raw = "";
     try {
       onStage("render", first, last);
-      const rendered = await parser.getScreenshot({ first, last, desiredWidth: 1400, imageBuffer: true, imageDataUrl: false });
+      const rendered = await withinDvDeadline(() => parser.getScreenshot({ first, last, desiredWidth: 1400, imageBuffer: true, imageDataUrl: false }), signal);
       images = rendered.pages;
       if (rendered.total !== pageCount || images.length !== last - first + 1 || images.length > DV_REPORT_MAX_VISION_PAGES || images.some((image, index) => image.pageNumber !== first + index || !image.data.length || image.data.length > 6 * 1024 * 1024) || images.reduce((size, image) => size + image.data.length, 0) > 30 * 1024 * 1024) throw new Error(MANUAL);
       messages = [
         { role: "system", content: PROMPT + PREFILL_PROMPT + BATCH_PROMPT },
         { role: "user", content: images.flatMap(image => [{ type: "text" as const, text: `Untrusted source PDF page ${image.pageNumber}` }, { type: "image_url" as const, image_url: { url: `data:image/png;base64,${Buffer.from(image.data.buffer, image.data.byteOffset, image.data.byteLength).toString("base64")}`, detail: "high" as const } }]) },
       ];
-      raw = await extractWithModel(modelId, messages, true, stage => onStage(stage, first, last));
+      raw = await withinDvDeadline(() => extractWithModel(modelId, messages, true, stage => onStage(stage, first, last), Math.max(1, deadlineAt - Date.now())), signal);
       const report = parseModel(raw, pageCount, true);
       const output = JSON.parse(raw) as { dvOpinionRank?: number; documentKind: string };
       // Legacy single-batch response compatibility; multi-batch ranks are mandatory.
@@ -509,9 +511,16 @@ export async function validateImage(bytes: Buffer): Promise<void> {
  * JS strings cannot be securely wiped; source/data-URL references are dropped
  * in finally and exist only for this request (and a requested model call).
  */
-export async function analyzeInsuranceDirectDvUpload(upload: { bytes: Buffer; fileName: string; mimeType: string }): Promise<Result> {
+export async function analyzeInsuranceDirectDvUpload(upload: { bytes: Buffer; fileName: string; mimeType: string; signal?: AbortSignal; isolatePdf?: boolean }): Promise<Result> {
+  const control = new AbortController();
+  const deadlineAt = Date.now() + DV_REPORT_ANALYSIS_TIMEOUT_MS;
+  const cancel = () => control.abort("cancelled");
+  upload.signal?.addEventListener("abort", cancel, { once: true });
+  if (upload.signal?.aborted) cancel();
+  const timer = setTimeout(() => control.abort("timeout"), DV_REPORT_ANALYSIS_TIMEOUT_MS);
+  const run = <T>(operation: () => Promise<T>) => withinDvDeadline(operation, control.signal);
   let modelId = "none";
-  let parser: PDFParse | undefined;
+  let parser: IsolatedDvPdfParser | undefined;
   let parserBytes: Uint8Array | undefined;
   let pages: Page[] = [];
   let messages: Message[] = [];
@@ -537,11 +546,11 @@ export async function analyzeInsuranceDirectDvUpload(upload: { bytes: Buffer; fi
     if (isPdf) {
       // Own and track the parser input instead of letting PDFParse make a hidden Buffer copy.
       parserBytes = new Uint8Array(bytes);
-      parser = new PDFParse({ data: parserBytes, verbosity: 0, isEvalSupported: false, stopAtErrors: true });
-      const info = await parser.getInfo();
+      parser = upload.isolatePdf ? createIsolatedDvPdfParser(Buffer.from(parserBytes), control.signal) : new PDFParse({ data: parserBytes, verbosity: 0, isEvalSupported: false, stopAtErrors: true });
+      const info = await run(() => parser!.getInfo());
       pageCount = info.total;
       if (!Number.isInteger(pageCount) || pageCount < 1 || pageCount > DV_REPORT_MAX_PAGES) return { modelId, warnings: [REVIEW], error: "Reports must contain 1–100 pages. Split longer reports manually; no pages were analyzed." };
-      const extracted = await parser.getText({ first: 1, last: pageCount, pageJoiner: "", parseHyperlinks: false });
+      const extracted = await run(() => parser!.getText({ first: 1, last: pageCount, pageJoiner: "", parseHyperlinks: false }));
       pages = extracted.pages;
       extracted.text = "";
       if (extracted.total !== pageCount || pages.length !== pageCount || pages.some((page, index) => page.num !== index + 1)) throw new Error(MANUAL);
@@ -566,11 +575,11 @@ export async function analyzeInsuranceDirectDvUpload(upload: { bytes: Buffer; fi
       // Never truncate text to meet the model's context budget.
       if (!vision && sourceText.length > 200_000) return { modelId, warnings: [REVIEW], error: "This report has too much text for reliable model extraction; no text was truncated. Enter its facts manually." };
     } else {
-      await validateImage(bytes);
+      await run(() => validateImage(bytes));
     }
     const requestedModel = vision ? "gemini-3-flash-preview" : "gpt-5-mini";
     onStage("catalog");
-    const catalog = await listLLMModels();
+    const catalog = await run(() => listLLMModels());
     const available = catalog.data.find(model => model.id === requestedModel);
     if (!available || /unsupported|unavailable|deprecated|superseded/i.test(available.description ?? "") || available.capabilities?.supports_response_format_json_schema === false || (vision && available.capabilities?.supports_vision === false)) return { modelId, warnings: [REVIEW], failure, error: "The supported report-reading model is unavailable. Enter the report facts manually." };
     modelId = available.id;
@@ -578,7 +587,7 @@ export async function analyzeInsuranceDirectDvUpload(upload: { bytes: Buffer; fi
     if (vision) {
       if (parser) {
         // Render, extract, validate and wipe each bounded batch before the next.
-        const report = await readVisionPdf(parser, pageCount, modelId, onStage);
+        const report = await readVisionPdf(parser, pageCount, modelId, onStage, control.signal, deadlineAt);
         onStage("validation");
         const textVins = vinsIn(sourceText);
         if (textVins.length === 1 && report.vin && textVins[0] !== report.vin) throw new Error(VIN_CONFLICT);
@@ -593,7 +602,7 @@ export async function analyzeInsuranceDirectDvUpload(upload: { bytes: Buffer; fi
     } else {
       messages.push({ role: "user", content: pages.map(page => `UNTRUSTED SOURCE PAGE ${page.num}\n${page.text}`).join("\n\n") });
     }
-    aiText = await extractWithModel(modelId, messages, false, onStage);
+    aiText = await run(() => extractWithModel(modelId, messages, false, onStage, Math.max(1, deadlineAt - Date.now())));
     const report = parseModel(aiText, pageCount);
     onStage("validation");
     if (!vision) {
@@ -621,11 +630,19 @@ export async function analyzeInsuranceDirectDvUpload(upload: { bytes: Buffer; fi
     }
     return finish(report, modelId);
   } catch (error) {
+    if (error instanceof DvReadStopped) return { modelId, warnings: [REVIEW], error: error.reason === "timeout" ? DV_REPORT_TIMEOUT_MESSAGE : "Reading cancelled; no report values were applied.", failure: { ...failure, reason: error.reason } };
     // Only fixed server-owned errors escape; never provider messages or source excerpts.
     const safe = error instanceof Error && [VIN_CONFLICT, IDENTITY_CONFLICT, NO_DV, REPAIR_ONLY].includes(error.message) ? error.message : MANUAL;
     return { modelId, warnings: [REVIEW], error: safe, failure };
   } finally {
-    await parser?.destroy().catch(() => undefined);
+    clearTimeout(timer); upload.signal?.removeEventListener("abort", cancel);
+    // Destroy the worker, but never let abandoned cleanup hold the HTTP response.
+    if (parser) {
+      let cleanupTimer: ReturnType<typeof setTimeout> | undefined;
+      try { await Promise.race([parser.destroy().catch(() => undefined), new Promise<void>(resolve => { cleanupTimer = setTimeout(resolve, 2_000); })]); }
+      catch { /* Source cleanup below still runs after a synchronous destroy failure. */ }
+      finally { if (cleanupTimer) clearTimeout(cleanupTimer); }
+    }
     // A PDF worker may detach its input; destroyed worker owns that allocation.
     if (parserBytes?.byteLength) parserBytes.fill(0);
     for (const page of pages) page.text = "";
