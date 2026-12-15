@@ -65,46 +65,40 @@ function SidebarDisclosure({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const childrenRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  const pinned = useRef(false);
-  const hover = item.icon === "reference";
+  const references = item.icon === "reference";
   const Icon = icons[item.icon];
 
   const close = () => {
     // Never leave keyboard focus inside a subtree that is becoming hidden.
     if (childrenRef.current?.contains(document.activeElement))
       triggerRef.current?.focus();
-    pinned.current = false;
     setOpen(false);
   };
 
   useEffect(() => {
     if (childrenRef.current?.contains(document.activeElement))
       triggerRef.current?.focus();
-    pinned.current = false;
     setOpen(false);
   }, [routeKey]);
 
   useEffect(() => {
     if (!open) return;
-    const outside = (event: PointerEvent) => {
+    const outside = (event: MouseEvent) => {
       if (
         event.target instanceof Node &&
         !groupRef.current?.contains(event.target)
       )
         close();
     };
-    document.addEventListener("pointerdown", outside);
-    return () => document.removeEventListener("pointerdown", outside);
+    // Wait for the completed click: closing an in-flow group at pointerdown
+    // can move a tapped sibling before pointerup and swallow its native click.
+    document.addEventListener("click", outside);
+    return () => document.removeEventListener("click", outside);
   }, [open]);
 
   return (
     <div
       ref={groupRef}
-      onPointerOver={event => {
-        if (hover && event.pointerType === "mouse" && window.matchMedia("(hover: hover) and (pointer: fine)").matches) setOpen(true);
-      }}
-      onPointerLeave={() => { if (hover && !pinned.current && !groupRef.current?.contains(document.activeElement)) close(); }}
-      onBlur={event => { if (hover && !pinned.current && !event.currentTarget.contains(event.relatedTarget)) close(); }}
       onKeyDown={event => {
         if (event.key === "Escape" && open) {
           event.preventDefault();
@@ -122,10 +116,10 @@ function SidebarDisclosure({
         aria-controls={childrenId}
         aria-current={active ? "location" : undefined}
         onClick={() => {
-          if (hover ? pinned.current : open) close();
-          else { pinned.current = true; setOpen(true); }
+          if (open) close();
+          else setOpen(true);
         }}
-        className={`flex min-h-10 w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium ${focusClass} ${active ? "bg-white/15 text-white" : "text-slate-200 hover:bg-white/10 hover:text-white"}`}
+        className={`flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium ${focusClass} ${active ? "bg-white/15 text-white" : "text-slate-200 hover:bg-white/10 hover:text-white"}`}
       >
         <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
         <span className="flex-1">{item.label}</span>
@@ -141,7 +135,7 @@ function SidebarDisclosure({
         aria-labelledby={triggerId}
         className="ml-5 space-y-1 border-l border-white/15 pl-3 pt-1"
       >
-        {hover ? <ReferenceNavigationVisibility.Provider value={open}>{children}</ReferenceNavigationVisibility.Provider> : children}
+        {references ? <ReferenceNavigationVisibility.Provider value={open}>{children}</ReferenceNavigationVisibility.Provider> : children}
       </div>
     </div>
   );
@@ -317,7 +311,7 @@ export default function ClaimsDeskSidebar({
                             "aria-current": childActive
                               ? ("page" as const)
                               : undefined,
-                            className: `flex min-h-10 items-center gap-2 rounded-lg px-3 py-2 text-sm ${focusClass} ${childActive ? "bg-white/15 font-medium text-white" : "text-slate-200 hover:bg-white/10 hover:text-white"}`,
+                            className: `flex min-h-11 items-center gap-2 rounded-lg px-3 py-2 text-sm ${focusClass} ${childActive ? "bg-white/15 font-medium text-white" : "text-slate-200 hover:bg-white/10 hover:text-white"}`,
                           };
                           return (
                             <li key={child.href}>

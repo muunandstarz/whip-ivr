@@ -82,17 +82,23 @@ export function ReferenceResourceDropdown({
       className={sidebar ? "min-w-0" : "relative"}
       onPointerOver={event => {
         if (
+          !sidebar &&
           event.pointerType === "mouse" &&
           window.matchMedia("(hover: hover) and (pointer: fine)").matches
         )
           setOpen(true);
       }}
       onPointerLeave={() => {
-        if (!pinned.current && !group.current?.contains(document.activeElement))
+        if (
+          !sidebar &&
+          !pinned.current &&
+          !group.current?.contains(document.activeElement)
+        )
           close();
       }}
       onBlur={event => {
         if (
+          !sidebar &&
           !pinned.current &&
           !event.currentTarget.contains(event.relatedTarget)
         )
@@ -115,7 +121,7 @@ export function ReferenceResourceDropdown({
         aria-controls={`${id}-links`}
         aria-current={active ? "location" : undefined}
         onClick={() => {
-          if (pinned.current) close();
+          if (sidebar ? open : pinned.current) close();
           else {
             pinned.current = true;
             setOpen(true);

@@ -95,8 +95,13 @@ export function normalizeTLLetterHandler(
   return identity(value) === "monique scott" ? "Monique Scott" : null;
 }
 
-/** Call on explicit state selection only. Originals, addresses, tax, fees and contracts are untouched. */
-export function tlPacketStatePatch(state: TLPacketState): Partial<TLDraft> {
+/** Only legacy unsigned acquisition drafts adopt a state-based default; explicit form choices are independent. */
+export function tlPacketStatePatch(
+  state: TLPacketState,
+  draft?: TLDraft
+): Partial<TLDraft> {
+  if (draft && (draft.poaMode !== undefined || !isTLPoaRequired(draft)))
+    return { claimState: state };
   return {
     claimState: state,
     poaMode: state === "MD" ? "maryland" : "uploaded",
@@ -112,15 +117,6 @@ export function tlPacketStateReviewIssues(draft: TLDraft): string[] {
     issues.push(
       "Claim state is unsupported or missing. Select a US state or District of Columbia; the saved value is retained for review."
     );
-  if (
-    draft.variant === "1" &&
-    state !== "MD" &&
-    resolveTLPoaMode(draft) === "maryland"
-  ) {
-    issues.push(
-      "Selected-state POA choice needs review: a non-Maryland packet requires an approved uploaded form. Apply the selected-state POA choice; retained originals and manual wording are unchanged."
-    );
-  }
   if (!state) return issues;
   const name = tlPacketStateName(state);
   for (const [key, text] of Object.entries(draft.edits)) {
@@ -170,11 +166,7 @@ export function tlPacketIssueTarget(issue: string): string {
     return "edits.release6";
   if (/shipping[- ]label|shipping label|title-return|title return/i.test(issue))
     return "upload.document";
-  if (
-    /selected-state POA|Maryland POA mode|Restore the supplied Maryland/i.test(
-      issue
-    )
-  )
+  if (/Maryland POA mode|Restore the supplied Maryland/i.test(issue))
     return "poaMode";
   if (/representative.*email/i.test(issue)) return "poaRepresentativeEmail";
   if (

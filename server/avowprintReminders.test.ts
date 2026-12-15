@@ -86,9 +86,10 @@ describe("durable unsigned signer reminders (synthetic only)", () => {
     for (const firstAt of [f.now(), f.state().request.expiresAt]) await expect(f.native.setReminder(owner, { ...f.input, firstAt })).rejects.toMatchObject({ code: "BAD_REQUEST" });
     expect(f.create).not.toHaveBeenCalled(); expect(f.update).not.toHaveBeenCalled(); expect(f.state().reminders).toHaveLength(0);
   });
-  it.each(["signed", "submission", "cc", "waiting", "revoked", "declined-recipient", "voided", "declined", "completing", "completed", "expired", "pending", "uncertain"])("rejects %s at set without resetting outbox", async kind => {
+  it.each(["signed", "signed-time", "submission", "cc", "waiting", "revoked", "declined-recipient", "voided", "declined", "completing", "completed", "expired", "pending", "uncertain"])("rejects %s at set without resetting outbox", async kind => {
     const f = fixture(); const signer = f.state().recipients[0];
     if (["signed", "waiting"].includes(kind)) signer.signer.status = kind;
+    else if (kind === "signed-time") signer.signer.signedAt = f.now();
     else if (kind === "submission") f.state().submissions.push({ recipientId: "signer" });
     else if (kind === "cc") signer.signer.role = "cc";
     else if (kind === "revoked") signer.revokedAt = f.now();
@@ -113,9 +114,10 @@ describe("durable unsigned signer reminders (synthetic only)", () => {
     const f = fixture(); await f.native.setReminder(owner, { ...f.input, repeatDays: 0 }); f.due(); await f.native.reminderHeartbeat(f.task());
     expect(f.state().reminders[0]).toMatchObject({ status: "completed", nextAt: null }); await f.native.reminderHeartbeat(f.task()); expect(f.notify).toHaveBeenCalledTimes(1);
   });
-  it.each(["signed", "submission", "cc", "waiting", "voided", "declined", "completed", "completing", "expired"])("automatically stops a %s recipient before due without sending", async kind => {
+  it.each(["signed", "signed-time", "submission", "cc", "waiting", "voided", "declined", "completed", "completing", "expired"])("automatically stops a %s recipient before due without sending", async kind => {
     const f = fixture(); await f.native.setReminder(owner, f.input);
     if (["signed", "waiting"].includes(kind)) f.state().recipients[0].signer.status = kind;
+    else if (kind === "signed-time") f.state().recipients[0].signer.signedAt = f.now();
     else if (kind === "submission") f.state().submissions.push({ recipientId: "signer" });
     else if (kind === "cc") f.state().recipients[0].signer.role = "cc";
     else if (kind === "expired") f.clock(f.state().request.expiresAt + 1);

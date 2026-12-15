@@ -95,6 +95,7 @@ const PipBillReviewWorkflow = lazy(() => import("@/components/PipBillReviewWorkf
 const MedicalDemandReviewWorkflow = lazy(() => import("@/components/MedicalDemandReviewWorkflow"));
 const AcordCertificateBuilder = lazy(() => import("@/components/AcordCertificateBuilder"));
 const PdSubroRebuttal = lazy(() => import("@/components/PdSubroRebuttal"));
+const EstimateHeaderSwap = lazy(() => import("@/components/EstimateHeaderSwap"));
 const StorageMitigationSop = lazy(() => import("@/components/StorageMitigationSop"));
 const PdSopLetterPreview = lazy(() => import("@/components/PdSopLetterPreview"));
 
@@ -120,6 +121,7 @@ type DocGenTab =
   | "tl-notice-letters"
   | "subro-demand"
   | "subro-rebuttal"
+  | "estimate-header-swap"
   | "carrier-rebuttal"
   | "payment-receipt"
   | "urgently-invoice"
@@ -358,6 +360,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { id: "subro-demand", label: "Subro Demand Letter", icon: Scale },
       { id: "subro-rebuttal", label: "Subro Rebuttal Letter", icon: Scale },
+      { id: "estimate-header-swap", label: "Estimate Header Swap", icon: FileText },
       { id: "carrier-rebuttal", label: "Carrier Rebuttal", icon: Scale },
       { id: "payment-receipt", label: "Total Recon Payment Receipt", icon: Receipt },
       { id: "urgently-invoice", label: "Towing Invoice", icon: Truck },
@@ -388,7 +391,7 @@ const LEGACY_KLUTCH_TAB_IDS = new Set(["coverage-tnc", "coi-whip", "coi-klutch",
 
 function normalizeDocGeneratorTab(tab: string | null | undefined): DocGenTab {
   if (LEGACY_KLUTCH_TAB_IDS.has(tab ?? "")) return "klutch-policy-documents";
-  const valid: DocGenTab[] = ["blank-letterhead","claimant-contact","pending-closure","failed-contact","storage-mitigation","coverage-tnc","denial","damage-denial","ror","release-bi","release-pd","limited-liability-bi","tl-settlement","tl-notice-letters","subro-demand","subro-rebuttal","carrier-rebuttal","payment-receipt","urgently-invoice","pip-exhaustion","pip-bill-review","lou-calculator","klutch-policy-documents","dv-calculator","acord-certificate"];
+  const valid: DocGenTab[] = ["blank-letterhead","claimant-contact","pending-closure","failed-contact","storage-mitigation","coverage-tnc","denial","damage-denial","ror","release-bi","release-pd","limited-liability-bi","tl-settlement","tl-notice-letters","subro-demand","subro-rebuttal","estimate-header-swap","carrier-rebuttal","payment-receipt","urgently-invoice","pip-exhaustion","pip-bill-review","lou-calculator","klutch-policy-documents","dv-calculator","acord-certificate"];
   return valid.includes(tab as DocGenTab) ? tab as DocGenTab : "blank-letterhead";
 }
 
@@ -8445,7 +8448,7 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
   useEffect(() => {
     const next = normalizeDocGeneratorTab(directInitialTab || new URLSearchParams(search).get("tab"));
     if (next !== activeTab) draftSaveContext.current += 1;
-    if (next !== activeTab && (["tl-notice-letters", "subro-rebuttal", "storage-mitigation"].includes(next) || ["tl-notice-letters", "subro-rebuttal", "storage-mitigation"].includes(activeTab))) {
+    if (next !== activeTab && (["tl-notice-letters", "subro-rebuttal", "storage-mitigation", "estimate-header-swap"].includes(next) || ["tl-notice-letters", "subro-rebuttal", "storage-mitigation", "estimate-header-swap"].includes(activeTab))) {
       setCurrentFormData({});
       setCurrentDraftId(undefined);
       setFormResetKey(key => key + 1);
@@ -8469,6 +8472,11 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
   const [shareMessage, setShareMessage] = useState("");
   const [currentFormData, setCurrentFormData] = useState<Record<string, unknown>>({});
   const [currentDraftId, setCurrentDraftId] = useState<number | undefined>(undefined);
+  // Native Insurance Direct drafts retain their in-progress form while the
+  // user visits DV or another tool, but their ID must stay bound to the
+  // native tab/source that produced it. Shared templates are never drafts.
+  const nativeDraftOrigins = useRef<Record<string, number | undefined>>({});
+  const nativeFormOrigins = useRef<Record<string, Record<string, unknown> | undefined>>({});
   const [fullScreenPreview, setFullScreenPreview] = useState(false);
   const [previewPdfUrl, setPreviewPdfUrl] = useDocgenPdfUrl();
 
@@ -8507,7 +8515,12 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
 
   const handleSelectTab = (next: DocGenTab) => {
     if (next !== activeTab) draftSaveContext.current += 1;
-    if (next !== activeTab && (["tl-notice-letters", "subro-rebuttal", "storage-mitigation"].includes(next) || ["tl-notice-letters", "subro-rebuttal", "storage-mitigation"].includes(activeTab))) {
+    if (next !== activeTab && (next === "lou-calculator" || next === "dv-calculator" || activeTab === "lou-calculator" || activeTab === "dv-calculator")) {
+      if (activeTab === "lou-calculator") nativeFormOrigins.current[activeTab] = currentFormData;
+      if (next === "lou-calculator") setCurrentFormData(nativeFormOrigins.current[next] ?? {});
+      setCurrentDraftId(next === "lou-calculator" ? nativeDraftOrigins.current["lou-calculator"] : undefined);
+    }
+    if (next !== activeTab && (["tl-notice-letters", "subro-rebuttal", "storage-mitigation", "estimate-header-swap"].includes(next) || ["tl-notice-letters", "subro-rebuttal", "storage-mitigation", "estimate-header-swap"].includes(activeTab))) {
       setCurrentFormData({});
       setCurrentDraftId(undefined);
       setFormResetKey(key => key + 1);
@@ -8517,6 +8530,10 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
 
   const handleClearForm = () => {
     draftSaveContext.current += 1;
+    if (activeTab === "lou-calculator" || activeTab === "dv-calculator") {
+      nativeDraftOrigins.current[activeTab] = undefined;
+      nativeFormOrigins.current[activeTab] = undefined;
+    }
     if (activeTab === "lou-calculator") {
       sessionStorage.removeItem("lou_calc_state");
       sessionStorage.removeItem(LOU_DEMAND_HANDOFF_KEY);
@@ -8537,9 +8554,13 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
   const handleSaveDraft = () => {
     const context = draftSaveContext.current;
     const tabKey = activeTab;
-    saveDraftMut.mutate({ tabKey, tabLabel: activeLabel, formData: currentFormData, draftId: currentDraftId }, {
+    const draftId = tabKey === "estimate-header-swap" && currentFormData.savedHeaderSwapId ? undefined : tabKey === "lou-calculator" ? nativeDraftOrigins.current[tabKey] : tabKey === "dv-calculator" ? undefined : currentDraftId;
+    saveDraftMut.mutate({ tabKey, tabLabel: activeLabel, formData: currentFormData, draftId }, {
       onSuccess: (draft) => {
-        if (draftSaveMounted.current && draftSaveContext.current === context && draftSaveTab.current === tabKey) setCurrentDraftId(draft.id);
+        if (draftSaveMounted.current && draftSaveContext.current === context && draftSaveTab.current === tabKey) {
+          if (tabKey === "lou-calculator") nativeDraftOrigins.current[tabKey] = draft.id;
+          setCurrentDraftId(draft.id);
+        }
       },
     });
   };
@@ -8548,8 +8569,13 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
     draftSaveContext.current += 1;
     setActiveTab(normalizeDocGeneratorTab(draft.tabKey));
     setCurrentDraftId(draft.id);
-    setCurrentFormData(draft.formData as Record<string, unknown>);
-    if (["lou-calculator", "payment-receipt", "denial", "pending-closure", "acord-certificate", "tl-notice-letters", "subro-rebuttal", "storage-mitigation"].includes(draft.tabKey)) setFormResetKey((key) => key + 1);
+    if (draft.tabKey === "lou-calculator") {
+      nativeDraftOrigins.current[draft.tabKey] = draft.id;
+      nativeFormOrigins.current[draft.tabKey] = draft.formData as Record<string, unknown>;
+    }
+    if (draft.tabKey === "dv-calculator") nativeDraftOrigins.current[draft.tabKey] = undefined;
+    setCurrentFormData(draft.tabKey === "estimate-header-swap" && (draft.formData as { version?: number })?.version === 1 ? { savedHeaderSwapId: draft.id } : draft.formData as Record<string, unknown>);
+    if (["lou-calculator", "payment-receipt", "denial", "pending-closure", "acord-certificate", "tl-notice-letters", "subro-rebuttal", "storage-mitigation", "estimate-header-swap"].includes(draft.tabKey)) setFormResetKey((key) => key + 1);
     setShowMyDocs(false);
     toast.info("Draft loaded — fill in the form and generate");
   };
@@ -8563,8 +8589,13 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
     draftSaveContext.current += 1;
     setActiveTab(normalizeDocGeneratorTab(t.tabKey));
     setCurrentFormData(t.formData as Record<string, unknown>);
-    if (["tl-notice-letters", "subro-rebuttal", "storage-mitigation"].includes(t.tabKey) || ["tl-notice-letters", "subro-rebuttal", "storage-mitigation"].includes(activeTab)) setCurrentDraftId(undefined);
-    if (["lou-calculator", "payment-receipt", "denial", "pending-closure", "acord-certificate", "tl-notice-letters", "subro-rebuttal", "storage-mitigation"].includes(t.tabKey)) setFormResetKey((key) => key + 1);
+    if (t.tabKey === "lou-calculator" || t.tabKey === "dv-calculator") {
+      nativeDraftOrigins.current[t.tabKey] = undefined;
+      nativeFormOrigins.current[t.tabKey] = t.tabKey === "lou-calculator" ? t.formData as Record<string, unknown> : undefined;
+      setCurrentDraftId(undefined);
+    }
+    if (["tl-notice-letters", "subro-rebuttal", "storage-mitigation", "estimate-header-swap"].includes(t.tabKey) || ["tl-notice-letters", "subro-rebuttal", "storage-mitigation", "estimate-header-swap"].includes(activeTab)) setCurrentDraftId(undefined);
+    if (["lou-calculator", "payment-receipt", "denial", "pending-closure", "acord-certificate", "tl-notice-letters", "subro-rebuttal", "storage-mitigation", "estimate-header-swap"].includes(t.tabKey)) setFormResetKey((key) => key + 1);
     markReadMut.mutate({ templateId: t.id });
     setShowSharedTemplates(false);
     toast.info("Shared template loaded");
@@ -8588,6 +8619,7 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
       case "tl-notice-letters": return <TlNoticeLetters initialDraft={currentFormData} onDraftChange={setCurrentFormData} logoBase64={WHIP_LOGO_B64} />;
       case "subro-demand": return <SubroDemandTab onNavigate={setActiveTab} louHandoff={louDemandHandoff} onLouHandoffConsumed={handleLouHandoffConsumed} />;
       case "subro-rebuttal": return <PdSubroRebuttal initialDraft={currentFormData} onDraftChange={setCurrentFormData} renderPreview={(text, filename, disabled) => <PdSopLetterPreview text={text} filename={filename} disabled={disabled} logoBase64={WHIP_LOGO_B64} />} />;
+      case "estimate-header-swap": return <EstimateHeaderSwap initialDraft={currentFormData} onDraftChange={setCurrentFormData} />;
       case "carrier-rebuttal": return <CarrierRebuttalTab />;
       case "payment-receipt": return <TotalReconReceiptForm initialDraft={currentFormData} onDraftChange={setCurrentFormData} />;
       case "urgently-invoice": return <UrgentlyInvoiceTab />;
@@ -8817,7 +8849,7 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
                         <p className="text-[10px] text-foreground/50">{new Date(draft.updatedAt).toLocaleString()}</p>
                       </div>
                       <button onClick={() => handleLoadDraft(draft)} className="text-xs text-[#ff6221] hover:underline shrink-0">Load</button>
-                      <button onClick={() => deleteDraftMut.mutate({ draftId: draft.id })} className="text-xs text-foreground/40 hover:text-red-500 shrink-0"><Trash2 className="w-3.5 h-3.5" /></button>
+                      {!(draft.tabKey === "estimate-header-swap" && draft.status === "finalized") && <button onClick={() => deleteDraftMut.mutate({ draftId: draft.id })} className="text-xs text-foreground/40 hover:text-red-500 shrink-0"><Trash2 className="w-3.5 h-3.5" /></button>}
                     </div>
                   ))}
                 </div>

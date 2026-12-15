@@ -323,6 +323,29 @@ export function addSuggestedTLOwnerFields(draft: AvowDraft, suggestions: TLSugge
   return { ...next, fields: [...next.fields.filter(f => !additions.some(a => a.label === f.label && a.page === f.page)), ...additions] };
 }
 
+/** The renderer owns the signing area, not the editor's field ID, label or size.
+ * A manually sized field may occupy that area without copying its entire box.
+ * Signature tools start at 120 x 24 points; native lines are often 19 points
+ * tall. Permit that compact mark around the same line, not an arbitrary box
+ * merely touching it. Keep horizontal/role separation and contain other types.
+ * Physical signature minimums and in-page geometry are checked separately.
+ */
+function fitsTLSigningArea(field: AvowField, area: TLSuggestedField): boolean {
+  const keys = ["x", "y", "width", "height"] as const;
+  if (!keys.every(key => Number.isFinite(field[key]) && Number.isFinite(area[key])) ||
+    field.width < 1 || field.height < 1 || area.width <= 0 || area.height <= 0) return false;
+  const tolerance = 0.02;
+  if (field.x < area.x - tolerance || field.x + field.width > area.x + area.width + tolerance) return false;
+  const bottom = field.y + field.height, areaBottom = area.y + area.height;
+  if (field.y >= area.y - tolerance && bottom <= areaBottom + tolerance) return true;
+  if (field.type !== "signature") return false;
+  const overlap = Math.min(bottom, areaBottom) - Math.max(field.y, area.y);
+  return field.height <= area.height * 1.6 + tolerance &&
+    field.y >= area.y - area.height * 0.6 - tolerance &&
+    bottom <= areaBottom + area.height * 0.6 + tolerance &&
+    overlap + tolerance >= Math.min(field.height, area.height) * 0.75;
+}
+
 /**
  * New co-owner requests cover BOTH owners on the letter/release and, only when
  * Whip acquires the vehicle, the POA. This is
@@ -356,7 +379,7 @@ export function validateTLCoOwnerSigning(draft: AvowDraft, suggestions: TLSugges
           errors.push(poaRequired ? "Generate a fresh co-owner packet with separate owner fields on all three documents." : "Generate a fresh co-owner packet with separate owner fields on the letter and release.");
           continue;
         }
-        const present = draft.fields.some(f => f.recipientId === recipient.id && f.required && f.page === page && f.type === type && (manualPoa || ["x", "y", "width", "height"].every(key => Math.abs(f[key as "x"] - expected[0][key as "x"]) <= 0.02)));
+        const present = draft.fields.some(f => f.recipientId === recipient.id && f.required && f.page === page && f.type === type && (manualPoa || fitsTLSigningArea(f, expected[0])));
         if (!present) errors.push(`${co ? "Co-owner" : "Claimant"} needs a required ${type === "name" ? "printed name" : type} field on the ${documents[page - 1]}${manualPoa ? " (place it on the approved state form)" : " at its suggested signing line"}.`);
       }
     }
@@ -385,7 +408,7 @@ export function validateTLRequiredSigning(draft: AvowDraft, suggestions: TLSugge
         continue;
       }
       if (claimant && !draft.fields.some(f => f.recipientId === claimant.id && f.required && f.page === page && f.type === type &&
-        (manualPoa || ["x", "y", "width", "height"].every(key => Math.abs(f[key as "x"] - expected[0][key as "x"]) <= 0.02)))) {
+        (manualPoa || fitsTLSigningArea(f, expected[0])))) {
         errors.push(`Claimant needs a required ${type === "name" ? "printed name" : type} field on the ${documents[page - 1]}${manualPoa ? " (place it on the approved state form)" : " at its suggested signing line"}.`);
       }
     }
@@ -408,7 +431,7 @@ export function validateTLPoaRepresentativeSigning(draft: AvowDraft, suggestions
       continue;
     }
     if (recipient && !draft.fields.some(f => f.recipientId === recipient.id && f.required && f.page === 3 && f.type === type &&
-      ["x", "y", "width", "height"].every(key => Math.abs(f[key as "x"] - expected[0][key as "x"]) <= 0.02))) {
+      fitsTLSigningArea(f, expected[0]))) {
       errors.push(`The Maryland POA representative needs a required ${type === "text" ? "execution capacity" : type} field at its suggested signing line.`);
     }
   }

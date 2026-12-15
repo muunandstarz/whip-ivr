@@ -117,7 +117,7 @@ BUILD
 
 FROM node:22-slim
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends poppler-utils libreoffice-writer fonts-liberation fonts-dejavu-core \
+    && apt-get install -y --no-install-recommends poppler-utils libreoffice-writer fonts-liberation fonts-dejavu-core fonts-dejavu-extra python3 python3-fitz \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=docx-guard-build --chmod=0755 /avow-docx-guard /usr/local/bin/avow-docx-guard
 

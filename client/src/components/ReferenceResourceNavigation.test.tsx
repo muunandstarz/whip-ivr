@@ -137,6 +137,63 @@ describe("compact accessible reference resource dropdowns", () => {
     await pointer(trigger, "pointerover");
     expect(panel(trigger).hidden).toBe(true);
   });
+  it.each(["Liability & recovery", "Knowledge & policies"])(
+    "keeps sidebar %s click-controlled even on a fine-mouse screen",
+    async label => {
+      await render(true);
+      const trigger = find(label);
+      expect(trigger.getAttribute("aria-expanded")).toBe("false");
+      for (const pointerType of ["mouse", "pen", "touch"]) {
+        await pointer(trigger, "pointerover", pointerType);
+        expect(panel(trigger).hidden).toBe(true);
+        await pointer(trigger.parentElement!, "pointerout", pointerType);
+        expect(panel(trigger).hidden).toBe(true);
+      }
+      await click(trigger);
+      expect(trigger.getAttribute("aria-expanded")).toBe("true");
+      for (const pointerType of ["mouse", "pen", "touch"]) {
+        await pointer(trigger.parentElement!, "pointerout", pointerType);
+        await pointer(trigger, "pointerover", pointerType);
+        expect(panel(trigger).hidden).toBe(false);
+      }
+      await act(async () => {
+        panel(trigger).querySelector<HTMLAnchorElement>("a")!.focus();
+        find(
+          label === "Liability & recovery"
+            ? "Knowledge & policies"
+            : "Liability & recovery"
+        ).focus();
+      });
+      expect(panel(trigger).hidden).toBe(false);
+      await click(trigger);
+      await pointer(trigger, "pointerover");
+      expect(panel(trigger).hidden).toBe(true);
+      expect(trigger.className).toContain("min-h-11");
+      for (const link of Array.from(panel(trigger).querySelectorAll("a")))
+        expect(link.className).toContain("min-h-11");
+      expect(closed).not.toHaveBeenCalled();
+    }
+  );
+  it.each(["mouse", "touch", "pen"])(
+    "waits for a completed %s click before switching in-flow sidebar groups",
+    async pointerType => {
+      await render(true);
+      const liability = find("Liability & recovery");
+      const knowledge = find("Knowledge & policies");
+      await click(liability);
+      await pointer(knowledge, "pointerdown", pointerType);
+      expect(panel(liability).hidden).toBe(false);
+      expect(panel(knowledge).hidden).toBe(true);
+      await pointer(knowledge, "pointerup", pointerType);
+      expect(panel(liability).hidden).toBe(false);
+      await click(knowledge);
+      expect(panel(liability).hidden).toBe(true);
+      expect(panel(knowledge).hidden).toBe(false);
+      await click(knowledge);
+      expect(panel(knowledge).hidden).toBe(true);
+      expect(closed).not.toHaveBeenCalled();
+    }
+  );
   it.each(["Enter", " "])(
     "retains native %j activation, Escape restores focus from links",
     async key => {
@@ -164,19 +221,22 @@ describe("compact accessible reference resource dropdowns", () => {
       expect(document.activeElement).toBe(trigger);
     }
   );
-  it("dismisses outside without leaving focus in a hidden link", async () => {
-    await render();
-    const trigger = find("Liability & recovery");
-    await click(trigger);
-    await act(async () =>
-      panel(trigger).querySelector<HTMLAnchorElement>("a")!.focus()
-    );
-    await pointer(document.body, "pointerdown");
-    expect(panel(trigger).hidden).toBe(false);
-    await click(document.body);
-    expect(panel(trigger).hidden).toBe(true);
-    expect(document.activeElement).toBe(trigger);
-  });
+  it.each([false, true])(
+    "dismisses outside on completed click without hidden-link focus (sidebar=%s)",
+    async sidebar => {
+      await render(sidebar);
+      const trigger = find("Liability & recovery");
+      await click(trigger);
+      await act(async () =>
+        panel(trigger).querySelector<HTMLAnchorElement>("a")!.focus()
+      );
+      await pointer(document.body, "pointerdown", "touch");
+      expect(panel(trigger).hidden).toBe(false);
+      await click(document.body);
+      expect(panel(trigger).hidden).toBe(true);
+      expect(document.activeElement).toBe(trigger);
+    }
+  );
   it("does not collapse an in-flow menu between a sibling pointerdown and its completed click", async () => {
     vi.mocked(window.matchMedia).mockReturnValue({ matches: false } as any);
     await render();

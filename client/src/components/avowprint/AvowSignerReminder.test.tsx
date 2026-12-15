@@ -31,8 +31,16 @@ describe("native per-signer reminder controls", () => {
   });
   it("does nothing when the schedule dialog is cancelled", async () => { await render(); await openAndChoose(); await click(button("Cancel")); expect(mocks.set).not.toHaveBeenCalled(); expect(mocks.cancel).not.toHaveBeenCalled(); });
   it.each(["", "2020-01-01T09:00", "2030-01-01T09:00"])("blocks invalid or out-of-term reminder time %s", async value => { await render(); await openAndChoose(); await change(document.querySelector<HTMLInputElement>('[aria-label="First reminder date and time"]')!, value); expect(button("Save reminder").disabled).toBe(true); await click(button("Save reminder")); expect(mocks.set).not.toHaveBeenCalled(); });
-  it.each(["signed", "waiting", "cc"] as const)("does not schedule a reminder for %s recipients", async status => { await render(signer({ status, role: status === "cc" ? "cc" : "signer" })); expect(button("Set reminder").disabled).toBe(true); await click(button("Set reminder")); expect(mocks.set).not.toHaveBeenCalled(); });
-  it.each(["completed", "voided", "declined", "completing"] as const)("does not schedule reminders for %s requests", async status => { await render(signer(), { status }); expect(button("Set reminder").disabled).toBe(true); expect(mocks.set).not.toHaveBeenCalled(); });
+  it.each(["signed", "cc"] as const)("omits Set reminder for %s recipients", async status => { await render(signer({ status, role: status === "cc" ? "cc" : "signer" })); expect(button("Set reminder")).toBeUndefined(); expect(mocks.set).not.toHaveBeenCalled(); });
+  it("keeps waiting signers disabled until their stage opens", async () => { await render(signer({ status: "waiting" })); expect(button("Set reminder").disabled).toBe(true); await click(button("Set reminder")); expect(mocks.set).not.toHaveBeenCalled(); });
+  it.each(["completed", "voided", "declined", "completing"] as const)("does not schedule reminders for %s requests", async status => { await render(signer(), { status }); expect(button("Set reminder")).toBeUndefined(); expect(mocks.set).not.toHaveBeenCalled(); });
+  it("omits reminder controls when signedAt conflicts with a stale invited status and allowed flag", async () => { await render(signer({ signedAt: NOW - 1 })); expect(button("Set reminder")).toBeUndefined(); expect(mocks.set).not.toHaveBeenCalled(); });
+  it.each(["signed", "signed-time", "completed", "completing"])("blocks an already-open reminder confirmation after %s arrives", async kind => {
+    await render(); await openAndChoose(); expect(button("Save reminder").disabled).toBe(false);
+    await render(signer(kind === "signed" ? { status: "signed" } : kind === "signed-time" ? { signedAt: NOW - 1 } : {}), ["completed", "completing"].includes(kind) ? { status: kind as "completed" | "completing" } : {});
+    expect(button("Set reminder")).toBeUndefined(); expect(button("Save reminder").disabled).toBe(true);
+    await click(button("Save reminder")); expect(mocks.set).not.toHaveBeenCalled(); expect(mocks.cancel).not.toHaveBeenCalled();
+  });
   it("stops exactly the expected reminder generation after explicit confirmation", async () => {
     const recipient = signer({ reminder: { id: "expected-reminder", status: "scheduled", nextAt: NOW + 100000, repeatDays: 3 } });
     await render(recipient); expect(host.textContent).toContain("Reminder scheduled"); expect(host.textContent).toContain("every 3 days");

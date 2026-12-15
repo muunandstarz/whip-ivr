@@ -323,7 +323,7 @@ export function AvowEditor({ id, onBack, nativeAdmin, claimsAccess = true, compa
         setTab("fields");
         setCheckpointError("The server did not confirm the required fields for this PDF. Save fields and generate the final preview again before reviewing or sending.");
       } else if (isTL) {
-        setTab("fields"); setNotice("Working PDF saved. Step 2 is required: add suggested fields, place any extras, then save fields and generate the final preview.");
+        setTab("fields"); setNotice("Working PDF saved. Step 2 is required: place all required fields manually or use suggested fields, then save fields and generate the final preview.");
       } else if (compactEditor && finalFields && version) {
         const proof = { versionId: version.id, inputs: JSON.stringify([result.draft, result.title, result.claimNumber ?? ""]) };
         fieldFinalGate.current = proof; setFieldFinal(proof);

@@ -753,7 +753,7 @@ export function createAvowPrintSigningService(
   function resendBlocked(row: RequestRow, recipient: RecipientRow, delivery: DeliveryRow | undefined, rr: RecipientRow[], ss: SubmissionRow[], at = deps.now()) {
     if (row.status !== "active" || row.expiresAt <= at) return "Only an active, unexpired signing request can be resent.";
     if (recipient.signer.role !== "signer") return "Copy recipients are not signers.";
-    if (recipient.signer.status === "signed" || ss.some(s => s.recipientId === recipient.recipientId)) return "Already signed. Corrections require a new version and fresh signatures.";
+    if (recipient.signer.status === "signed" || recipient.signer.signedAt != null || ss.some(s => s.recipientId === recipient.recipientId)) return "Already signed. Corrections require a new version and fresh signatures.";
     if (recipient.revokedAt || recipient.signer.declinedAt) return "This signer link was revoked or declined.";
     if (!eligible(row, rr).includes(recipient.recipientId) || !["invited", "viewed"].includes(recipient.signer.status)) return "This signer is waiting for an earlier signer or stage.";
     if (!delivery || delivery.status === "pending") return "Invitation delivery is pending. Refresh before resending.";

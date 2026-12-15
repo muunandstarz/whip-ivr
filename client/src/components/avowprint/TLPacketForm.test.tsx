@@ -467,11 +467,13 @@ describe("TL controlled fields and variants", () => {
     expect(latestDraft.poaRepresentativeEmail).toBe("");
     expect(latestDraft.handlerName).toBe(props.value.handlerName);
   });
-  it("requires an actual approved state form on explicit non-Maryland selection without relabeling Maryland", async () => {
+  it("requires an actual approved form when explicitly choosing uploaded mode on a non-Maryland claim", async () => {
     await render();
     await change(input("claimState"), "NJ");
+    expect(latestDraft.poaMode).toBe("maryland");
+    await click(input("differentPoa"));
     expect(input("differentPoa").checked).toBe(true);
-    expect(input("differentPoa").disabled).toBe(true);
+    expect(input("differentPoa").disabled).toBe(false);
     expect(input("poaFormNumber")).not.toBeNull();
     expect(latestDraft.poaMode).toBe("uploaded");
     expect(input("poaFormNumber").value).toBe("VR-470 (12-25)");
@@ -494,11 +496,12 @@ describe("TL controlled fields and variants", () => {
 
 describe("TL deliberate selected-state POA choice and historical preservation", () => {
   it.each(["NJ", "VA", "CA"])(
-    "shows saved explicit Maryland choice in %s without rewriting it and requires selected-state review",
+    "allows saved explicit genuine Maryland choice in %s without state/form blockers or rewriting it",
     async claimState => {
       props.value = sample({ claimState });
       await render();
       expect(input("differentPoa").checked).toBe(false);
+      expect(input("differentPoa").disabled).toBe(false);
       expect(labelInput("Use a different POA (upload required)")).toBe(
         input("differentPoa")
       );
@@ -508,15 +511,87 @@ describe("TL deliberate selected-state POA choice and historical preservation", 
       expect(container.textContent).not.toContain(
         "one actual approved state POA PDF upload is required"
       );
-      expect(container.textContent).toContain(
+      expect(container.textContent).not.toContain(
         "Selected-state POA choice needs review"
+      );
+      expect(button("Apply selected-state POA choice")).toBeUndefined();
+      expect(
+        container.querySelector<HTMLTextAreaElement>('[name="edits.release6"]')!
+          .value
+      ).toContain(
+        claimState === "NJ"
+          ? "New Jersey"
+          : claimState === "VA"
+            ? "Virginia"
+            : "California"
       );
       expect(props.onChange).not.toHaveBeenCalled();
       expect(props.onAttachmentsChange).not.toHaveBeenCalled();
     }
   );
+  it("explicitly selects genuine Maryland on a non-Maryland claim and preserves it through reload and state changes", async () => {
+    props.value = sample({
+      claimState: "NJ",
+      poaMode: "uploaded",
+      poaFormName: "Synthetic approved form",
+      poaFormNumber: "SYN-1",
+      state: "CA",
+      coOwnerState: "VA",
+      edits: {
+        middle: "Literal negotiated POA wording",
+        release4: "Manual contract",
+      },
+    });
+    props.assets = [asset("retained-poa", "poa", "application/pdf")];
+    props.attachments.poa = ["retained-poa"];
+    fillMissingSourceNotes();
+    const before = structuredClone(props.value);
+    await render();
+    expect(input("differentPoa").disabled).toBe(false);
+    await click(input("differentPoa"));
+    expect(latestDraft).toEqual({
+      ...before,
+      poaMode: "maryland",
+      poaFormName: "Restricted Power of Attorney",
+      poaFormNumber: "VR-470 (12-25)",
+    });
+    expect(latestAttachments.poa).toEqual(["retained-poa"]);
+    expect(container.textContent).toContain(
+      "remove any uploaded POA selection"
+    );
+    expect(container.textContent).not.toContain(
+      "Selected-state POA choice needs review"
+    );
+    await click(button("Remove uploaded POA selection — keep originals"));
+    expect(latestAttachments.poa).toEqual([]);
+    expect(props.assets).toHaveLength(1);
+    expect(
+      container.querySelector('[aria-label="Packet validation issues"]')
+    ).toBeNull();
+    props.value = tlDraftSchema.parse(JSON.parse(JSON.stringify(latestDraft)));
+    props.attachments = structuredClone(latestAttachments);
+    await act(async () => {
+      root.unmount();
+      root = createRoot(container);
+    });
+    await render();
+    expect(input("differentPoa").checked).toBe(false);
+    await change(input("claimState"), "VA");
+    expect(latestDraft.poaMode).toBe("maryland");
+    expect(latestDraft.poaFormNumber).toBe("VR-470 (12-25)");
+    expect(latestDraft.edits).toEqual(before.edits);
+    expect(latestDraft.state).toBe("CA");
+    expect(latestDraft.coOwnerState).toBe("VA");
+    expect(latestDraft.taxRate).toBe(before.taxRate);
+    expect(latestDraft.dmvFee).toBe(before.dmvFee);
+    expect(
+      container.querySelector<HTMLTextAreaElement>('[name="edits.release6"]')!
+        .value
+    ).toContain("State of Virginia");
+    expect(props.onUpload).not.toHaveBeenCalled();
+  });
   it.each(["maryland", "uploaded"] as const)(
-    "explicit non-Maryland selection updates saved %s mode, preserving every other field/selection",
+    "explicit state selection preserves saved %s mode and every other field/selection",
     async poaMode => {
       props.value = sample({
         poaMode,
@@ -532,10 +607,13 @@ describe("TL deliberate selected-state POA choice and historical preservation", 
       expect(latestDraft).toEqual({
         ...before,
         claimState: "NJ",
-        poaMode: "uploaded",
       });
       expect(latestAttachments).toEqual(selections);
-      expect(input("differentPoa").checked).toBe(true);
+      expect(input("differentPoa").checked).toBe(poaMode === "uploaded");
+      await change(input("claimState"), "MD");
+      expect(latestDraft).toEqual({ ...before, claimState: "MD" });
+      expect(latestAttachments).toEqual(selections);
+      expect(input("differentPoa").checked).toBe(poaMode === "uploaded");
       expect(props.onAttachmentsChange).not.toHaveBeenCalled();
     }
   );
@@ -620,7 +698,7 @@ describe("TL deliberate selected-state POA choice and historical preservation", 
     await render();
     expect(input("differentPoa").checked).toBe(false);
     await change(input("claimState"), "VA");
-    expect(latestDraft.poaMode).toBe("uploaded");
+    expect(latestDraft.poaMode).toBe("maryland");
   });
   it("lets a legacy Maryland draft explicitly lock in Maryland before later state edits", async () => {
     delete props.value.poaMode;
@@ -628,8 +706,31 @@ describe("TL deliberate selected-state POA choice and historical preservation", 
     await click(button("Use supplied Maryland form"));
     expect(latestDraft.poaMode).toBe("maryland");
     await change(input("claimState"), "VA");
-    expect(input("differentPoa").checked).toBe(true);
+    expect(input("differentPoa").checked).toBe(false);
   });
+  it.each(["2", "3", "4"] as const)(
+    "changes only jurisdiction for an inactive legacy POA in variant %s",
+    async variant => {
+      props.value = sample({
+        variant,
+        storageFacility: "Synthetic Facility",
+        poaFormName: "Cached original form",
+        poaFormNumber: "CACHED-1",
+        mileage: "cached-invalid",
+      });
+      delete props.value.poaMode;
+      props.attachments.poa = ["missing-cached-poa"];
+      const before = structuredClone(props.value);
+      await render();
+      await change(input("claimState"), "NJ");
+      expect(latestDraft).toEqual({ ...before, claimState: "NJ" });
+      expect(Object.hasOwn(latestDraft, "poaMode")).toBe(false);
+      expect(latestAttachments.poa).toEqual(["missing-cached-poa"]);
+      expect(input("differentPoa")).toBeNull();
+      expect(props.onAttachmentsChange).not.toHaveBeenCalled();
+      expect(props.onUpload).not.toHaveBeenCalled();
+    }
+  );
   it("persists an uploaded choice across reload and a subsequent claim-state change", async () => {
     await render();
     await click(input("differentPoa"));
@@ -643,9 +744,9 @@ describe("TL deliberate selected-state POA choice and historical preservation", 
     await render();
     expect(input("differentPoa").checked).toBe(true);
     await change(input("claimState"), "MD");
-    expect(latestDraft.poaMode).toBe("maryland");
-    expect(latestDraft.poaFormNumber).toBe("VR-470 (12-25)");
-    expect(input("poaFormNumber")).toBeNull();
+    expect(latestDraft.poaMode).toBe("uploaded");
+    expect(latestDraft.poaFormNumber).toBe("SYN-1");
+    expect(input("poaFormNumber").value).toBe("SYN-1");
   });
   it("disables POA changes in a disabled form", async () => {
     props.disabled = true;
@@ -1723,7 +1824,7 @@ describe("TL urgent disposition and selected-state corrections", () => {
     }
   );
 
-  it("uses one accessible 51-state/DC selector and changes only jurisdiction/mode on explicit selection", async () => {
+  it("uses one accessible 51-state/DC selector and changes only jurisdiction on explicit selection", async () => {
     props.value = sample({
       state: "CA",
       coOwnerState: "VA",
@@ -1752,15 +1853,15 @@ describe("TL urgent disposition and selected-state corrections", () => {
     expect(latestDraft).toEqual({
       ...before,
       claimState: "NJ",
-      poaMode: "uploaded",
     });
     expect(latestAttachments).toEqual(selections);
     expect(
       container.querySelector<HTMLTextAreaElement>('[name="edits.release6"]')!
         .value
     ).toContain("State of New Jersey");
-    expect(input("poaFormNumber").value).toBe("VR-470 (12-25)");
-    expect(container.textContent).toContain(
+    expect(input("poaFormNumber")).toBeNull();
+    expect(container.textContent).toContain("VR-470 (12-25)");
+    expect(container.textContent).not.toContain(
       "Maryland VR-470 cannot be relabeled"
     );
     await change(select, "DC");
@@ -2055,17 +2156,19 @@ describe("TL adjustment and selected-mode jump regressions", () => {
     expect(props.onChange).not.toHaveBeenCalled();
     expect(props.onAttachmentsChange).not.toHaveBeenCalled();
   });
-  it("jumps a non-Maryland saved Maryland choice to its explicit state correction action", async () => {
+  it("jumps inaccurate Maryland identity on a non-Maryland claim to the authentic-form restoration action", async () => {
     props.value.claimState = "NJ";
+    props.value.poaFormNumber = "SYN-1";
     await render();
     await click(issueButton("poaMode"));
-    expect(document.activeElement).toBe(
-      button("Apply selected-state POA choice")
-    );
+    expect(document.activeElement).toBe(input("differentPoa"));
     expect(latestDraft.poaMode).toBe("maryland");
     expect(props.onChange).not.toHaveBeenCalled();
-    await click(button("Apply selected-state POA choice"));
-    expect(latestDraft.poaMode).toBe("uploaded");
-    expect(input("poaFormNumber").value).toBe("VR-470 (12-25)");
+    expect(button("Use supplied Maryland form").disabled).toBe(false);
+    await click(button("Use supplied Maryland form"));
+    expect(latestDraft.poaMode).toBe("maryland");
+    expect(latestDraft.claimState).toBe("NJ");
+    expect(latestDraft.poaFormNumber).toBe("VR-470 (12-25)");
+    expect(issueButton("poaMode")).toBeNull();
   });
 });

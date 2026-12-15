@@ -25,7 +25,8 @@ export function AvowSignerReminder({ request, recipient, disabled, onBusyChange,
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const reminder = recipient.reminder;
   const activeReminder = reminder?.status === "scheduled" || reminder?.status === "paused";
-  const eligible = request.status === "active" && request.expiresAt > Date.now() && recipient.role === "signer" && recipient.status !== "signed" && recipient.status !== "waiting" && recipient.resend?.allowed === true;
+  const unsigned = request.status === "active" && recipient.role === "signer" && recipient.status !== "signed" && recipient.signedAt == null;
+  const eligible = unsigned && request.expiresAt > Date.now() && ["invited", "viewed"].includes(recipient.status) && recipient.resend?.allowed === true;
   const pending = working || setReminder.isPending || cancelReminder.isPending;
   const firstAt = new Date(first).getTime();
   const validTime = Number.isFinite(firstAt) && firstAt > Date.now() && firstAt < request.expiresAt;
@@ -46,7 +47,7 @@ export function AvowSignerReminder({ request, recipient, disabled, onBusyChange,
   return <div className="space-y-1">
     {activeReminder && <p className="text-xs text-muted-foreground">Reminder {reminder.status}{reminder.nextAt ? ` · next ${new Date(reminder.nextAt).toLocaleString(undefined, { timeZoneName: "short" })}` : ""} · {reminder.repeatDays === 0 ? "one time" : `every ${reminder.repeatDays} day${reminder.repeatDays === 1 ? "" : "s"}`}</p>}
     <div className="flex flex-wrap gap-2">
-      <Button type="button" size="sm" variant="outline" aria-label={`Set reminder for ${recipient.name}`} disabled={disabled || pending || !eligible} onClick={event => { trigger.current = event.currentTarget; setStopping(false); setFirst(reminder?.nextAt ? localDateTime(reminder.nextAt) : tomorrow()); setRepeat((reminder?.repeatDays ?? 0) as 0 | 1 | 3 | 7); setError(null); setOpen(true); }}>{activeReminder ? "Change reminder" : "Set reminder"}</Button>
+      {unsigned && <Button type="button" size="sm" variant="outline" aria-label={`Set reminder for ${recipient.name}`} disabled={disabled || pending || !eligible} onClick={event => { trigger.current = event.currentTarget; setStopping(false); setFirst(reminder?.nextAt ? localDateTime(reminder.nextAt) : tomorrow()); setRepeat((reminder?.repeatDays ?? 0) as 0 | 1 | 3 | 7); setError(null); setOpen(true); }}>{activeReminder ? "Change reminder" : "Set reminder"}</Button>}
       {activeReminder && <Button type="button" size="sm" variant="outline" aria-label={`Stop reminder for ${recipient.name}`} disabled={disabled || pending} onClick={event => { trigger.current = event.currentTarget; setStopping(true); setError(null); setOpen(true); }}>Stop reminder</Button>}
     </div>
     <Dialog open={open} onOpenChange={value => { if (!pending && !disabled) setOpen(value); }}><DialogContent onOpenAutoFocus={event => { event.preventDefault(); cancel.current?.focus(); }} onCloseAutoFocus={event => { event.preventDefault(); onRestoreFocus(trigger.current); }}><DialogHeader><DialogTitle>{stopping ? "Stop this signer’s reminder?" : "Set a signing reminder"}</DialogTitle><DialogDescription>{recipient.name} · {recipient.email}. Only this signer receives the reminder; the frozen packet and other recipients stay unchanged.</DialogDescription></DialogHeader>

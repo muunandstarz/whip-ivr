@@ -29,10 +29,10 @@ describe("Document Generator Total Loss notice integration", () => {
     expect(pageBody).toContain('case "tl-settlement": return <TotalLossWorkspace />;');
   });
   it("key-remounts notice drafts/shared templates and clears unrelated draft identity on navigation", () => {
-    expect(source.match(/"acord-certificate", "tl-notice-letters", "subro-rebuttal", "storage-mitigation"\]\.includes\(/g)).toHaveLength(2);
-    expect(source).toContain('if (["tl-notice-letters", "subro-rebuttal", "storage-mitigation"].includes(t.tabKey) || ["tl-notice-letters", "subro-rebuttal", "storage-mitigation"].includes(activeTab)) setCurrentDraftId(undefined);');
+    expect(source.match(/"acord-certificate", "tl-notice-letters", "subro-rebuttal", "storage-mitigation", "estimate-header-swap"\]\.includes\(/g)).toHaveLength(2);
+    expect(source).toContain('if (["tl-notice-letters", "subro-rebuttal", "storage-mitigation", "estimate-header-swap"].includes(t.tabKey) || ["tl-notice-letters", "subro-rebuttal", "storage-mitigation", "estimate-header-swap"].includes(activeTab)) setCurrentDraftId(undefined);');
     expect(source).toContain('const handleSelectTab = (next: DocGenTab) => {');
-    expect(source.match(/next !== activeTab && \(\["tl-notice-letters", "subro-rebuttal", "storage-mitigation"\]\.includes\(next\) \|\| \["tl-notice-letters", "subro-rebuttal", "storage-mitigation"\]\.includes\(activeTab\)\)/g)).toHaveLength(2);
+    expect(source.match(/next !== activeTab && \(\["tl-notice-letters", "subro-rebuttal", "storage-mitigation", "estimate-header-swap"\]\.includes\(next\) \|\| \["tl-notice-letters", "subro-rebuttal", "storage-mitigation", "estimate-header-swap"\]\.includes\(activeTab\)\)/g)).toHaveLength(2);
     expect(source).toContain('key={`${activeTab}-${formResetKey}`}');
   });
 });

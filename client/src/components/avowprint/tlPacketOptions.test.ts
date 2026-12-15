@@ -34,6 +34,79 @@ describe("TL packet options and parent blocker contract", () => {
       poaFormNumber: "VR-470 (12-25)",
     });
   });
+  it.each(["maryland", "uploaded"] as const)(
+    "state selection never overwrites an explicit %s form choice",
+    poaMode => {
+      const draft = { ...initialTLDraft(), poaMode };
+      const before = structuredClone(draft);
+      for (const [state] of tlPacketStates)
+        expect(tlPacketStatePatch(state, draft)).toEqual({ claimState: state });
+      expect(draft).toEqual(before);
+    }
+  );
+  it("uses state-based inference only for an unsigned legacy acquisition draft", () => {
+    const draft = initialTLDraft();
+    delete draft.poaMode;
+    const before = structuredClone(draft);
+    expect(tlPacketStatePatch("NJ", draft)).toEqual({
+      claimState: "NJ",
+      poaMode: "uploaded",
+    });
+    expect(tlPacketStatePatch("MD", draft)).toEqual({
+      claimState: "MD",
+      poaMode: "maryland",
+      poaFormName: "Restricted Power of Attorney",
+      poaFormNumber: "VR-470 (12-25)",
+    });
+    for (const variant of ["2", "3", "4"] as const)
+      expect(tlPacketStatePatch("NJ", { ...draft, variant })).toEqual({
+        claimState: "NJ",
+      });
+    expect(draft).toEqual(before);
+    expect(Object.hasOwn(draft, "poaMode")).toBe(false);
+  });
+  it.each(tlPacketStates.map(([code]) => code))(
+    "allows genuine explicit Maryland mode on %s without a state/form blocker",
+    claimState => {
+      const draft = { ...initialTLDraft(), claimState };
+      const before = structuredClone(draft);
+      expect(tlPacketStateReviewIssues(draft)).toEqual([]);
+      expect(
+        tlPacketPreparationIssues(draft, emptyAttachments(), []).filter(issue =>
+          /POA|power of attorney|selected-state/i.test(issue)
+        )
+      ).toEqual([]);
+      expect(draft).toEqual(before);
+    }
+  );
+  it("retains genuine form identity and uploaded-source checks independently of jurisdiction", () => {
+    const draft = { ...initialTLDraft(), claimState: "NJ" };
+    expect(
+      tlPacketPreparationIssues(
+        { ...draft, poaFormNumber: "SYN-1" },
+        emptyAttachments(),
+        []
+      )
+    ).toContain("Restore the supplied Maryland form name and number.");
+    expect(
+      tlPacketPreparationIssues(
+        draft,
+        { ...emptyAttachments(), poa: ["retained-poa"] },
+        []
+      )
+    ).toContain(
+      "Maryland POA mode uses the supplied authentic VR-470; remove any uploaded POA selection."
+    );
+    expect(
+      tlPacketPreparationIssues(
+        { ...draft, poaMode: "uploaded" },
+        emptyAttachments(),
+        []
+      )
+    ).toContain(
+      "Enter the approved state POA form name and number; Maryland VR-470 cannot be relabeled."
+    );
+  });
   it("normalizes only the two approved identities including the existing Cabrera alias", () => {
     expect(tlLetterHandlers).toEqual(["Giovanni Cabrera", "Monique Scott"]);
     expect(normalizeTLLetterHandler(" Giovanni   Cabrera ")).toBe(
@@ -118,7 +191,6 @@ describe("TL packet options and parent blocker contract", () => {
       "upload.poa",
     ],
     ["Restore the supplied Maryland form name and number.", "poaMode"],
-    ["Selected-state POA choice needs review.", "poaMode"],
     [
       "Shipping label requires variant 1 with title-return instructions enabled.",
       "upload.document",

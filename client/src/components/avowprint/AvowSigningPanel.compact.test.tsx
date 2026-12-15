@@ -10,6 +10,9 @@ vi.mock("@/lib/trpc", () => ({ trpc: { avowprintSigning: {
   void: { useMutation: () => ({ mutateAsync: mocks.void, isPending: false }) },
   retryDelivery: { useMutation: () => ({ mutateAsync: mocks.retry, isPending: false }) },
   resendSigner: { useMutation: () => ({ mutateAsync: mocks.resend, isPending: false }) },
+  setReminder: { useMutation: () => ({ mutateAsync: vi.fn(), isPending: false }) },
+  cancelReminder: { useMutation: () => ({ mutateAsync: vi.fn(), isPending: false }) },
+  correctRecipient: { useMutation: () => ({ mutateAsync: vi.fn(), isPending: false }) },
 } } }));
 import { AvowRequestHistory } from "./AvowSigningPanel";
 
@@ -55,6 +58,14 @@ describe("shared compact signing history", () => {
     expect(help.textContent).toContain("Signed records cannot be changed or reopened.");
     expect(mocks.data).toEqual(original);
     expect(mocks.void).not.toHaveBeenCalled(); expect(mocks.retry).not.toHaveBeenCalled(); expect(mocks.resend).not.toHaveBeenCalled();
+  });
+
+  it.each(["signed", "signed-time", "completed", "completing"])("omits reminder and resend for %s even with stale allowed flags", async kind => {
+    mocks.data = [request({ status: ["completed", "completing"].includes(kind) ? kind as "completed" | "completing" : "active", recipients: [{ id: "already-signed", name: "Signed Recipient", email: "signed@example.invalid", role: "signer", authentication: "email", order: 1, status: kind === "signed" ? "signed" : "invited", delivery: "accepted", resend: { allowed: true, invitationAttempts: 1 }, ...(kind === "signed-time" ? { signedAt: 12345 } : {}) }] })];
+    await render();
+    expect(host.querySelector('[aria-label="Resend signing link to Signed Recipient"]')).toBeNull();
+    expect(host.querySelector('[aria-label="Set reminder for Signed Recipient"]')).toBeNull();
+    expect(mocks.resend).not.toHaveBeenCalled();
   });
 
   it("preserves explicit noncompact identification without changing the stored request", async () => {

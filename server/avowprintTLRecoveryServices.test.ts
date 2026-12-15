@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomBytes, randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { PDFDocument, PDFName, PDFString } from "pdf-lib";
 import { addSuggestedTLOwnerFields, emptyAttachments, initialTLDraft, type AvowDraft, type AvowField } from "../shared/avowprint";
 import { syncTLHandlerCopyRecipients } from "../shared/tlHandlerCopies";
@@ -17,6 +20,13 @@ const secret = "isolated-TL-recovery-master-not-production";
 const now = Date.UTC(2026, 11, 14, 23);
 const handlerEmail = "monique.scott@drivewhip.com";
 const sourceNames = { stationery: "letter-stationery.pdf", marylandPoa: "maryland-vr470.pdf", regularFont: "LiberationSans-Regular.ttf", boldFont: "LiberationSans-Bold.ttf" };
+const temp = mkdtempSync(join(tmpdir(), "tl-native-maryland-artwork-"));
+function packetText(bytes: Uint8Array) {
+  const path = join(temp, `${randomUUID()}.pdf`);
+  writeFileSync(path, bytes);
+  return execFileSync("pdftotext", ["-layout", path, "-"], { encoding: "utf8" })
+    .split("\f").filter(page => page.trim()).map(page => page.replace(/\s+/g, " "));
+}
 beforeAll(() => {
   for (const key of ["DATABASE_URL", "DRIZZLE_DATABASE_URL", "TEST_DATABASE_URL", "MYSQL_URL", "TIDB_DATABASE_URL", "DB_URL"]) process.env[key] = "";
   vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request) => {
@@ -27,7 +37,7 @@ beforeAll(() => {
     return new Response(readFileSync(`/home/ubuntu/webdev-static-assets/avowprint/${sourceNames[entry[0] as keyof typeof sourceNames]}`));
   }));
 });
-afterAll(() => vi.unstubAllGlobals());
+afterAll(() => { vi.unstubAllGlobals(); rmSync(temp, { recursive: true, force: true }); });
 function draft(variant: "1" | "2" | "3" | "4" = "3"): AvowDraft {
   return { tl: { ...initialTLDraft("2026-12-14"), variant, handlerName: "Monique Scott", claimantName: "Taylor Example", claimantEmail: "taylor@example.test", salutation: "Mx. Example", street: "100 Synthetic Street", city: "Rockville", state: "MD", zip: "20850", claimNumber: "SYNTHETIC-RECOVERY-0199", dateOfLoss: "2026-11-12", vehicle: "2019 Honda Civic", vin: "1HGCV1F14KA123456", adjustedValue: "2000.00", taxRate: "6", dmvFee: "35", salvage: "500", operatorName: "Jordan Sample", storageFacility: "Synthetic Storage Facility", unavailable: { ccc: "Synthetic unavailable", license: "Synthetic unavailable", registration: "Synthetic unavailable", title: "Synthetic unavailable" } }, recipients: [], fields: [], routing: "sequential", attachments: emptyAttachments() };
 }
@@ -96,11 +106,52 @@ describe("native inactive Total Loss POA selection", () => {
     const generated = await b.service.generate(context, { id: saved.id, revision: saved.revision });
     expect(generated.draft.recipients).toEqual([]); expect(generated.draft.tl!.handlerName).toBe("Giovanni Cabrera");
   });
-  it.each(["unsupported-state", "stale-law", "wrong-acquisition-poa"])("blocks %s on fresh native generation before bytes/storage while preserving manual inputs and plain save", async mode => {
-    const d = draft(mode === "wrong-acquisition-poa" ? "1" : "3");
+  it.each([["NJ", "New Jersey"], ["VA", "Virginia"], ["CA", "California"]])("generates actual Maryland VR-470 with a %s release through the native saved/frozen path", async (claimState, jurisdiction) => {
+    const d = draft("1");
+    Object.assign(d.tl!, {
+      claimState, poaMode: "maryland", titleReturnInstructions: undefined,
+      state: "NJ", coOwnerState: "VA", taxRate: "6.625", dmvFee: "35.00",
+      vehicleMake: "Honda", modelYear: "2019", titleNumber: "SYNTHETIC-TITLE", mileage: "12345",
+      edits: { middle: "Literal negotiated POA wording remains unchanged." },
+    });
+    const b = generationFixture(d), before = clone(d);
+    const saved = await b.service.save(context, { id: b.state.doc.id, revision: 1, draft: d });
+    const generated = await b.service.generate(context, { id: saved.id, revision: saved.revision });
+    const version = b.state.versions[0];
+    const artifact = await b.service.artifact(context, { id: version.id });
+    const pages = packetText(artifact.bytes);
+    expect(generated.currentVersion!.pages).toBe(7);
+    expect(pages).toHaveLength(7);
+    expect(pages[0]).toContain(d.tl!.edits.middle);
+    expect(pages[0]).toContain("Maryland Power of Attorney (VR-470 (12-25))");
+    expect(pages[1]).toContain(`laws of the State of ${jurisdiction}`);
+    expect(pages[1]).not.toContain("laws of the State of Maryland");
+    expect(pages[2]).toContain("Restricted Power of Attorney");
+    expect(pages[2]).toContain("VR-470 (12-25)");
+    expect(pages[2]).toContain("Whip Inc - Samantha Stone");
+    expect(pages[2]).toContain("Title Clerk");
+    expect(pages[2]).toContain("14670 Southlawn Lane");
+    expect(pages[2]).toContain("Rockville");
+    expect(pages[2]).toContain("20850");
+    expect(pages[2]).toContain(d.tl!.claimantName);
+    expect(pages[2]).toContain(d.tl!.vin);
+    expect(pages[2]).toContain("NJ");
+    expect(vi.mocked(fetch).mock.calls.some(([input]) => String(input) === `https://tl-recovery-assets.test/${tlSettlementAssets.marylandPoa.key}`)).toBe(true);
+    expect((await PDFDocument.load(artifact.bytes)).catalog.has(PDFName.of("AcroForm"))).toBe(false);
+    expect(b.render.mock.calls[0][1]).not.toHaveProperty("poa");
+    expect(version.manifest.attachments).toEqual([]);
+    expect(version.manifest.suggestedFields.filter(field => field.page === 3).map(field => field.type)).toEqual(["signature", "date"]);
+    expect(generated.draft).toEqual(before);
+    expect(version.manifest.draft).toEqual(before);
+    expect(artifact.sha256).toBe(version.sha256);
+    expect(b.state.assets).toEqual([]);
+  });
+  it.each(["unsupported-state", "stale-law", "unconfirmed-law", "stale-manual-state"])("blocks %s on fresh native generation before bytes/storage while preserving manual inputs and plain save", async mode => {
+    const d = draft("1");
     if (mode === "unsupported-state") d.tl!.claimState = "Unknown state";
     if (mode === "stale-law") { d.tl!.claimState = "GA"; d.tl!.edits.release6 = "This release is governed by the laws of Maryland."; }
-    if (mode === "wrong-acquisition-poa") { d.tl!.claimState = "GA"; d.tl!.poaMode = "maryland"; }
+    if (mode === "unconfirmed-law") { d.tl!.claimState = "GA"; d.tl!.edits.release6 = "Literal negotiated legal terms with no reviewed jurisdiction."; }
+    if (mode === "stale-manual-state") { d.tl!.claimState = "GA"; d.tl!.edits.release4 = "The reviewed Maryland contract remains literal."; }
     const b = generationFixture(d), saved = await b.service.save(context, { id: b.state.doc.id, revision: 1, draft: d });
     const before = clone(b.state);
     await expect(b.service.generate(context, { id: saved.id, revision: saved.revision })).rejects.toMatchObject({ code: "BAD_REQUEST" });

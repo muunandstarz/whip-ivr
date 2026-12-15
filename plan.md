@@ -433,3 +433,27 @@ All nine protected runtime/schema/dependency source hashes, local/forwarded Prev
 2. Distinct parallel owners implement acquisition-only native POA, TL state/handler/clickable validation UI and existing Reference Hub route/access/sidebar; parent integrates non-destructive revision refresh, Continue guidance and native verified handler/requester copies. Preserve exact source/CAS/final-field/review/frozen history.
 3. Run affected native/rendered tests with all six database aliases blank, full TypeScript/reference/build/diff and fully intercepted desktop/mobile application flows. No whole suite or DB-backed announcements tests, live provider/customer/DB mutation/signature/email/schedule actions.
 4. Separate confirmed findings from the unverified incident, add dated linked static team notes and append-only ledger, fresh-reconcile main and save/mirror with auto_publishfalse. No new KB migration or Mailroom actions.
+
+
+## December 15 — Click navigation, flexible POA, manual fields and reminders
+
+1. Preserve fresh clean main, registered TypeScript diagnostics and publishing.auto_publish=false. Reconcile latest instructions with acquisition-only POA, manual fields and signing-history safeguards.
+2. Implement independent click-only sidebar, genuine Maryland POA on any state and manual-field coverage repairs in non-overlapping sources; parent checks unsigned-only reminder and stale-status guards.
+3. Run persistent affected tests with all six DB aliases empty, full TypeScript/reference/build/diff and current compiled fully intercepted desktop/mobile interactions. No whole suite, live customer/provider/DB/email/sign/schedule actions or new KB page.
+4. Add compact dated linked source notes and append-only ledger with actual results; freshly reconcile canonical main, save intended files and sync connected mirror without publishing.
+
+## December 15 — CCC header-swap addition (unpublished)
+
+1. Finish the four earlier repairs with affected tests, typecheck, reference-index freshness, build and nine fully intercepted compiled-browser profiles. Completed: 39 files / 1,792 unfiltered tests; full TypeScript/reference/build; 9 browser cases / 76 checks. The reference index was regenerated for changed source hashes; an initial missing synthetic authentication property was repaired without changing production authentication.
+2. Build the bounded true-redaction PDF processor and a separate lazy Document Generator form in parallel, with non-overlapping file ownership. Retain original bytes, exact protected values/photos and fail-closed anchor/layout checks.
+3. Integrate native Claims settings, private save/index/reopen, navigation, removal receipt and explicit reviewed-output gates. No schema migration, live claim writes or Mailroom actions.
+4. Validate actual supplied estimate/image-report transformations and synthetic unsafe/ambiguous/stale/ownership/failed-save cases; inspect new output pages and fully intercept compiled desktop/mobile UI. Re-run only affected checks after any correction.
+5. Add the dated affected-tab source-only team update and honest append-only ledger, fetch/reconcile canonical main, save the intended-only checkpoint and connected mirror with auto-publish false. Do not start another KB migration page.
+
+### Completed acceptance — December 15, 20:34 UTC
+
+All five current header-tool steps are complete. Actual supplied estimate/image-report native outputs pass protected-content/photo preservation and retain untouched originals. Private reviewed-hash save/index/reopen and admin settings have persistent service tests; no live claim-storage writes were performed. Native runtime compatibility was verified with1.21.1/1.23.7/1.26.7, with deterministic hashes scoped to a fixed engine/font runtime.
+
+Final9files188tests, full TypeScript, reference freshness and production build pass. Final compiled three-profile browser acceptance passes292checks, one isolated memory save, exact24saved downloads, real all-page PDF rendering, actualOVERRIDE-42 output, stale-edit/read-only/header preferences and reload/reopen/fresh review. Browser caught and corrected real large-base64 recursion and preview callback loops; retained failure receipts and harness-only loopback download correction document those limits. Application/API/assets are intercepted and no production DB/provider/customer/sign/email/schedule operation is forwarded. No entire-repository or live-runtime/storage guarantee is inferred.
+
+The later Annie question also has a reproduced native draft-ID isolation repair and8actual parent-callback tests; external CarSense case selection/preview/export remains a separate unverified problem. Safe case72/fullclaim/VIN verification, corrected report upload and verified LOU-only continuation are the immediate guidance. All changes are saved only for unpublished review with Mailroom/MailBot off and no next KB migration page.

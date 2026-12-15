@@ -829,7 +829,7 @@ export function TLPacketForm({
     if (!busy) onChange({ ...value, ...patch });
   };
   const useMarylandPoa = () => {
-    if (busy || !poaRequired || selectedState !== "MD") return;
+    if (busy || !poaRequired) return;
     change({ poaMode: "maryland", ...MD_FORM });
   };
   const updateNote = (slot: PacketSlot, note: string) =>
@@ -1077,7 +1077,9 @@ export function TLPacketForm({
               )}
               aria-describedby={`${id}-claimState-help`}
               onChange={event =>
-                change(tlPacketStatePatch(event.target.value as TLPacketState))
+                change(
+                  tlPacketStatePatch(event.target.value as TLPacketState, value)
+                )
               }
               className={inputClass}
             >
@@ -1099,11 +1101,11 @@ export function TLPacketForm({
             id={`${id}-claimState-help`}
             className="mt-2 text-xs text-slate-600"
           >
-            Selected state drives release governing law and the state POA choice
-            for variant 1: authentic Maryland form for MD; an approved uploaded
-            form for other states. Owner mailing addresses, reviewed tax and DMV
-            values are unchanged. Literal wording overrides need separate
-            review.
+            Selected state drives release governing law, not a deliberately
+            selected POA. For variant 1, the authentic Maryland form is
+            available for any claim state, or use an approved uploaded form.
+            Owner mailing addresses, reviewed tax and DMV values are unchanged.
+            Literal wording overrides need separate review.
           </p>
         </div>
         <fieldset
@@ -1148,7 +1150,7 @@ export function TLPacketForm({
                 name="differentPoa"
                 type="checkbox"
                 checked={!maryland}
-                disabled={busy || selectedState !== "MD"}
+                disabled={busy}
                 onChange={event =>
                   event.target.checked
                     ? change({ poaMode: "uploaded" })
@@ -1163,24 +1165,13 @@ export function TLPacketForm({
               id={`${id}-poa-help`}
               className="mt-2 text-xs leading-relaxed text-slate-600"
             >
-              Maryland uses the supplied authentic VR-470; other states require
-              an actual approved uploaded POA. No state form is fabricated or
+              Use the supplied authentic Maryland VR-470 for any claim state, or
+              choose an actual approved uploaded POA. The Maryland form keeps
+              its true name and number; no state form is fabricated or
               relabeled.
               {value.poaMode === undefined &&
                 " This saved draft retains its original state-based POA choice until you explicitly select a state or form."}
             </p>
-            {selectedState !== "MD" && maryland && (
-              <button
-                type="button"
-                disabled={busy || !selectedState}
-                className={`${buttonClass} mt-3`}
-                onClick={() =>
-                  selectedState && change(tlPacketStatePatch(selectedState))
-                }
-              >
-                Apply selected-state POA choice
-              </button>
-            )}
             {maryland && attachments.poa.length > 0 && (
               <button
                 type="button"
@@ -1216,7 +1207,7 @@ export function TLPacketForm({
                   value.poaFormNumber !== MD_FORM.poaFormNumber) && (
                   <button
                     type="button"
-                    disabled={busy || selectedState !== "MD"}
+                    disabled={busy}
                     onClick={useMarylandPoa}
                     className={`${buttonClass} mt-3`}
                   >

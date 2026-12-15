@@ -34,6 +34,9 @@ import { medicalDemandReviewInputSchema, type PipReviewState } from "../medicalD
 import { draftMedicalResponseWithClaude, medicalResponseDraftInputSchema } from "../medicalResponseDraft";
 import { medicalDemandLineJson, validateMedicalDemandLines } from "../medicalDemandLine";
 import { pdSubroProcedures } from "../pdSubroRebuttal";
+import { estimateHeaderSettingsSchema, estimateHeaderSwapInputSchema } from "../../shared/estimateHeaderSwap";
+import { headerSwapFilesService } from "../estimateHeaderSwapFiles";
+import { transformEstimateHeaders } from "../estimateHeaderSwap";
 function extractText(result: Awaited<ReturnType<typeof invokeLLM>>): string {
   const message = result.choices?.[0]?.message as (Awaited<ReturnType<typeof invokeLLM>>["choices"][number]["message"] & {
     parsed?: unknown;
@@ -1396,6 +1399,7 @@ Format as JSON: { payments: [{date, provider, amount, serviceType}], totalPaid: 
     draftId: z.number().optional(),
     }))
     .mutation(async ({ ctx, input }) => {
+      if (input.draftId) await headerSwapFilesService.guardDraftMutation(ctx.user, input.draftId);
       const id = await saveDocgenDraft(ctx.user.id, input.tabKey, input.tabLabel, input.claimNumber ?? null, input.formData, input.draftId);
       return { id };
     }),
@@ -1407,6 +1411,7 @@ Format as JSON: { payments: [{date, provider, amount, serviceType}], totalPaid: 
   deleteDraft: protectedProcedure
     .input(z.object({ draftId: z.number() }))
     .mutation(async ({ ctx, input }) => {
+      await headerSwapFilesService.guardDraftMutation(ctx.user, input.draftId);
       await deleteDocgenDraft(ctx.user.id, input.draftId);
       return { ok: true };
     }),
@@ -1493,6 +1498,22 @@ Format as JSON: { payments: [{date, provider, amount, serviceType}], totalPaid: 
   getClaimCorrespondence: protectedProcedure
     .input(z.object({ claimNumber: z.string().trim().min(1).max(64) }))
     .query(async ({ input }) => getClaimCorrespondence(input.claimNumber.toUpperCase())),
+
+  // Header swapping prepares and saves native Claims files only. It never sends,
+  // signs, writes to Snapsheet or invokes Mailroom/Mail Bot.
+  estimateHeaderSettings: protectedProcedure.query(({ ctx }) => headerSwapFilesService.settings(ctx.user)),
+  saveEstimateHeaderSettings: protectedProcedure.input(estimateHeaderSettingsSchema)
+    .mutation(({ ctx, input }) => headerSwapFilesService.saveSettings(ctx.user, input)),
+  swapEstimateHeaders: protectedProcedure.input(estimateHeaderSwapInputSchema)
+    .mutation(({ input }) => transformEstimateHeaders(input)),
+  saveEstimateHeaderSwap: protectedProcedure.input(z.object({
+    input: estimateHeaderSwapInputSchema,
+    expectedHashes: z.object({ estimate: z.string().regex(/^[a-f0-9]{64}$/), imageReport: z.string().regex(/^[a-f0-9]{64}$/) }).strict(),
+    reviewed: z.literal(true),
+  }).strict()).mutation(({ ctx, input }) => headerSwapFilesService.save(ctx.user, input)),
+  savedEstimateHeaderSwaps: protectedProcedure.query(({ ctx }) => headerSwapFilesService.list(ctx.user)),
+  openEstimateHeaderSwap: protectedProcedure.input(z.object({ id: z.number().int().positive() }).strict())
+    .mutation(({ ctx, input }) => headerSwapFilesService.open(ctx.user, input.id)),
 
   listUsers: protectedProcedure.query(async () => {
     const users = await listAllUsers();

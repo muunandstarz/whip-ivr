@@ -7,6 +7,30 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-estimate-header-swap-20261215', publishedAt: Date.parse('2026-12-15T20:04:50Z'), source: 'release',
+    title: 'Whip-header estimates and image reports',
+    message: 'Upload the original CCC estimate and image report, then review Whip-header copies with estimate values, notes and photos preserved. Download reviewed PDFs or save the originals, outputs and integrity record to your Claims Desk claim file.',
+    actionLabel: 'Open Estimate Header Swap', actionHref: '/doc-generator?tab=estimate-header-swap',
+  },
+  {
+    id: 'release-dv-lou-draft-isolation-20261215', publishedAt: Date.parse('2026-12-15T20:04:50Z'), source: 'release',
+    title: 'DV/LOU drafts stay with their own form',
+    message: 'Your LOU edits stay with their saved draft when you visit the DV tool and return. Loading a shared LOU template starts a separate copy instead of replacing an earlier saved draft; upload the correct completed DV report before including it in a demand.',
+    actionLabel: 'Open DV / Loss of Use', actionHref: '/doc-generator?tab=lou-calculator',
+  },
+  {
+    id: 'release-tl-manual-fields-poa-20261215', publishedAt: Date.parse('2026-12-15T19:30:00Z'), source: 'release',
+    title: 'More flexible Total Loss field placement and POA choice',
+    message: 'Keep Maryland POA selected for an acquisition packet in any claim state, and continue with valid manually placed signing fields without applying suggestions. Signing reminders are available only for remaining unsigned signers, not signed or completed records.',
+    actionLabel: 'Open TL Settlement & Release', actionHref: '/doc-generator?tab=tl-settlement',
+  },
+  {
+    id: 'release-sidebar-click-navigation-20261215', publishedAt: Date.parse('2026-12-15T19:30:00Z'), source: 'release',
+    title: 'Sidebar resource menus open on click',
+    message: 'Click the sidebar groups to open or close their links; moving the pointer no longer opens and closes them. Calculators, Claims Academy and Reference Hub keep direct access to their existing tools, with keyboard and touch controls.',
+    actionLabel: 'Open Reference Hub', actionHref: '/reference-hub',
+  },
+  {
     id: 'release-tl-preparation-recovery-20261214', publishedAt: Date.parse('2026-12-14T23:25:00Z'), source: 'release',
     title: 'Simpler Total Loss preparation without lost inputs',
     message: 'POA is included only when Whip acquires the vehicle; select the packet state and either Giovanni Cabrera or Monique Scott, with automatic handler and requester completion copies. Missing-item links take you to the needed field, and checking saved status keeps current inputs with an explicit choice if another saved draft conflicts.',

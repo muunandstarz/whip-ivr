@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   emptyAttachments,
   initialTLDraft,
+  syncTLOwnerRecipients,
   type AvowDocument,
   type AvowDraft,
   type AvowField,
@@ -2538,7 +2539,7 @@ describe("company Prepare, Place fields and final PDF sequence", () => {
     await act(async () => root.render(<AvowEditor id={ID} onBack={() => {}} nativeAdmin={false} claimsAccess={false} companyWorkspace />));
   }
   const fieldPreparation = () => container.querySelector('[aria-label="Company field preparation"]')!;
-  async function realFields(companyMode = true) {
+  async function realFields(companyMode = true, pageSize?: { width: number; height: number }) {
     mocks.realFieldEditor = true;
     vi.stubGlobal("IntersectionObserver", class {
       constructor(private callback: (entries: { isIntersecting: boolean }[]) => void) {}
@@ -2546,8 +2547,8 @@ describe("company Prepare, Place fields and final PDF sequence", () => {
       disconnect() {}
     });
     vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({} as CanvasRenderingContext2D);
-    const width = mocks.data!.kind === "total_loss" ? 800 : 600;
-    const height = mocks.data!.kind === "total_loss" ? 1000 : 800;
+    const width = pageSize?.width ?? (mocks.data!.kind === "total_loss" ? 800 : 600);
+    const height = pageSize?.height ?? (mocks.data!.kind === "total_loss" ? 1000 : 800);
     const pdf = {
       numPages: mocks.data!.currentVersion!.pages,
       getPage: vi.fn(async () => ({
@@ -2561,6 +2562,8 @@ describe("company Prepare, Place fields and final PDF sequence", () => {
     mocks.fetch.mockResolvedValue({ ok: true, headers: new Headers(), arrayBuffer: async () => new ArrayBuffer(8) });
     if (companyMode) { await company(); await click(button("Continue to step 2")); }
     else { await render(); await click(button("2 · Recipients & fields")); }
+    for (let count = 0; count < 100 && (container.querySelectorAll('[role="application"]').length !== pdf.numPages || button("Place Signature field")?.disabled); count++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 2)); });
+    expect(container.querySelectorAll('[role="application"]')).toHaveLength(pdf.numPages);
     for (const element of Array.from(container.querySelectorAll('[role="application"]'))) {
       vi.spyOn(element, "getBoundingClientRect").mockReturnValue({ left: 100, top: 100, right: 700, bottom: 900, width: 600, height: 800 } as DOMRect);
     }
@@ -2654,6 +2657,76 @@ describe("company Prepare, Place fields and final PDF sequence", () => {
     expect(button("Send with AvowPrint").disabled).toBe(false);
     expect(mocks.send).not.toHaveBeenCalled();
   });
+  it.each(["solo", "co-owner", "co-owner and representative", "native default signatures"] as const)("continues after actual manual-only TL placement for %s without suggested IDs, labels or exact box sizes", async profile => {
+    const nativeDefaults = profile === "native default signatures";
+    mocks.data = profile === "solo" || nativeDefaults ? sample(true) : coOwnedSample();
+    if (nativeDefaults) mocks.data.currentVersion!.suggestedFields = mocks.data.currentVersion!.suggestedFields!.map(area => area.page === 3 ? { ...area, x: (area.type === "date" ? 219.6 : 46.01) / 612 * 100, y: (792 - 106.04 - 15.84) / 792 * 100, width: (area.type === "date" ? 72.72 : 160.63) / 612 * 100, height: 15.84 / 792 * 100 } : { ...area, x: (area.type === "date" ? 402.9 : 54) / 612 * 100, y: (area.type === "name" ? 560 : 527) / 792 * 100, width: (area.type === "date" ? 155.1 : 332.3) / 612 * 100, height: (area.type === "name" ? 18 : 19) / 792 * 100 });
+    if (profile === "co-owner and representative") {
+      mocks.data.draft.tl!.poaRepresentativeEmail = "representative@example.invalid";
+      mocks.data.currentVersion!.suggestedFields!.push(...(["signature", "date", "text"] as const).map((type, index) => ({ type, page: 3, x: 10 + index * 25, y: 90, width: 20, height: 4, required: true, label: `POA Representative ${type}` })));
+      mocks.data.draft = syncTLOwnerRecipients(mocks.data.draft);
+    }
+    const custom: AvowField = { id: "retained-custom", recipientId: "signer", type: "initials", page: 4, x: 10, y: 10, width: 8, height: 3, required: false, label: "Custom attachment initials" };
+    mocks.data.draft.fields = [custom];
+    const initial = structuredClone(mocks.data);
+    const areas = initial.currentVersion!.suggestedFields!;
+    await realFields(false, nativeDefaults ? { width: 612, height: 792 } : undefined);
+    expect(button("Continue to review").disabled).toBe(true);
+    for (const [index, area] of Array.from(areas.entries())) {
+      const recipientId = /representative/i.test(area.label) ? "poa-representative" : /co-owner/i.test(area.label) ? "co-owner" : "signer";
+      await change(container.querySelector<HTMLSelectElement>("#avow-recipient")!, recipientId);
+      await click(button(`Place ${area.type[0].toUpperCase() + area.type.slice(1)} field`));
+      // Use the real editor's precise-position controls. Generic manual fields
+      // use contained boxes or an unchanged default signature at the genuine
+      // baseline; neither requires an exact copy of the renderer's rectangle.
+      const precise = container.querySelector<HTMLInputElement>("#avow-x")!.closest("details")!;
+      precise.open = true;
+      await change(container.querySelector<HTMLInputElement>("#avow-position-page")!, String(area.page));
+      const defaultSignature = nativeDefaults && area.type === "signature";
+      if (!defaultSignature) {
+        await change(container.querySelector<HTMLInputElement>("#avow-width")!, String(area.width - 2));
+        await change(container.querySelector<HTMLInputElement>("#avow-height")!, String(nativeDefaults ? area.height - 0.2 : area.height - 1));
+      }
+      const x = area.x + 1, y = defaultSignature ? area.y + area.height - 24 / 792 * 100 : area.y + (nativeDefaults ? 0.2 : 1);
+      await change(container.querySelector<HTMLInputElement>("#avow-x")!, String(x));
+      await change(container.querySelector<HTMLInputElement>("#avow-y")!, String(y));
+      expect(mocks.field!.fields[index + 1]).toMatchObject({ recipientId, type: area.type, page: area.page, x, y, width: defaultSignature ? 120 / 612 * 100 : area.width - 2, height: defaultSignature ? 24 / 792 * 100 : nativeDefaults ? area.height - 0.2 : area.height - 1, required: true, label: `${area.type[0].toUpperCase() + area.type.slice(1)} field` });
+      expect(mocks.field!.fields[index + 1].id).toMatch(/^field-/);
+      if (index < areas.length - 1) expect(button("Continue to review").disabled).toBe(true);
+    }
+    expect(button("Continue to review").disabled).toBe(false);
+    expect(container.querySelector("#avow-field-review-status")?.textContent).toContain("Ready to review");
+    // An optional or misplaced last execution field still blocks continuation.
+    await click(container.querySelector<HTMLInputElement>("#avow-inspector-required")!);
+    expect(button("Continue to review").disabled).toBe(true);
+    await click(container.querySelector<HTMLInputElement>("#avow-inspector-required")!);
+    const last = areas[areas.length - 1];
+    await change(container.querySelector<HTMLInputElement>("#avow-y")!, String(last.y + last.height));
+    expect(button("Continue to review").disabled).toBe(true);
+    await change(container.querySelector<HTMLInputElement>("#avow-y")!, String(last.y + (nativeDefaults ? 0.2 : 1)));
+    expect(button("Continue to review").disabled).toBe(false);
+    const fields = structuredClone(mocks.field!.fields);
+    expect(fields).toContainEqual(custom);
+    expect(fields.slice(1).every(field => !areas.some(area => field.label === area.label))).toBe(true);
+    expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.generate).not.toHaveBeenCalled();
+    await click(button("Continue to review"));
+    expect(mocks.save).toHaveBeenCalledWith({ id: ID, revision: initial.revision, title: initial.title, claimNumber: initial.claimNumber, draft: { ...initial.draft, fields } });
+    expect(mocks.generate).toHaveBeenCalledOnce();
+    expect(mocks.generate).toHaveBeenCalledWith({ id: ID, revision: initial.revision + 1, finalizeFields: true });
+    expect(mocks.data!.draft.fields).toEqual(fields);
+    expect(mocks.data!.assets).toEqual(initial.assets);
+    expect(mocks.data!.versions).toContainEqual(initial.currentVersion);
+    const final = mocks.data!.currentVersion!;
+    expect(final.tlFieldCheckpoint).toMatchObject({ version: 1, versionId: final.id, sha256: final.sha256, sourceRevision: initial.revision + 1 });
+    expect(button("3 · Review & send").getAttribute("aria-selected")).toBe("true");
+    expect(mocks.pdf!.src).toBe(final.url);
+    expect(review().disabled).toBe(true); expect(button("Send with AvowPrint").disabled).toBe(true);
+    await act(async () => mocks.pdf!.onFirstPageRendered());
+    expect(review().disabled).toBe(false); expect(button("Send with AvowPrint").disabled).toBe(true);
+    await click(review());
+    expect(button("Send with AvowPrint").disabled).toBe(false);
+    expect(mocks.send).not.toHaveBeenCalled();
+  }, 15000);
   it.each([
     ["no fields", "Synthetic Claimant needs a required signature field."],
     ["optional signature", "Synthetic Claimant needs a required signature field."],
