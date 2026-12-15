@@ -246,6 +246,7 @@ describe("installed native completed-DV reader with external services isolated",
       expect(result.modelId).toBe(
         failure === "catalog exception" ? "none" : "gpt-5-mini"
       );
+      expect(result.failure).toEqual({ stage: failure === "catalog exception" ? "catalog" : failure === "provider exception" ? "provider" : "response" });
       expect(models.catalog).toHaveBeenCalledOnce();
       if (failure === "catalog exception")
         expect(models.invoke).not.toHaveBeenCalled();

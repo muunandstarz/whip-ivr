@@ -7,6 +7,12 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-insurance-direct-dv-reader-20261215', publishedAt: Date.parse('2026-12-15T20:52:00Z'), source: 'release',
+    title: 'Scanned DV report reader compatibility',
+    message: 'Insurance Direct uses a corrected scanned-PDF reading format and distinguishes failed automatic reading from unavailable service. Conflicting report identities stay blocked, and supported report facts still prefill with the original appraisal attached to the demand.',
+    actionLabel: 'Open Insurance Direct / Loss of Use', actionHref: '/doc-generator?tab=lou-calculator',
+  },
+  {
     id: 'release-estimate-header-swap-20261215', publishedAt: Date.parse('2026-12-15T20:04:50Z'), source: 'release',
     title: 'Whip-header estimates and image reports',
     message: 'Upload the original CCC estimate and image report, then review Whip-header copies with estimate values, notes and photos preserved. Download reviewed PDFs or save the originals, outputs and integrity record to your Claims Desk claim file.',

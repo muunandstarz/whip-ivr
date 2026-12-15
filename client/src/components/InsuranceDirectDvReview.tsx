@@ -67,7 +67,7 @@ export default function InsuranceDirectDvReview({ current, confirmed, onApply, o
       const result = await response.json() as { report?: DvReportFacts; currency?: string; amountUnit?: string; error?: string };
       if (id !== requestId.current) return;
       if (!response.ok || !result.report) {
-        const sourceRejected = /repair (?:invoice|bill|estimate)|multiple.*(?:VIN|vehicle)|different.*(?:VIN|vehicle)|ambiguous.*(?:VIN|vehicle)|file type|contents are invalid|nonempty|pages|too large|not a (?:DV|diminished)/i.test(result.error || "");
+        const sourceRejected = /repair (?:invoice|bill|estimate)|multiple.*(?:VIN|vehicle)|different.*(?:VIN|vehicle)|ambiguous.*(?:VIN|vehicle)|conflicting report identity or claim references|file type|contents are invalid|nonempty|pages|too large|not a (?:DV|diminished)/i.test(result.error || "");
         setManualAllowed((response.status === 422 || response.status === 500) && !!result.error && !result.report && !sourceRejected);
         throw new Error(result.error || "The report could not be read. Retry with the completed appraisal.");
       }
@@ -106,7 +106,7 @@ export default function InsuranceDirectDvReview({ current, confirmed, onApply, o
         {report.warnings.map((warning, index) => <p key={index}>{warning}</p>)}
       </div></details>
     </div>}
-    {manualAllowed && <div id="lou-dv-manual-fallback" className="rounded-md border border-border p-3 text-xs leading-5 space-y-2"><p><strong>Reader unavailable</strong> — enter the completed report's final DV amount and source in the editable fields below. Never use repair cost as DV.</p><Button id="lou-dv-manual-confirmed" size="sm" variant="outline" onClick={() => onManualConfirm(true)}>Use My Entered Completed-Report Facts</Button></div>}
+    {manualAllowed && <div id="lou-dv-manual-fallback" className="rounded-md border border-border p-3 text-xs leading-5 space-y-2"><p><strong>Automatic reading failed</strong> — enter the completed report's final DV amount and source in the editable fields below. Never use repair cost as DV.</p><Button id="lou-dv-manual-confirmed" size="sm" variant="outline" onClick={() => onManualConfirm(true)}>Use My Entered Completed-Report Facts</Button></div>}
     {confirmed && !conflicts.length && <p id="lou-dv-source-confirmed" role="status" className="text-xs font-semibold">Report prefilled. Review the remaining fields, then generate your demand.</p>}
   </section>;
 }

@@ -51,6 +51,10 @@ describe("Completed DV report automatic prefill", () => {
   it.each(["This is a repair invoice or estimate, not a DV appraisal.","PDF must contain 1–100 pages."])("does not bypass invalid source: %s", async error => {
     fetcher.mockResolvedValue(response({ error }, 422)); await mount(); await upload(); expect(container.querySelector("#lou-dv-manual-fallback")).toBeNull(); expect(props.onApply).not.toHaveBeenCalled();
   });
+  it("does not bypass a report identity or claim reference conflict", async () => {
+    fetcher.mockResolvedValue(response({ error: "Conflicting report identity or claim references were found. Select the correct report manually." }, 422)); await mount(); await upload();
+    expect(container.querySelector("#lou-dv-manual-fallback")).toBeNull(); expect(props.onApply).not.toHaveBeenCalled(); expect(props.onManualConfirm).not.toHaveBeenCalled(); expect(container.querySelector("#lou-dv-manual-confirmed")).toBeNull();
+  });
   it.each([{ currency: "USD", amountUnit: "cents" }, { currency: "CAD", amountUnit: "dollars" }])("rejects incompatible currency %j", async units => {
     fetcher.mockResolvedValue(response({ report, ...units })); await mount(); await upload(); expect(container.textContent).toContain("unverified currency units"); expect(props.onApply).not.toHaveBeenCalled();
   });

@@ -62,4 +62,18 @@ describe("authenticated transient DV upload API", () => {
     mocks.analyze.mockResolvedValue({ modelId: "none", warnings: ["Review source"], error: "No unambiguous DV opinion" }); const test = fixture(); await test.run();
     expect(test.res.status).toHaveBeenCalledWith(422); expect(mocks.review.mock.calls[0][0]).toMatchObject({ status: "failed", reviewOutput: { report: null, error: "No unambiguous DV opinion" } }); expect(test.buffer.every(byte => byte === 0)).toBe(true);
   });
+  it("records and returns only fixed reader-stage metadata, with no source-bearing logs", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      const failure = { stage: "provider", pageStart: 8, pageEnd: 15 };
+      mocks.analyze.mockResolvedValue({ modelId: "gemini-3-flash-preview", warnings: [], error: "The report could not be read reliably. Enter the report facts manually.", failure });
+      const test = fixture(); await test.run();
+      expect(test.res.status).toHaveBeenCalledWith(422);
+      expect(test.res.json.mock.calls[0][0]).toMatchObject({ failure, report: undefined });
+      expect(mocks.review.mock.calls[0][0].reviewOutput).toMatchObject({ failure, report: null });
+      expect(warn).toHaveBeenCalledWith("[InsuranceDirectDV] Automatic reading failed", JSON.stringify(failure));
+      expect(JSON.stringify(warn.mock.calls)).not.toContain("PRIVATE");
+      expect(test.buffer.every(byte => byte === 0)).toBe(true);
+    } finally { warn.mockRestore(); }
+  });
 });

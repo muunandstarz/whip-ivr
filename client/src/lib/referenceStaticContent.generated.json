@@ -174,7 +174,7 @@
     "client/src/pages/ProRataCalc.tsx": "346fa1b9630ea121452286f37eef173bef7169745c5e853a768ea00dc96e3341",
     "client/src/pages/DocGenerator.tsx": "b0c83b3fb57132db7b26ef16c1a394ab6e99b06dd4412371d64b4efc3093e6b7",
     "client/src/components/InsuranceDirectRepairUpload.tsx": "4522947790e05f77a5524da4ca412341cdb80289b2f8357a6fd00e1067f24e8e",
-    "client/src/components/InsuranceDirectDvReview.tsx": "06ef6d807e1e37412c6efabe4c2c430ceedd193ba82557f9c17a8a8cf4292443",
+    "client/src/components/InsuranceDirectDvReview.tsx": "9a448b5381121a48c4d1f66f24aa29adce89ec0d0beac1b985048a7820a276b8",
     "client/src/pages/kb/MarketsAndPolicy.tsx": "4c3afb54e91b183f5a483620c8cab7bd485a4f70c02afb5ed3f2c2ae976ac8d9",
     "client/src/pages/kb/ReferenceHub.tsx": "528e62e233eca2d003e8bbcd825744aa31be5c223be8b37abd24d3bc257efad7",
     "client/src/pages/kb/Glossary.tsx": "45a46c250f78352ceac4b51f51971d6685d4f14d4d6f994d39682a886f5b487c",
@@ -1451,12 +1451,12 @@
       },
       {
         "label": "Static page help",
-        "text": "Reader unavailable — enter the completed report's final DV amount and source in the editable fields below. Never use repair cost as DV.",
+        "text": "Automatic reading failed — enter the completed report's final DV amount and source in the editable fields below. Never use repair cost as DV.",
         "source": "Static local page copy — review full page and applicability"
       },
       {
         "label": "Static page help",
-        "text": "Reader unavailable",
+        "text": "Automatic reading failed",
         "source": "Static local page copy — review full page and applicability"
       },
       {

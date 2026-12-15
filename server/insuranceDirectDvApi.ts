@@ -21,9 +21,10 @@ export function registerInsuranceDirectDvApi(app: Express): void {
           .replace(/[\u0000-\u001f]/g, "").trim().slice(0, 96);
         // Persist only the normalized review outcome, never the source file,
         // filename, extracted text, rendered pages, storage key, or document URL.
+        if (result.failure) console.warn("[InsuranceDirectDV] Automatic reading failed", JSON.stringify(result.failure));
         const reviewId = await createInsuranceDirectDvReview({
           claimNumber, modelId: result.modelId, status: result.report ? "parsed" : "failed",
-          reviewOutput: { report: report || null, currency: "USD", amountUnit: "dollars", warnings: result.warnings, error: result.error || "", handlerVerificationRequired: true },
+          reviewOutput: { report: report || null, currency: "USD", amountUnit: "dollars", warnings: result.warnings, error: result.error || "", ...(result.failure ? { failure: result.failure } : {}), handlerVerificationRequired: true },
           createdByUserId: user.id, createdByName: user.name,
         });
         res.status(result.report ? 200 : 422).json({ ...result, report, currency: "USD", amountUnit: "dollars", reviewId });
