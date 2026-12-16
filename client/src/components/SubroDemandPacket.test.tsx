@@ -123,6 +123,52 @@ describe("native Subro required photo / reviewed PDF and ZIP controls", () => {
     expect(await zip.file("sources/03-photos-photos.pdf")!.async("uint8array")).toEqual(photos);
     expect(await zip.file("photos/original-001-photo.png")!.async("uint8array")).toEqual(image);
   });
+  it("selects 24 mixed JPEG/PNG originals at once and preserves every photo in selection order in the reviewed PDF and ZIP", async () => {
+    await mount();
+    const input = element<HTMLInputElement>("sd-packet-individualPhotos");
+    expect(input.type).toBe("file"); expect(input.multiple).toBe(true);
+    expect(input.accept.split(",")).toEqual(expect.arrayContaining([".jpg", ".jpeg", ".png", "image/jpeg", "image/png"]));
+    const originals = await Promise.all(Array.from({ length: 24 }, async (_, index) => {
+      const extension = ["jpg", "png", "jpeg"][index % 3];
+      const mime = extension === "png" ? "image/png" : "image/jpeg";
+      // Unique dimensions/bytes and reverse filenames expose reordering or omission.
+      const width = 96 + index, height = 96;
+      const raster = sharp({ create: { width, height, channels: 3, background: { r: 40 + index * 7, g: 90, b: 180 - index * 3 } } });
+      const bytes = new Uint8Array(await (mime === "image/png" ? raster.png() : raster.jpeg()).toBuffer());
+      const name = `claim-${String(24 - index).padStart(2, "0")}.${extension}`;
+      const selected = selectedFile(bytes, bytes.length, name);
+      const file = mime === "image/png" ? selected : { ...selected, type: "image/jpeg" } as File;
+      return { name, mime, bytes, width, height, file };
+    }));
+    await uploadFiles("individualPhotos", originals.map(photo => photo.file));
+    await waitFor(() => !button("preview").disabled);
+    expect(container.textContent).toContain(`24 original photos selected: ${originals.map(photo => photo.name).join(", ")}`);
+    originals.forEach(photo => expect(photo.file.arrayBuffer).toHaveBeenCalledTimes(1));
+    expect(mocks.assemble).not.toHaveBeenCalled();
+    await ready();
+    expect(mocks.assemble).toHaveBeenCalledTimes(1);
+    expect(mocks.assemble.mock.calls[0][1]).toEqual({ finalBill: null, imageReport: null, photos: null });
+    const expectedSources = originals.map(({ name, mime, bytes }) => ({ name, mime, bytes }));
+    expect(mocks.assemble.mock.calls[0][2].map(({ name, mime, bytes }: any) => ({ name, mime, bytes }))).toEqual(expectedSources);
+    const reviewed = mocks.viewer.src, packet = await decodedPreview();
+    expect(packet.getPageCount()).toBe(26);
+    expect(packet.getPages().slice(0, 2).map(page => page.getSize())).toEqual([{ width: 300, height: 400 }, { width: 300, height: 400 }]);
+    expect(packet.getPages().slice(2).map(page => page.getSize())).toEqual(originals.map(({ width, height }) => ({ width, height })));
+    expect(button("download").disabled).toBe(false); expect(button("download-zip").disabled).toBe(false);
+    await click(button("download"));
+    expect(mocks.download).toHaveBeenCalledWith(reviewed, "Whip_SubroDemand_SAMPLE.pdf");
+    await downloadArchive();
+    expect(mocks.archive).toHaveBeenCalledTimes(1); expect(mocks.download).toHaveBeenCalledTimes(2);
+    expect(mocks.archive.mock.calls[0][3].map(({ name, mime, bytes }: any) => ({ name, mime, bytes }))).toEqual(expectedSources);
+    const [url, name] = mocks.download.mock.calls.at(-1)!;
+    expect(url).toMatch(/^data:application\/zip;base64,/); expect(name).toBe("Whip_SubroDemand_SAMPLE.zip");
+    const zip = await JSZip.loadAsync(Buffer.from(url.split(",")[1], "base64"));
+    expect(await zip.file("Whip_SubroDemand_SAMPLE.pdf")!.async("uint8array")).toEqual(new Uint8Array(Buffer.from(reviewed.split(",")[1], "base64")));
+    expect(await zip.file("sources/00-demand-and-lou.pdf")!.async("uint8array")).toEqual(cover);
+    const paths = originals.map((photo, index) => `photos/original-${String(index + 1).padStart(3, "0")}-${photo.name}`);
+    expect(zip.file(/^photos\/original-/).map(file => file.name)).toEqual(paths);
+    for (let index = 0; index < originals.length; index++) expect(await zip.file(paths[index])!.async("uint8array")).toEqual(originals[index].bytes);
+  });
   it.each(["4999.99", "5000", "5000.00", "5000.01", "6000"])("uses strict >$5000 production ZIP policy at %s", async amount => {
     await mount("original", "one", amount); await upload("individualPhotos", image); await ready();
     expect(button("download").disabled).toBe(Number(amount) > 5000); expect(button("download-zip").disabled).toBe(false);

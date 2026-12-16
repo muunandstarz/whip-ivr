@@ -22,6 +22,8 @@ const mocks = vi.hoisted(() => ({
   settingsSave: vi.fn(),
   open: vi.fn(),
   download: vi.fn(),
+  combine: vi.fn(),
+  downloadBytes: vi.fn(),
   refresh: vi.fn(),
   settingsQuery: {} as {
     data?: { settings: Record<string, unknown>; canEdit: boolean };
@@ -83,6 +85,12 @@ vi.mock("@/components/DocgenPdfPreview", () => ({
 }));
 vi.mock("@/lib/receiptBrowser", () => ({
   downloadReceipt: (...args: unknown[]) => mocks.download(...args),
+}));
+vi.mock("@/lib/headerSwapCombined", () => ({
+  combineHeaderSwapPdfs: (...args: unknown[]) => mocks.combine(...args),
+}));
+vi.mock("@/lib/subroDownload", () => ({
+  downloadSubroBytes: (...args: unknown[]) => mocks.downloadBytes(...args),
 }));
 import EstimateHeaderSwap, {
   type EstimateHeaderSwapProps,
@@ -336,6 +344,106 @@ describe("EstimateHeaderSwap", () => {
     );
     expect(localWrite).not.toHaveBeenCalled();
     localWrite.mockRestore();
+  });
+  it("omits a blank document-title override from transforms and scalar drafts", async () => {
+    await render();
+    const title = el<HTMLInputElement>("#estimate-header-document-title");
+    expect(title.value).toBe("");
+    expect(title.maxLength).toBe(80);
+    expect(title.closest("details")!.querySelector("summary")!.textContent).toContain("Header settings");
+    expect(container.querySelector('label[for="estimate-header-document-title"]')!.textContent).toContain("Document title / override");
+    expect(el("#estimate-header-document-title-help").textContent).toContain("Leave blank to keep the original document title");
+    await both();
+    await transform();
+    expect(mocks.transform.mock.calls.at(-1)![0]).not.toHaveProperty("documentTitle");
+    await edit("#estimate-header-document-title", "   ");
+    expect(draft.mock.calls.at(-1)![0]).toEqual({ claimNumber: "" });
+    await transform();
+    expect(mocks.transform).toHaveBeenCalledTimes(2);
+    for (const [input] of mocks.transform.mock.calls) {
+      expect(input).not.toHaveProperty("documentTitle");
+      expect(input.settings).toEqual(defaultEstimateHeaderSettings);
+    }
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+  it("lets non-administrators apply a trimmed per-run title and retires old preview proof on title edits", async () => {
+    mocks.settingsQuery.data!.canEdit = false;
+    await render();
+    const title = el<HTMLInputElement>("#estimate-header-document-title");
+    expect(title.readOnly).toBe(false);
+    expect(title.disabled).toBe(false);
+    expect(el<HTMLInputElement>("#estimate-header-companyName").readOnly).toBe(true);
+    expect(button("Save header settings")).toBeUndefined();
+    await both();
+    await edit("#estimate-header-document-title", "  Final Bill - Reconciled / 2  ");
+    await transform();
+    expect(mocks.transform.mock.calls.at(-1)![0]).toEqual({
+      estimate: { filename: filenames.estimate, base64: btoa(sourceText.estimate) },
+      imageReport: { filename: filenames.imageReport, base64: btoa(sourceText.imageReport) },
+      documentTitle: "Final Bill - Reconciled / 2",
+      settings: defaultEstimateHeaderSettings,
+    });
+    await review();
+    expect(button("Download reviewed estimate").disabled).toBe(false);
+    const old = [
+      "Estimate original preview", "Estimate transformed preview",
+      "Image report original preview", "Image report transformed preview",
+    ].map(name => mocks.viewers.get(name)!);
+    await edit("#estimate-header-document-title", "  Supplement 2 / FINAL  ");
+    expect(container.querySelector('[data-preview="Estimate transformed preview"]')).toBeNull();
+    expect(container.querySelector("#estimate-header-reviewed")).toBeNull();
+    expect(button("Download reviewed estimate")).toBeUndefined();
+    expect(container.querySelector("#estimate-header-save")).toBeNull();
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith(old[1].src);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith(old[3].src);
+    await transform();
+    expect(mocks.transform.mock.calls.at(-1)![0].documentTitle).toBe("Supplement 2 / FINAL");
+    await act(async () => {
+      for (const viewer of old) {
+        viewer.onFirstPageRendered!();
+        viewer.onPreviewError!();
+      }
+    });
+    expect(el<HTMLInputElement>("#estimate-header-reviewed").disabled).toBe(true);
+    expect(el<HTMLInputElement>("#estimate-header-reviewed").checked).toBe(false);
+    expect(button("Download reviewed estimate").disabled).toBe(true);
+    expect(mocks.download).not.toHaveBeenCalled();
+    expect(mocks.save).not.toHaveBeenCalled();
+    await review();
+    await click(el("#estimate-header-save"));
+    expect(mocks.save.mock.calls[0][0].input).toEqual(mocks.transform.mock.calls.at(-1)![0]);
+    expect(mocks.save.mock.calls[0][0].input.documentTitle).toBe("Supplement 2 / FINAL");
+    expect(mocks.settingsSave).not.toHaveBeenCalled();
+    expect(draft.mock.calls.at(-1)![0]).toEqual({
+      claimNumber: "", documentTitle: "  Supplement 2 / FINAL  ", savedHeaderSwapId: "12",
+    });
+  });
+  it("restores and clears only the scalar document-title draft without restoring PDFs or review", async () => {
+    await render({ initialDraft: {
+      documentTitle: "  Estimate of Record  ",
+      estimate: { filename: filenames.estimate, base64: btoa(sourceText.estimate) },
+      imageReport: { filename: filenames.imageReport, base64: btoa(sourceText.imageReport) },
+      reviewed: true,
+    } });
+    expect(el<HTMLInputElement>("#estimate-header-document-title").value).toBe("  Estimate of Record  ");
+    expect(draft.mock.calls.at(-1)![0]).toEqual({ claimNumber: "", documentTitle: "  Estimate of Record  " });
+    await edit("#estimate-header-document-title", "   ");
+    expect(draft.mock.calls.at(-1)![0]).toEqual({ claimNumber: "" });
+    await edit("#estimate-header-document-title", "");
+    expect(el<HTMLInputElement>("#estimate-header-document-title").value).toBe("");
+    expect(draft.mock.calls.at(-1)![0]).toEqual({ claimNumber: "" });
+    for (const kind of kinds)
+      expect(el<HTMLInputElement>(`#estimate-header-${kind}-upload`).files!.length).toBe(0);
+    expect(el<HTMLButtonElement>("#estimate-header-transform").disabled).toBe(true);
+    expect(container.querySelector("#estimate-header-reviewed")).toBeNull();
+    expect(container.querySelector("[data-preview]")).toBeNull();
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+    expect(mocks.transform).not.toHaveBeenCalled();
+    expect(mocks.open).not.toHaveBeenCalled();
+    expect(mocks.save).not.toHaveBeenCalled();
+    expect(JSON.stringify(draft.mock.calls)).not.toContain("base64");
+    expect(JSON.stringify(draft.mock.calls)).not.toContain(btoa(sourceText.estimate));
+    expect(JSON.stringify(draft.mock.calls)).not.toContain(btoa(sourceText.imageReport));
   });
   it.each(["estimate", "imageReport", "both"] as const)(
     "retires the automatic claim after %s replacement, even with unchanged filenames",
@@ -606,6 +714,74 @@ describe("EstimateHeaderSwap", () => {
       "Final Bill 8.pdf"
     );
   });
+  it("requires genuine preview readiness and explicit review before combining estimate then image-report bytes", async () => {
+    const combined = new TextEncoder().encode("%PDF-1.7\ncombined reviewed output");
+    mocks.combine.mockResolvedValueOnce(combined);
+    const output = response();
+    output.files.reverse();
+    mocks.transform.mockResolvedValueOnce(output);
+    await render();
+    await both();
+    await transform();
+    expect(button("Download combined PDF").disabled).toBe(true);
+    await click(button("Download combined PDF"));
+    expect(mocks.combine).not.toHaveBeenCalled();
+    await act(async () => mocks.viewers.get("Estimate transformed preview")!.onFirstPageRendered!());
+    expect(button("Download combined PDF").disabled).toBe(true);
+    await renderCurrentPreviews();
+    expect(el<HTMLInputElement>("#estimate-header-reviewed").disabled).toBe(false);
+    expect(button("Download combined PDF").disabled).toBe(true);
+    await click(el("#estimate-header-reviewed"));
+    expect(button("Download combined PDF").disabled).toBe(false);
+    await click(button("Download combined PDF"));
+    await settle();
+    expect(mocks.combine).toHaveBeenCalledTimes(1);
+    expect(mocks.combine).toHaveBeenCalledWith(
+      new TextEncoder().encode(outputText.estimate),
+      new TextEncoder().encode(outputText.imageReport)
+    );
+    expect(mocks.downloadBytes).toHaveBeenCalledTimes(1);
+    expect(mocks.downloadBytes).toHaveBeenCalledWith(
+      combined, "application/pdf", "Whip_CL-2026-071_Estimate-and-Images.pdf"
+    );
+    expect(mocks.download).not.toHaveBeenCalled();
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
+  it.each(["title edit", "review revoked", "preview error"] as const)(
+    "discards a pending combined download after %s and preserves the review gate",
+    async change => {
+      const pending = deferred<Uint8Array>();
+      mocks.combine.mockReturnValueOnce(pending.promise);
+      await render();
+      await both();
+      await transform();
+      await review();
+      await act(async () => {
+        button("Download combined PDF").click();
+        el("#estimate-header-download-combined").click();
+      });
+      await settle();
+      expect(mocks.combine).toHaveBeenCalledTimes(1);
+      expect(el<HTMLButtonElement>("#estimate-header-download-combined").disabled).toBe(true);
+      if (change === "title edit") {
+        await edit("#estimate-header-document-title", "Supplement 2");
+        await transform();
+        await review();
+      } else if (change === "review revoked") {
+        await click(el("#estimate-header-reviewed"));
+      } else {
+        await act(async () => mocks.viewers.get("Image report transformed preview")!.onPreviewError!());
+      }
+      await act(async () => pending.resolve(new TextEncoder().encode("%PDF-1.7\nstale combined output")));
+      await settle();
+      expect(mocks.downloadBytes).not.toHaveBeenCalled();
+      expect(mocks.download).not.toHaveBeenCalled();
+      expect(mocks.save).not.toHaveBeenCalled();
+      expect(button("Download combined PDF").disabled).toBe(change !== "title edit");
+      if (change !== "title edit")
+        expect(el<HTMLInputElement>("#estimate-header-reviewed").checked).toBe(false);
+    }
+  );
   it("integrity-checks a synthetic PDF output larger than 3.3 MiB without weakening review or original downloads", async () => {
     const output = largeResponse();
     const file = output.files[0];

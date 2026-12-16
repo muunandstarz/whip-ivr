@@ -333,6 +333,7 @@ def compact_estimate_plans(doc):
         ro_values.append(ro)
         masks = [rect((t.x0 - .15, t.y0 - .15, t.x1 + .15, t.y1 + .15)), ro_area]
         plan = {"masks": masks, "title_y": baseline(page, t), "ro_y": ro_y, "ro_x": ro_area.x0 + .15,
+                "document_title": page.get_textbox(t).strip(),
                 "removed": ["Estimate page %d: Final Bill title and RO Number" % (i + 1)], "editable_rules": []}
         if i == 0:
             vehicle, _, _ = row(page, "Vehicle Out:", (460, 228, 585, 244), 585, allow_empty=True)
@@ -440,6 +441,7 @@ def estimate_plans(doc):
         ro_values.append(ro)
         masks = [rect((t.x0 - 0.15, t.y0 - 0.15, t.x1 + 0.15, t.y1 + 0.15)), ro_area]
         plan = {"masks": masks, "title_y": baseline(page, t), "ro_y": ro_y,
+                "document_title": page.get_textbox(t).strip(),
                 "ro_x": ro_area.x0 + 0.15, "removed": ["Estimate page %d: Final Bill title and RO Number" % (i + 1)]}
         if i == 0:
             # This full header region is derived from the detected title baseline and page edges,
@@ -625,7 +627,7 @@ def image_text_plans(page, plan, fontset, settings, claim):
     return result
 
 
-def estimate_text_plans(page, plan, fontset, settings, claim):
+def estimate_text_plans(page, plan, fontset, settings, claim, document_title=None):
     result, boxes = [], []
 
     def add(value, x, y, size, bold=False, center=False, right=False, limit=560):
@@ -647,7 +649,7 @@ def estimate_text_plans(page, plan, fontset, settings, claim):
             add(value, 296, plan.get("header_line_y", plan["company_y"] + 20.8) + index * plan.get("header_line_step", 13.3), 9.9, center=True)
         add("Workfile ID:", 488.6, plan["work_y"], 8, right=True)
         add(plan["work_id"], 572.4, plan["work_y"], 8, right=True)
-    add("Estimate of Record", 298, plan["title_y"], 9.9, bold=True, center=True)
+    add(document_title if document_title is not None else plan["document_title"], 298, plan["title_y"], 9.9, bold=True, center=True)
     add("Claim Number: " + claim, plan["ro_x"], plan["ro_y"], 9.9, bold=True, limit=250)
     return result
 
@@ -722,13 +724,13 @@ def shift_native(page, amount):
 
 def forbidden_check(doc, forbidden):
     text = "\n".join(page.get_text() for page in doc)
-    require(not re.search(r"Total\s*Recon|Southlawn|762-|\bRO\s+Number\b|Federal\s+ID|License\s+Number|Final\s+Bill|Vehicle\s+Out|Job\s*#|Insurance Total|Received from Insurance|Balance due from Insurance|Customer Total|guarantees the repairs", text, re.I),
+    require(not re.search(r"Total\s*Recon|Southlawn|762-|\bRO\s+Number\b|Federal\s+ID|License\s+Number|Vehicle\s+Out|Job\s*#|Insurance Total|Received from Insurance|Balance due from Insurance|Customer Total|guarantees the repairs", text, re.I),
             "Forbidden shop/billing text remains in output.")
     for value in forbidden:
         require(not value or value.casefold() not in text.casefold(), "Forbidden original shop identifier remains in output.")
     # Garbage collection removes deleted objects; scan retained PDF dictionaries and
     # non-image/non-font streams as well as visible/native text for hidden plain strings.
-    patterns = ["total recon", "southlawn", "762-", "final bill", "ro number", "federal id", "license number"]
+    patterns = ["total recon", "southlawn", "762-", "ro number", "federal id", "license number"]
     patterns += [v.casefold() for v in forbidden if v]
     for xref in range(1, doc.xref_length()):
         obj = doc.xref_object(xref)
@@ -767,7 +769,7 @@ def finalize(doc, snapshots, amount, forbidden):
 
 
 def validate_input(value):
-    require(isinstance(value, dict) and set(value) <= {"estimate", "imageReport", "claimNumber", "settings"}, "Invalid header swap request.")
+    require(isinstance(value, dict) and set(value) <= {"estimate", "imageReport", "claimNumber", "documentTitle", "settings"}, "Invalid header swap request.")
     defaults = {"companyName": "Whip Claims Management", "addressLines": ["PO BOX 10622", "Rockville, MD 20850"], "phone": "(855) 906-5949", "supplementLine": "For supplement requests call the number above", "logoEnabled": False}
     settings = value.get("settings", {})
     require(isinstance(settings, dict) and set(settings) <= set(defaults), "Invalid header settings.")
@@ -781,6 +783,11 @@ def validate_input(value):
                 "Header settings must be bounded printable single lines.")
     claim = value.get("claimNumber")
     require(claim is None or isinstance(claim, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 ._/-]{0,59}", claim), "Unsupported claim override.")
+    document_title = value.get("documentTitle")
+    require("documentTitle" not in value or isinstance(document_title, str)
+            and 1 <= len(document_title) <= 80 and re.fullmatch(r"[\x20-\x7e]+", document_title)
+            and document_title.strip() == document_title,
+            "Document title must be a printable single line of 1 to 80 characters.")
     files, total = [], 0
     for kind in ("estimate", "imageReport"):
         file = value.get(kind)
@@ -796,12 +803,12 @@ def validate_input(value):
         total += len(data)
         files.append((kind, name, data))
     require(total <= MAX_TOTAL, "Combined uploads exceed 30 MiB.")
-    return files, settings, claim
+    return files, settings, claim, document_title
 
 
 def transform(value):
     native_runtime()
-    files, settings, override = validate_input(value)
+    files, settings, override, document_title = validate_input(value)
     fontset = fonts()
     originals, outputs, removed = [], [], []
     estimate = open_pdf(files[0][2], 50)
@@ -816,7 +823,7 @@ def transform(value):
         for page, plan in zip(image, imageplans):
             plan["text"] = image_text_plans(page, plan, fontset, settings, claim)
         for page, plan in zip(estimate, plans):
-            plan["text"] = estimate_text_plans(page, plan, fontset, settings, claim)
+            plan["text"] = estimate_text_plans(page, plan, fontset, settings, claim, document_title)
         # All anchors in both files are validated before either document is changed.
         for (kind, name, data), doc in zip(files, (estimate, image)):
             originals.append({"filename": name, "sha256": digest(data), "size": len(data), "pages": len(doc)})

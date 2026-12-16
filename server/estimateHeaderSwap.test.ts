@@ -33,6 +33,20 @@ describe("estimate header swap contract", () => {
     expect(estimateHeaderSettingsSchema.safeParse({ phone: "new\nline" }).success).toBe(false);
   });
 
+  it("accepts an optional free-edit per-run title without a forced default or global setting", () => {
+    expect(estimateHeaderSwapInputSchema.parse(fixture)).not.toHaveProperty("documentTitle");
+    expect(defaultEstimateHeaderSettings).not.toHaveProperty("documentTitle");
+    expect(estimateHeaderSettingsSchema.safeParse({ documentTitle: "Supplement1" }).success).toBe(false);
+    for (const documentTitle of ["Final Bill", "Estimate of Record", "Supplement1", "Supplement2", "Supplement3", "Custom Owner's Title / #4", "i".repeat(80)]) {
+      expect(estimateHeaderSwapInputSchema.parse({ ...fixture, documentTitle }).documentTitle).toBe(documentTitle);
+    }
+    expect(estimateHeaderSwapInputSchema.parse({ ...fixture, documentTitle: "  Supplement1  " }).documentTitle).toBe("Supplement1");
+  });
+
+  it.each(["", " ", "bad\nline", "Final Bill\n", "Final Bill\r", "bad\tline", "bad\0line", "bad\x7fline", "Non-ASCII \u00e9", "W".repeat(81), null, 42, ["Final Bill"]])("rejects invalid per-run document title %j", documentTitle => {
+    expect(estimateHeaderSwapInputSchema.safeParse({ ...fixture, documentTitle }).success).toBe(false);
+  });
+
   it("requires both actual canonical PDFs and safe filenames", async () => {
     expect(estimateHeaderSwapInputSchema.safeParse({ estimate: fixture.estimate }).success).toBe(false);
     for (const filename of ["../estimate.pdf", "folder/estimate.pdf", "C:\\estimate.pdf", "x\n.pdf", "estimate.png"])
@@ -71,6 +85,24 @@ describe("bounded local native transformation", () => {
     const result = await transformEstimateHeaders({ ...fixture, claimNumber: "OVERRIDE-42", settings: { companyName: "Klutch Claims", addressLines: ["PO BOX 222", "Rockville, MD 20850"] } });
     expect(result.report.claimNumber).toBe("OVERRIDE-42");
     expect(defaultEstimateHeaderSettings.companyName).toBe("Whip Claims Management");
+  }, 30_000);
+
+  it("passes the per-run title through the real worker only to the estimate and preserves original receipts", async () => {
+    const original = structuredClone(fixture);
+    const extract = (files: { base64: string }[]) => JSON.parse(execFileSync(python, ["-c", "import base64,fitz,json,sys; files=json.load(sys.stdin); print(json.dumps([[p.get_text() for p in fitz.open(stream=base64.b64decode(f['base64']),filetype='pdf')] for f in files]))"], { input: JSON.stringify(files), env: blankDbEnv, encoding: "utf8", timeout: 15_000, maxBuffer: 1024 * 1024 })) as string[][];
+    const baseline = await transformEstimateHeaders(fixture);
+    expect(extract(baseline.files)[0].every(page => page.includes("Final Bill") && !page.includes("Estimate of Record"))).toBe(true);
+    for (const documentTitle of ["Estimate of Record", "Supplement2", "Owner Review #4 / Custom Title"]) {
+      const result = await transformEstimateHeaders({ ...fixture, documentTitle });
+      const [estimate, image] = extract(result.files);
+      expect(estimate.every(page => page.includes(documentTitle) && !page.includes("Final Bill"))).toBe(true);
+      expect(image.every(page => page.includes("Image Report") && !page.includes(documentTitle))).toBe(true);
+      expect(result.files[1]).toEqual(baseline.files[1]);
+      expect(result.report).toEqual(baseline.report);
+    }
+    await expect(transformEstimateHeaders({ ...fixture, documentTitle: "W".repeat(80) })).rejects.toThrow(/does not fit/);
+    expect(fixture).toEqual(original);
+    expect(defaultEstimateHeaderSettings).not.toHaveProperty("documentTitle");
   }, 30_000);
 
   it("accepts a complete ordinary claim override without truncating it or changing the original pair", async () => {

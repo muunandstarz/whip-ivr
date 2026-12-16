@@ -213,7 +213,7 @@ class HeaderSwapTest(unittest.TestCase):
             self.assertEqual(swap.digest(data), out["sha256"])
             with fitz.open(stream=data, filetype="pdf") as doc:
                 full = "\n".join(p.get_text() for p in doc)
-                self.assertNotRegex(full, r"Total Recon|Southlawn|762-|98765|11-2223333|20-XX-9876|Final Bill|RO Number|Customer Total|Insurance Total")
+                self.assertNotRegex(full, r"Total Recon|Southlawn|762-|98765|11-2223333|20-XX-9876|RO Number|Customer Total|Insurance Total")
                 self.assertIn("Jason Mejia", full)
                 self.assertIn("Whip Claims Management", full)
                 if kind == "estimate":
@@ -222,13 +222,85 @@ class HeaderSwapTest(unittest.TestCase):
                     self.assertIn("Original 323.45", full)
                     self.assertIn("Supplement S01 160.00", full)
                     self.assertEqual(sum(len(p.get_image_info()) for p in doc), 0)
-                    self.assertTrue(all("Estimate of Record" in p.get_text() for p in doc))
+                    self.assertTrue(all("Final Bill" in p.get_text() for p in doc))
+                    self.assertNotIn("Estimate of Record", full)
                     # Original vector line remains present after native redaction and translation.
                     self.assertTrue(any(abs(d["rect"].y0 - 365) < .01 for d in doc[0].get_drawings()))
                 else:
+                    self.assertTrue(all("Image Report" in p.get_text() for p in doc))
+                    self.assertNotIn("Final Bill", full)
                     self.assertEqual(sum(len(p.get_image_info()) for p in doc), 2)
                     self.assertEqual(full.count("Comments: Preserve exact photo note 123.00"), 2)
                     self.assertEqual(full.count("10/16/2026 E01"), 2)
+
+    def test_per_run_title_is_exact_estimate_only_and_preserves_native_content(self):
+        titles = ("Final Bill", "Estimate of Record", "Supplement1", "Supplement2", "Supplement3",
+                  "Custom Review / Revision #4 (Owner's Copy)", "i" * 80)
+        for make in (fixture, compact_fixture):
+            value = make()
+            baseline_result = swap.transform(value)
+            with fitz.open(stream=base64.b64decode(value["estimate"]["base64"]), filetype="pdf") as before:
+                plans, _, _, _ = swap.estimate_plans(before)
+                self.assertTrue(all(plan["document_title"] == "Final Bill" for plan in plans))
+                with fitz.open(stream=base64.b64decode(baseline_result["files"][0]["base64"]), filetype="pdf") as default:
+                    self.assertTrue(all("Final Bill" in p.get_text() for p in default))
+                for title in titles:
+                    with self.subTest(profile=make.__name__, title=title):
+                        request = {**value, "documentTitle": title}
+                        original = copy.deepcopy(request)
+                        result = swap.transform(request)
+                        self.assertEqual(request, original)
+                        self.assertEqual(result["report"], baseline_result["report"])
+                        self.assertEqual(result["files"][1], baseline_result["files"][1])
+                        with fitz.open(stream=base64.b64decode(result["files"][0]["base64"]), filetype="pdf") as after:
+                            self.assertEqual(len(after), len(plans))
+                            for a, b, plan in zip(before, after, plans):
+                                swap.verify_chars(swap.chars(a, plan["masks"]), self.native_chars(b), 6.75)
+                                swap.verify_photos(swap.photos(a, plan["masks"]), swap.photos(b), 6.75)
+                                matches = [s for s in swap.spans(b) if s["text"] == title]
+                                self.assertEqual(len(matches), 1)
+                                self.assertAlmostEqual(matches[0]["origin"][1], plan["title_y"], places=3)
+                                self.assertTrue(swap.within(matches[0]["bbox"], b.rect, 0))
+                                self.assertAlmostEqual(matches[0]["size"], 9.9, places=3)
+                                if title != "Final Bill":
+                                    self.assertNotIn("Final Bill", b.get_text())
+                                self.assertNotRegex(b.get_text(), r"Total Recon|Southlawn|RO Number|98765|654321")
+
+    def test_native_document_title_validation(self):
+        for title in ("", " ", "bad\nline", "Final Bill\n", "Final Bill\r", "bad\tline", "bad\x00line",
+                      "bad\x7fline", "Non-ASCII \u00e9", "W" * 81, None, 42, ["Final Bill"]):
+            with self.subTest(title=title), mock.patch.object(swap, "apply", side_effect=AssertionError("redaction must not begin")):
+                with self.assertRaisesRegex(swap.Unsupported, "Document title"):
+                    swap.transform({**self.value, "documentTitle": title})
+        with self.assertRaisesRegex(swap.Unsupported, "Invalid header settings"):
+            swap.transform({**self.value, "settings": {"documentTitle": "Supplement1"}})
+
+    def test_impossible_title_fails_before_any_edits_or_output(self):
+        for make in (fixture, compact_fixture):
+            value = {**make(), "documentTitle": "W" * 80}
+            original = copy.deepcopy(value)
+            with self.subTest(profile=make.__name__), mock.patch.object(swap, "apply", side_effect=AssertionError("redaction must not begin")):
+                with self.assertRaisesRegex(swap.Unsupported, "does not fit"):
+                    swap.transform(value)
+            self.assertEqual(value, original)
+        env = {**os.environ, **{key: "" for key in ("DATABASE_URL", "DRIZZLE_DATABASE_URL", "TEST_DATABASE_URL", "MYSQL_URL", "TIDB_DATABASE_URL", "DB_URL")}}
+        run = subprocess.run([sys.executable, swap.__file__], input=json.dumps(value), text=True, capture_output=True, env=env, timeout=20)
+        self.assertEqual(run.returncode, 2)
+        self.assertEqual(run.stdout, "")
+        self.assertIn("does not fit", run.stderr)
+
+    def test_title_cannot_overlap_protected_text_photos_or_vectors(self):
+        changes = [lambda d: text(d[1], 180, 17.1, "KEEP-77.77"),
+                   lambda d: picture(d[1], fitz.Rect(180, 7, 230, 20), 90),
+                   lambda d: d[1].draw_line((180, 10), (230, 10), color=(0, 0, 0))]
+        for change in changes:
+            value = modify(self.value, "estimate", change)
+            value["documentTitle"] = "W" * 30
+            original = copy.deepcopy(value)
+            with mock.patch.object(swap, "apply", side_effect=AssertionError("redaction must not begin")):
+                with self.assertRaisesRegex(swap.Unsupported, "overlaps protected|does not fit"):
+                    swap.transform(value)
+            self.assertEqual(value, original)
 
     def test_warranty_page_is_optional(self):
         value = modify(self.value, "estimate", lambda d: d.delete_page(len(d) - 1))

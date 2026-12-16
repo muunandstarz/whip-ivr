@@ -49,6 +49,7 @@ const fileSchema = z.object({
 export const estimateHeaderSwapInputSchema = z.object({
   estimate: fileSchema,
   imageReport: fileSchema,
+  documentTitle: z.string().regex(/^[\x20-\x7e]+$/, "Use a single printable ASCII line.").pipe(line(80)).optional(),
   claimNumber: line(60).regex(/^[A-Za-z0-9][A-Za-z0-9 ._/-]*$/, "Unsupported claim number.").optional(),
   settings: estimateHeaderSettingsSchema.default({ ...defaultEstimateHeaderSettings }),
 }).strict();

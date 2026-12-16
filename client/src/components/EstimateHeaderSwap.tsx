@@ -5,6 +5,7 @@ import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
 import DocgenPdfPreview, { type DocgenPdfPreviewProps } from "@/components/DocgenPdfPreview";
 import { downloadReceipt } from "@/lib/receiptBrowser";
+import { downloadSubroBytes as downloadHeaderBytes } from "@/lib/subroDownload";
 import {
   defaultEstimateHeaderSettings,
   estimateHeaderSettingsSchema,
@@ -212,6 +213,10 @@ export default function EstimateHeaderSwap({
   const [settingsNotice, setSettingsNotice] = useState("");
   const [savingSettings, setSavingSettings] = useState(false);
   const settingsLock = useRef(false);
+  const [documentTitle, setDocumentTitle] = useState(() =>
+    typeof initialDraft?.documentTitle === "string" && initialDraft.documentTitle.length <= 80
+      ? initialDraft.documentTitle : ""
+  );
   const [claim, setClaim] = useState<ClaimState>(() => {
     const override =
       typeof initialDraft?.claimNumber === "string" &&
@@ -245,6 +250,9 @@ export default function EstimateHeaderSwap({
   const [previewFailed, setPreviewFailed] = useState<string[]>([]);
   const [reviewed, setReviewed] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [combining, setCombining] = useState(false);
+  const combineLock = useRef(false);
+  const downloadReadyRef = useRef(false);
   const flight = useRef(false);
   const [saving, setSaving] = useState(false);
   const saveLock = useRef(false);
@@ -270,6 +278,7 @@ export default function EstimateHeaderSwap({
   };
   const invalidate = () => {
     revision.current++;
+    downloadReadyRef.current = false;
     resultRef.current?.files.forEach(file => revoke(file.url));
     resultRef.current = null;
     setResult(null);
@@ -305,9 +314,10 @@ export default function EstimateHeaderSwap({
   useEffect(() => {
     draftCallback.current?.({
       claimNumber: claim.override,
+      ...(documentTitle.trim() ? { documentTitle } : {}),
       ...(savedId ? { savedHeaderSwapId: String(savedId) } : {}),
     });
-  }, [claim.override, savedId]);
+  }, [claim.override, documentTitle, savedId]);
   useEffect(() => {
     if (!settingsQuery.data || settingsTouched.current) return;
     const parsed = estimateHeaderSettingsSchema.safeParse(
@@ -442,6 +452,7 @@ export default function EstimateHeaderSwap({
           base64: imageReport.base64,
         },
         ...(claim.override.trim() ? { claimNumber: claim.override.trim() } : {}),
+        ...(documentTitle.trim() ? { documentTitle: documentTitle.trim() } : {}),
         settings,
       });
       const output = estimateHeaderSwapOutputSchema.parse(
@@ -549,6 +560,7 @@ export default function EstimateHeaderSwap({
   const markPreview = React.useCallback((snapshot: Result, key: string, failed: boolean) => {
     if (resultRef.current !== snapshot) return;
     if (failed) {
+      downloadReadyRef.current = false;
       setPreviewFailed(previous =>
         previous.includes(key) ? previous : [...previous, key]
       );
@@ -577,6 +589,34 @@ export default function EstimateHeaderSwap({
     reviewed &&
     !busy &&
     !saving;
+  downloadReadyRef.current = ready;
+  async function downloadCombined() {
+    const snapshot = resultRef.current;
+    if (!ready || !downloadReadyRef.current || !snapshot || combineLock.current) return;
+    combineLock.current = true;
+    setCombining(true);
+    setError("");
+    const isCurrent = () => mounted.current && downloadReadyRef.current &&
+      resultRef.current === snapshot && snapshot.revision === revision.current && !saveLock.current;
+    try {
+      const { combineHeaderSwapPdfs } = await import("@/lib/headerSwapCombined");
+      if (!isCurrent()) return;
+      const estimate = snapshot.files.find(file => file.kind === "estimate")!;
+      const imageReport = snapshot.files.find(file => file.kind === "imageReport")!;
+      const bytes = await combineHeaderSwapPdfs(
+        bytesFromBase64(estimate.base64, ESTIMATE_HEADER_MAX_OUTPUT_BYTES),
+        bytesFromBase64(imageReport.base64, ESTIMATE_HEADER_MAX_OUTPUT_BYTES)
+      );
+      if (!isCurrent()) return;
+      downloadHeaderBytes(bytes, "application/pdf",
+        `Whip_${snapshot.report.claimNumber.replace(/[^A-Za-z0-9._-]/g, "_")}_Estimate-and-Images.pdf`);
+    } catch (failure) {
+      if (isCurrent()) setError(message(failure, "Could not combine the reviewed PDFs. Separate downloads remain available."));
+    } finally {
+      combineLock.current = false;
+      if (mounted.current) setCombining(false);
+    }
+  }
   async function save() {
     const snapshot = resultRef.current;
     if (!ready || !snapshot || saveAttempted || saveLock.current) return;
@@ -743,6 +783,28 @@ export default function EstimateHeaderSwap({
           <p className="text-sm text-muted-foreground">
             One header for estimates, supplements and image reports.
             Administrators can save a later company change without a rebuild.
+          </p>
+          <label htmlFor="estimate-header-document-title" className="block text-sm font-semibold">
+            Document title / override
+            <input
+              id="estimate-header-document-title"
+              className={inputClass}
+              value={documentTitle}
+              maxLength={80}
+              placeholder="Keep the original title (for example, Final Bill)"
+              disabled={saving || savingSettings}
+              aria-describedby="estimate-header-document-title-help"
+              onChange={event => {
+                if (saveLock.current) return;
+                invalidate();
+                setDocumentTitle(event.target.value);
+              }}
+            />
+          </label>
+          <p id="estimate-header-document-title-help" className="text-xs text-muted-foreground">
+            Leave blank to keep the original document title. Or enter Final Bill,
+            Estimate of Record, Supplement 1, Supplement 2, or any custom title.
+            This applies only to this document, not shared company settings or the image report.
           </p>
           <div className="grid gap-3 sm:grid-cols-2">
             {settingFields.map(([key, label]) => (
@@ -1116,6 +1178,7 @@ export default function EstimateHeaderSwap({
                 checked={reviewed}
                 disabled={!allPreviewsReady || busy || saving}
                 onChange={event => {
+                  downloadReadyRef.current = false;
                   setReviewed(event.target.checked);
                   setSaved(false);
                 }}
@@ -1146,6 +1209,15 @@ export default function EstimateHeaderSwap({
                   Download reviewed {labels[kind].toLowerCase()}
                 </Button>
               ))}
+              <Button
+                id="estimate-header-download-combined"
+                type="button"
+                variant="outline"
+                disabled={!ready || combining}
+                onClick={() => void downloadCombined()}
+              >
+                {combining ? "Combining reviewed PDFs…" : "Download combined PDF"}
+              </Button>
               <Button
                 id="estimate-header-save"
                 type="button"

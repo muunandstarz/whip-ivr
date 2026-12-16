@@ -7,9 +7,9 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
-    id: 'release-header-swap-runtime-20261216', publishedAt: Date.parse('2026-12-16T18:03:00Z'), source: 'release',
-    title: 'Header Swap PDF compatibility repaired',
-    message: 'Header Swap uses a dedicated tested PDF runtime, fits ordinary longer header text in proven clear space, and wraps complete claim overrides without shortening them. Originals remain untouched, both output documents must pass integrity checks, and before-and-after review is still required before download or claim-file save.',
+    id: 'release-header-swap-runtime-20261216', publishedAt: Date.parse('2026-12-16T20:00:00Z'), source: 'release',
+    title: 'Header Swap titles and combined downloads',
+    message: 'Header Swap keeps the source document title by default and offers a free-edit document title in Header settings, including Final Bill, Estimate of Record or Supplement 1/2/3. Download the reviewed estimate and image report separately or together as one PDF; originals, integrity checks and before-and-after review stay intact.',
     actionLabel: 'Open Estimate Header Swap', actionHref: '/doc-generator?tab=estimate-header-swap',
   },
   {

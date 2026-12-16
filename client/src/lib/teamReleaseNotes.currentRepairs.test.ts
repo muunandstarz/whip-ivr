@@ -19,10 +19,12 @@ describe("December 16 current repair team notes", () => {
   it("retains required photos, exact strict ZIP policy and resource guidance", () => {
     const note = TEAM_RELEASE_NOTES.find(note => note.id === currentIds[0])!;
     expect(note.actionHref).toBe("/doc-generator?tab=subro-demand");
-    expect(note.message).toContain("require actual photo evidence");
-    expect(note.message).toContain("above $5,000 require the ZIP");
-    expect(note.message).toContain("40-megapixel");
-    expect(note.message).toContain("originals and individual photos");
+    expect(note.message).toContain("recognize claim photos directly in an uploaded image report");
+    expect(note.message).toContain("without requiring the same PDF twice");
+    expect(note.message).toContain("reviewed PDF/ZIP downloads");
+    expect(note.message).toContain("estimates above $5,000 require it");
+    expect(note.message).toContain("original sources and individual photos");
+    expect(note.message).toContain("existing review and resource limits preserved");
   });
 
   it("links Google/sidebar guidance to Claims without disclosing staff records", () => {
@@ -44,15 +46,16 @@ describe("December 16 current repair team notes", () => {
     expect(note.message).not.toMatch(/SamplePDRelease|CarrierSubrogee|d59432d|d48d0ee/);
   });
 
-  it("links the Header-only runtime repair and preserves paired integrity and review gates", () => {
+  it("links Header title and paired downloads while preserving original integrity and review gates", () => {
     const note = TEAM_RELEASE_NOTES.find(note => note.id === currentIds[3])!;
     expect(note.actionHref).toBe("/doc-generator?tab=estimate-header-swap");
-    expect(note.message).toContain("dedicated tested PDF runtime");
-    expect(note.message).toContain("proven clear space");
-    expect(note.message).toContain("wraps complete claim overrides without shortening them");
-    expect(note.message).toContain("Originals remain untouched");
-    expect(note.message).toContain("both output documents must pass integrity checks");
+    expect(note.message).toContain("keeps the source document title by default");
+    expect(note.message).toContain("free-edit document title in Header settings");
+    expect(note.message).toContain("Final Bill, Estimate of Record or Supplement 1/2/3");
+    expect(note.message).toContain("reviewed estimate and image report separately or together as one PDF");
+    expect(note.message).toContain("originals, integrity checks");
     expect(note.message).toContain("before-and-after review");
+    expect(note.message).toContain("stay intact");
     expect(note.message).not.toMatch(/RO2549|SwigPyObject|cb72d617|e1bb820b/);
   });
 });
