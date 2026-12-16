@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Copy, Download, Eye, Loader2, X } from "lucide-react";
-import { downloadReceipt } from "@/lib/receiptBrowser";
+import { downloadSubroBytes } from "@/lib/subroDownload";
 import { assembleSubroDemandPacket, checkSubroFileSize, createSubroDemandZip, inspectSubroPhotoEvidence, readSubroAttachment, readSubroPhoto, SUBRO_MAX_PHOTOS, SUBRO_MAX_RASTER_PIXELS, SUBRO_MAX_SOURCE_BYTES, subroPdfDataUrl, subroZipRequired, type SubroAttachment, type SubroAttachments, type SubroPhoto, type SubroPhotoEvidence, type SubroReadBudget } from "@/lib/subroDemandPacket";
 
 type Kind = keyof SubroAttachments;
@@ -23,7 +23,9 @@ export default function SubroDemandPacket({ text, fingerprint, filename, buildLe
   const sources = useRef(attachments);
   const [photos, setPhotos] = useState<SubroPhoto[]>([]);
   const individualPhotos = useRef(photos);
-  const [evidence, setEvidence] = useState<SubroPhotoEvidence | null>(null);
+  const evidenceSources = useRef<Partial<Record<Kind, SubroPhotoEvidence>>>({});
+  const [evidenceBySource, setEvidenceBySource] = useState<Partial<Record<Kind, SubroPhotoEvidence>>>({});
+  const evidence = Object.values(evidenceBySource).reduce<SubroPhotoEvidence>((all, item) => ({ imageCount: all.imageCount + item.imageCount, extracted: [...all.extracted, ...item.extracted] }), { imageCount: 0, extracted: [] });
   const photoEvidence = useRef(evidence);
   const [loading, setLoading] = useState<Partial<Record<LoadKind, boolean>>>({});
   const pending = useRef<Partial<Record<LoadKind, boolean>>>({});
@@ -66,7 +68,7 @@ export default function SubroDemandPacket({ text, fingerprint, filename, buildLe
       alive.current = false; revision.current += 1;
       loadKinds.forEach(kind => { loads.current[kind] += 1; });
       reservations.current = {};
-      livePacket.current = null; sources.current = empty(); individualPhotos.current = []; photoEvidence.current = null;
+      livePacket.current = null; sources.current = empty(); evidenceSources.current = {}; individualPhotos.current = []; photoEvidence.current = { imageCount: 0, extracted: [] };
     };
   }, []);
   function invalidate() {
@@ -77,7 +79,13 @@ export default function SubroDemandPacket({ text, fingerprint, filename, buildLe
   function put(kind: Kind, attachment: SubroAttachment | null) {
     sources.current = { ...sources.current, [kind]: attachment }; setAttachments(sources.current);
   }
-  function setPhotoEvidence(value: SubroPhotoEvidence | null) { photoEvidence.current = value; setEvidence(value); }
+  function setPhotoEvidence(kind: Kind, value: SubroPhotoEvidence | null) {
+    const next = { ...evidenceSources.current };
+    if (value) next[kind] = value; else delete next[kind];
+    evidenceSources.current = next;
+    photoEvidence.current = Object.values(next).reduce<SubroPhotoEvidence>((all, item) => ({ imageCount: all.imageCount + item.imageCount, extracted: [...all.extracted, ...item.extracted] }), { imageCount: 0, extracted: [] });
+    setEvidenceBySource(next);
+  }
   function setIndividualPhotos(value: SubroPhoto[]) { individualPhotos.current = value; setPhotos(value); }
   function releaseReservation(kind: LoadKind, request: number) {
     if (reservations.current[kind]?.request === request) delete reservations.current[kind];
@@ -129,16 +137,16 @@ export default function SubroDemandPacket({ text, fingerprint, filename, buildLe
     releaseReservation(kind, loads.current[kind]);
     const request = ++loads.current[kind];
     invalidate(); put(kind, null);
-    if (kind === "photos") setPhotoEvidence(null);
+    if (kind === "photos" || kind === "imageReport") setPhotoEvidence(kind, null);
     pending.current[kind] = true; setLoading(previous => ({ ...previous, [kind]: true }));
     try {
       reserveUpload(kind, request, [file]);
       const attachment = await readSubroAttachment(file, readBudget(kind, request, file));
       if (!alive.current || loads.current[kind] !== request) return;
-      const inspected = kind === "photos" ? await inspectSubroPhotoEvidence(attachment) : null;
+      const inspected = kind === "photos" || kind === "imageReport" ? await inspectSubroPhotoEvidence(attachment) : null;
       if (!alive.current || loads.current[kind] !== request) return;
       invalidate(); put(kind, attachment);
-      if (kind === "photos") setPhotoEvidence(inspected);
+      if (kind === "photos" || kind === "imageReport") setPhotoEvidence(kind, inspected);
     } catch (failure) {
       if (alive.current && loads.current[kind] === request) setError(failure instanceof Error ? failure.message : "Could not read this enclosure.");
     } finally { finishLoad(kind, request); }
@@ -169,7 +177,7 @@ export default function SubroDemandPacket({ text, fingerprint, filename, buildLe
     loads.current[kind] += 1; pending.current[kind] = false;
     setLoading(previous => ({ ...previous, [kind]: false })); invalidate();
     if (kind === "individualPhotos") setIndividualPhotos([]);
-    else { put(kind, null); if (kind === "photos") setPhotoEvidence(null); }
+    else { put(kind, null); if (kind === "photos" || kind === "imageReport") setPhotoEvidence(kind, null); }
   }
   function isCurrent(value: Packet) {
     return alive.current && livePacket.current === value && value.revision === revision.current && value.fingerprint === currentFingerprint.current && operation.current === null && !loadKinds.some(kind => pending.current[kind]);
@@ -177,7 +185,7 @@ export default function SubroDemandPacket({ text, fingerprint, filename, buildLe
   async function generate() {
     if (operation.current !== null || archiveOperation.current !== null || loadKinds.some(kind => pending.current[kind])) return;
     if (!individualPhotos.current.length && !photoEvidence.current?.imageCount) {
-      setError("Photo evidence is required: attach a PDF containing claim photos or individual JPEG/PNG photos. A text-only PDF, checkbox or filename is not photo evidence."); return;
+      setError("Photo evidence is required: attach an image report or photos PDF containing claim photos, or individual JPEG/PNG photos. A text-only PDF, checkbox or filename is not photo evidence."); return;
     }
     invalidate();
     const request = revision.current, inputFingerprint = currentFingerprint.current;
@@ -204,7 +212,7 @@ export default function SubroDemandPacket({ text, fingerprint, filename, buildLe
       if (!isCurrent(current) || proof.current.rendered !== current || proof.current.reviewed !== current) return;
       // Exactly one explicit download; the PDF is inside the ZIP. No claim of a
       // completed OS save, no second automatic download or retained object URL.
-      downloadReceipt(subroPdfDataUrl(bytes).replace("application/pdf", "application/zip"), filename.replace(/\.pdf$/i, ".zip"));
+      downloadSubroBytes(bytes, "application/zip", filename.replace(/\.pdf$/i, ".zip"));
     } catch (failure) {
       if (isCurrent(current)) setError(failure instanceof Error ? failure.message : "Could not prepare the ZIP. The reviewed PDF remains available.");
     } finally {
@@ -232,7 +240,7 @@ export default function SubroDemandPacket({ text, fingerprint, filename, buildLe
         }} />
         {(photos.length > 0 || loading.individualPhotos) && <div className="text-xs"><span role="status">{loading.individualPhotos ? "Checking individual photos…" : `${photos.length} original photos selected: ${photos.map(photo => photo.name).join(", ")}`}</span><Button type="button" variant="ghost" size="sm" aria-label="Remove individual photos" onClick={() => remove("individualPhotos")}><X className="h-4 w-4" /></Button></div>}
       </div>
-      <p id="sd-packet-photo-status" role="status" className="text-xs leading-5">{hasEvidence ? "Photo evidence attached. Verify these are actual claim photos during review." : "Photo evidence required: upload a photos PDF with actual raster photos or individual JPEG/PNG files."} {evidence && `${evidence.imageCount} qualifying raster images in photos PDF; ${evidence.extracted.length} exact JPEG streams extractable.`}</p>
+      <p id="sd-packet-photo-status" role="status" className="text-xs leading-5">{hasEvidence ? "Photo evidence attached. Verify these are actual claim photos during review." : "Photo evidence required: upload an image report or photos PDF with actual claim photos, or individual JPEG/PNG files."} {evidence && `${evidence.imageCount} qualifying raster images across image report / photos PDF; ${evidence.extracted.length} exact JPEG streams extractable.`}</p>
       {!zipAvailable && <p className="text-xs leading-5 text-amber-700 dark:text-amber-300">For the full ZIP, add individual original JPEG/PNG files covering the photo evidence. Only self-contained embedded JPEGs can be extracted from a photo PDF; other raster formats, masks or transforms need individual originals. PDF page renders are not original individual photos.</p>}
       <p className="text-xs leading-5 text-muted-foreground"><strong>Packet order:</strong> demand letter and enabled LOU support → final bill → image report → photos PDF → individually uploaded photos, in selection order. All selected pages are included. Other checked exhibits must be supplied separately.</p>
       <p className="text-xs leading-5 text-muted-foreground">Static, unsigned PDFs and original JPEG/PNG photos only: 20 MiB per file, 50 MiB combined inputs/PDF/ZIP output, 250 combined pages, 100 individual photos, 40 megapixels aggregate across images in every selected PDF and individual photo (including masks and logos). Resize photos or select smaller sources if rejected. Files remain in browser memory; these caps do not guarantee performance on every phone. Reattach after clearing, reopening or reload. Sources do not change demand amounts or run estimate prefill.</p>
@@ -240,7 +248,7 @@ export default function SubroDemandPacket({ text, fingerprint, filename, buildLe
     </div>
     <div className="flex flex-wrap gap-2 border-t border-border pt-3">
       <Button id="sd-packet-preview" type="button" variant="outline" size="sm" disabled={busy || zipBusy || hasLoads || !hasEvidence} onClick={() => void generate()} className="gap-1.5">{busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Eye className="h-3.5 w-3.5" />}Preview demand packet</Button>
-      <Button id="sd-packet-download" type="button" variant="outline" size="sm" disabled={!ready || zipRequired} onClick={() => { if (ready && current && !zipRequired && isCurrent(current) && archiveOperation.current === null) downloadReceipt(current.url, filename); }} className="gap-1.5"><Download className="h-3.5 w-3.5" />Download reviewed PDF</Button>
+      <Button id="sd-packet-download" type="button" variant="outline" size="sm" disabled={!ready || zipRequired} onClick={() => { if (ready && current && !zipRequired && isCurrent(current) && archiveOperation.current === null) { try { downloadSubroBytes(current.bytes, "application/pdf", filename); } catch (failure) { setError(failure instanceof Error ? failure.message : "Could not start the PDF download. The reviewed packet is retained."); } } }} className="gap-1.5"><Download className="h-3.5 w-3.5" />Download reviewed PDF</Button>
       <Button id="sd-packet-download-zip" type="button" size="sm" disabled={!ready || !zipAvailable} onClick={() => void downloadZip()} className="gap-1.5"><Download className="h-3.5 w-3.5" />{zipBusy ? "Preparing ZIP…" : zipRequired ? "Download required full ZIP" : "Download full ZIP"}</Button>
       <Button type="button" variant="ghost" size="sm" onClick={() => void navigator.clipboard.writeText(text).catch(() => setError("Could not copy. Select the letter text instead."))}><Copy className="mr-1 h-3.5 w-3.5" />Copy letter text</Button>
       <Button type="button" variant="ghost" size="sm" onClick={() => setShowText(value => !value)}>{showText ? "Hide text" : "Show text"}</Button>

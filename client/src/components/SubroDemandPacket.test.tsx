@@ -6,7 +6,8 @@ import { PDFDocument, PDFName, StandardFonts } from "pdf-lib";
 import JSZip from "jszip";
 import sharp from "sharp";
 const mocks = vi.hoisted(() => ({ viewer: null as any, autoRender: true, download: vi.fn(), assemble: vi.fn(), archive: vi.fn(), read: vi.fn() }));
-vi.mock("@/lib/receiptBrowser", () => ({ downloadReceipt: mocks.download }));
+// The browser download boundary is audited independently with real Blob/anchor tests.
+vi.mock("@/lib/subroDownload", () => ({ downloadSubroBytes: (bytes: Uint8Array, mime: string, name: string) => mocks.download(`data:${mime};base64,${Buffer.from(bytes).toString("base64")}`, name) }));
 vi.mock("@/lib/subroDemandPacket", async importOriginal => {
   const actual = await importOriginal<typeof import("@/lib/subroDemandPacket")>();
   return { ...actual, assembleSubroDemandPacket: mocks.assemble, createSubroDemandZip: mocks.archive, readSubroAttachment: mocks.read };
@@ -94,6 +95,18 @@ describe("native Subro required photo / reviewed PDF and ZIP controls", () => {
     await upload("photos", await pdf(["photos filename but no images"]));
     expect(button("preview").disabled).toBe(true); expect(mocks.assemble).not.toHaveBeenCalled();
     await upload("individualPhotos", image); expect(button("preview").disabled).toBe(false);
+  });
+  it("recognizes actual claim photos in the image report without duplicate photo upload and retains report originals in ZIP", async () => {
+    await mount("report-only", "one", "6000");
+    const report = await pdf(["IMAGE REPORT"], jpeg, "jpeg");
+    await upload("imageReport", report);
+    expect(button("preview").disabled).toBe(false);
+    await ready(); expect(button("download-zip").disabled).toBe(false);
+    await downloadArchive();
+    const zip = await JSZip.loadAsync(Buffer.from(mocks.download.mock.calls.at(-1)![0].split(",")[1], "base64"));
+    expect(await zip.file("sources/02-imageReport-imageReport.pdf")!.async("uint8array")).toEqual(report);
+    expect((await zip.file(/photos\/extracted-/)[0].async("uint8array"))).toEqual(jpeg);
+    await remove("imageReport"); expect(button("preview").disabled).toBe(true); expect(button("download-zip").disabled).toBe(true);
   });
   it("includes actual bill/report/photo PDF pages and originals; ZIP contains the exact same reviewed PDF", async () => {
     await mount(); const bill = await pdf(["BILL 1", "BILL 2"]), report = await pdf(["REPORT"]), photos = await pdf(["PHOTO 1", "PHOTO 2"], image);
@@ -223,13 +236,14 @@ describe("Subro aggregate upload reservations", () => {
     expect(container.textContent).toContain("bill.pdf"); expect(container.textContent).toContain("report.pdf"); await ready();
   });
   it("counts already retained bytes plus new multi-photo selections before reading any new file", async () => {
-    await mount(); const retained = new Uint8Array(20 * MiB);
+    await mount(); const retained = new Uint8Array(20 * MiB); retained.fill(32); retained.set(cover); retained.set(new TextEncoder().encode("\n%%EOF\n"), retained.length - 7);
     mocks.read.mockImplementation(async (file: File, budget: any) => {
       budget.checkBytes(file.size); budget.reserveRaster(0);
       return { name: file.name, bytes: retained, rasterPixels: 0 };
     });
     await upload("finalBill", cover, { size: retained.length, name: "retained-bill.pdf" });
     await upload("imageReport", cover, { size: retained.length, name: "retained-report.pdf" });
+    await waitFor(() => container.textContent?.includes("retained-report.pdf") ?? false);
     const one = selectedFile(image, 6 * MiB), two = selectedFile(image, 6 * MiB, "second.png");
     await uploadFiles("individualPhotos", [one, two]);
     expect(one.arrayBuffer).not.toHaveBeenCalled(); expect(two.arrayBuffer).not.toHaveBeenCalled();

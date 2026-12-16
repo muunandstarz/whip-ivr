@@ -141,7 +141,8 @@ export async function readSubroPhoto(file: File, budget: SubroReadBudget = {}): 
   } catch { throw new Error("The photo is corrupt, unsupported or exceeds 40 megapixels. Supply a valid JPEG or PNG."); }
 }
 
-/** Extract ONLY exact, self-contained embedded JPEG streams from the photos PDF.
+/** Extract ONLY exact, self-contained embedded JPEG streams from a photo-bearing
+ * image report or photos PDF selected by the caller.
  * PNG/JPX/filtered raster streams are not original image files, and page renders
  * are never mislabeled as photos. Do not extract the letter/bill/report logos. */
 export async function inspectSubroPhotoEvidence(photos: SubroAttachment): Promise<SubroPhotoEvidence> {
@@ -237,7 +238,7 @@ const safeName = (name: string): string => name.replace(/[^a-zA-Z0-9._ -]/g, "_"
 /** ZIP contains the exact reviewed PDF, generated letter/LOU and original files.
  * Return bytes, not an automatic download or a claim that a file was saved. */
 export async function createSubroDemandZip(packet: Uint8Array, letter: Uint8Array, sources: SubroAttachments, photos: readonly SubroPhoto[], extracted: readonly ExtractedPhoto[], filename: string): Promise<Uint8Array> {
-  if (!photos.length && !extracted.length) throw new Error("Add individual JPEG/PNG photos for the full ZIP. This photos PDF has no safely extractable JPEG originals; PDF page exports are not individual original photos.");
+  if (!photos.length && !extracted.length) throw new Error("Add individual JPEG/PNG photos for the full ZIP. The selected image report or photos PDF has no safely extractable JPEG originals; PDF page exports are not individual original photos.");
   if (photos.length > SUBRO_MAX_PHOTOS || extracted.length > SUBRO_MAX_PHOTOS) throw new Error("Use at most 100 individual and 100 extracted photos.");
   const originals = [sources.finalBill, sources.imageReport, sources.photos].filter((source): source is SubroAttachment => source !== null);
   const totalBytes = [packet, letter, ...originals.map(source => source.bytes), ...photos.map(photo => photo.bytes), ...extracted.map(photo => photo.bytes)].reduce((total, bytes) => total + bytes.byteLength, 0);
@@ -249,7 +250,7 @@ export async function createSubroDemandZip(packet: Uint8Array, letter: Uint8Arra
   });
   photos.forEach((photo, index) => zip.file(`photos/original-${String(index + 1).padStart(3, "0")}-${safeName(photo.name)}`, photo.bytes));
   extracted.forEach((photo, index) => zip.file(`photos/extracted-${String(index + 1).padStart(3, "0")}-${safeName(photo.name)}`, photo.bytes));
-  zip.file("README.txt", "The root PDF is the exact reviewed combined demand packet. sources/ retains the generated demand/LOU and every selected original PDF. photos/original-* are separately uploaded original JPEG/PNG files. photos/extracted-* are unchanged embedded JPEG streams extracted only from the photos PDF, not page renders; review them for actual claim photos versus source artwork. Unsupported embedded formats are not reconstructed. No PDF page image is labeled an original photo.\n");
+  zip.file("README.txt", "The root PDF is the exact reviewed combined demand packet. sources/ retains the generated demand/LOU and every selected original PDF. photos/original-* are separately uploaded original JPEG/PNG files. photos/extracted-* are unchanged embedded JPEG streams extracted from the selected image report and/or photos PDF, not page renders; review them for actual claim photos versus source artwork. Unsupported embedded formats are not reconstructed. No PDF page image is labeled an original photo.\n");
   const output = await zip.generateAsync({ type: "uint8array", compression: "STORE" });
   if (output.byteLength > MAX_PACKET_BYTES) throw new Error("The full ZIP exceeds the 50 MiB output limit. Reduce the source files; no ZIP is available.");
   return output;
