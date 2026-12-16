@@ -68,11 +68,16 @@ describe("Claims Desk public sign-in presentation", () => {
   });
   it("uses a small local official image rather than another font or Google script", async () => {
     await render();
-    expect(host.querySelector("img")!.getAttribute("src")).toBe("/google-signin-light.png");
+    expect(host.querySelector('a[aria-label="Sign in with Google"] img')!.getAttribute("src")).toBe("/google-signin-light.png");
     const asset = readFileSync("client/public/google-signin-light.png");
     expect(asset.length).toBeLessThan(10_000);
     expect(asset.subarray(1, 4).toString()).toBe("PNG");
     expect(host.querySelectorAll("script, link[rel=stylesheet]")).toHaveLength(0);
+  });
+  it("uses the owner-supplied transparent Claims logo locally", async () => {
+    await render();
+    expect(host.querySelector('img[alt="Claims Desk by Whip"]')?.getAttribute("src")).toBe("/claims-desk/logo.png");
+    expect(host.querySelector('a[aria-label="Sign in with Google"] img')?.getAttribute("src")).toBe("/google-signin-light.png");
   });
   it("shows an optional error as escaped text with an accessible alert", async () => {
     await render('<script>not executable</script> Synthetic authentication error');

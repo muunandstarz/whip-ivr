@@ -3,6 +3,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import OnboardingModal from "@/components/OnboardingModal";
 import ClaimsDeskSidebar from "@/components/ClaimsDeskSidebar";
 import AskClaimsDesk from "@/components/AskClaimsDesk";
+import { ClaimsDeskBrand } from "@/components/ClaimsDeskBrand";
+import { ClaimsDeskInstall } from "@/components/ClaimsDeskInstall";
 import ClaimsDeskCallbackBadge from "@/components/ClaimsDeskCallbackBadge";
 import { useCallbackPriority } from "@/hooks/useCallbackPriority";
 import { Button } from "@/components/ui/button";
@@ -159,11 +161,7 @@ export default function WhipLayout({
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-primary gap-6 p-4">
         <div className="flex flex-col items-center gap-2 mb-2">
-          <img
-            src="/manus-storage/whip_logo_5e114d45.webp"
-            alt="Whip"
-            className="h-14 w-auto object-contain"
-          />
+          <ClaimsDeskBrand className="w-64" contrastSurface />
           <h1 className="text-2xl font-semibold text-white">Claims Desk</h1>
           <p className="text-white/60 text-sm">
             AI-powered call intake &amp; claims knowledge base
@@ -217,17 +215,7 @@ export default function WhipLayout({
         className={`fixed inset-y-0 left-0 z-50 w-64 shrink-0 text-white flex flex-col overflow-hidden motion-safe:transition-transform motion-safe:duration-200 ${mobileOpen ? "visible translate-x-0" : "invisible -translate-x-full"} lg:visible lg:translate-x-0 lg:static lg:flex`}
       >
         <div className="flex items-center gap-3 border-b border-white/15 px-4 py-5">
-          <img
-            src="/manus-storage/whip_logo_5e114d45.webp"
-            alt="Whip"
-            className="h-9 w-auto shrink-0 object-contain"
-          />
-          <span
-            className="text-base font-semibold text-white"
-            style={{ fontFamily: "'Plus Jakarta Sans', Inter, sans-serif" }}
-          >
-            Claims Desk
-          </span>
+          <ClaimsDeskBrand className="w-[188px]" contrastSurface />
           <button
             type="button"
             aria-label="Close navigation"
@@ -245,6 +233,7 @@ export default function WhipLayout({
             triggerClassName="border-white/25 bg-white/5 text-white hover:bg-white/10 hover:text-white focus-visible:ring-white"
             onOpen={() => setMobileOpen(false)}
           />
+          <ClaimsDeskInstall className="mt-2 min-h-11 w-full border-white/25 bg-white/5 text-white hover:bg-white/10 hover:text-white focus-visible:ring-white" />
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3 pb-8">
           <ClaimsDeskSidebar
@@ -448,16 +437,8 @@ export default function WhipLayout({
           >
             <Menu className="h-5 w-5" aria-hidden="true" />
           </button>
-          <div className="flex items-center gap-2">
-            <img
-              src="/manus-storage/whip_logo_5e114d45.webp"
-              alt="Whip"
-              className="h-7 w-auto object-contain"
-            />
-            <span className="text-sm font-semibold text-foreground">
-              Claims Desk
-            </span>
-          </div>
+          <ClaimsDeskBrand className="w-[156px]" contrastSurface />
+          <ClaimsDeskInstall compact className="ml-auto min-h-11 shrink-0" />
           <AskClaimsDesk compact triggerClassName="ml-auto w-auto shrink-0 justify-center px-3" />
           <ClaimsDeskCallbackBadge compact count={overdueCount} loading={callbackPriority.loading} />
           {isAdmin && isImpersonating && (

@@ -20,6 +20,7 @@
 .claims-signin__brand { display: flex; align-items: center; gap: 16px; font-size: 24px; font-weight: 750; letter-spacing: -.8px; }
 .claims-signin__byline { border-left: 1px solid #cdd2df; padding-left: 16px; font-size: 14px; font-weight: 450; letter-spacing: 0; color: var(--signin-muted); }
 .claims-signin__header-note { font-size: 13px; color: var(--signin-muted); }
+.claims-signin__logo { width: clamp(210px, 25vw, 320px); max-width: 100%; }
 .claims-signin__content { flex: 1; width: min(1160px, 91%); margin: 0 auto; display: grid; grid-template-columns: 1.25fr 1fr; align-items: center; gap: 9%; padding: 48px 0 60px; }
 .claims-signin__intro { min-width: 0; }
 .claims-signin__eyebrow { display: inline-flex; align-items: center; gap: 9px; margin-bottom: 25px; color: #5b5790; font-size: 11px; font-weight: 700; letter-spacing: 1.7px; }
@@ -47,6 +48,7 @@
 .claims-signin__account-help { color: var(--signin-muted); text-align: center; font-size: 11px; line-height: 1.7; margin: 12px 0 26px; overflow-wrap: anywhere; }
 .claims-signin__help { margin-top: 20px; font-size: 11px; color: var(--signin-muted); text-align: center; line-height: 1.7; }
 .claims-signin__error { color: #9f2630; background: #fff0f1; border: 1px solid #f2c6cb; border-radius: 10px; padding: 12px; font-size: 12px; line-height: 1.7; margin-bottom: 18px; overflow-wrap: anywhere; }
+.claims-signin__install { width: 100%; min-height: 44px; margin-top: 18px; border-color: var(--signin-border); color: var(--signin-ink); background: transparent; font-size: 12px; }
 .claims-signin__footer { padding-top: 0; padding-bottom: 24px; color: var(--signin-muted); font-size: 11px; }
 .dark .claims-signin { --signin-ink: #eef0ff; --signin-muted: #b5bcd2; --signin-border: #353e5a; background: radial-gradient(ellipse at 80% 30%, #262745 0, transparent 45%), #101729; }
 .dark .claims-signin__card { background: #1a2238; border-color: #353e5a; }

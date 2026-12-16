@@ -1,5 +1,7 @@
 import React from "react";
 import { ArrowUpRight, BookOpen, FileText, Phone, Sparkles } from "lucide-react";
+import { ClaimsDeskBrand } from "./ClaimsDeskBrand";
+import { ClaimsDeskInstall } from "./ClaimsDeskInstall";
 import "./ClaimsDeskSignIn.css";
 
 type ClaimsDeskSignInProps = { loginUrl: string; error?: string };
@@ -25,7 +27,7 @@ export function ClaimsDeskSignIn({ loginUrl, error }: ClaimsDeskSignInProps) {
     <main className="claims-signin" aria-labelledby="claims-signin-title">
       <header className="claims-signin__header">
         <div className="claims-signin__brand" aria-label="Claims Desk by Whip">
-          <span>Claims Desk</span><span className="claims-signin__byline">by Whip</span>
+          <ClaimsDeskBrand className="claims-signin__logo" contrastSurface />
         </div>
         <span className="claims-signin__header-note">A little clarity for your workday.</span>
       </header>
@@ -52,6 +54,7 @@ export function ClaimsDeskSignIn({ loginUrl, error }: ClaimsDeskSignInProps) {
           </a>
           <p id="claims-signin-account-help" className="claims-signin__account-help">Use your @drivewhip.com or @drivewhip.page account.</p>
           <p className="claims-signin__help">Need Claims access? Contact your administrator.</p>
+          <ClaimsDeskInstall className="claims-signin__install" />
         </section>
       </div>
       <footer className="claims-signin__footer"><span>Claims Desk · by Whip</span><span>One workspace. A more connected team.</span></footer>

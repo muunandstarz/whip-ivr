@@ -1,10 +1,17 @@
 import { trpc } from "@/lib/trpc";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createClaimsDeskLinks } from "@/lib/claimsDeskTransport";
+import { initializeClaimsDeskInstall } from "@/lib/claimsDeskInstall";
+import { isAvowPrintCompanySurface } from "@/lib/avowCompanyHost";
+import { isClaimsDeskInstallSurface } from "@shared/claimsDeskPwa";
 import { useMemo } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import "./index.css";
+
+initializeClaimsDeskInstall({
+  isEligible: () => isClaimsDeskInstallSurface(isAvowPrintCompanySurface(), window.location.pathname),
+});
 
 // QueryClient is stable — created once outside any component
 const queryClient = new QueryClient({

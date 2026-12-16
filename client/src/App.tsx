@@ -19,6 +19,9 @@ import { preloadClaimsDeskRoute } from "./lib/claimsDeskRoutePreload";
 import { companyAvowManifestForSurface } from "@shared/avowCompanyPwa";
 import { applyCompanyAvowPwaHead } from "./lib/avowCompanyPwa";
 import { isPublicAvowSigningPathname } from "@shared/avowPublicSigningPath";
+import { isClaimsDeskInstallSurface } from "@shared/claimsDeskPwa";
+import { syncClaimsDeskPwaHead } from "./lib/claimsDeskPwa";
+import { claimsDeskInstallController } from "./lib/claimsDeskInstall";
 
 // Stable module-scope components defer unvisited pages without resetting state.
 const IntakeDetail = lazy(() => import("./pages/IntakeDetail"));
@@ -227,6 +230,10 @@ function App() {
     if (!companyManifest) return;
     return applyCompanyAvowPwaHead(document, companyManifest);
   }, [companyManifest]);
+  useEffect(() => {
+    syncClaimsDeskPwaHead(document, isClaimsDeskInstallSurface(companyHost, window.location.pathname));
+    claimsDeskInstallController.refresh();
+  }, [companyHost, location]);
   useEffect(() => {
     if (companyHost || publicSigning || location === "/avowprint/join" || location === "/avowprint/workspace" || location.startsWith("/avowprint/workspace/")) return;
     // Download only this route's code while fresh auth/admission checks run.

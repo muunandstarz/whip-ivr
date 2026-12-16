@@ -142,7 +142,8 @@ describe("code-only Claims route preload", () => {
       expect(document.head.querySelector('link[rel="manifest"]')?.getAttribute("href")).toBe("/avowprint-workspace.webmanifest");
       await act(async () => { window.history.pushState(null, "", "/"); root.render(<App />); });
       expect(document.title).toBe("Claims Desk");
-      expect(document.head.querySelector('link[rel="manifest"]')).toBe(claimsManifest);
+      expect(document.head.querySelectorAll('link[rel="manifest"]')).toHaveLength(1);
+      expect(document.head.querySelector('link[rel="manifest"]')?.getAttribute("href")).toBe("/claims-desk.webmanifest");
       expect(document.head.querySelectorAll('link[href^="/avowprint"]')).toHaveLength(0);
       await act(async () => { window.history.pushState(null, "", "/avowprint/join"); root.render(<App />); });
       expect(document.title).toBe("AvowPrint by Whip");
@@ -152,13 +153,17 @@ describe("code-only Claims route preload", () => {
       expect(host.textContent).toContain("Rental workspace fixture");
       expect(document.title).toBe("MetroCars Rental Handoff");
       expect(document.head.querySelector('link[href="/rental-handoff.webmanifest"]')).not.toBeNull();
+      expect(document.head.querySelectorAll('link[rel="manifest"]')).toHaveLength(1);
+      expect(document.head.querySelectorAll('link[rel="apple-touch-icon"]')).toHaveLength(1);
+      expect(document.head.querySelector('[data-claims-pwa]')).toBeNull();
       expect(document.head.querySelector('link[rel="apple-touch-icon"]')?.getAttribute("href")).toBe("/manus-storage/metrocars-actual-icon-192_59bbbf43.png");
       expect(document.head.querySelectorAll('link[href^="/avowprint"]')).toHaveLength(0);
       await act(async () => { window.history.pushState(null, "", "/"); root.render(<App />); });
       expect(document.title).toBe("Claims Desk");
       expect(document.head.querySelectorAll('link[rel="manifest"]')).toHaveLength(1);
-      expect(document.head.querySelector('link[rel="manifest"]')).toBe(claimsManifest);
-      expect(document.head.querySelector('link[rel="apple-touch-icon"]')).toBeNull();
+      expect(document.head.querySelector('link[rel="manifest"]')?.getAttribute("href")).toBe("/claims-desk.webmanifest");
+      expect(document.head.querySelectorAll('link[rel="apple-touch-icon"]')).toHaveLength(1);
+      expect(document.head.querySelector('link[rel="apple-touch-icon"]')?.getAttribute("href")).toBe("/claims-desk/icon-180.png");
     } finally { claimsManifest.remove(); }
   });
   it.each(["/avowprint/workspace/extra/nested", "/intake/new", "/mailroom", "/training/presenter"])("does not guess a chunk or eagerly load unrelated pages for %s", async path => {

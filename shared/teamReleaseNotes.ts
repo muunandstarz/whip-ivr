@@ -7,6 +7,12 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-claims-mobile-install-20261216', publishedAt: Date.parse('2026-12-16T01:08:00Z'), source: 'release',
+    title: 'Claims Desk on your phone or desktop',
+    message: 'Use Install Claims Desk to add the workspace to your phone or supported desktop browser with the new C icon and Claims Desk by Whip branding. The install option includes Android, iPhone and desktop instructions when your browser needs a manual step.',
+    actionLabel: 'Open Claims Desk', actionHref: '/',
+  },
+  {
     id: 'release-native-avowprint-static-navigation-20261216', publishedAt: Date.parse('2026-12-16T00:05:00Z'), source: 'release',
     title: 'More compatible native PDF previews',
     message: 'Standalone AvowPrint can prepare supported PDFs with proven invisible, stale local navigation without changing visible pages. Original uploads and sent or completed versions remain unchanged; encrypted, signed, active or otherwise unsafe inputs stay blocked.',

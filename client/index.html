@@ -12,6 +12,22 @@
     <meta property="og:site_name" content="Claims Desk" />
     <meta property="og:description" content="The Whip Claims workspace for calls, intake records, documents and training." />
     <meta name="twitter:title" content="Claims Desk" />
+    <link data-claims-pwa rel="manifest" href="/claims-desk.webmanifest" />
+    <link data-claims-pwa rel="icon" type="image/png" sizes="32x32" href="/claims-desk/icon-32.png" />
+    <link data-claims-pwa rel="apple-touch-icon" sizes="180x180" href="/claims-desk/icon-180.png" />
+    <meta data-claims-pwa name="theme-color" content="#14142b" />
+    <meta data-claims-pwa name="application-name" content="Claims Desk" />
+    <meta data-claims-pwa name="apple-mobile-web-app-title" content="Claims Desk" />
+    <meta data-claims-pwa name="apple-mobile-web-app-capable" content="yes" />
+    <meta data-claims-pwa name="mobile-web-app-capable" content="yes" />
+    <script>
+      // Company server HTML already owns its metadata. Rental/import must not
+      // advertise the shared root app while their client loads.
+      if (window.location.hostname === "avowprint.drivewhip.com" || /[%\\]/.test(window.location.pathname) ||
+          /^\/(?:rental-handoff|avowprint\/(?:workspace|join|sign|import))(?:\/|$)/i.test(window.location.pathname)) {
+        document.head.querySelectorAll("[data-claims-pwa]").forEach(node => node.remove());
+      }
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap" rel="stylesheet" />

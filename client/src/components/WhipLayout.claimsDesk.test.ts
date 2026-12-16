@@ -3,6 +3,7 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { initializeClaimsDeskInstall, claimsDeskInstallController } from "@/lib/claimsDeskInstall";
 
 const fixture = vi.hoisted(() => ({
   user: {
@@ -186,10 +187,10 @@ describe("Claims Desk layout preserved controls", () => {
     expect(node.querySelector('a[href="#claims-desk-content"]')).not.toBeNull();
     expect(main.getAttribute("tabindex")).toBe("-1");
   });
-  it("shows the existing orange logo, genuine full name, initials and role, plus accessible admin settings", () => {
+  it("shows the supplied Claims logo, genuine full name, initials and role, plus accessible admin settings", () => {
     const node = layout();
-    expect(node.querySelector('img[alt="Whip"]')?.getAttribute("src")).toBe(
-      "/manus-storage/whip_logo_5e114d45.webp"
+    expect(node.querySelector('img[alt="Claims Desk by Whip"]')?.getAttribute("src")).toBe(
+      "/claims-desk/logo.png"
     );
     expect(node.textContent).toContain("Claims Desk");
     expect(node.textContent).toContain("Jane Smith");
@@ -321,6 +322,21 @@ describe("Claims Desk layout preserved controls", () => {
     expect(fixture.logout).not.toHaveBeenCalled();
     await act(async () => root.unmount());
     holder.remove();
+  });
+  it.each(["admin", "user"])("exposes sidebar and mobile installation to a signed-in %s", async role => {
+    fixture.user.role = role;
+    const holder = document.createElement("div"); document.body.append(holder);
+    const root = createRoot(holder);
+    initializeClaimsDeskInstall({ isEligible: () => true });
+    try {
+      await act(async () => root.render(React.createElement(WhipLayout, null, "Page")));
+      expect(holder.querySelector('aside button[aria-label="Install Claims Desk"]')?.textContent).toBe("Install Claims Desk");
+      expect(holder.querySelector('header button[aria-label="Install Claims Desk"]')?.textContent).toBe("Install");
+      expect(holder.querySelector('img[alt="Claims Desk by Whip"]')?.getAttribute("src")).toBe("/claims-desk/logo.png");
+      expect(fixture.logout).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => root.unmount()); claimsDeskInstallController.dispose(); holder.remove();
+    }
   });
   it("preserves the existing Google sign-in event and does not initiate it during testing", () => {
     fixture.user = null;
