@@ -64,6 +64,17 @@ describe("Completed DV report automatic prefill", () => {
   it("accepts a source above the former 20 MB limit", async () => {
     await mount(); const large=new File(["x"],"large.pdf",{type:"application/pdf"}); Object.defineProperty(large,"size",{value:49*1024*1024}); await upload(large); expect(props.onApply).toHaveBeenCalledWith(report); expect(container.textContent).toContain("100 PDF pages");
   });
+  it.each(["", "application/octet-stream", "application/x-pdf"])("submits the original .pdf File with browser metadata %j to server validation", async type => {
+    const file = new File(["%PDF-1.7 synthetic"], "downloaded-appraisal.PDF", { type });
+    await mount(); await upload(file);
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(props.onApply).toHaveBeenCalledWith(report);
+    expect(props.onSourceFile).toHaveBeenLastCalledWith(file);
+  });
+  it.each(["text/plain", "text/html", "image/gif"])("does not relabel explicit unsupported %s even when named .pdf", async type => {
+    await mount(); await upload(new File(["bad"], "appraisal.pdf", { type }));
+    expect(fetcher).not.toHaveBeenCalled(); expect(props.onApply).not.toHaveBeenCalled();
+  });
   it("ignores late responses after reset and permits same-file retry", async () => {
     let resolve!: (value: Response) => void; fetcher.mockImplementationOnce(() => new Promise(done => { resolve = done; })); await mount(); await upload(); await click("lou-dv-reset-review"); await act(async () => resolve(success())); expect(props.onApply).not.toHaveBeenCalled(); expect(button("lou-dv-read-report").disabled).toBe(false); await upload(); expect(props.onApply).toHaveBeenCalledOnce();
   });

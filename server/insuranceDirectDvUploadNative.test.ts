@@ -19,9 +19,9 @@ let server: Server | undefined;
 let endpoint = "";
 let transport: typeof fetch;
 
-async function post(bytes: Buffer) {
+async function post(bytes: Buffer, mime = "application/pdf", filename = "synthetic-scan.pdf") {
   const body = new FormData();
-  body.append("file", new Blob([new Uint8Array(bytes)], { type: "application/pdf" }), "synthetic-scan.pdf");
+  body.append("file", new Blob([new Uint8Array(bytes)], { type: mime }), filename);
   body.append("claimNumber", CLAIM);
   try {
     const response = await fetch(endpoint, { method: "POST", body });
@@ -77,6 +77,34 @@ afterEach(async () => {
 });
 
 describe("native scan-only completed-DV multipart upload", () => {
+  async function textAppraisal() {
+    const document = await PDFDocument.create();
+    document.addPage([612, 792]).drawText([
+      "CarSense Appraisals", "Diminished Value Report", "Report ID: RPT-COMPAT",
+      "Report Date: 2026-12-01", "Appraiser: Synthetic Appraiser", "Claimant: Synthetic Owner",
+      `Our Claim Number: ${CLAIM}`, `VIN: ${VIN}`, "Vehicle: 2024 Tesla Model Y",
+      "Pre-loss Value: $30,000.00", "Final Diminished Value Opinion: $1,250.00",
+    ].join("\n"), { x: 25, y: 750, size: 10 });
+    return Buffer.from(await document.save());
+  }
+  it.each(["", "application/octet-stream", "application/x-pdf"])("parses actual PDF bytes with multipart browser type %j without a model call", async mime => {
+    const { status, result } = await post(await textAppraisal(), mime, "completed-appraisal.PDF");
+    expect(status).toBe(200);
+    expect(result.report).toMatchObject({ dvAmount: "1250.00", prelossValue: "30000.00", vin: VIN, ourClaimNumber: CLAIM });
+    expect(services.catalog).not.toHaveBeenCalled(); expect(services.invoke).not.toHaveBeenCalled();
+    expect(services.review).toHaveBeenCalledOnce();
+  });
+  it.each([
+    ["application/octet-stream", "fake.pdf", Buffer.from("not a PDF")],
+    ["text/plain", "appraisal.pdf", null],
+    ["image/png", "appraisal.pdf", null],
+    ["application/octet-stream", "appraisal.txt", null],
+  ] as const)("rejects mismatched metadata/content %s %s before parsing or model reading", async (mime, name, invalidBytes) => {
+    const { status, result } = await post(invalidBytes ? Buffer.from(invalidBytes) : await textAppraisal(), mime, name);
+    expect(status).toBe(422); expect(result.report).toBeUndefined();
+    expect(result.error).toContain("file type or contents are invalid");
+    expect(services.catalog).not.toHaveBeenCalled(); expect(services.invoke).not.toHaveBeenCalled();
+  });
   it("accepts a 7 MiB 38-page raster PDF and reads every page before applying dollar facts", async () => {
     const batches: number[][] = [];
     services.invoke.mockImplementation(async request => {

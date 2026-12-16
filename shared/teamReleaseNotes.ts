@@ -7,6 +7,12 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-dv-report-compatibility-20261216', publishedAt: Date.parse('2026-12-16T23:12:00Z'), source: 'release',
+    title: 'More compatible completed-DV report uploads',
+    message: 'The DV reader recognizes supported PDF download labels and equivalent CCC/Tesla vehicle descriptions across appraisal pages. Actual file validation, report opinion amounts and genuine claim or vehicle conflict checks remain required.',
+    actionLabel: 'Open Insurance Direct / Loss of Use', actionHref: '/doc-generator?tab=lou-calculator',
+  },
+  {
     id: 'release-subro-preview-retry-20261216', publishedAt: Date.parse('2026-12-16T20:55:00Z'), source: 'release',
     title: 'Retry a stalled Subro preview',
     message: 'A stalled Subro PDF load now stops with Retry preview instead of spinning indefinitely, keeping selected photos and entered fields in the current workspace. After an edit or retry, the current packet must render and be reviewed before downloading.',

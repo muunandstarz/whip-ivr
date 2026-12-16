@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { TEAM_RELEASE_NOTES } from "../../../shared/teamReleaseNotes";
 
-const currentIds = ["release-subro-photos-packet-20261216", "release-claims-google-sidebar-20261216", "release-avowprint-word-tagged-pdf-20261216", "release-header-swap-runtime-20261216", "release-docgen-draft-saves-20261216", "release-lou-scratch-calculator-20261216"];
+const currentIds = ["release-subro-photos-packet-20261216", "release-claims-google-sidebar-20261216", "release-avowprint-word-tagged-pdf-20261216", "release-header-swap-runtime-20261216", "release-docgen-draft-saves-20261216", "release-lou-scratch-calculator-20261216", "release-dv-report-compatibility-20261216"];
 
 describe("December 16 current repair team notes", () => {
   it.each(currentIds)("%s has one compact dated affected-page update", id => {
@@ -59,5 +59,15 @@ describe("December 16 current repair team notes", () => {
     expect(note.message).toContain("before-and-after review");
     expect(note.message).toContain("stay intact");
     expect(note.message).not.toMatch(/RO2549|SwigPyObject|cb72d617|e1bb820b/);
+  });
+
+  it("links DV compatibility to LOU and preserves report amounts and genuine conflict checks", () => {
+    const note = TEAM_RELEASE_NOTES.find(note => note.id === currentIds[6])!;
+    expect(note.actionHref).toBe("/doc-generator?tab=lou-calculator");
+    expect(note.message).toContain("PDF download labels");
+    expect(note.message).toContain("equivalent CCC/Tesla");
+    expect(note.message).toContain("report opinion amounts");
+    expect(note.message).toContain("genuine claim or vehicle conflict checks");
+    expect(note.message).not.toMatch(/662580|resolved|corrected pre-loss/i);
   });
 });

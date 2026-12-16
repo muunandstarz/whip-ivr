@@ -11,6 +11,7 @@ import {
 import {
   DV_REPORT_MAX_BYTES,
   DV_REPORT_MAX_PAGES,
+  dvReportMimeType,
 } from "@shared/insuranceDirectDv";
 
 export {
@@ -61,17 +62,17 @@ const REMOVED_KEYS = new Set([
 ]);
 
 function reportMime(file: File): ReportMime {
-  const mime =
-    file.type ||
-    (/\.pdf$/i.test(file.name)
-      ? "application/pdf"
-      : /\.png$/i.test(file.name)
-        ? "image/png"
-        : /\.jpe?g$/i.test(file.name)
-          ? "image/jpeg"
-          : /\.webp$/i.test(file.name)
-            ? "image/webp"
-            : "");
+  // Keep this attachment helper's existing empty-type image compatibility.
+  // PDF routing is shared with upload analysis; original bytes are still parsed.
+  const reportedMime = file.type ||
+    (/\.png$/i.test(file.name)
+      ? "image/png"
+      : /\.jpe?g$/i.test(file.name)
+        ? "image/jpeg"
+        : /\.webp$/i.test(file.name)
+          ? "image/webp"
+          : "");
+  const mime = dvReportMimeType(file.name, reportedMime);
   if (!MIME_TYPES.includes(mime)) {
     throw new Error("Use a DV report PDF, PNG, JPEG or WEBP image.");
   }

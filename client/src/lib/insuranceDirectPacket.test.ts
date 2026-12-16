@@ -126,6 +126,52 @@ describe("appendInsuranceDirectDvReport", () => {
     expect(output.buffer).not.toBe(cover.buffer);
   });
 
+  it.each(["", "application/octet-stream", "application/x-pdf"])(
+    "appends all pages of a .pdf upload with generic MIME %j without changing its file metadata or bytes",
+    async mime => {
+      const cover = await pdf(["COVER", "LOU"]);
+      const source = await pdf(
+        ["GENERIC PDF FIRST", "GENERIC PDF SECOND", "GENERIC PDF FINAL"],
+        [
+          [310, 470],
+          [720, 330],
+          [420, 840],
+        ]
+      );
+      const beforeCover = Uint8Array.from(cover);
+      const beforeSource = Uint8Array.from(source);
+      const file = reportFile(source, mime, "ORIGINAL-REPORT.PDF");
+      const beforeFile = new Uint8Array(await file.arrayBuffer());
+      const beforeName = file.name;
+      const beforeType = file.type;
+      const beforeSize = file.size;
+      const coverDoc = await PDFDocument.load(cover);
+      const sourceDoc = await PDFDocument.load(source);
+      const output = await appendInsuranceDirectDvReport(cover, file);
+      const result = await PDFDocument.load(output);
+
+      expect(result.getPageCount()).toBe(5);
+      coverDoc.getPages().forEach((page, index) => {
+        expect(content(result.getPage(index))).toEqual(content(page));
+        expect(result.getPage(index).getSize()).toEqual(page.getSize());
+      });
+      sourceDoc.getPages().forEach((page, index) => {
+        const appended = result.getPage(index + coverDoc.getPageCount());
+        expect(content(page)).not.toHaveLength(0);
+        expect(content(appended)).toEqual(content(page));
+        expect(appended.getSize()).toEqual(page.getSize());
+      });
+      expect(cover).toEqual(beforeCover);
+      expect(source).toEqual(beforeSource);
+      expect(new Uint8Array(await file.arrayBuffer())).toEqual(beforeFile);
+      expect(beforeFile).toEqual(beforeSource);
+      expect(file.name).toBe(beforeName);
+      expect(file.type).toBe(beforeType);
+      expect(file.size).toBe(beforeSize);
+      expect(output.buffer).not.toBe(cover.buffer);
+    }
+  );
+
   it("includes page 100 and its final marker; limits apply to source, not the total packet", async () => {
     expect(DV_REPORT_MAX_PAGES).toBe(100);
     const sourceBytes = await pdf(
@@ -571,7 +617,7 @@ describe("appendInsuranceDirectDvReport", () => {
     "text/plain",
     "image/gif",
     "image/svg+xml",
-    "application/octet-stream",
+    "text/html",
   ])("rejects unsupported MIME %s even with a PDF extension", async mime => {
     await expect(
       appendInsuranceDirectDvReport(
@@ -579,6 +625,60 @@ describe("appendInsuranceDirectDvReport", () => {
         reportFile(await pdf(["DV"]), mime)
       )
     ).rejects.toThrow("PDF, PNG, JPEG or WEBP");
+  });
+
+  it.each(["", "application/octet-stream", "application/x-pdf"])(
+    "rejects invalid PDF bytes despite accepted .pdf metadata with MIME %j",
+    async mime => {
+      const cover = await pdf(["COVER", "LOU"]);
+      const beforeCover = Uint8Array.from(cover);
+      const source = new TextEncoder().encode("%PDF-1.7\ncorrupt\n%%EOF");
+      const beforeSource = Uint8Array.from(source);
+      const file = reportFile(source, mime, "REPORT.PDF");
+      await expect(
+        appendInsuranceDirectDvReport(cover, file)
+      ).rejects.toThrow(/corrupt|unreadable/);
+      expect(cover).toEqual(beforeCover);
+      expect(source).toEqual(beforeSource);
+      expect(new Uint8Array(await file.arrayBuffer())).toEqual(beforeSource);
+      expect(file.name).toBe("REPORT.PDF");
+      expect(file.type).toBe(mime);
+    }
+  );
+
+  it.each([
+    ["", "report"],
+    ["", "report.pdf.exe"],
+    ["", "report.png"],
+    ["application/octet-stream", "report"],
+    ["application/octet-stream", "report.pdf.exe"],
+    ["application/octet-stream", "report.png"],
+    ["application/x-pdf", "report"],
+    ["application/x-pdf", "report.pdf.exe"],
+    ["application/x-pdf", "report.png"],
+  ])(
+    "rejects PDF bytes with generic MIME %j without a .pdf suffix (%s)",
+    async (mime, filename) => {
+      await expect(
+        appendInsuranceDirectDvReport(
+          await pdf(["COVER"]),
+          reportFile(await pdf(["DV FIRST", "DV FINAL"]), mime, filename)
+        )
+      ).rejects.toThrow(/PDF, PNG, JPEG or WEBP|corrupt|unreadable/);
+    }
+  );
+
+  it("rejects PDF bytes declared as image/png even with a .pdf filename", async () => {
+    const source = await pdf(["DV FIRST", "DV FINAL"]);
+    const before = Uint8Array.from(source);
+    const file = reportFile(source, "image/png", "report.pdf");
+    await expect(
+      appendInsuranceDirectDvReport(await pdf(["COVER"]), file)
+    ).rejects.toThrow(/corrupt|unreadable/);
+    expect(source).toEqual(before);
+    expect(new Uint8Array(await file.arrayBuffer())).toEqual(before);
+    expect(file.name).toBe("report.pdf");
+    expect(file.type).toBe("image/png");
   });
 
   it.each(["image/png", "image/jpeg", "image/webp"])(

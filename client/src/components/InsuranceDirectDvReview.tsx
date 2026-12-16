@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { DV_REPORT_MAX_BYTES, DV_REPORT_MAX_PAGES, DV_REPORT_CLIENT_TIMEOUT_MS, DV_REPORT_TIMEOUT_MESSAGE, buildDvReportReference, dvReportConflicts, type DvReportFacts } from "@shared/insuranceDirectDv";
+import { DV_REPORT_MAX_BYTES, DV_REPORT_MAX_PAGES, DV_REPORT_CLIENT_TIMEOUT_MS, DV_REPORT_TIMEOUT_MESSAGE, buildDvReportReference, dvReportConflicts, dvReportMimeType, type DvReportFacts } from "@shared/insuranceDirectDv";
 
 export interface InsuranceDirectDvReviewProps {
   current: { claimNumber: string; vin: string; dvAmount: string; dvMethod: string; prelossValue: string; postlossValue: string };
@@ -61,7 +61,7 @@ export default function InsuranceDirectDvReview({ current, confirmed, onApply, o
   };
   const readReport = async (file: File) => {
     clear();
-    const mime = file.type || (/\.pdf$/i.test(file.name) ? "application/pdf" : "");
+    const mime = dvReportMimeType(file.name, file.type);
     if (!file.size || file.size > MAX_BYTES || !["application/pdf", "image/png", "image/jpeg", "image/webp"].includes(mime)) {
       setError("Choose a nonempty completed DV report: PDF, PNG, JPG, or WEBP, up to 50 MB / 100 PDF pages. A repair bill is not a DV appraisal."); return;
     }

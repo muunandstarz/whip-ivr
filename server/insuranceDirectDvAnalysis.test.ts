@@ -133,6 +133,153 @@ describe("request-only CarSense report extraction", () => {
     expect((await analyze(source)).report?.vin).toBe(VIN);
   });
 
+  describe("text-layer vehicle identity normalization", () => {
+    // These descriptions are already equivalent under normalizeFacts' Tesla
+    // make alias and anchored Model/trim regex; text conflict checks must agree.
+    it.each([
+      ["supplementary CCC make abbreviation", "Tesla", "Model Y", "Make: TESL"],
+      ["supplementary Tesla trim", "Tesla", "Model Y", "Model: Model Y Premium RWD w/ Long Range Battery"],
+      ["supplementary CCC make and Tesla trim", "Tesla", "Model Y", "Make: TESL\nModel: Model Y Premium RWD w/ Long Range Battery"],
+      ["compact base-model spacing", "Tesla", "ModelY", "Make: TESL\nModel: Model Y Premium RWD w/ Long Range Battery"],
+      ["vehicle-prefixed labels", "Tesla", "Model Y", "Vehicle Make: TESL\nVehicle Model: Model Y Premium RWD w/ Long Range Battery"],
+      ["canonical supplementary facts after abbreviated trimmed appraisal facts", "TESL", "Model Y Premium RWD w/ Long Range Battery", "Make: Tesla\nModel: Model Y"],
+    ])("accepts equivalent %s and preserves the original printed DV cents", async (_name, primaryMake, primaryModel, supplementaryFacts) => {
+      const source = fixtures();
+      source[0] = source[0].replace("Make\nTesla", `Make\n${primaryMake}`).replace("Model\nModel 3", `Model\n${primaryModel}`);
+      source[3] += `\nSynthetic supporting vehicle facts\n${supplementaryFacts}\nVIN: ${VIN}`;
+      source[5] += `\nMake: Tesla\nModel: Model Y\nVIN: ${VIN}`;
+
+      const result = await analyze(source);
+
+      expect(result.error).toBeUndefined();
+      expect(result.modelId).toBe("deterministic-carsense");
+      expect(result.report).toMatchObject({
+        reportId: "RPT-TEST-261014", reportDate: "2026-10-14",
+        claimNumber: "TEST-123", ourClaimNumber: "TEST-123", claimNumberRole: "our",
+        claimantName: "Synthetic Owner", dateOfLoss: "2026-09-01",
+        vehicleYear: "2024", vehicleMake: "Tesla", vehicleModel: "Model Y", vin: VIN,
+        dvAmount: "249925", adjustedVehicleValue: "3000000", dvSourcePage: "6",
+        prelossValue: "", postlossValue: "",
+      });
+      expect(mocks.catalog).not.toHaveBeenCalled();
+      expect(mocks.invoke).not.toHaveBeenCalled();
+      expect(mocks.fetch).not.toHaveBeenCalled();
+      expect(mocks.destroy).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      ["Vehicle: 2024 Tesla Model Y", "Vehicle: 2024 TESL Model Y Premium RWD w/ Long Range Battery"],
+      ["Vehicle Description: 2024 TESL ModelY", "Vehicle Description: 2024 Tesla Model Y"],
+      ["Year/Make/Model: 2024 TESL Model Y Premium", "Year/Make/Model: 2024 Tesla Model Y"],
+    ])("accepts equivalent combined descriptions %s / %s", async (first, second) => {
+      const source = fixtures();
+      source[0] = source[0].replace("Model\nModel 3", "Model\nModel Y");
+      source[3] += `\n${first}\nVIN: ${VIN}`;
+      source[5] += `\n${second}\nVIN: ${VIN}`;
+      const result = await analyze(source);
+      expect(result.error).toBeUndefined();
+      expect(result.report).toMatchObject({ vehicleMake: "Tesla", vehicleModel: "Model Y", vin: VIN, dvAmount: "249925", dvSourcePage: "6", prelossValue: "", postlossValue: "" });
+      expect(mocks.catalog).not.toHaveBeenCalled();
+    });
+
+    it("does not infer a conflicting make from the first word of a consistent multiword make", async () => {
+      const source = fixtures();
+      source[0] = source[0].replace("Make\nTesla", "Make\nLand Rover").replace("Model\nModel 3", "Model\nRange Rover");
+      source[3] += `\nMake: Land Rover\nModel: Range Rover\nVehicle: 2024 Land Rover Range Rover\nVIN: ${VIN}`;
+      source[5] += `\nVehicle: 2024 Land Rover Range Rover\nVIN: ${VIN}`;
+      const result = await analyze(source);
+      expect(result.error).toBeUndefined();
+      expect(result.report).toMatchObject({ vin: VIN, dvAmount: "249925", dvSourcePage: "6" });
+      expect(mocks.catalog).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["Toyota instead of Tesla", "Tesla", "Model Y", "Make: Toyota\nModel: Model Y"],
+      ["Tesla instead of Toyota", "Toyota", "Model Y", "Make: Tesla\nModel: Model Y"],
+      ["Model 3 instead of Model Y", "Tesla", "Model Y", "Make: TESL\nModel: Model 3"],
+      ["trimmed Model 3 instead of Model Y", "Tesla", "Model Y", "Make: TESL\nModel: Model 3 Premium RWD w/ Long Range Battery"],
+      ["Model Y instead of Model 3", "Tesla", "Model 3", "Make: TESL\nModel: Model Y"],
+      ["non-Tesla model suffix", "Toyota", "Corolla", "Make: Toyota\nModel: Corolla Premium"],
+      ["non-Tesla Tesla-like model suffix", "Toyota", "Model Y", "Make: Toyota\nModel: Model Y Premium RWD w/ Long Range Battery"],
+      ["unsupported Tesla model suffix", "Tesla", "Model Y", "Make: TESL\nModel: Model Y Touring"],
+      ["Tesla description naming another model", "Tesla", "Model Y", "Make: TESL\nModel: Model Y Premium or Model 3"],
+      ["Tesla description naming alternatives", "Tesla", "Model Y", "Make: TESL\nModel: Model Y Premium and Performance"],
+    ])("still rejects genuinely different %s despite an identical VIN", async (_name, primaryMake, primaryModel, supplementaryFacts) => {
+      const source = fixtures();
+      source[0] = source[0].replace("Make\nTesla", `Make\n${primaryMake}`).replace("Model\nModel 3", `Model\n${primaryModel}`);
+      source[3] += `\nSynthetic supporting vehicle facts\n${supplementaryFacts}\nVIN: ${VIN}`;
+
+      const result = await analyze(source);
+
+      expect(result.report).toBeUndefined();
+      expect(result.error).toContain("Conflicting report identity or claim references");
+      expect(mocks.catalog).not.toHaveBeenCalled();
+      expect(mocks.invoke).not.toHaveBeenCalled();
+      expect(mocks.fetch).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["make", "Vehicle: 2024 Tesla Model Y", "Vehicle: 2024 Toyota Model Y"],
+      ["model", "Vehicle Description: 2024 Tesla Model Y", "Vehicle Description: 2024 Tesla Model 3"],
+      ["year", "Year/Make/Model: 2024 Tesla Model Y", "Year/Make/Model: 2023 Tesla Model Y"],
+      ["non-Tesla suffix", "Vehicle: 2024 Toyota Corolla", "Vehicle: 2024 Toyota Corolla Premium"],
+    ])("still rejects different combined vehicle lines (%s) with the same VIN", async (_name, firstVehicle, secondVehicle) => {
+      const source = fixtures();
+      source[0] = source[0].replace("Model\nModel 3", "Model\nModel Y");
+      source[3] += `\n${firstVehicle}\nVIN: ${VIN}`;
+      source[5] += `\n${secondVehicle}\nVIN: ${VIN}`;
+
+      const result = await analyze(source);
+
+      expect(result.report).toBeUndefined();
+      expect(result.error).toContain("Conflicting report identity or claim references");
+      expect(mocks.catalog).not.toHaveBeenCalled();
+      expect(mocks.invoke).not.toHaveBeenCalled();
+      expect(mocks.fetch).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["our claim", "Our Claim Number: TEST-OTHER"],
+      ["carrier claim", "Carrier Claim Number: CARRIER-A\nCarrier Claim Number: CARRIER-B"],
+      ["unmarked claim", "Claim Number: GENERIC-A\nClaim Number: GENERIC-B"],
+      ["report ID", "Report ID: RPT-OTHER"],
+      ["report date", "Report Date: 2026-10-14\nDate Prepared: 2026-10-15"],
+      ["loss date", "Loss Date: 2026-09-02"],
+      ["claimant", "Claimant Name: Different Synthetic Owner"],
+      ["vehicle owner", "Vehicle Owner: Different Synthetic Owner"],
+      ["owner name", "Owner Name: Different Synthetic Owner"],
+      ["vehicle year", "Vehicle Year: 2023"],
+    ])("preserves the %s conflict guard alongside equivalent Tesla make/model facts", async (_name, conflictingFacts) => {
+      const source = fixtures();
+      source[0] = source[0].replace("Model\nModel 3", "Model\nModel Y");
+      source[3] += `\nMake: TESL\nModel: Model Y Premium RWD w/ Long Range Battery\nVIN: ${VIN}`;
+      source[5] += `\n${conflictingFacts}\nVIN: ${VIN}`;
+
+      const result = await analyze(source);
+
+      expect(result.report).toBeUndefined();
+      expect(result.error).toContain("Conflicting report identity or claim references");
+      expect(mocks.catalog).not.toHaveBeenCalled();
+      expect(mocks.invoke).not.toHaveBeenCalled();
+      expect(mocks.fetch).not.toHaveBeenCalled();
+    });
+
+    it("preserves the different-VIN guard alongside equivalent Tesla make/model facts", async () => {
+      const source = fixtures();
+      source[0] = source[0].replace("Model\nModel 3", "Model\nModel Y");
+      source[3] += `\nMake: TESL\nModel: Model Y Premium RWD w/ Long Range Battery\nVIN: ${VIN}`;
+      source[5] += `\nMake: Tesla\nModel: Model Y\nVIN: ${SECOND_VIN}`;
+
+      const result = await analyze(source);
+
+      expect(result.report).toBeUndefined();
+      expect(result.error).toContain("Multiple different vehicle VINs");
+      expect(mocks.catalog).not.toHaveBeenCalled();
+      expect(mocks.invoke).not.toHaveBeenCalled();
+      expect(mocks.fetch).not.toHaveBeenCalled();
+    });
+  });
+
   it("extracts individually explicit pre/post values only and never derives a missing value", async () => {
     const source = fixtures(); source[1] += "\nPre-loss Value $32,000.00";
     expect((await analyze(source)).report).toMatchObject({ prelossValue: "3200000", postlossValue: "" });

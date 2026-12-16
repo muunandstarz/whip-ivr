@@ -9,6 +9,14 @@ export const DV_REPORT_REVIEW_TIMEOUT_MS = 5_000;
 export const DV_REPORT_CLIENT_TIMEOUT_MS = 120_000;
 export const DV_REPORT_TIMEOUT_MESSAGE = "Automatic reading took too long and was stopped. Your report is still attached and your entries are unchanged. Retry reading the attached report.";
 
+/** Metadata routing only. The server must still verify signatures and parse all pages. */
+export function dvReportMimeType(fileName: string, reportedType: string): string {
+  const mime = reportedType.toLowerCase().split(";")[0].trim();
+  if (["application/pdf", "image/png", "image/jpeg", "image/webp"].includes(mime)) return mime;
+  if (["", "application/octet-stream", "application/x-pdf"].includes(mime) && /\.pdf$/i.test(fileName)) return "application/pdf";
+  return "";
+}
+
 export const DV_OPTIONAL_FACT_FIELDS = [
   "ourClaimNumber", "carrierClaimNumber", "carrierName", "carrierAdjusterName",
   "carrierInsuredName", "driverName", "repairStart", "returnedToService",

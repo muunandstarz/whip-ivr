@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
 import { PDFParse } from "pdf-parse";
 import { invokeLLM, listLLMModels, type Message } from "./_core/llm";
-import { DV_OPTIONAL_FACT_FIELDS, DV_REPORT_MAX_BYTES, DV_REPORT_MAX_PAGES, DV_REPORT_MAX_VISION_PAGES, DV_REPORT_ANALYSIS_TIMEOUT_MS, DV_REPORT_TIMEOUT_MESSAGE, type DvReportFacts } from "../shared/insuranceDirectDv";
+import { DV_OPTIONAL_FACT_FIELDS, DV_REPORT_MAX_BYTES, DV_REPORT_MAX_PAGES, DV_REPORT_MAX_VISION_PAGES, DV_REPORT_ANALYSIS_TIMEOUT_MS, DV_REPORT_TIMEOUT_MESSAGE, dvReportMimeType, type DvReportFacts } from "../shared/insuranceDirectDv";
 import { DvReadStopped, withinDvDeadline } from "./insuranceDirectDvDeadline";
 import { createIsolatedDvPdfParser, type IsolatedDvPdfParser } from "./insuranceDirectDvPdfProcess";
 
@@ -138,14 +138,44 @@ function claimFacts(lines: Line[]): { our: string; carrier: string; legacy: stri
   return { our: own[0] || "", carrier: carrier[0] || "", legacy: own[0] || unknown[0] || carrier[0] || "", role: own.length ? "our" : "unknown" };
 }
 
+/** The same approved CCC/Tesla equivalence applies to text and visual facts. */
+function normalizeVehicle(make: string, model: string): { make: string; model: string } {
+  if (/^(?:TESL|TESLA)$/i.test(make)) make = "Tesla";
+  if (make === "Tesla") {
+    const match = model.match(/^Model\s*(3|S|X|Y)(\s+(?:Premium|Performance|Long Range|Standard Range|RWD|AWD|Dual Motor)\b.*)?$/i);
+    if (match && !/\b(?:or|and|model)\b/i.test(match[2] || "")) model = `Model ${match[1].toUpperCase()}`;
+  }
+  return { make, model };
+}
+
 function checkTextIdentities(lines: Line[]): void {
-  const labels = ["report\\s*(?:id|number|no\\.?)", "(?:report\\s+date|date\\s+prepared)", "(?:claimant(?:\\s+name)?|vehicle\\s+owner|owner(?:\\s+name)?)", "(?:date\\s+of\\s+loss|loss\\s+date|DOL)", "(?:vehicle\\s+)?year", "(?:vehicle\\s+)?make", "(?:vehicle\\s+)?model"];
+  const makeLabel = "(?:vehicle\\s+)?make", modelLabel = "(?:vehicle\\s+)?model";
+  const vehicles = fieldValues(lines, "(?:vehicle(?:\\s+description)?|year\\s*[/,]\\s*make\\s*[/,]\\s*model)").map(item => item.value).filter(value => /^(?:19|20)\d{2}\s+\S+\s+\S/.test(value));
+  const splitVehicle = (value: string) => value.match(/^((?:19|20)\d{2})\s+([A-Za-z-]+)\s+(.+)$/);
+  // Only the known one-word Tesla alias can establish model-normalization context.
+  // Do not mistake the first word of a multiword make (e.g. Land Rover) for a make.
+  const combinedTesla = vehicles.map(value => splitVehicle(value)?.[2] || "").filter(value => /^(?:TESL|TESLA)$/i.test(value));
+  const makes = [...fieldValues(lines, makeLabel).map(item => item.value), ...combinedTesla]
+    .filter(Boolean).map(value => normalizeVehicle(value, "").make.toUpperCase());
+  if (new Set(makes).size > 1) throw new Error(IDENTITY_CONFLICT);
+  const makeContext = makes[0] === "TESLA" ? "Tesla" : "";
+  const labels = ["report\\s*(?:id|number|no\\.?)", "(?:report\\s+date|date\\s+prepared)", "(?:claimant(?:\\s+name)?|vehicle\\s+owner|owner(?:\\s+name)?)", "(?:date\\s+of\\s+loss|loss\\s+date|DOL)", "(?:vehicle\\s+)?year", makeLabel, modelLabel];
   for (const label of labels) {
-    const values = fieldValues(lines, label).map(item => /loss|DOL|date|prepared/.test(label) ? isoDate(item.value) : item.value.toUpperCase()).filter(Boolean);
+    const values = fieldValues(lines, label).map(({ value }) => {
+      if (/loss|DOL|date|prepared/.test(label)) return isoDate(value);
+      if (label === makeLabel) return normalizeVehicle(value, "").make.toUpperCase();
+      if (label === modelLabel) return normalizeVehicle(makeContext, value).model.toUpperCase();
+      return value.toUpperCase();
+    }).filter(Boolean);
     if (new Set(values).size > 1) throw new Error(IDENTITY_CONFLICT);
   }
-  const vehicles = fieldValues(lines, "(?:vehicle(?:\\s+description)?|year\\s*[/,]\\s*make\\s*[/,]\\s*model)").map(item => item.value).filter(value => /^(?:19|20)\d{2}\s+\S+\s+\S/.test(value));
-  if (new Set(vehicles.map(value => value.toUpperCase())).size > 1) throw new Error(IDENTITY_CONFLICT);
+  const descriptions = vehicles.map(value => {
+    const parts = splitVehicle(value);
+    if (!parts) return value.toUpperCase();
+    const vehicle = normalizeVehicle(parts[2], parts[3]);
+    return `${parts[1]} ${vehicle.make} ${vehicle.model}`.toUpperCase();
+  });
+  if (new Set(descriptions).size > 1) throw new Error(IDENTITY_CONFLICT);
   const inlineIds = lines.flatMap(line => line.text.match(/\bRPT-[A-Z0-9-]+\b/gi) || []);
   if (new Set(inlineIds.map(value => value.toUpperCase())).size > 1) throw new Error(IDENTITY_CONFLICT);
   claimFacts(lines);
@@ -279,14 +309,9 @@ function readCarSense(pages: Page[], allowGeneric = false): Result | null {
 
 function normalizeFacts(report: InsuranceDirectDvReport): void {
   for (const key of allStringFields) report[key] = clean(report[key] || "");
-  // CCC prints TESL for Tesla; this is the same make, not another vehicle.
-  if (/^(?:TESL|TESLA)$/i.test(report.vehicleMake)) report.vehicleMake = "Tesla";
-  if (report.vehicleMake === "Tesla") {
-    const model = report.vehicleModel.match(/^Model\s*(3|S|X|Y)(\s+(?:Premium|Performance|Long Range|Standard Range|RWD|AWD|Dual Motor)\b.*)?$/i);
-    // Base-model labels and explicit trim descriptions refer to the same model.
-    // Do not collapse a description naming alternatives or another model.
-    if (model && !/\b(?:or|and|model)\b/i.test(model[2] || "")) report.vehicleModel = `Model ${model[1].toUpperCase()}`;
-  }
+  const vehicle = normalizeVehicle(report.vehicleMake, report.vehicleModel);
+  report.vehicleMake = vehicle.make;
+  report.vehicleModel = vehicle.model;
   report.reportDate = isoDate(report.reportDate);
   report.dateOfLoss = isoDate(report.dateOfLoss);
   for (const key of optionalDates) report[key] = isoDate(report[key] || "");
@@ -533,7 +558,7 @@ export async function analyzeInsuranceDirectDvUpload(upload: { bytes: Buffer; fi
   try {
     const { bytes, mimeType } = upload;
     if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > DV_REPORT_MAX_BYTES) return { modelId, warnings: [REVIEW], error: "Use a nonempty PDF, PNG, JPG, or WEBP report no larger than 50 MB." };
-    const mime = mimeType.toLowerCase().split(";")[0].trim();
+    const mime = dvReportMimeType(upload.fileName, mimeType);
     const isPdf = mime === "application/pdf";
     const imageMime = ["image/png", "image/jpeg", "image/webp"].includes(mime);
     const pdfMagic = bytes.subarray(0, 5).toString("ascii") === "%PDF-";
