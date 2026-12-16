@@ -136,6 +136,72 @@ function rawZip(
 function centralAt(bytes: Buffer) {
   return bytes.readUInt32LE(bytes.length - 6);
 }
+// Synthetic equivalents only: normal Word metadata, never customer text/parts.
+async function wordMetadata(
+  features = ["bibliography", "thumbnail", "effects"]
+) {
+  const zip = fixture();
+  let content = await zip.file("[Content_Types].xml")!.async("string");
+  let root = await zip.file("_rels/.rels")!.async("string");
+  const rels: string[] = [];
+  if (features.includes("bibliography")) {
+    content = content.replace(
+      "</Types>",
+      '<Override PartName="/customXml/itemProps1.xml" ContentType="application/vnd.openxmlformats-officedocument.customXmlProperties+xml"/></Types>'
+    );
+    content = content.replace(
+      `<Default Extension="xml" ContentType="${MAIN}"/>`,
+      '<Default Extension="xml" ContentType="application/xml"/>'
+    );
+    zip.file(
+      "customXml/item1.xml",
+      '<b:Sources xmlns:b="http://schemas.openxmlformats.org/officeDocument/2006/bibliography" SelectedStyle="/APA.XSL" StyleName="APA"/>'
+    );
+    zip.file(
+      "customXml/itemProps1.xml",
+      '<ds:datastoreItem xmlns:ds="http://schemas.openxmlformats.org/officeDocument/2006/customXml" ds:itemID="{11111111-2222-3333-4444-555555555555}"><ds:schemaRefs><ds:schemaRef ds:uri="http://schemas.openxmlformats.org/officeDocument/2006/bibliography"/></ds:schemaRefs></ds:datastoreItem>'
+    );
+    zip.file(
+      "customXml/_rels/item1.xml.rels",
+      `<Relationships xmlns="${REL}"><Relationship Id="p" Type="${R}/customXmlProps" Target="itemProps1.xml"/></Relationships>`
+    );
+    rels.push(
+      `<Relationship Id="b" Type="${R}/customXml" Target="../customXml/item1.xml"/>`
+    );
+  }
+  if (features.includes("thumbnail")) {
+    content = content.replace(
+      "</Types>",
+      '<Default Extension="jpeg" ContentType="image/jpeg"/></Types>'
+    );
+    zip.file(
+      "docProps/thumbnail.jpeg",
+      Buffer.from([255, 216, 255, 224, 0, 2, 255, 217])
+    );
+    root = root.replace(
+      "</Relationships>",
+      `<Relationship Id="thumb" Type="${REL}/metadata/thumbnail" Target="docProps/thumbnail.jpeg"/></Relationships>`
+    );
+  }
+  if (features.includes("effects")) {
+    content = content.replace(
+      "</Types>",
+      '<Override PartName="/word/stylesWithEffects.xml" ContentType="application/vnd.ms-word.stylesWithEffects+xml"/></Types>'
+    );
+    zip.file("word/stylesWithEffects.xml", `<w:styles xmlns:w="${W}"/>`);
+    rels.push(
+      '<Relationship Id="effects" Type="http://schemas.microsoft.com/office/2007/relationships/stylesWithEffects" Target="stylesWithEffects.xml"/>'
+    );
+  }
+  if (rels.length)
+    zip.file(
+      "word/_rels/document.xml.rels",
+      `<Relationships xmlns="${REL}">${rels.join("")}</Relationships>`
+    );
+  zip.file("[Content_Types].xml", content);
+  zip.file("_rels/.rels", root);
+  return zip;
+}
 afterEach(() => vi.restoreAllMocks());
 
 describe("bounded DOCX archive and XML admission", () => {
@@ -146,6 +212,159 @@ describe("bounded DOCX archive and XML admission", () => {
     expect(MAX_WORKSPACE_DOCX_BYTES).toBe(20 * 1024 * 1024);
     expect(MAX_WORKSPACE_DOCX_EXPANDED_BYTES).toBe(100 * 1024 * 1024);
     expect(MAX_WORKSPACE_DOCX_ENTRIES).toBe(2000);
+  });
+  it.each(["bibliography", "thumbnail", "effects"])(
+    "admits normal Word %s metadata through package validation before guard availability",
+    async feature => {
+      vi.spyOn(fs, "access").mockRejectedValue(
+        new Error("synthetic unavailable converter")
+      );
+      await expect(
+        inspectWorkspaceDocx(await bytes(await wordMetadata([feature])))
+      ).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
+      expect(spawn).not.toHaveBeenCalled();
+    }
+  );
+  it("writes only an inert private metadata-normalized copy, preserving displayed XML and original bytes", async () => {
+    const input = await bytes(await wordMetadata()),
+      original = Buffer.from(input);
+    const pdf = await PDFDocument.create();
+    pdf.addPage([612, 792]);
+    const output = Buffer.from(await pdf.save());
+    let prepared: Buffer | undefined,
+      privateRoot = "",
+      inspectionError: unknown;
+    vi.mocked(spawn).mockImplementationOnce(((
+      ...args: Parameters<typeof spawn>
+    ) => {
+      const child = Object.assign(new EventEmitter(), {
+        stdout: new PassThrough(),
+        stderr: new PassThrough(),
+      });
+      const list = args[1] as string[];
+      privateRoot = list[0];
+      void (async () => {
+        prepared = await fs.readFile(list[list.length - 1]);
+        expect((await fs.stat(privateRoot)).mode & 0o777).toBe(0o700);
+        expect((await fs.stat(list[list.length - 1])).mode & 0o777).toBe(0o400);
+        await fs.writeFile(
+          path.join(list[list.indexOf("--outdir") + 1], "original.pdf"),
+          output
+        );
+        child.emit("close", 0);
+      })().catch(error => {
+        inspectionError = error;
+        child.emit("close", 1);
+      });
+      return child;
+    }) as unknown as typeof spawn);
+    expect(await inspectWorkspaceDocx(input)).toEqual({
+      mimeType: WORKSPACE_DOCX_MIME,
+      pages: 1,
+    });
+    expect(inspectionError).toBeUndefined();
+    expect(prepared).not.toEqual(input);
+    expect(input).toEqual(original);
+    const clean = await JSZip.loadAsync(prepared!);
+    expect(
+      Object.keys(clean.files).some(
+        name =>
+          name.startsWith("customXml/") || name === "docProps/thumbnail.jpeg"
+      )
+    ).toBe(false);
+    expect(await clean.file("word/document.xml")!.async("string")).toBe(main);
+    expect(
+      await clean.file("word/stylesWithEffects.xml")!.async("string")
+    ).toBe(`<w:styles xmlns:w="${W}"/>`);
+    for (const name of [
+      "[Content_Types].xml",
+      "_rels/.rels",
+      "word/_rels/document.xml.rels",
+    ])
+      expect(await clean.file(name)!.async("string")).not.toMatch(
+        /customXml|thumbnail/
+      );
+    await expect(fs.access(privateRoot)).rejects.toMatchObject({
+      code: "ENOENT",
+    });
+  });
+  it("rejects nonempty, arbitrary, oversize or externally styled custom XML without converter work", async () => {
+    for (const xml of [
+      '<b:Sources xmlns:b="http://schemas.openxmlformats.org/officeDocument/2006/bibliography"><b:Source/></b:Sources>',
+      '<private xmlns="urn:synthetic">data</private>',
+      '<b:Sources xmlns:b="http://schemas.openxmlformats.org/officeDocument/2006/bibliography" SelectedStyle="https://example.invalid/style.xsl"/>',
+      '<b:Sources xmlns:b="http://schemas.openxmlformats.org/officeDocument/2006/bibliography" SelectedStyle="/../remote.XSL"/>',
+      '<b:Sources xmlns:b="http://schemas.openxmlformats.org/officeDocument/2006/bibliography">' +
+        " ".repeat(16 * 1024) +
+        "</b:Sources>",
+    ]) {
+      const zip = await wordMetadata();
+      zip.file("customXml/item1.xml", xml);
+      await reject(await bytes(zip, "STORE"));
+    }
+    expect(spawn).not.toHaveBeenCalled();
+  });
+  it("rejects custom XML schema fetches, external metadata relationships and mismatched property pairing", async () => {
+    const schema = await wordMetadata();
+    schema.file(
+      "customXml/itemProps1.xml",
+      (await schema.file("customXml/itemProps1.xml")!.async("string")).replace(
+        'ds:uri="http://schemas.openxmlformats.org/officeDocument/2006/bibliography"',
+        'ds:uri="https://example.invalid/schema"'
+      )
+    );
+    await reject(schema);
+    const external = await wordMetadata();
+    external.file(
+      "customXml/_rels/item1.xml.rels",
+      `<Relationships xmlns="${REL}"><Relationship Id="p" Type="${R}/customXmlProps" Target="https://example.invalid/props.xml" TargetMode="External"/></Relationships>`
+    );
+    await reject(external);
+    const wrong = await wordMetadata();
+    wrong.file(
+      "customXml/itemProps2.xml",
+      await wrong.file("customXml/itemProps1.xml")!.async("string")
+    );
+    wrong.remove("customXml/itemProps1.xml");
+    wrong.file(
+      "[Content_Types].xml",
+      (await wrong.file("[Content_Types].xml")!.async("string")).replaceAll(
+        "itemProps1.xml",
+        "itemProps2.xml"
+      )
+    );
+    wrong.file(
+      "customXml/_rels/item1.xml.rels",
+      `<Relationships xmlns="${REL}"><Relationship Id="p" Type="${R}/customXmlProps" Target="itemProps2.xml"/></Relationships>`
+    );
+    await reject(wrong);
+    expect(spawn).not.toHaveBeenCalled();
+  });
+  it("rejects data bindings and visible references to metadata instead of silently removing displayed content", async () => {
+    for (const markup of [
+      '<w:sdt><w:sdtPr><w:dataBinding w:xpath="/synthetic"/></w:sdtPr></w:sdt>',
+      '<w:r r:id="b"/>',
+    ]) {
+      const zip = await wordMetadata();
+      zip.file("word/document.xml", main.replace("<w:p>", markup + "<w:p>"));
+      await reject(zip);
+    }
+    expect(spawn).not.toHaveBeenCalled();
+  });
+  it("rejects forged thumbnails and unsafe content even when surrounded by normal metadata", async () => {
+    const forged = await wordMetadata();
+    forged.file("docProps/thumbnail.jpeg", "Not a JPEG");
+    await reject(forged);
+    for (const markup of [
+      "<w:object/>",
+      '<w:hyperlink r:id="external"/>',
+      '<w:fldSimple w:instr="INCLUDETEXT file:///etc/passwd"/>',
+    ]) {
+      const zip = await wordMetadata();
+      zip.file("word/document.xml", main.replace("<w:p>", markup + "<w:p>"));
+      await reject(zip);
+    }
+    expect(spawn).not.toHaveBeenCalled();
   });
   it("rejects empty, wrong-format and over-20-MiB originals", async () => {
     for (const data of [
@@ -572,18 +791,23 @@ describe("bounded DOCX archive and XML admission", () => {
     vi.useFakeTimers({
       toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
     });
+    const result = inspectWorkspaceDocx(input);
+    const expectation = expect(result).rejects.toMatchObject({
+      code: "BAD_REQUEST",
+    });
     try {
-      const result = inspectWorkspaceDocx(input);
-      const expectation = expect(result).rejects.toMatchObject({
-        code: "BAD_REQUEST",
-      });
-      for (let n = 0; n < 100 && !child; n++)
+      // setImmediate spins can exhaust 100 iterations before real fs work has
+      // completed under load. Bound the real I/O wait, not an event-loop count.
+      const deadline = Date.now() + 3000;
+      while (!child && Date.now() < deadline)
         await new Promise<void>(resolve => setImmediate(resolve));
       expect(child).toBeDefined();
       await vi.advanceTimersByTimeAsync(120_001);
       await expectation;
       expect(kill).toHaveBeenCalledWith(-123456789, "SIGKILL");
     } finally {
+      child?.emit("close", 1);
+      await expectation;
       vi.useRealTimers();
     }
   });
@@ -637,6 +861,30 @@ try {
 describe.skipIf(!available)(
   "actual isolated LibreOffice conversion with synthetic content",
   () => {
+    it("converts ordinary Word metadata to an unsigned static PDF with displayed text intact", async () => {
+      const input = await bytes(await wordMetadata()),
+        original = Buffer.from(input);
+      expect(await inspectWorkspaceDocx(input)).toEqual({
+        mimeType: WORKSPACE_DOCX_MIME,
+        pages: 1,
+      });
+      const result = await workspaceDocxPdf(input, WORKSPACE_DOCX_MIME);
+      expect(await validateAvowSignablePdf(result.bytes)).toEqual({ pages: 1 });
+      expect(input).toEqual(original);
+      const root = await fs.mkdtemp(path.join(tmpdir(), "avow-docx-proof-"));
+      try {
+        await fs.chmod(root, 0o700);
+        const file = path.join(root, "synthetic.pdf");
+        await fs.writeFile(file, result.bytes, { mode: 0o600 });
+        expect(
+          execFileSync("/usr/bin/pdftotext", ["-layout", file, "-"], {
+            encoding: "utf8",
+          })
+        ).toContain("Synthetic DOCX paragraph");
+      } finally {
+        await fs.rm(root, { recursive: true, force: true });
+      }
+    }, 60_000);
     it("fully converts both stored and deflated DOCX without mutating the original", async () => {
       for (const compression of ["STORE", "DEFLATE"] as const) {
         const input = await bytes(fixture(), compression),

@@ -98,6 +98,7 @@ const PdSubroRebuttal = lazy(() => import("@/components/PdSubroRebuttal"));
 const EstimateHeaderSwap = lazy(() => import("@/components/EstimateHeaderSwap"));
 const StorageMitigationSop = lazy(() => import("@/components/StorageMitigationSop"));
 const PdSopLetterPreview = lazy(() => import("@/components/PdSopLetterPreview"));
+const SubroDemandPacket = lazy(() => import("@/components/SubroDemandPacket"));
 
 function DocGeneratorLoading({ label }: { label: string }) {
   return <div role="status" className="flex items-center gap-2 p-4 text-sm text-muted-foreground"><Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />Loading {label}…</div>;
@@ -4100,7 +4101,6 @@ function SubroDemandTab({ onNavigate, louHandoff, onLouHandoffConsumed }: { onNa
     valuation: "",
     openingParagraph: "",
   });
-  const [previewPdfUrl, setPreviewPdfUrl] = useDocgenPdfUrl();
   const [handlerName, setHandlerName] = useState("");
   const [handlerExtension, setHandlerExtension] = useState("");
   const [claimEmail, setClaimEmail] = useState("");
@@ -4539,15 +4539,8 @@ We accordingly submit this formal demand for reimbursement of the damages set fo
     if (louSupportingSchedule) appendLouSupportingSchedule(doc, louSupportingSchedule);
     return doc;
   };
-  const handlePreview = () => {
-    const doc = buildSubroDoc();
-    setPreviewPdfUrl(getPDFDataUrl(doc));
-  };
-  const handleDownload = (shouldDownload = true) => {
-    const doc = buildSubroDoc();
-    setPreviewPdfUrl(getPDFDataUrl(doc));
-    if (shouldDownload) downloadPDF(doc, `Whip_SubroDemand_${form.ourClaim || "Draft"}.pdf`);
-  };
+  // Include every generated-letter/support input, not just the text draft.
+  const packetFingerprint = JSON.stringify([form, selectedAttachments, handlerName, handlerExtension, claimEmail, today, buildLouSupportingSchedule()]);
 
   return (
     <div className="space-y-4">
@@ -4797,18 +4790,15 @@ We accordingly submit this formal demand for reimbursement of the damages set fo
               <Field label="Handler Phone Extension" id="sd-handler-extension" value={handlerExtension} onChange={setHandlerExtension} placeholder="e.g. 1234" />
             </Grid2>
             <p className="mt-1 text-[10px] leading-4 text-muted-foreground">Selecting a Whip handler automatically fills the extension from the IVR directory. You may edit it when a claim requires a different contact extension.</p>
-            <Button type="button" variant="outline" size="sm" className="mt-2 h-8 w-full gap-1.5 border-[#ff6221]/50 text-xs text-[#ff6221] hover:bg-[#ff6221]/10" onClick={handlePreview}>
-              <Eye className="h-3.5 w-3.5" /> Preview formatted demand PDF
-            </Button>
           </div>
         </Panel>
       </div>
-      <PreviewPanel
+      <SubroDemandPacket
         text={preview}
-        onCopy={() => { navigator.clipboard.writeText(preview); toast.success("Copied"); }}
-        onPreview={handlePreview}
-        onDownload={handleDownload}
-        pdfUrl={previewPdfUrl}
+        fingerprint={packetFingerprint}
+        filename={`Whip_SubroDemand_${form.ourClaim || "Draft"}.pdf`}
+        buildLetter={() => new Uint8Array(buildSubroDoc().output("arraybuffer"))}
+        estimateAmount={form.repair}
       />
     </div>
     </div>
@@ -8581,6 +8571,7 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
     }
     if (draft.tabKey === "dv-calculator") nativeDraftOrigins.current[draft.tabKey] = undefined;
     setCurrentFormData(draft.tabKey === "estimate-header-swap" && (draft.formData as { version?: number })?.version === 1 ? { savedHeaderSwapId: draft.id } : draft.formData as Record<string, unknown>);
+    if (draft.tabKey === "subro-demand") setFormResetKey((key) => key + 1);
     if (["lou-calculator", "payment-receipt", "denial", "pending-closure", "acord-certificate", "tl-notice-letters", "subro-rebuttal", "storage-mitigation", "estimate-header-swap"].includes(draft.tabKey)) setFormResetKey((key) => key + 1);
     setShowMyDocs(false);
     toast.info("Draft loaded — fill in the form and generate");
@@ -8601,6 +8592,7 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
       setCurrentDraftId(undefined);
     }
     if (["tl-notice-letters", "subro-rebuttal", "storage-mitigation", "estimate-header-swap"].includes(t.tabKey) || ["tl-notice-letters", "subro-rebuttal", "storage-mitigation", "estimate-header-swap"].includes(activeTab)) setCurrentDraftId(undefined);
+    if (t.tabKey === "subro-demand") setFormResetKey((key) => key + 1);
     if (["lou-calculator", "payment-receipt", "denial", "pending-closure", "acord-certificate", "tl-notice-letters", "subro-rebuttal", "storage-mitigation", "estimate-header-swap"].includes(t.tabKey)) setFormResetKey((key) => key + 1);
     markReadMut.mutate({ templateId: t.id });
     setShowSharedTemplates(false);

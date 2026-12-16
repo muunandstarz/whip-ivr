@@ -13,7 +13,7 @@ import { constants } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { inflateRawSync } from "node:zlib";
+import { deflateRawSync, inflateRawSync } from "node:zlib";
 import { SaxesParser, type SaxesTagNS } from "saxes";
 import { validateAvowSignablePdf } from "./avowprintSeal";
 import { AVOW_DOCX_MIME, AVOW_WORD_MAX_BYTES } from "../shared/avowUpload";
@@ -33,6 +33,14 @@ const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const REL = "http://schemas.openxmlformats.org/package/2006/relationships";
 const CT = "http://schemas.openxmlformats.org/package/2006/content-types";
+const BIBLIOGRAPHY =
+  "http://schemas.openxmlformats.org/officeDocument/2006/bibliography";
+const CUSTOM_XML =
+  "http://schemas.openxmlformats.org/officeDocument/2006/customXml";
+const CUSTOM_PROPS =
+  "application/vnd.openxmlformats-officedocument.customXmlProperties+xml";
+const WORD_EFFECTS =
+  "http://schemas.microsoft.com/office/2007/relationships/stylesWithEffects";
 const invalid = (): never => {
   throw new TRPCError({
     code: "BAD_REQUEST",
@@ -338,7 +346,7 @@ function parseXml(bytes: Buffer): Xml {
       tags.push({ local: tag.local, uri: tag.uri, attr });
     }
     check(
-      !/^(?:script|OLEObject|object|control|altChunk|subDoc|attachedTemplate|hyperlink)$/i.test(
+      !/^(?:script|OLEObject|object|control|altChunk|subDoc|attachedTemplate|hyperlink|dataBinding)$/i.test(
         tag.local
       )
     );
@@ -419,6 +427,7 @@ const XML_TYPES = new Set([
   ),
   "application/vnd.openxmlformats-officedocument.theme+xml",
   "application/vnd.ms-word.stylesWithEffects+xml",
+  CUSTOM_PROPS,
 ]);
 const IMAGE_TYPES = new Set([
   "image/png",
@@ -449,6 +458,10 @@ const REL_TYPES = new Set([
     "custom-properties",
   ].map(n => `${R}/${n}`),
   `${REL}/metadata/core-properties`,
+  `${REL}/metadata/thumbnail`,
+  `${R}/customXml`,
+  `${R}/customXmlProps`,
+  WORD_EFFECTS,
 ]);
 function relationshipSource(name: string) {
   if (name === "_rels/.rels") return "";
@@ -468,6 +481,129 @@ function targetPart(source: string, target: string) {
   );
   return partName(name);
 }
+/** Only the empty bibliography store Word adds by default is supported. Never
+ * admit arbitrary custom XML, data bindings, schema downloads or XSL execution.
+ * These nonvisual parts are validated, then omitted from the disposable input. */
+function emptyWordMetadata(bytes: Buffer, properties: boolean) {
+  const parser = new SaxesParser({ xmlns: true });
+  let depth = 0,
+    count = 0;
+  const sequence = properties
+    ? ["datastoreItem", "schemaRefs", "schemaRef"]
+    : ["Sources"];
+  parser.on("error", error => {
+    throw error;
+  });
+  parser.on("opentag", tag => {
+    check(++depth === ++count && count <= sequence.length);
+    check(
+      tag.local === sequence[count - 1] &&
+        tag.uri === (properties ? CUSTOM_XML : BIBLIOGRAPHY)
+    );
+    const attributes = Object.values(tag.attributes).filter(
+      a => a.uri !== "http://www.w3.org/2000/xmlns/"
+    );
+    if (!properties) {
+      check(
+        attributes.every(
+          a =>
+            a.uri === "" &&
+            ((a.local === "SelectedStyle" &&
+              /^\/[a-z0-9_-]+\.XSL$/i.test(a.value)) ||
+              (a.local === "StyleName" && /^[a-z0-9 _-]{1,80}$/i.test(a.value)))
+        )
+      );
+    } else if (count === 1) {
+      check(
+        attributes.length === 1 &&
+          attributes[0].uri === CUSTOM_XML &&
+          attributes[0].local === "itemID" &&
+          /^\{[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\}$/i.test(
+            attributes[0].value
+          )
+      );
+    } else if (count === 2) check(attributes.length === 0);
+    else
+      check(
+        attributes.length === 1 &&
+          attributes[0].uri === CUSTOM_XML &&
+          attributes[0].local === "uri" &&
+          attributes[0].value === BIBLIOGRAPHY
+      );
+  });
+  parser.on("text", text => check(!text.trim()));
+  parser.on("cdata", text => check(!text.trim()));
+  parser.on("closetag", () => {
+    depth--;
+  });
+  parser.write(xmlText(bytes)).close();
+  check(depth === 0 && count === sequence.length);
+}
+function manifestXml(root: string, uri: string, tags: Xml["tags"]) {
+  const escape = (value: string) =>
+    value
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/"/g, "&quot;")
+      .replace(/\r/g, "&#13;")
+      .replace(/\n/g, "&#10;")
+      .replace(/\t/g, "&#9;");
+  return Buffer.from(
+    `<?xml version="1.0" encoding="UTF-8"?><${root} xmlns="${uri}">${tags
+      .map(
+        t =>
+          `<${t.local}${Object.entries(t.attr)
+            .map(([name, value]) => ` ${name}="${escape(value)}"`)
+            .join("")}/>`
+      )
+      .join("")}</${root}>`
+  );
+}
+/** Repack only already bounded/CRC-checked entries, never extract to a path. */
+function conversionPackage(parts: Map<string, Buffer>) {
+  const local: Buffer[] = [],
+    central: Buffer[] = [];
+  let offset = 0,
+    directorySize = 0;
+  for (const [filename, data] of Array.from(parts)) {
+    const name = Buffer.from(filename),
+      compressed = deflateRawSync(data),
+      crc = crc32(data);
+    const header = Buffer.alloc(30),
+      directory = Buffer.alloc(46);
+    header.writeUInt32LE(0x04034b50);
+    header.writeUInt16LE(20, 4);
+    header.writeUInt16LE(0x800, 6);
+    header.writeUInt16LE(8, 8);
+    header.writeUInt32LE(crc, 14);
+    header.writeUInt32LE(compressed.length, 18);
+    header.writeUInt32LE(data.length, 22);
+    header.writeUInt16LE(name.length, 26);
+    directory.writeUInt32LE(0x02014b50);
+    directory.writeUInt16LE(20, 4);
+    directory.writeUInt16LE(20, 6);
+    directory.writeUInt16LE(0x800, 8);
+    directory.writeUInt16LE(8, 10);
+    directory.writeUInt32LE(crc, 16);
+    directory.writeUInt32LE(compressed.length, 20);
+    directory.writeUInt32LE(data.length, 24);
+    directory.writeUInt16LE(name.length, 28);
+    directory.writeUInt32LE(offset, 42);
+    local.push(header, name, compressed);
+    central.push(directory, name);
+    offset += header.length + name.length + compressed.length;
+    directorySize += directory.length + name.length;
+    check(offset + directorySize + 22 <= MAX_WORKSPACE_DOCX_BYTES);
+  }
+  const directory = Buffer.concat(central),
+    end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50);
+  end.writeUInt16LE(parts.size, 8);
+  end.writeUInt16LE(parts.size, 10);
+  end.writeUInt32LE(directory.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...local, directory, end]);
+}
 function validatePackage(bytes: Buffer) {
   const parts = unzip(bytes);
   check(
@@ -476,18 +612,28 @@ function validatePackage(bytes: Buffer) {
       parts.has("word/document.xml")
   );
   const xml = new Map<string, Xml>();
+  const metadata = new Set<string>();
   for (const [name, data] of Array.from(parts)) {
+    const custom = /^customXml\/item(?:Props)?[1-9][0-9]*\.xml$/.test(name);
     check(
       name === "[Content_Types].xml" ||
         name === "_rels/.rels" ||
-        /^(?:word|docProps)\//.test(name)
+        /^(?:word|docProps)\//.test(name) ||
+        custom ||
+        /^customXml\/_rels\/item[1-9][0-9]*\.xml\.rels$/.test(name)
     );
     check(
       !/(?:vbaproject|vba|macros|activex|embeddings|_xmlsignatures|customui|\.bin$|\.docm$)/i.test(
         name
       )
     );
+    if (custom) check(data.length <= 16 * 1024);
     if (/\.(?:xml|rels)$/i.test(name)) xml.set(name, parseXml(data));
+    if (custom) {
+      emptyWordMetadata(data, /\/itemProps/.test(name));
+      metadata.add(name);
+    }
+    if (name === "docProps/thumbnail.jpeg") metadata.add(name);
   }
   const content = xml.get("[Content_Types].xml")!;
   check(content.root.local === "Types" && content.root.uri === CT);
@@ -524,10 +670,23 @@ function validatePackage(bytes: Buffer) {
     if (name === "[Content_Types].xml") continue;
     const type =
       overrides.get(name) ?? defaults.get(name.split(".").pop()!.toLowerCase());
-    check(type && (XML_TYPES.has(type) || IMAGE_TYPES.has(type)));
-    if (XML_TYPES.has(type)) check(xml.has(name));
-    else {
-      check(/^word\/media\//.test(name));
+    const bibliography = /^customXml\/item[1-9][0-9]*\.xml$/.test(name);
+    check(
+      type &&
+        (XML_TYPES.has(type) ||
+          IMAGE_TYPES.has(type) ||
+          (bibliography && type === "application/xml"))
+    );
+    if (bibliography) check(type === "application/xml" && xml.has(name));
+    else if (/^customXml\/itemProps/.test(name))
+      check(type === CUSTOM_PROPS && xml.has(name));
+    else if (XML_TYPES.has(type)) {
+      check(type !== CUSTOM_PROPS && xml.has(name));
+    } else {
+      check(
+        /^word\/media\//.test(name) ||
+          (name === "docProps/thumbnail.jpeg" && type === "image/jpeg")
+      );
       const magic = data.subarray(0, 16);
       check(
         (type === "image/png" &&
@@ -578,6 +737,9 @@ function validatePackage(bytes: Buffer) {
         REL_TYPES.has(tag.attr.Type) &&
           (!tag.attr.TargetMode || tag.attr.TargetMode === "Internal")
       );
+      if (source.startsWith("customXml/"))
+        check(tag.attr.Type === `${R}/customXmlProps`);
+      check(source !== "docProps/thumbnail.jpeg");
       const target = targetPart(source, tag.attr.Target);
       check(
         parts.has(target) &&
@@ -586,6 +748,25 @@ function validatePackage(bytes: Buffer) {
       );
       if (tag.attr.Type === `${R}/officeDocument`)
         check(source === "" && target === "word/document.xml");
+      if (tag.attr.Type === `${REL}/metadata/thumbnail`)
+        check(source === "" && target === "docProps/thumbnail.jpeg");
+      if (tag.attr.Type === WORD_EFFECTS)
+        check(
+          source === "word/document.xml" &&
+            overrides.get(target) ===
+              "application/vnd.ms-word.stylesWithEffects+xml" &&
+            xml.get(target)?.root.local === "styles" &&
+            xml.get(target)?.root.uri === W
+        );
+      if (tag.attr.Type === `${R}/customXml`)
+        check(
+          source === "word/document.xml" &&
+            /^customXml\/item[1-9][0-9]*\.xml$/.test(target)
+        );
+      if (tag.attr.Type === `${R}/customXmlProps`) {
+        const match = /^customXml\/item([1-9][0-9]*)\.xml$/.exec(source);
+        check(match && target === `customXml/itemProps${match[1]}.xml`);
+      }
       ids.set(tag.attr.Id, target);
     }
     relationships.set(source, ids);
@@ -615,6 +796,39 @@ function validatePackage(bytes: Buffer) {
           ? !relationshipSource(name) || reachable.has(relationshipSource(name))
           : reachable.has(name))
     );
+  if (!metadata.size) return bytes;
+  // Removing metadata must not remove displayed relationships or bound content.
+  for (const [source, parsed] of Array.from(xml))
+    for (const id of parsed.references)
+      check(!metadata.has(relationships.get(source)!.get(id)!));
+  for (const name of Array.from(metadata)) {
+    parts.delete(name);
+    const directory = path.posix.dirname(name),
+      base = path.posix.basename(name);
+    parts.delete(`${directory}/_rels/${base}.rels`);
+  }
+  parts.set(
+    "[Content_Types].xml",
+    manifestXml(
+      "Types",
+      CT,
+      content.tags
+        .slice(1)
+        .filter(
+          t => t.local !== "Override" || !metadata.has(t.attr.PartName.slice(1))
+        )
+    )
+  );
+  for (const [name, parsed] of Array.from(xml)) {
+    if (!name.endsWith(".rels") || !parts.has(name)) continue;
+    const source = relationshipSource(name);
+    const kept = parsed.tags
+      .slice(1)
+      .filter(t => !metadata.has(relationships.get(source)!.get(t.attr.Id)!));
+    if (kept.length !== parsed.tags.length - 1)
+      parts.set(name, manifestXml("Relationships", REL, kept));
+  }
+  return conversionPackage(parts);
 }
 
 // Bound all admission work, including ZIP inflation and PDF validation; do not
@@ -858,13 +1072,14 @@ async function convert(bytes: Buffer, suffix: "docx" | "doc" = "docx") {
   let root: string | undefined;
   try {
     const original = Buffer.from(bytes);
+    let conversionInput: Buffer = original;
     try {
       if (suffix === "doc") {
         // Load only during queued conversion, not module initialization: the
         // DOC APIs use this wrapper. Always validate the actual written snapshot.
         const { validateWorkspaceDoc } = await import("./avowWorkspaceDoc");
         validateWorkspaceDoc(original);
-      } else validatePackage(original);
+      } else conversionInput = validatePackage(original);
     } catch {
       return invalid();
     }
@@ -881,7 +1096,7 @@ async function convert(bytes: Buffer, suffix: "docx" | "doc" = "docx") {
     await fs.mkdir(output, { mode: 0o700 });
     const registry = path.join(user, "registrymodifications.xcu");
     await fs.writeFile(registry, PROFILE, { mode: 0o600, flag: "wx" });
-    await fs.writeFile(input, original, { mode: 0o400, flag: "wx" });
+    await fs.writeFile(input, conversionInput, { mode: 0o400, flag: "wx" });
     if (process.getuid?.() === 0)
       for (const file of [root, profile, user, output, registry, input])
         await fs.chown(file, 65534, 65534);

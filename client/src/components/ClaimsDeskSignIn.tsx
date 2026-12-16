@@ -9,6 +9,7 @@ type ClaimsDeskSignInProps = { loginUrl: string; error?: string };
 const GOOGLE_SIGN_IN_ERRORS: Readonly<Record<string, string>> = {
   invalid: "This sign-in attempt expired or could not be verified. Start a new sign-in.",
   denied: "Google sign-in was not completed. Try again with your Whip work account.",
+  account_conflict: "Your Google work account matches more than one Claims Desk account. Ask your administrator to confirm which account to use.",
   not_authorized: "Your Google work account does not have active Claims Desk access. Ask your administrator to check your access.",
   unavailable: "Google sign-in is temporarily unavailable. Please try again.",
 };

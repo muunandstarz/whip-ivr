@@ -36,7 +36,7 @@
     {
       "href": "/doc-generator?tab=subro-demand",
       "mode": "static-local",
-      "passageCount": 80,
+      "passageCount": 79,
       "sources": [
         "client/src/pages/DocGenerator.tsx"
       ]
@@ -181,7 +181,7 @@
   ],
   "sourceHashes": {
     "client/src/pages/ProRataCalc.tsx": "346fa1b9630ea121452286f37eef173bef7169745c5e853a768ea00dc96e3341",
-    "client/src/pages/DocGenerator.tsx": "d873bcabb85683f43272768f3bdc8a6c7cf61fe5df68bc03f60e74aa8043641e",
+    "client/src/pages/DocGenerator.tsx": "eb1cbcb58db0ae9064527c85b93b299c3fcd9542cb04a8e0f594627afb035509",
     "client/src/components/InsuranceDirectRepairUpload.tsx": "a4ebb5fce12c888e40104b19739e63d1454b9e92f8055ef1abe8e7e7f87f3d3e",
     "client/src/components/InsuranceDirectDvReview.tsx": "4a8c4edb4060364666adc3b03f3653632994ff0f21f621ed9011394e5ff89624",
     "client/src/components/EstimateHeaderSwap.tsx": "693c77e5a452af6e8d4416c1fa9f74166fde0ae92d739a2c8d9d45a8507e02d1",
@@ -2243,11 +2243,6 @@
       {
         "label": "Static page help",
         "text": "Selecting a Whip handler automatically fills the extension from the IVR directory. You may edit it when a claim requires a different contact extension.",
-        "source": "Static local page copy — review full page and applicability"
-      },
-      {
-        "label": "Static page help",
-        "text": "Preview formatted demand PDF",
         "source": "Static local page copy — review full page and applicability"
       }
     ],

@@ -233,7 +233,6 @@ export default function WhipLayout({
             triggerClassName="border-white/25 bg-white/5 text-white hover:bg-white/10 hover:text-white focus-visible:ring-white"
             onOpen={() => setMobileOpen(false)}
           />
-          <ClaimsDeskInstall className="mt-2 min-h-11 w-full border-white/25 bg-white/5 text-white hover:bg-white/10 hover:text-white focus-visible:ring-white" />
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3 pb-8">
           <ClaimsDeskSidebar

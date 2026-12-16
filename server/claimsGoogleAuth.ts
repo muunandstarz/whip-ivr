@@ -17,6 +17,10 @@ const ISSUER = "drivewhip.com/claims-google";
 const REALM = "claims";
 const SESSION_SECONDS = 8 * 60 * 60;
 const STATE_MS = 10 * 60 * 1000;
+const MAX_BROWSER_INTENTS = 4;
+const CANONICAL_HOST = "whipclaimsivr.com";
+const CANONICAL_START = `https://${CANONICAL_HOST}/api/claims/google/start`;
+const CLAIMS_HOSTS = new Set([CANONICAL_HOST, "www.whipclaimsivr.com", "whipivr-tyswfku7.manus.space", "whipclaimsdesk.manus.space"]);
 const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 const SUBJECT_RE = /^[\x21-\x7e]{1,255}$/;
 const DOMAINS = new Set(["drivewhip.com", "drivewhip.page"]);
@@ -24,6 +28,7 @@ const GOOGLE_JWKS = createRemoteJWKSet(new URL("https://www.googleapis.com/oauth
 type Identity = { sub: string; userId: number; email: string; hd: string };
 type SessionIdentity = Identity & { openId: string };
 type Intent = { state: string; verifier: string; nonce: string; expiresAt: number; callbackUrl: string; clientId: string };
+class ClaimsAccountConflict extends Error {}
 export type ClaimsGoogleRepoTx = {
   findUsersByEmail(email: string): Promise<User[]>;
   findPendingByEmail(email: string): Promise<PreAuthorization[]>;
@@ -90,11 +95,32 @@ function cookieValue(req: Request, name: string): string | undefined {
 function setCookie(res: Response, name: string, value: string, seconds: number) {
   res.append("Set-Cookie", `${name}=${encodeURIComponent(value)}; Max-Age=${seconds}; Path=/; HttpOnly; Secure; SameSite=None${seconds === 0 ? "; Expires=Thu, 01 Jan 1970 00:00:00 GMT" : ""}`);
 }
-function encryptIntent(intent: Intent, secret: string) {
+// The published gateway owns X-Original-Host. Never fall back from a present
+// malformed value to Host or X-Forwarded-Host, which downstream proxies rewrite.
+function startHost(req: Request): "canonical" | "redirect" | "invalid" {
+  const headers = req.headers;
+  const original = headers["x-original-host"];
+  if (original !== undefined) {
+    if (typeof original !== "string" || !original || original.includes(",")) return "invalid";
+    const host = original.toLowerCase().replace(/:443$/, "");
+    if (!CLAIMS_HOSTS.has(host)) return "invalid";
+    return host === CANONICAL_HOST ? "canonical" : "redirect";
+  }
+  const value = headers["x-forwarded-host"] ?? headers.host;
+  if (typeof value !== "string" || !value || value.includes(",")) return "invalid";
+  const host = value.toLowerCase().replace(/:443$/, "");
+  if (CLAIMS_HOSTS.has(host)) return host === CANONICAL_HOST ? "canonical" : "redirect";
+  // Preview/local tabs must first move to the already registered callback host,
+  // not save a host-only browser intent that can never reach that callback.
+  if (/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+manus\.computer$/.test(host)
+    || /^(?:localhost|127\.0\.0\.1)(?::[0-9]{1,5})?$/.test(host)) return "redirect";
+  return "invalid";
+}
+function encryptBrowserIntents(intents: Intent[], secret: string) {
   const iv = randomBytes(12), cipher = createCipheriv("aes-256-gcm", key(secret, "state"), iv);
-  cipher.setAAD(Buffer.from(intent.state));
-  const body = Buffer.concat([cipher.update(JSON.stringify(intent), "utf8"), cipher.final()]);
-  return `${iv.toString("base64url")}.${body.toString("base64url")}.${cipher.getAuthTag().toString("base64url")}`;
+  cipher.setAAD(Buffer.from("claims-google-browser-intents-v2"));
+  const body = Buffer.concat([cipher.update(JSON.stringify(intents), "utf8"), cipher.final()]);
+  return `v2.${iv.toString("base64url")}.${body.toString("base64url")}.${cipher.getAuthTag().toString("base64url")}`;
 }
 function decryptIntent(raw: string | undefined, state: string, secret: string, now: number): Intent | null {
   if (!raw || raw.length > 4096) return null;
@@ -107,6 +133,30 @@ function decryptIntent(raw: string | undefined, state: string, secret: string, n
     if (data.state !== state || !TOKEN_RE.test(data.verifier) || !TOKEN_RE.test(data.nonce) || !Number.isSafeInteger(data.expiresAt) || data.expiresAt <= now || data.expiresAt > now + STATE_MS || typeof data.callbackUrl !== "string" || typeof data.clientId !== "string") return null;
     return data;
   } catch { return null; }
+}
+function readBrowserIntents(raw: string | undefined, secret: string, now: number, legacyState?: string): Intent[] {
+  if (!raw || raw.length > 4096) return [];
+  if (!raw.startsWith("v2.")) {
+    // Keep already-issued single-intent callbacks valid during deployment. A new
+    // start cannot recover their encrypted state and replaces only that format.
+    const intent = legacyState ? decryptIntent(raw, legacyState, secret, now) : null;
+    return intent ? [intent] : [];
+  }
+  try {
+    const parts = raw.slice(3).split(".");
+    if (parts.length !== 3) return [];
+    const decipher = createDecipheriv("aes-256-gcm", key(secret, "state"), Buffer.from(parts[0], "base64url"));
+    decipher.setAAD(Buffer.from("claims-google-browser-intents-v2")); decipher.setAuthTag(Buffer.from(parts[2], "base64url"));
+    const data: unknown = JSON.parse(Buffer.concat([decipher.update(Buffer.from(parts[1], "base64url")), decipher.final()]).toString("utf8"));
+    if (!Array.isArray(data) || data.length === 0 || data.length > MAX_BROWSER_INTENTS) return [];
+    const states = new Set<string>();
+    for (const intent of data) {
+      if (!intent || !isClaimsGoogleState(intent.state) || states.has(intent.state) || !TOKEN_RE.test(intent.verifier) || !TOKEN_RE.test(intent.nonce)
+        || !Number.isSafeInteger(intent.expiresAt) || intent.expiresAt > now + STATE_MS || typeof intent.callbackUrl !== "string" || typeof intent.clientId !== "string") return [];
+      states.add(intent.state);
+    }
+    return data.filter(intent => intent.expiresAt > now) as Intent[];
+  } catch { return []; }
 }
 export function isClaimsGoogleState(value: unknown): value is string {
   return typeof value === "string" && value.startsWith("claims1.") && TOKEN_RE.test(value.slice(8));
@@ -198,15 +248,23 @@ export function createClaimsGoogleAuth(input: ClaimsGoogleAuthDeps = {}) {
     setCookie(res, STATE_COOKIE, "", 0);
   };
   function noStore(res: Response) { res.setHeader("Cache-Control", "private, no-store"); res.setHeader("Referrer-Policy", "no-referrer"); }
-  function reject(res: Response, reason: "invalid" | "denied") { res.redirect(302, `/?claimsGoogleError=${reason}`); return true; }
-  async function begin(_req: Request, res: Response) {
+  function reject(res: Response, reason: "invalid" | "denied" | "account_conflict") { res.redirect(302, `/?claimsGoogleError=${reason}`); return true; }
+  async function begin(req: Request, res: Response) {
     noStore(res);
+    const host = startHost(req);
+    if (host === "invalid") { res.status(400).json({ error: "Google sign-in must start on Claims Desk." }); return; }
+    if (host === "redirect") { res.redirect(302, CANONICAL_START); return; }
     const selected = configuration();
     if (!selected || !configured()) { res.status(503).json({ error: "Google sign-in is not configured." }); return; }
     try {
       const intent: Intent = { state: `claims1.${random()}`, verifier: random(), nonce: random(), expiresAt: deps.now() + STATE_MS, callbackUrl: selected.callbackUrl, clientId: selected.clientId };
+      // Sequential tab starts retain bounded independent intents. Simultaneous
+      // Set-Cookie responses can still race; persisted single-use state is always
+      // authoritative, and losing a browser intent must deny rather than bypass.
+      const existing = readBrowserIntents(cookieValue(req, STATE_COOKIE), deps.cookieSecret, deps.now())
+        .filter(row => row.clientId === selected.clientId && row.callbackUrl === selected.callbackUrl).slice(-(MAX_BROWSER_INTENTS - 1));
       await deps.repo.saveState(hash(intent.state), intent.expiresAt);
-      setCookie(res, STATE_COOKIE, encryptIntent(intent, deps.cookieSecret), STATE_MS / 1000);
+      setCookie(res, STATE_COOKIE, encryptBrowserIntents([...existing, intent], deps.cookieSecret), STATE_MS / 1000);
       const params = new URLSearchParams({ client_id: selected.clientId, redirect_uri: selected.callbackUrl, response_type: "code", scope: "openid email profile", state: intent.state, nonce: intent.nonce, code_challenge: createHash("sha256").update(intent.verifier).digest("base64url"), code_challenge_method: "S256", access_type: "online", include_granted_scopes: "false", prompt: "select_account", hd: "*" });
       res.redirect(302, `https://accounts.google.com/o/oauth2/v2/auth?${params}`);
     } catch { res.status(503).json({ error: "Google sign-in could not be started. Try again shortly." }); }
@@ -214,6 +272,7 @@ export function createClaimsGoogleAuth(input: ClaimsGoogleAuthDeps = {}) {
   async function resolveExisting(tx: ClaimsGoogleRepoTx, session: Identity, openId?: string, link = false): Promise<User> {
     // Even known subjects must still have exactly one authoritative email match.
     const matches = await tx.findUsersByEmail(session.email);
+    if (matches.length > 1) throw new ClaimsAccountConflict();
     const candidate = matches.length === 1 ? matches[0] : undefined;
     if (!candidate || normalize(candidate.email ?? "") !== session.email || !Number.isSafeInteger(candidate.id) || candidate.id <= 0 || !candidate.openId || candidate.openId.startsWith("cron_") || (openId !== undefined && candidate.openId !== openId) || (session.userId !== 0 && candidate.id !== session.userId)) throw new Error("Invalid account");
     const identity = await tx.getIdentity(session.sub);
@@ -236,6 +295,7 @@ export function createClaimsGoogleAuth(input: ClaimsGoogleAuthDeps = {}) {
     if (pendingRows.length === 0) return resolveExisting(tx, session, undefined, true);
     if (pendingRows.length !== 1) throw new Error("Ambiguous approval");
     const pending = pendingRows[0], matches = await tx.findUsersByEmail(session.email);
+    if (matches.length > 1) throw new ClaimsAccountConflict();
     if (!Number.isSafeInteger(pending.id) || pending.id <= 0 || normalize(pending.email) !== session.email || !["user", "admin"].includes(pending.role)
       || (pending.name !== null && (typeof pending.name !== "string" || pending.name.length > 128))
       || (pending.handlerProfileId !== null && (!Number.isSafeInteger(pending.handlerProfileId) || pending.handlerProfileId <= 0)) || matches.length > 1) throw new Error("Invalid approval");
@@ -268,12 +328,15 @@ export function createClaimsGoogleAuth(input: ClaimsGoogleAuthDeps = {}) {
     const state = typeof req.query.state === "string" ? req.query.state : "";
     if (!state.startsWith("claims1.")) return false;
     noStore(res);
-    const rawIntent = cookieValue(req, STATE_COOKIE);
-    setCookie(res, STATE_COOKIE, "", 0);
-    if (!isClaimsGoogleState(state) || !configured()) return reject(res, "invalid");
+    if (!isClaimsGoogleState(state) || !configured() || startHost(req) !== "canonical") return reject(res, "invalid");
     try {
-      const intent = decryptIntent(rawIntent, state, deps.cookieSecret, deps.now()), selected = configuration();
+      const intents = readBrowserIntents(cookieValue(req, STATE_COOKIE), deps.cookieSecret, deps.now(), state);
+      const intent = intents.find(row => row.state === state), selected = configuration();
       if (!intent || !selected || intent.clientId !== selected.clientId || intent.callbackUrl !== selected.callbackUrl) return reject(res, "invalid");
+      // Only a matched, authenticated browser intent can remove itself. Stale or
+      // attacker callbacks must not erase another tab's in-progress sign-in.
+      const remaining = intents.filter(row => row.state !== state);
+      setCookie(res, STATE_COOKIE, remaining.length ? encryptBrowserIntents(remaining, deps.cookieSecret) : "", remaining.length ? STATE_MS / 1000 : 0);
       if (!(await deps.repo.consumeState(hash(state), deps.now()))) return reject(res, "invalid");
       if (req.query.error !== undefined) return reject(res, "denied");
       const code = typeof req.query.code === "string" && req.query.code.length <= 4096 ? req.query.code : "";
@@ -291,7 +354,7 @@ export function createClaimsGoogleAuth(input: ClaimsGoogleAuthDeps = {}) {
       });
       setCookie(res, CLAIMS_GOOGLE_SESSION_COOKIE, session, SESSION_SECONDS);
       res.redirect(302, "/"); return true;
-    } catch { return reject(res, "invalid"); }
+    } catch (error) { return reject(res, error instanceof ClaimsAccountConflict ? "account_conflict" : "invalid"); }
   }
   const requestSessions = new WeakMap<Request, Promise<User | null>>();
   async function readSession(req: Request): Promise<User | null> {

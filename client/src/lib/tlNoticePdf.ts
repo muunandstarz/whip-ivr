@@ -26,6 +26,8 @@ const MAX_LETTER_PAGES = 5;
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const MAX_PACKET_BYTES = 50 * 1024 * 1024;
 const MAX_PACKET_PAGES = 250;
+// Reused by native Subro enclosures; keep one conservative admission policy.
+export { MAX_FILE_BYTES, MAX_PACKET_BYTES, MAX_PACKET_PAGES };
 const LEFT = 48;
 const RIGHT = 564;
 const BODY_TOP = 118;
@@ -386,7 +388,7 @@ function assertPassivePdf(source: PDFDocument, label: string): void {
   }
 }
 
-async function loadPassivePdf(
+export async function loadPassivePdf(
   bytes: Uint8Array,
   label: string
 ): Promise<PDFDocument> {

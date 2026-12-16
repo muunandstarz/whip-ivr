@@ -7,6 +7,24 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-avowprint-word-tagged-pdf-20261216', publishedAt: Date.parse('2026-12-16T16:50:00Z'), source: 'release',
+    title: 'More ordinary documents accepted by AvowPrint',
+    message: 'Shared AvowPrint preparation now accepts supported normal Word metadata and passive tagged PDF structure instead of falsely treating them as unsafe content. Original uploads stay untouched, visible PDF content is preserved in fresh review copies, and ownership, source limits and signing checks remain required.',
+    actionLabel: 'Open AvowPrint', actionHref: '/avowprint',
+  },
+  {
+    id: 'release-claims-google-sidebar-20261216', publishedAt: Date.parse('2026-12-16T16:33:00Z'), source: 'release',
+    title: 'More reliable Google entry and a cleaner sidebar',
+    message: 'Google entry supports both Whip work-email domains and better handles separate new-tab attempts and stale callbacks; duplicate-account matches show administrator guidance. The sidebar install shortcut is removed, while installation remains available on the sign-in page and mobile header.',
+    actionLabel: 'Open Claims Desk', actionHref: '/',
+  },
+  {
+    id: 'release-subro-photos-packet-20261216', publishedAt: Date.parse('2026-12-16T16:14:00Z'), source: 'release',
+    title: 'Photo evidence and full Subro packages',
+    message: 'Subro demand packets require actual photo evidence and produce a reviewed PDF plus a full ZIP with originals and individual photos; estimates above $5,000 require the ZIP. Browser-only uploads have combined byte, page and 40-megapixel limits with smaller-source guidance, and unsupported photo-PDF extraction needs separately uploaded JPEG/PNG originals.',
+    actionLabel: 'Open Subro Demand Letter', actionHref: '/doc-generator?tab=subro-demand',
+  },
+  {
     id: 'release-header-swap-preservation-20261216', publishedAt: Date.parse('2026-12-16T03:41:00Z'), source: 'release',
     title: 'Protecting more estimate content',
     message: 'Header Swap stops when a removal or shift could lose unrelated notes or artwork, and auto-extracted claims reset when sources change. Originals remain unchanged; deliberate manual overrides stay, and reviewed copies are still required for download or claim-file save.',

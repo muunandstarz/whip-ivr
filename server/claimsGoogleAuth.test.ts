@@ -11,7 +11,7 @@ const SECRET = "synthetic-claims-key-never-production";
 const APP = "synthetic-claims-app";
 const PAIR = { GMAIL_CLIENT_ID: "111-native.apps.googleusercontent.com", GMAIL_CLIENT_SECRET: "synthetic-secret" };
 const IDENTITY = { sub: "immutable-google-7", userId: 7, email: "member@drivewhip.com", hd: "drivewhip.com" };
-const req = (query: Record<string, unknown> = {}, cookie = ""): Request => ({ query, headers: { cookie, host: "attacker.test", "x-forwarded-host": "attacker.test", "x-forwarded-proto": "http" }, protocol: "http" } as unknown as Request);
+const req = (query: Record<string, unknown> = {}, cookie = ""): Request => ({ query, headers: { cookie, "x-original-host": "whipclaimsivr.com", host: "attacker.test", "x-forwarded-host": "attacker.test", "x-forwarded-proto": "http" }, protocol: "http" } as unknown as Request);
 function response() {
   const headers: string[] = [];
   return { headers, append: (_name: string, value: string) => headers.push(value), setHeader: vi.fn(), redirect: vi.fn(), status: vi.fn().mockReturnThis(), json: vi.fn() } as unknown as Response & { headers: string[] };
@@ -62,13 +62,15 @@ function harness(options: { users?: User[]; identities?: typeof IDENTITY[]; admi
   return { auth, makeAuth, records, identities, admitted, handlers, tx, repo, states, claims, fetcher, verifyJWT, begin, finish, session, advance: (ms: number) => { now += ms; }, now: () => now };
 }
 function rewriteIntent(cookie: string, state: string, change: (intent: any) => void) {
-  const [iv, body, tag] = decodeURIComponent(cookie.slice(cookie.indexOf("=") + 1)).split(".");
+  const raw = decodeURIComponent(cookie.slice(cookie.indexOf("=") + 1)), v2 = raw.startsWith("v2.");
+  const [iv, body, tag] = (v2 ? raw.slice(3) : raw).split(".");
+  const aad = v2 ? "claims-google-browser-intents-v2" : state;
   const secret = new Uint8Array(hkdfSync("sha256", Buffer.from(SECRET), Buffer.from("claims-google-v1"), Buffer.from("state"), 32));
-  const decipher = createDecipheriv("aes-256-gcm", secret, Buffer.from(iv, "base64url")); decipher.setAAD(Buffer.from(state)); decipher.setAuthTag(Buffer.from(tag, "base64url"));
-  const intent = JSON.parse(Buffer.concat([decipher.update(Buffer.from(body, "base64url")), decipher.final()]).toString("utf8")); change(intent);
-  const nextIv = randomBytes(12), cipher = createCipheriv("aes-256-gcm", secret, nextIv); cipher.setAAD(Buffer.from(state));
-  const nextBody = Buffer.concat([cipher.update(JSON.stringify(intent)), cipher.final()]);
-  return `claims_google_oauth_state=${nextIv.toString("base64url")}.${nextBody.toString("base64url")}.${cipher.getAuthTag().toString("base64url")}`;
+  const decipher = createDecipheriv("aes-256-gcm", secret, Buffer.from(iv, "base64url")); decipher.setAAD(Buffer.from(aad)); decipher.setAuthTag(Buffer.from(tag, "base64url"));
+  const data = JSON.parse(Buffer.concat([decipher.update(Buffer.from(body, "base64url")), decipher.final()]).toString("utf8")); change(v2 ? data[0] : data);
+  const nextIv = randomBytes(12), cipher = createCipheriv("aes-256-gcm", secret, nextIv); cipher.setAAD(Buffer.from(aad));
+  const nextBody = Buffer.concat([cipher.update(JSON.stringify(data)), cipher.final()]);
+  return `claims_google_oauth_state=${v2 ? "v2." : ""}${nextIv.toString("base64url")}.${nextBody.toString("base64url")}.${cipher.getAuthTag().toString("base64url")}`;
 }
 async function signedSession(change: Record<string, unknown> = {}) {
   const k = new Uint8Array(hkdfSync("sha256", Buffer.from(SECRET), Buffer.from("claims-google-v1"), Buffer.from("session"), 32));
@@ -124,6 +126,38 @@ describe("Claims direct Google auth — synthetic repositories and transports on
   it("permits the allowed secondary email in the primary hosted domain", async () => {
     const h = harness({ users: [user(7, "member@drivewhip.page")], claims: { email: "member@drivewhip.page", hd: "drivewhip.com" } }); await expect(h.session()).resolves.toContain("claims_google_session=");
   });
+  it.each(["drivewhip.com", "drivewhip.page"].flatMap(emailDomain => ["drivewhip.com", "drivewhip.page"].map(hd => ({ emailDomain, hd }))))("accepts only independently verified allowed email and hosted domains $emailDomain/$hd", async ({ emailDomain, hd }) => {
+    const existing = user(7, `member@${emailDomain}`), h = harness({ users: [existing], claims: { email: existing.email, hd } });
+    expect(await h.auth.authenticateClaimsGoogleRequest(req({}, await h.session()))).toEqual(existing);
+  });
+  it.each(["drivewhip.com", "drivewhip.page"])("reports verified %s duplicate accounts accurately without guessing or changing either history", async domain => {
+    const email = `member@${domain}`, old = { ...user(7, email), lastSignedIn: new Date(1) }, recent = { ...user(8, email), name: "Recent Name", lastSignedIn: new Date(2) };
+    const h = harness({ users: [old, recent], admitted: [7, 8], claims: { email, hd: domain } }), done = await h.finish(await h.begin());
+    expect(done.res.redirect).toHaveBeenCalledWith(302, "/?claimsGoogleError=account_conflict"); expect(h.records.get(7)).toEqual(old); expect(h.records.get(8)).toEqual(recent);
+    expect(h.tx.linkIdentity).not.toHaveBeenCalled(); expect(h.tx.grantClaimsAccess).not.toHaveBeenCalled(); expect(done.res.headers.join()).not.toContain("claims_google_session=");
+    // Model an explicitly approved external metadata correction, not an auth write.
+    h.records.set(7, { ...old, email: null }); const cookie = await h.session();
+    expect(await h.auth.authenticateClaimsGoogleRequest(req({}, cookie))).toEqual(recent); expect(h.records.size).toBe(2); expect(h.records.get(7)).toEqual({ ...old, email: null });
+    // A legacy OAuth restoration of the old email must fail closed again.
+    h.records.set(7, old); expect(await h.auth.authenticateClaimsGoogleRequest(req({}, cookie))).toBeNull();
+  });
+  it("never reveals account conflict until state and complete Google proof have succeeded", async () => {
+    for (const claims of [{ hd: "attacker.test" }, { email_verified: false }, { nonce: "bad" }, { aud: "other-client" }]) {
+      const h = harness({ users: [user(), user(8)], claims }), done = await h.finish(await h.begin());
+      expect(done.res.redirect).toHaveBeenCalledWith(302, "/?claimsGoogleError=invalid"); expect(h.repo.transaction).not.toHaveBeenCalled();
+    }
+    const h = harness({ users: [user(), user(8)] }), done = await h.finish(await h.begin(), {}, "claims_google_oauth_state=bad");
+    expect(done.res.redirect).toHaveBeenCalledWith(302, "/?claimsGoogleError=invalid"); expect(h.fetcher).not.toHaveBeenCalled();
+  });
+  it("accepts an already-issued authenticated legacy single-intent callback during rollout", async () => {
+    const h = harness(), start = await h.begin(), raw = decodeURIComponent(start.cookie.slice(start.cookie.indexOf("=") + 1));
+    const [iv, body, tag] = raw.slice(3).split("."), secret = new Uint8Array(hkdfSync("sha256", Buffer.from(SECRET), Buffer.from("claims-google-v1"), Buffer.from("state"), 32));
+    const decipher = createDecipheriv("aes-256-gcm", secret, Buffer.from(iv, "base64url")); decipher.setAAD(Buffer.from("claims-google-browser-intents-v2")); decipher.setAuthTag(Buffer.from(tag, "base64url"));
+    const [intent] = JSON.parse(Buffer.concat([decipher.update(Buffer.from(body, "base64url")), decipher.final()]).toString("utf8"));
+    const nextIv = randomBytes(12), cipher = createCipheriv("aes-256-gcm", secret, nextIv); cipher.setAAD(Buffer.from(start.state));
+    const nextBody = Buffer.concat([cipher.update(JSON.stringify(intent)), cipher.final()]), cookie = `claims_google_oauth_state=${nextIv.toString("base64url")}.${nextBody.toString("base64url")}.${cipher.getAuthTag().toString("base64url")}`;
+    const done = await h.finish(start, {}, cookie); expect(done.res.redirect).toHaveBeenCalledWith(302, "/"); expect(h.fetcher).toHaveBeenCalledOnce();
+  });
   it.each(["owner", "handler"])("preserves the existing %s ID OpenID role handler and account data", async kind => {
     const existing = { ...user(), role: kind === "owner" ? "admin" as const : "user" as const, openId: kind === "owner" ? "existing-owner" : user().openId, handlerProfileId: 43 };
     const h = harness({ users: [existing], admitted: kind === "owner" ? [] : [7], handlers: new Map([[43, true]]) });
@@ -135,12 +169,12 @@ describe("Claims direct Google auth — synthetic repositories and transports on
     { identities: [{ ...IDENTITY, sub: "other-google-sub" }], label: "same user has different immutable subject" }, { identities: [{ ...IDENTITY, hd: "drivewhip.page" }], label: "hosted domain conflict" },
     { identities: [{ ...IDENTITY, sub: "different-sub", userId: 8 }], label: "same email anchored to other identity" }, { users: [{ ...user(), openId: "cron_synthetic" }], label: "cron identity" },
   ])("rejects $label without creating or changing account or linking", async options => {
-    const h = harness(options); const done = await h.finish(await h.begin()); expect(done.res.redirect).toHaveBeenCalledWith(302, "/?claimsGoogleError=invalid"); expect(h.tx.linkIdentity).not.toHaveBeenCalled(); expect(done.res.headers.join()).not.toContain("claims_google_session=");
+    const h = harness(options); const done = await h.finish(await h.begin()); expect(done.res.redirect).toHaveBeenCalledWith(302, `/?claimsGoogleError=${options.label === "ambiguous" ? "account_conflict" : "invalid"}`); expect(h.tx.linkIdentity).not.toHaveBeenCalled(); expect(done.res.headers.join()).not.toContain("claims_google_session=");
   });
   it("known subjects still need unique email and fresh admission; never relinks", async () => {
     const h = harness({ identities: [IDENTITY] }); await h.session(); expect(h.tx.linkIdentity).not.toHaveBeenCalled(); expect(h.tx.findUsersByEmail).toHaveBeenCalledOnce();
     h.admitted.clear(); const denied = await h.finish(await h.begin()); expect(denied.res.redirect).toHaveBeenCalledWith(302, "/?claimsGoogleError=invalid");
-    const ambiguous = harness({ identities: [IDENTITY], users: [user(), user(8)] }); const done = await ambiguous.finish(await ambiguous.begin()); expect(done.res.redirect).toHaveBeenCalledWith(302, "/?claimsGoogleError=invalid");
+    const ambiguous = harness({ identities: [IDENTITY], users: [user(), user(8)] }); const done = await ambiguous.finish(await ambiguous.begin()); expect(done.res.redirect).toHaveBeenCalledWith(302, "/?claimsGoogleError=account_conflict");
   });
   it.each([
     { email: "member@gmail.com" }, { email: "member@drivewhip.com.attacker.test" }, { email: "member@sub.drivewhip.com" }, { email: "a@b@drivewhip.com" },

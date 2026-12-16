@@ -323,14 +323,14 @@ describe("Claims Desk layout preserved controls", () => {
     await act(async () => root.unmount());
     holder.remove();
   });
-  it.each(["admin", "user"])("exposes sidebar and mobile installation to a signed-in %s", async role => {
+  it.each(["admin", "user"])("omits sidebar installation and retains the mobile header option for a signed-in %s", async role => {
     fixture.user.role = role;
     const holder = document.createElement("div"); document.body.append(holder);
     const root = createRoot(holder);
     initializeClaimsDeskInstall({ isEligible: () => true });
     try {
       await act(async () => root.render(React.createElement(WhipLayout, null, "Page")));
-      expect(holder.querySelector('aside button[aria-label="Install Claims Desk"]')?.textContent).toBe("Install Claims Desk");
+      expect(holder.querySelector('aside button[aria-label="Install Claims Desk"]')).toBeNull();
       expect(holder.querySelector('header button[aria-label="Install Claims Desk"]')?.textContent).toBe("Install");
       expect(holder.querySelector('img[alt="Claims Desk by Whip"]')?.getAttribute("src")).toBe("/claims-desk/logo.png");
       expect(fixture.logout).not.toHaveBeenCalled();

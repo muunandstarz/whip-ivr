@@ -18,7 +18,7 @@ const pending = (change: Partial<PreAuthorization> = {}): PreAuthorization => ({
 const handler = (change: Partial<Handler> = {}): Handler => ({ id: 43, name: "Approved Name", email: EMAIL, role: "Claim Handler", active: true, extension: "043", aircallUserId: null, createdAt: new Date(1), ...change });
 const identity = (change: Record<string, unknown> = {}) => ({ sub: SUB, userId: 7, email: EMAIL, hd: "drivewhip.com", createdAt: new Date(5), lastSignedIn: new Date(6), ...change });
 const member = (change: Record<string, unknown> = {}) => ({ userId: 7, claimsAccess: false, role: "admin", active: false, profileName: "Company Profile", title: "Company Title", revision: 8, createdAt: 12, updatedAt: 13, ...change });
-const req = (query: Record<string, unknown> = {}, cookie = "") => ({ query, headers: { cookie } } as unknown as Request);
+const req = (query: Record<string, unknown> = {}, cookie = "") => ({ query, headers: { cookie, "x-original-host": "whipclaimsivr.com" } } as unknown as Request);
 function response() { const cookies: string[] = []; return { cookies, append: (_name: string, value: string) => cookies.push(value), setHeader: vi.fn(), redirect: vi.fn(), status: vi.fn().mockReturnThis(), json: vi.fn() } as unknown as Response & { cookies: string[] }; }
 
 type Rows = { users: User[]; pending: PreAuthorization[]; handlers: Handler[]; identities: ReturnType<typeof identity>[]; members: ReturnType<typeof member>[] };
@@ -179,7 +179,10 @@ describe("Claims approved native first login — synthetic production transactio
     { label: "inherited inactive existing handler", rows: { users: [account({ handlerProfileId: 43 })], handlers: [handler({ active: false })] } },
     { label: "inherited mismatched existing handler", rows: { users: [account({ handlerProfileId: 43 })], handlers: [handler({ email: "other@drivewhip.com" })] } },
   ])("denies $label without changing users grants bindings handlers or pending", async ({ rows }) => {
-    const d = database(rows as Partial<Rows>), snapshot = structuredClone(d.rows), f = flow(), done = await f.finish(await f.start()); denied(done); expect(d.rows).toEqual(snapshot); expect(d.writes.filter(row => row.table !== avowGoogleStates)).toEqual([]);
+    const d = database(rows as Partial<Rows>), snapshot = structuredClone(d.rows), f = flow(), done = await f.finish(await f.start());
+    if (rows.users && rows.users.length > 1) { expect(done.redirect).toHaveBeenCalledWith(302, "/?claimsGoogleError=account_conflict"); expect(sessionCookie(done)).toBeUndefined(); }
+    else denied(done);
+    expect(d.rows).toEqual(snapshot); expect(d.writes.filter(row => row.table !== avowGoogleStates)).toEqual([]);
   });
   it("allows active legacy email-less handler only for exact approved name", async () => {
     const d = database({ pending: [pending({ handlerProfileId: 43 })], handlers: [handler({ email: null })] }), f = flow(), done = await f.finish(await f.start()); expect(done.redirect).toHaveBeenCalledWith(302, "/"); expect(d.rows.users[0].handlerProfileId).toBe(43);

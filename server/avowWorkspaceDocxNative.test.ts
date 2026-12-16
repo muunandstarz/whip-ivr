@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url";
 import { TRPCError } from "@trpc/server";
 import { PDFDocument, PDFName } from "pdf-lib";
 import sharp from "sharp";
+import JSZip from "jszip";
 import { WORKSPACE_DOCX_MIME } from "./avowWorkspaceDocx";
 import { WORKSPACE_DOC_MIME, isLegacyWord, validateWorkspaceDoc } from "./avowWorkspaceDoc";
 import { validateAvowSignablePdf } from "./avowprintSeal";
@@ -58,6 +59,53 @@ function docx(text = "Synthetic native DOCX source. No customer content.") {
   const directory = Buffer.concat(central), end = Buffer.alloc(22);
   end.writeUInt32LE(0x06054b50); end.writeUInt16LE(entries.length, 8); end.writeUInt16LE(entries.length, 10); end.writeUInt32LE(directory.length, 12); end.writeUInt32LE(offset, 16);
   return Buffer.concat([...local, directory, end]);
+}
+async function syntheticWordMetadata() {
+  const R =
+      "http://schemas.openxmlformats.org/officeDocument/2006/relationships",
+    REL = "http://schemas.openxmlformats.org/package/2006/relationships";
+  const zip = await JSZip.loadAsync(
+    docx("Synthetic normal Word metadata source. No customer content.")
+  );
+  zip.file(
+    "[Content_Types].xml",
+    (await zip.file("[Content_Types].xml")!.async("string")).replace(
+      "</Types>",
+      '<Default Extension="xml" ContentType="application/xml"/><Default Extension="jpeg" ContentType="image/jpeg"/><Override PartName="/customXml/itemProps1.xml" ContentType="application/vnd.openxmlformats-officedocument.customXmlProperties+xml"/><Override PartName="/word/stylesWithEffects.xml" ContentType="application/vnd.ms-word.stylesWithEffects+xml"/></Types>'
+    )
+  );
+  zip.file(
+    "_rels/.rels",
+    (await zip.file("_rels/.rels")!.async("string")).replace(
+      "</Relationships>",
+      `<Relationship Id="thumb" Type="${REL}/metadata/thumbnail" Target="docProps/thumbnail.jpeg"/></Relationships>`
+    )
+  );
+  zip.file(
+    "word/_rels/document.xml.rels",
+    `<Relationships xmlns="${REL}"><Relationship Id="b" Type="${R}/customXml" Target="../customXml/item1.xml"/><Relationship Id="effects" Type="http://schemas.microsoft.com/office/2007/relationships/stylesWithEffects" Target="stylesWithEffects.xml"/></Relationships>`
+  );
+  zip.file(
+    "word/stylesWithEffects.xml",
+    '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"/>'
+  );
+  zip.file(
+    "customXml/item1.xml",
+    '<b:Sources xmlns:b="http://schemas.openxmlformats.org/officeDocument/2006/bibliography" SelectedStyle="/APA.XSL" StyleName="APA"/>'
+  );
+  zip.file(
+    "customXml/itemProps1.xml",
+    '<ds:datastoreItem xmlns:ds="http://schemas.openxmlformats.org/officeDocument/2006/customXml" ds:itemID="{11111111-2222-3333-4444-555555555555}"><ds:schemaRefs><ds:schemaRef ds:uri="http://schemas.openxmlformats.org/officeDocument/2006/bibliography"/></ds:schemaRefs></ds:datastoreItem>'
+  );
+  zip.file(
+    "customXml/_rels/item1.xml.rels",
+    `<Relationships xmlns="${REL}"><Relationship Id="props" Type="${R}/customXmlProps" Target="itemProps1.xml"/></Relationships>`
+  );
+  zip.file(
+    "docProps/thumbnail.jpeg",
+    Buffer.from([255, 216, 255, 224, 0, 2, 255, 217])
+  );
+  return zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
 }
 async function pdf(width = 333, height = 444) {
   const document = await PDFDocument.create(); document.addPage([width, height]);
@@ -230,6 +278,93 @@ function legacyUnsafe(bytes: Buffer, kind: "encrypted" | "macro" | "field") {
 // A missing guard/converter is an explicit test failure, not a skipped test or
 // successful mock. Each genuine DOCX call has room for the native 120s timeout.
 describe("native company and Claims standalone DOCX source integration", () => {
+  it.each([true, false])(
+    "normal Word metadata uploads and generations retain source provenance and exact frozen history (company=%s)",
+    async company => {
+      const b = backend(company),
+        ctx = context(1, company),
+        bytes = await syntheticWordMetadata(),
+        before = Buffer.from(bytes);
+      const created = await b.service.create(
+        company ? { ...ctx, workspace: true } : ctx,
+        { kind: "standalone", title: "Synthetic Word metadata integration" }
+      );
+      const uploaded = await b.service.upload(ctx, {
+        id: created.id,
+        revision: created.revision,
+        slot: "document",
+        files: [{ filename: "synthetic-word.docx", bytes }],
+      });
+      const asset = copy(b.state.assets[0]);
+      expect(asset).toMatchObject({
+        documentId: created.id,
+        createdByUserId: 1,
+        mimeType: WORKSPACE_DOCX_MIME,
+        size: bytes.length,
+        pages: 1,
+        sha256: sha256(before),
+      });
+      expect(original(b, asset)).toEqual(before);
+      expect(b.objects.get(asset.storageKey)).not.toEqual(before);
+      const frozen = await b.service.generate(ctx, {
+        id: created.id,
+        revision: uploaded.revision,
+      });
+      const history = copy(b.state.versions[0]),
+        historyBytes = original(b, history),
+        historyContainer = Buffer.from(b.objects.get(history.storageKey)!);
+      expect(await validateAvowSignablePdf(historyBytes)).toEqual({ pages: 1 });
+      expect(await text(historyBytes)).toContain(
+        "Synthetic normal Word metadata source. No customer content."
+      );
+      expect(history.manifest).toMatchObject({
+        sourceRevision: uploaded.revision,
+        attachments: [
+          {
+            id: asset.id,
+            sha256: sha256(before),
+            mimeType: WORKSPACE_DOCX_MIME,
+          },
+        ],
+      });
+      expect(b.companyDocuments.has(created.id)).toBe(company);
+      expect(b.permissions.resource).toHaveBeenCalledWith(
+        ctx.user,
+        created.id,
+        "write"
+      );
+      const stateBeforeError = copy(b.state);
+      clearEffects(b);
+      await expect(
+        b.service.upload(ctx, {
+          id: created.id,
+          revision: frozen.revision,
+          slot: "document",
+          files: [{ filename: "malformed.docx", bytes: bytes.subarray(0, 30) }],
+        })
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      expectNoWrites(b, stateBeforeError);
+      expect(original(b, history)).toEqual(historyBytes);
+      await b.service.generate(ctx, {
+        id: created.id,
+        revision: frozen.revision,
+      });
+      expect(b.state.versions).toHaveLength(2);
+      expect(b.state.versions[0]).toEqual(history);
+      expect(b.objects.get(history.storageKey)).toEqual(historyContainer);
+      expect((await b.service.artifact(ctx, { id: asset.id })).bytes).toEqual(
+        before
+      );
+      expect(bytes).toEqual(before);
+      expect(
+        b.state.events.some(e =>
+          ["sent", "completed", "signed"].includes(e.type)
+        )
+      ).toBe(false);
+      expect(b.render).not.toHaveBeenCalled();
+    },
+    300_000
+  );
   it("admits authorized Claims DOCX without Google or workspace flags and freezes a separate strict PDF with exact original provenance", async () => {
     const b = backend(false), ctx = context(1, false), bytes = docx("Synthetic third-party Claims release for native conversion."), before = Buffer.from(bytes);
     const created = await b.service.create(ctx, { kind: "standalone", title: "Synthetic Claims Word release" });

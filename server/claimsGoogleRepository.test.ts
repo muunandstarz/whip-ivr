@@ -10,7 +10,7 @@ import { avowGoogleIdentities, avowGoogleStates } from "../drizzle/avowGoogleSch
 const now = 1_800_000_000_000;
 const existing: User = { id: 7, openId: "existing-handler", name: "Existing Handler", email: "member@drivewhip.com", role: "user", handlerProfileId: 43, loginMethod: "manus", createdAt: new Date(0), updatedAt: new Date(0), lastSignedIn: new Date(0), onboardingSeenAt: null };
 const identity = { sub: "immutable-google-7", userId: 7, email: existing.email!, hd: "drivewhip.com" };
-const req = (query: Record<string, unknown> = {}, cookie = "") => ({ query, headers: { cookie } } as unknown as Request);
+const req = (query: Record<string, unknown> = {}, cookie = "") => ({ query, headers: { cookie, "x-original-host": "whipclaimsivr.com" } } as unknown as Request);
 function response() { const cookies: string[] = []; return { cookies, append: (_name: string, value: string) => cookies.push(value), setHeader: vi.fn(), redirect: vi.fn(), status: vi.fn().mockReturnThis(), json: vi.fn() } as unknown as Response & { cookies: string[] }; }
 function database(options: { existing?: User; member?: { claimsAccess: boolean; active: boolean; role: string } | null; active?: boolean | null; identities?: typeof identity[] } = {}) {
   const rows = options.identities ?? [];
@@ -27,7 +27,7 @@ function database(options: { existing?: User; member?: { claimsAccess: boolean; 
   const values = vi.fn(async (table: unknown, value: any) => { inserts.push({ table, value }); if (table === avowGoogleStates) states.set(value.stateHash, value.expiresAt); if (table === avowGoogleIdentities) rows.push(value); });
   const insert = vi.fn((table: unknown) => ({ values: (value: any) => values(table, value) }));
   const update = vi.fn((table: unknown) => ({ set: vi.fn((value: any) => ({ where: vi.fn(async () => { if (table !== avowGoogleStates || consumed || value.consumedAt >= [...states.values()][0]) return [{ affectedRows: 0 }]; consumed = true; return [{ affectedRows: 1 }]; }) })) }));
-  const tx = { select, insert, update }, transaction = vi.fn(async (fn: (tx: typeof tx) => Promise<any>) => fn(tx));
+  const tx = { select, insert, update }, transaction = vi.fn(async (fn: (transaction: typeof tx) => Promise<any>) => fn(tx));
   const db = { ...tx, transaction };
   h.getDb.mockResolvedValue(db);
   return { db, inserts, account };

@@ -53,6 +53,8 @@ import {
   type AvowDrawnSignature,
 } from "../shared/avowprintSignature";
 
+import { inspectAvowPdfStructure } from "./avowprintPdfStructure";
+
 export const AVOW_SEAL_MAX_BYTES = 150 * 1024 * 1024;
 export const AVOW_SEAL_MAX_PAGES = 250;
 /** Historical inline-metadata appearance ONLY. Do not lower these legacy guards. */
@@ -350,6 +352,12 @@ async function loadTLSource(bytes: Uint8Array): Promise<PDFDocument> {
   const get = (dict: PDFDict, key: string) => resolve(dict.get(PDFName.of(key), true));
   const nameOf = (value: PDFObject | undefined) => value instanceof PDFName ? value.decodeText() : undefined;
   const isString = (value: PDFObject | undefined) => value instanceof PDFString || value instanceof PDFHexString;
+  // /StructElem /A means passive accessibility attributes, not an action.
+  // Prove the bounded complete tree and each attribute occurrence first; the
+  // full original-object scan below remains mandatory before any page copying.
+  const structure = inspectAvowPdfStructure(doc);
+  if (structure.present && ["OCProperties", "OutputIntents"].some(key => doc.catalog.has(PDFName.of(key))))
+    return fail("Unsupported tagged PDF layer or color-profile dependency; preserve it in a reviewed static original.");
   const passiveNameRefs = new Set<PDFRef>();
   const markNameRefs = (input: PDFObject | undefined) => {
     if (!(resolve(input) instanceof PDFName)) return;
@@ -517,6 +525,7 @@ async function loadTLSource(bytes: Uint8Array): Promise<PDFDocument> {
   const seen = new Set<PDFObject>();
   const inspect = (input: PDFObject, parent?: PDFDict | PDFArray, key?: string) => {
     const object = resolve(input)!;
+    structure.assertOccurrence(object, parent, key);
     // Check names BEFORE memoization: PDFName instances are interned/shared.
     // A benign label must never approve the same token as an orphan action.
     if (object instanceof PDFName) {
@@ -543,7 +552,8 @@ async function loadTLSource(bytes: Uint8Array): Promise<PDFDocument> {
         const name = key.decodeText(), resolved = resolve(value);
         if (name === "ByteRange" || ((name === "FT" || name === "Type") && nameOf(resolved) === "Sig"))
           return fail("Unsupported signed PDF or signature field; obtain the unsigned original. Signatures are never stripped.");
-        if (ACTIVE_KEYS.has(name) && !(name === "AcroForm" && object === doc.catalog) && !(["A", "OpenAction"].includes(name) && roles.get(object)?.has(name)))
+        if (ACTIVE_KEYS.has(name) && !(name === "AcroForm" && object === doc.catalog) &&
+            !(["A", "OpenAction"].includes(name) && roles.get(object)?.has(name)) && !structure.allowsAttribute(object, name))
           return fail(`Unsupported active PDF content (${name}); obtain a reviewed static original.`);
         inspect(value, object, name);
       }

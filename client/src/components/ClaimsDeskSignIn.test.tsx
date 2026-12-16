@@ -90,12 +90,18 @@ describe("Claims Desk public sign-in presentation", () => {
     await render(); expect(host.querySelector('[role="alert"]')).toBeNull();
     expect(host.querySelector("a")).toBe(link);
   });
-  it.each(["invalid", "denied", "not_authorized", "unavailable"])("maps the fixed %s recovery code to safe readable text", async (code) => {
+  it.each(["invalid", "denied", "account_conflict", "not_authorized", "unavailable"])("maps the fixed %s recovery code to safe readable text", async (code) => {
     const message = getClaimsGoogleError(`?claimsGoogleError=${code}`);
     expect(typeof message).toBe("string");
     await render(message);
     expect(host.querySelector('[role="alert"]')!.textContent).toBe(message);
     expect(host.querySelectorAll("a[href]")).toHaveLength(1);
+  });
+  it("distinguishes a verified duplicate account from an expired attempt without exposing staff identifiers", () => {
+    const message = getClaimsGoogleError("?claimsGoogleError=account_conflict")!;
+    expect(message).toContain("matches more than one Claims Desk account");
+    expect(message).not.toContain("expired");
+    expect(message).not.toMatch(/tim|1020487|197460014|@drivewhip/i);
   });
   it.each(["", "?claimsGoogleError=unknown", "?claimsGoogleError=__proto__", "?claimsGoogleError=toString", "?claimsGoogleError=%3Cscript%3E", "?claimsGoogleError=denied&claimsGoogleError=invalid", "?error=denied"])("ignores untrusted or ambiguous status %s", (search) => {
     expect(getClaimsGoogleError(search)).toBeUndefined();

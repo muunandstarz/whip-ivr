@@ -4,6 +4,7 @@ import {
 import {
   assertAvowTLSourcePdf, isAvowInvisibleNavigationAppearance, prepareAvowTLStaticPdf, validateAvowSignablePdf,
 } from "./avowprintSeal";
+import { inspectAvowPdfStructure } from "./avowprintPdfStructure";
 
 export type AvowDocumentPdfPlan = {
   pages: number;
@@ -12,9 +13,11 @@ export type AvowDocumentPdfPlan = {
 };
 
 function assertPageCopyCatalog(source: PDFDocument) {
+  const structure = inspectAvowPdfStructure(source);
   const catalogKeys = new Set([
     "Type", "Pages", "AcroForm", "Names", "Dests", "Outlines", "OpenAction",
     "Lang", "Metadata", "PageLabels", "ViewerPreferences", "PageLayout", "PageMode", "Version",
+    ...(structure.present ? ["StructTreeRoot", "MarkInfo"] : []),
   ]);
   if (source.isEncrypted || source.getPageCount() < 1 || source.getPageCount() > 250 ||
       source.catalog.entries().some(([key]) => !catalogKeys.has(key.decodeText())) ||
@@ -34,9 +37,13 @@ export async function inspectAvowDocumentPdf(bytes: Uint8Array, options: { willC
     // Strict validity alone does not guarantee that a fresh catalog/page-only
     // packet copy preserves layers, color profiles or structure dependencies.
     // A single exact-byte result retains its original catalog unchanged.
+    const source = await PDFDocument.load(original, { updateMetadata: false, throwOnInvalidObject: true });
+    const structure = inspectAvowPdfStructure(source);
     if (options.willCopyPages) {
-      const source = await PDFDocument.load(original, { updateMetadata: false, throwOnInvalidObject: true });
       assertPageCopyCatalog(source);
+      // A merged page-only packet cannot preserve source-specific parent trees.
+      // Route safe tagged sources through the temporary static-copy preparation.
+      if (structure.present) throw new Error("Prepare nonvisual accessibility structure for a fresh static packet.");
     }
     return { pages: admitted.pages, removedLinks: 0, prepare: async () => Buffer.from(original) };
   } catch (error) { originalFailure = error; }
@@ -53,6 +60,7 @@ export async function inspectAvowDocumentPdf(bytes: Uint8Array, options: { willC
     // Layer visibility/color-profile dependencies need a renderer that preserves
     // them, not a page-only copy that silently changes their visible appearance.
     assertPageCopyCatalog(source);
+    const structure = inspectAvowPdfStructure(source);
     if (raw(source.catalog, "AcroForm") !== undefined) {
       const form = source.catalog.lookup(PDFName.of("AcroForm"), PDFDict);
       form.lookup(PDFName.of("Fields"), PDFArray);
@@ -135,7 +143,18 @@ export async function inspectAvowDocumentPdf(bytes: Uint8Array, options: { willC
             if (page.getRotation().angle % 360 === 0) page.setRotation(degrees(0));
           input = Buffer.from(await copy.save({ updateFieldAppearances: false }));
         }
-        const prepared = await prepareAvowTLStaticPdf(input, "Document source");
+        let prepared = await prepareAvowTLStaticPdf(input, "Document source");
+        if (structure.present) {
+          // The vector page copy intentionally normalizes nonvisual tag metadata
+          // only in this new review PDF. Original bytes/tree remain untouched.
+          // Remove stale parent-tree indexes/tab order, not marked page content.
+          const review = await PDFDocument.load(prepared, { updateMetadata: false, throwOnInvalidObject: true });
+          for (const page of review.getPages()) {
+            page.node.delete(PDFName.of("StructParents"));
+            if (page.node.get(PDFName.of("Tabs"))?.toString() === "/S") page.node.delete(PDFName.of("Tabs"));
+          }
+          prepared = Buffer.from(await review.save({ updateFieldAppearances: false }));
+        }
         const admitted = await validateAvowSignablePdf(prepared);
         if (admitted.pages !== source.getPageCount()) throw originalFailure;
         return prepared;
