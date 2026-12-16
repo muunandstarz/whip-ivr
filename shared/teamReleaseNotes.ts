@@ -7,6 +7,12 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-header-swap-runtime-20261216', publishedAt: Date.parse('2026-12-16T17:36:00Z'), source: 'release',
+    title: 'Header Swap PDF compatibility repaired',
+    message: 'Header Swap now uses a dedicated tested PDF runtime to avoid the server library failure when removing original headers. Originals remain untouched, both output documents must pass integrity checks, and before-and-after review is still required before download or claim-file save.',
+    actionLabel: 'Open Estimate Header Swap', actionHref: '/doc-generator?tab=estimate-header-swap',
+  },
+  {
     id: 'release-avowprint-word-tagged-pdf-20261216', publishedAt: Date.parse('2026-12-16T16:50:00Z'), source: 'release',
     title: 'More ordinary documents accepted by AvowPrint',
     message: 'Shared AvowPrint preparation now accepts supported normal Word metadata and passive tagged PDF structure instead of falsely treating them as unsafe content. Original uploads stay untouched, visible PDF content is preserved in fresh review copies, and ownership, source limits and signing checks remain required.',

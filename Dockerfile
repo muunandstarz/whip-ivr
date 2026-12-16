@@ -117,8 +117,14 @@ BUILD
 
 FROM node:22-slim
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends poppler-utils libreoffice-writer fonts-liberation fonts-dejavu-core fonts-dejavu-extra python3 python3-fitz \
+    && apt-get install -y --no-install-recommends poppler-utils libreoffice-writer fonts-liberation fonts-dejavu-core fonts-dejavu-extra python3 python3-fitz python3-venv \
     && rm -rf /var/lib/apt/lists/*
+# Only Header Swap uses this isolated upstream binding. The system Debian fitz
+# binding remains unchanged for the other native document features.
+RUN python3 -m venv /opt/estimate-header-python \
+    && /opt/estimate-header-python/bin/python -m pip install --no-cache-dir PyMuPDF==1.26.7 \
+    && /opt/estimate-header-python/bin/python -c 'import fitz; assert fitz.VersionBind == "1.26.7"; doc = fitz.open(); page = doc.new_page(); page.add_redact_annot(fitz.Rect(0, 0, 10, 10), fill=(1, 1, 1), cross_out=False); page.apply_redactions(images=1, graphics=1)'
+ENV ESTIMATE_HEADER_PYTHON=/opt/estimate-header-python/bin/python
 COPY --from=docx-guard-build --chmod=0755 /avow-docx-guard /usr/local/bin/avow-docx-guard
 
 WORKDIR /app

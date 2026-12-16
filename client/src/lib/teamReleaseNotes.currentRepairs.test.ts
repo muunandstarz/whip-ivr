@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { TEAM_RELEASE_NOTES } from "../../../shared/teamReleaseNotes";
 
-const currentIds = ["release-subro-photos-packet-20261216", "release-claims-google-sidebar-20261216", "release-avowprint-word-tagged-pdf-20261216"];
+const currentIds = ["release-subro-photos-packet-20261216", "release-claims-google-sidebar-20261216", "release-avowprint-word-tagged-pdf-20261216", "release-header-swap-runtime-20261216"];
 
 describe("December 16 current repair team notes", () => {
   it.each(currentIds)("%s has one compact dated affected-page update", id => {
@@ -42,5 +42,15 @@ describe("December 16 current repair team notes", () => {
     expect(note.message).toContain("Original uploads stay untouched");
     expect(note.message).toContain("signing checks remain required");
     expect(note.message).not.toMatch(/SamplePDRelease|CarrierSubrogee|d59432d|d48d0ee/);
+  });
+
+  it("links the Header-only runtime repair and preserves paired integrity and review gates", () => {
+    const note = TEAM_RELEASE_NOTES.find(note => note.id === currentIds[3])!;
+    expect(note.actionHref).toBe("/doc-generator?tab=estimate-header-swap");
+    expect(note.message).toContain("dedicated tested PDF runtime");
+    expect(note.message).toContain("Originals remain untouched");
+    expect(note.message).toContain("both output documents must pass integrity checks");
+    expect(note.message).toContain("before-and-after review");
+    expect(note.message).not.toMatch(/RO2549|SwigPyObject|cb72d617|e1bb820b/);
   });
 });
