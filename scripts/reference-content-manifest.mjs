@@ -25,6 +25,9 @@ export const REFERENCE_CONTENT_MANIFEST = [
     jsx(component("InsuranceDirectRepairUpload"), ["InsuranceDirectRepairUpload"]),
     jsx(component("InsuranceDirectDvReview"), ["InsuranceDirectDvReview"]),
   ] },
+  { href: "/doc-generator?tab=estimate-header-swap", mode: "static-help-only", sources: [
+    jsx(component("EstimateHeaderSwap"), ["EstimateHeaderSwap"]),
+  ] },
   { href: "https://dvcalc-unkzbfqd.manus.space/agent-login", mode: "external-metadata-only", sources: [] },
   { href: "/doc-generator?tab=subro-demand", mode: "static-local", sources: [jsx(page("DocGenerator"), ["SubroDemandTab"])] },
   { href: "/doc-generator?tab=tl-settlement", mode: "static-local", sources: [jsx(page("DocGenerator"), ["TLSettlementTab"])] },

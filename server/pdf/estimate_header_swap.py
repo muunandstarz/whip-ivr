@@ -2,7 +2,7 @@
 """Native CCC header swap. JSON stdin -> one verified JSON result on stdout.
 No rasterization, OCR, estimate reconstruction, network, application state, or disk I/O.
 Supported profile: unrotated Letter CCC Final Bill + Image Report, with the specified
-billing block and warranty-only final page. Everything else fails closed.
+billing block and an optional verified warranty-only final page. Everything else fails closed.
 """
 import base64
 import collections
@@ -218,8 +218,139 @@ def warranty_only(doc):
     return len(doc) - 1
 
 
+def wrapped_claim(page, label, bounds, right, continuation_bottom):
+    area, value, y = row(page, label, bounds, right)
+    items = [s for s in spans(page) if s["bbox"][0] >= area.x0 and
+             s["bbox"][0] < right and y + 1 < s["origin"][1] <= continuation_bottom]
+    # Only a single aligned native continuation line is supported; arbitrary
+    # neighboring labels/notes must never become an edited claim value.
+    if items:
+        first_value = [s for s in spans(page) if abs(s["origin"][1] - y) < .25
+                       and s["text"].strip() == value]
+        require(len(first_value) == 1 and len(items) == 1 and
+                abs(items[0]["bbox"][0] - first_value[0]["bbox"][0]) < .3 and
+                re.fullmatch(r"[A-Za-z0-9._/-]+", items[0]["text"].strip()),
+                "Unsupported wrapped Claim geometry.")
+        value += items[0]["text"].strip()
+        area |= rect(items[0]["bbox"])
+    require(bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 ._/-]{0,59}", value)), "Invalid native Claim value.")
+    return area, value, y
+
+
+def compact_estimate_plans(doc):
+    """Compact CCC: preserve a final page that shares totals and warranty text.
+
+    Profile selection is geometric, not customer-specific; every editable region
+    is anchored and whitelisted before redaction. No page crop or reconstruction.
+    """
+    first = doc[0]
+    shop_candidates = [s for s in spans(first) if within(s["bbox"], (190, 0, 420, 26))
+                       and re.fullmatch(r"Total Recon[- ]+[A-Za-z .]+", s["text"])]
+    require(len(shop_candidates) == 1, "Unsupported compact shop header; protected final page cannot be deleted.")
+    shop = shop_candidates[0]
+    title = anchor(first, "Final Bill", (250, 60, 360, 82))
+    work, work_id, work_y = row(first, "Workfile ID:", (425, 4, 585, 20), 585)
+    federal, federal_id, _ = row(first, "Federal ID:", (425, 17, 585, 31), 585)
+    _, claim, _ = wrapped_claim(first, "Claim:", (280, 138, 420, 152), 420, 161)
+    address = [s for s in spans(first) if within(s["bbox"], (180, 27, 430, 41))]
+    phone = [s for s in spans(first) if within(s["bbox"], (220, 40, 410, 55))]
+    require(len(address) == 1 and re.fullmatch(r"\d+ [A-Za-z0-9 .,/-]+, [A-Z]{2} \d{5}", address[0]["text"])
+            and len(phone) == 1 and re.fullmatch(r"Phone: \(\d{3}\) \d{3}-\d{4}", phone[0]["text"]),
+            "Unsupported compact shop address/phone.")
+    header = rect((0, 0, 612, baseline(first, title) + 5.45))
+    allowed = [shop["text"], address[0]["text"], phone[0]["text"], "Final Bill", "Workfile ID:", "Federal ID:", work_id, federal_id]
+    require(all(s["text"] in allowed for s in spans(first) if rect(s["bbox"]).intersects(header)),
+            "Unexpected protected text inside compact shop header.")
+    require(not first.get_image_info(), "Unsupported compact estimate images; no image may be deleted.")
+    plans, ro_values = [], []
+    for i, page in enumerate(doc):
+        t = anchor(page, "Final Bill", (250, 60, 360, 82) if i == 0 else (250, 4, 360, 22))
+        ro_area, ro, ro_y = row(page, "RO Number:", (20, 92, 250, 108) if i == 0 else (20, 30, 250, 48), 250)
+        require(bool(re.fullmatch(r"\d+", ro)), "Unsupported native RO value.")
+        ro_values.append(ro)
+        masks = [rect((t.x0 - .15, t.y0 - .15, t.x1 + .15, t.y1 + .15)), ro_area]
+        plan = {"masks": masks, "title_y": baseline(page, t), "ro_y": ro_y, "ro_x": ro_area.x0 + .15,
+                "removed": ["Estimate page %d: Final Bill title and RO Number" % (i + 1)], "editable_rules": []}
+        if i == 0:
+            vehicle, _, _ = row(page, "Vehicle Out:", (460, 228, 585, 244), 585, allow_empty=True)
+            job, _, _ = row(page, "Job #:", (460, 255, 585, 271), 585, allow_empty=True)
+            masks[:] = [header, ro_area, vehicle, job]
+            # This compact header has less vertical space. All inserted text stays
+            # inside its verified native envelope, above the retained title rule.
+            plan.update(work_id=work_id, work_y=work_y, company_y=14, header_line_y=28, header_line_step=12)
+            plan["removed"] += ["Estimate page 1: compact shop name/address/phone and Federal ID", "Estimate page 1: Vehicle Out and Job #"]
+        if i == len(doc) - 1:
+            net = anchor(page, "Net Total", (80, 85, 140, 106))
+            version = anchor(page, "Estimate Version", (295, 112, 430, 128))
+            require(net.y1 < version.y0, "Unsupported compact totals/version ordering.")
+            billing_rows = []
+            for label, bounds in [("Insurance Total $:", (295, 150, 585, 166)),
+                                  ("Received from Insurance $:", (295, 164, 585, 180)),
+                                  ("Balance due from Insurance $:", (295, 178, 585, 194)),
+                                  ("Customer Total $:", (295, 202, 585, 218)),
+                                  ("Received from Customer $:", (295, 216, 585, 232)),
+                                  ("Balance due from Customer $:", (295, 230, 585, 246))]:
+                area, amount, _ = row(page, label, bounds, 585)
+                require(bool(re.fullmatch(r"\d{1,3}(?:,\d{3})*(?:\.\d{2})|\d+\.\d{2}", amount)), "Unsupported compact billing amount.")
+                billing_rows.append(area)
+            billing = rect((298.65, billing_rows[0].y0, 576.15, billing_rows[-1].y1))
+            native_billing = [s for s in spans(page) if rect(s["bbox"]).intersects(billing)]
+            require(all(any(within(s["bbox"], r) for r in billing_rows) for s in native_billing),
+                    "Unexpected protected text inside compact billing block.")
+            billing_rules = [d for d in page.get_drawings() if within(d["rect"], billing)]
+            for drawing in billing_rules:
+                require(drawing["type"] == "s" and drawing["rect"].height < .01 and drawing.get("color") == (0., 0., 0.)
+                        and 0 < drawing["width"] <= 1,
+                        "Unsupported artwork in compact billing block.")
+                box, pad = drawing["rect"], drawing["width"] / 2 + .15
+                billing |= rect((box.x0 - pad, box.y0 - pad, box.x1 + pad, box.y1 + pad))
+            require(within(billing, (295, 150, 577, 246)), "Unsupported compact billing rule envelope.")
+            require(version.y1 < billing.y0, "Compact billing overlaps protected totals/version.")
+            masks.append(billing)
+            if "guarantees the repairs" in page.get_text():
+                body = sorted([s for s in spans(page) if 250 <= s["bbox"][1] < 710], key=lambda s: (s["origin"][1], s["bbox"][0]))
+                require(normalized(" ".join(s["text"] for s in body)) == normalized(" ".join(WARRANTY_PARAGRAPHS)),
+                        "Mixed final page contains unknown/protected warranty text; refusing redaction.")
+                require(bool(body), "Missing compact warranty boilerplate.")
+                # Only this verified warranty block's native separator is editable.
+                separators = [d for d in page.get_drawings() if d["type"] == "s" and d["rect"].height < .01
+                              and 250 <= d["rect"].y0 < body[0]["bbox"][1] and d.get("color") == (0., 0., 0.)]
+                require(len(separators) == 1 and within(separators[0]["rect"], (20, 250, 577, body[0]["bbox"][1])),
+                        "Unsupported compact warranty separator.")
+                separator = separators[0]
+                require(0 < separator["width"] <= 1, "Unsupported compact warranty rule width.")
+                pad = separator["width"] / 2 + .15
+                warranty = rect((separator["rect"].x0 - pad, separator["rect"].y0 - pad,
+                                 separator["rect"].x1 + pad, max(s["bbox"][3] for s in body) + .15))
+                require(billing.y1 < warranty.y0, "Compact edit overlaps protected totals/version.")
+                masks.append(warranty)
+                plan["removed"].append("Estimate page %d: verified warranty boilerplate only; protected totals/version retained on the same page" % (i + 1))
+            editable_areas = masks[2:]
+            require(not any(any(rect(image["bbox"]).intersects(area) for area in editable_areas)
+                            for image in page.get_image_info()),
+                    "Compact billing/warranty contains native photos and cannot be removed.")
+            for drawing in page.get_drawings():
+                if any(within(drawing["rect"], area) for area in editable_areas):
+                    require(drawing["type"] == "s" and drawing["rect"].height < .01 and drawing.get("color") == (0., 0., 0.),
+                            "Unsupported artwork in compact billing/warranty block.")
+                    plan["editable_rules"].append(repr({k: v for k, v in drawing.items() if k != "seqno"}))
+            plan["removed"].append("Estimate page %d: verified insurance/customer billing only; protected totals/version retained" % (i + 1))
+        else:
+            require(not any(page.search_for(label) for label in ["Insurance Total $:", "Customer Total $:", "guarantees the repairs"]),
+                    "Compact billing/warranty block is not on the final page.")
+        plans.append(plan)
+    require(len(set(ro_values)) == 1, "Inconsistent estimate RO Number.")
+    return plans, claim, [ro_values[0], federal_id, phone[0]["text"].removeprefix("Phone: "), shop["text"], address[0]["text"]], len(doc)
+
+
 def estimate_plans(doc):
-    require(len(doc) >= 3, "Estimate must contain protected estimate pages and one warranty-only final page.")
+    require(len(doc) >= 1, "Estimate must contain protected estimate pages.")
+    if any(within(hit, (250, 60, 360, 82)) for hit in doc[0].search_for("Final Bill")):
+        return compact_estimate_plans(doc)
+    require(not any("guarantees the repairs" in page.get_text() and
+                    any(term in page.get_text() for term in ["Estimate Totals", "Estimate Version", "Grand Total", "Net Total", "Supplement", "NOTE:"])
+                    for page in doc),
+            "Final warranty page contains protected estimate material and cannot be deleted.")
     first = doc[0]
     shop = anchor(first, "Total Recon Auto", (190, 0, 410, 26))
     title = anchor(first, "Final Bill", (250, 94, 360, 113))
@@ -235,7 +366,7 @@ def estimate_plans(doc):
     require(bool(shop_phone), "Missing shop phone.")
     customer_hits = [r for r in first.search_for(shop_phone) if within(r, (20, 175, 150, 222))]
     require(len(customer_hits) == 1, "Missing or ambiguous customer-block shop phone.")
-    warranty_index = warranty_only(doc)
+    warranty_index = warranty_only(doc) if any("guarantees the repairs" in page.get_text() for page in doc) else len(doc)
     plans = []
     ro_values = []
     payment_seen = False
@@ -294,25 +425,32 @@ def estimate_plans(doc):
     return plans[:warranty_index], claim, [ro_values[0], federal_id, license_id, shop_phone], warranty_index
 
 
-def image_plans(doc, source_claim, source_ro, claim):
+def image_plans(doc, source_claim, source_ro, claim, compact_shop=None):
     plans = []
     for page in doc:
-        name = anchor(page, "Total Recon Auto", (25, 22, 280, 45))
+        name = anchor(page, compact_shop[0] if compact_shop else "Total Recon Auto", (25, 22, 280, 45))
         title = anchor(page, "Image Report", (250, 75, 360, 93))
-        address = anchor(page, "Southlawn", (25, 40, 300, 58))
+        address = anchor(page, compact_shop[1] if compact_shop else "Southlawn", (25, 40, 300, 58))
         phone = anchor(page, "Phone:", (25, 55, 300, 72))
         require(baseline(page, title) > baseline(page, phone), "Unsupported Image Report header ordering.")
         ro, ro_value, _ = row(page, "RO Number:", (30, 108, 130, 122), 130)
-        vehicle, _, _ = row(page, "Vehicle Out:", (460, 94, 585, 108), 585)
-        claim_row, native_claim, claim_y = row(page, "Claim Number:", (160, 108, 305, 122), 305)
+        vehicle, _, _ = row(page, "Vehicle Out:", (460, 94, 585, 108), 585, allow_empty=bool(compact_shop))
+        if compact_shop:
+            claim_row, native_claim, claim_y = wrapped_claim(page, "Claim Number:", (160, 108, 305, 122), 305, 130)
+        else:
+            claim_row, native_claim, claim_y = row(page, "Claim Number:", (160, 108, 305, 122), 305)
         require(native_claim == source_claim and ro_value == source_ro, "Estimate and image report claim/RO anchors mismatch.")
         # Derive the envelope from the actual header spans. Photo overlap is refused.
         header = rect((page.rect.x0, name.y0 - 5.3, max(s["bbox"][2] for s in spans(page) if s["bbox"][1] < title.y0) + 0.3, baseline(page, phone) + 4.9))
         require(within(header, (0, 19, 300, 72.2), 0.3) and within(address, header), "Unsupported Image Report header envelope.")
         header_text = [s["text"] for s in spans(page) if rect(s["bbox"]).intersects(header)]
-        require(len(header_text) == 3 and header_text[0] == "Total Recon Auto"
-                and header_text[1].startswith("627 Southlawn Lane,")
-                and header_text[2].startswith("Phone: ("), "Unexpected protected text inside image report shop header.")
+        if compact_shop:
+            require(header_text == [compact_shop[0], compact_shop[1], "Phone: " + compact_shop[2]],
+                    "Estimate and image report compact shop headers mismatch.")
+        else:
+            require(len(header_text) == 3 and header_text[0] == "Total Recon Auto"
+                    and header_text[1].startswith("627 Southlawn Lane,")
+                    and header_text[2].startswith("Phone: ("), "Unexpected protected text inside image report shop header.")
         masks = [header, ro, vehicle]
         additions = [(name.x0, baseline(page, name) - 0.04, "companyName", 14, True),
                      (phone.x0, baseline(page, address) - 0.06, "address", 9.9, True),
@@ -348,7 +486,7 @@ def write_text(page, fontset, text, x, y, size, bold=False, center=False, right=
     page.insert_text((x, y), text, fontsize=size, fontname=fontname, color=(0, 0, 0))
 
 
-def apply(page, masks):
+def apply(page, masks, editable_rules=()):
     expected = chars(page, masks)
     images = photos(page, masks)
     # Older native redaction APIs do not expose a graphics policy. Fail closed if
@@ -365,7 +503,8 @@ def apply(page, masks):
             billing_rule = (drawing["type"] == "s" and box.height < 0.01
                             and drawing.get("color") == (0.0, 0.0, 0.0)
                             and any(m.x0 >= 295 and m.y0 >= 350 and within(box, m) for m in overlaps))
-            require(billing_rule, "Unexpected vector artwork intersects a redaction; unsupported header layout.")
+            require(billing_rule or repr({k: v for k, v in drawing.items() if k != "seqno"}) in editable_rules,
+                    "Unexpected vector artwork intersects a redaction; unsupported header layout.")
         else:
             protected_drawings.append(drawing)
     original_vectors = collections.Counter(repr({k: v for k, v in drawing.items() if k != "seqno"}) for drawing in protected_drawings)
@@ -483,19 +622,21 @@ def transform(value):
     try:
         plans, source_claim, forbidden, last = estimate_plans(estimate)
         claim = override or source_claim
-        imageplans = image_plans(image, source_claim, forbidden[0], claim)
+        compact_shop = [forbidden[3], forbidden[4], forbidden[2]] if len(forbidden) == 5 else None
+        imageplans = image_plans(image, source_claim, forbidden[0], claim, compact_shop)
         # All anchors in both files are validated before either document is changed.
         for (kind, name, data), doc in zip(files, (estimate, image)):
             originals.append({"filename": name, "sha256": digest(data), "size": len(data), "pages": len(doc)})
-        estimate.delete_page(last)
-        removed.append("Estimate page %d: entire warranty-only page and Customer Total/Received/Balance billing block" % (last + 1))
+        if last < len(estimate):
+            estimate.delete_page(last)
+            removed.append("Estimate page %d: entire warranty-only page and Customer Total/Received/Balance billing block" % (last + 1))
         snapshots = []
         for page, plan in zip(estimate, plans):
-            apply(page, plan["masks"])
+            apply(page, plan["masks"], plan.get("editable_rules", ()))
             if page.number == 0:
                 write_text(page, fontset, settings["companyName"], 296, plan["company_y"], 12, bold=True, center=True)
                 for index, text in enumerate([*settings["addressLines"], "Phone: " + settings["phone"], settings["supplementLine"]]):
-                    write_text(page, fontset, text, 296, plan["company_y"] + 20.8 + index * 13.3, 9.9, center=True)
+                    write_text(page, fontset, text, 296, plan.get("header_line_y", plan["company_y"] + 20.8) + index * plan.get("header_line_step", 13.3), 9.9, center=True)
                 write_text(page, fontset, "Workfile ID:", 488.6, plan["work_y"], 8, right=True)
                 write_text(page, fontset, plan["work_id"], 572.4, plan["work_y"], 8, right=True)
             write_text(page, fontset, "Estimate of Record", 298, plan["title_y"], 9.9, bold=True, center=True)

@@ -67,6 +67,60 @@ describe("ordinary outside-party PDFs prepare internally, never in place", () =>
     const result = await prepareAvowDocumentPdf(await save(doc));
     expect(await seal.validateAvowSignablePdf(result.bytes)).toEqual({ pages: 1 });
   });
+  it.each(["duplicate stale navigation with visible border", "stale GoTo only", "zero-box painted appearance"])("retains and refuses %s rather than silently discarding unsupported source objects", async kind => {
+    const doc = await ordinary();
+    const orphan = doc.context.register(doc.context.obj({ Type: "Page", MediaBox: [0, 0, 400, 600], Resources: {} }));
+    const destination = doc.context.obj([kind === "zero-box painted appearance" ? doc.getPage(0).ref : orphan, "XYZ", 36, 500, null]);
+    const appearance = doc.context.flateStream(kind === "zero-box painted appearance" ? "0 0 10 10 re f" : "q Q", { Type: "XObject", Subtype: "Form", FormType: 1, BBox: [0, 0, 0, 0], Resources: {} });
+    const annotation = doc.context.obj({ Type: "Annot", Subtype: "Link", F: 4, Border: [0, 0, 0], BS: { W: kind.startsWith("duplicate") ? 1 : 0 }, Rect: [30, 300, 150, 320],
+      A: doc.context.register(doc.context.obj({ S: "GoTo", D: destination })), AP: { N: doc.context.register(appearance) },
+      ...(kind.startsWith("duplicate") ? { Dest: destination } : {}),
+    });
+    doc.getPage(0).node.set(PDFName.of("Annots"), doc.context.obj([doc.context.register(annotation)]));
+    const bytes = await save(doc), retained = Buffer.from(bytes);
+    const preparation = vi.spyOn(seal, "prepareAvowTLStaticPdf");
+    try {
+      await expect(prepareAvowDocumentPdf(bytes)).rejects.toThrow();
+      await expect(assembleWorkspacePacket([{ filename: "synthetic-source.pdf", bytes, pages: 1 }])).rejects.toThrow("original upload is retained");
+      expect(preparation).not.toHaveBeenCalled(); expect(bytes).toEqual(retained);
+    } finally { preparation.mockRestore(); }
+  });
+  it("removes only duplicate local GoTo edges from a proven zero-ink link appearance", async () => {
+    const doc = await ordinary();
+    const orphan = doc.context.register(doc.context.obj({ Type: "Page", MediaBox: [0, 0, 400, 600], Resources: {} }));
+    const destination = doc.context.obj([orphan, "XYZ", 36, 500, null]);
+    const appearance = doc.context.flateStream("q Q", { Type: "XObject", Subtype: "Form", FormType: 1, BBox: [0, 0, 0, 0], Resources: {} });
+    const annotation = doc.context.obj({ Type: "Annot", Subtype: "Link", F: 4, Border: [0, 0, 0], BS: { W: 0 }, Rect: [30, 300, 150, 320],
+      A: doc.context.register(doc.context.obj({ S: "GoTo", D: destination })), Dest: destination, AP: { N: doc.context.register(appearance) } });
+    doc.getPage(0).node.set(PDFName.of("Annots"), doc.context.obj([doc.context.register(annotation)]));
+    const original = await save(doc), retained = Buffer.from(original);
+    const result = await prepareAvowDocumentPdf(original);
+    expect(original).toEqual(retained);
+    expect(result.pages).toBe(1); expect(result.removedLinks).toBe(1);
+    expect(await seal.validateAvowSignablePdf(result.bytes)).toEqual({ pages: 1 });
+    expect((await PDFDocument.load(result.bytes)).getPage(0).node.has(PDFName.of("Annots"))).toBe(false);
+    const packet = await assembleWorkspacePacket([{ filename: "synthetic-invisible-navigation.pdf", bytes: original, pages: 1 }]);
+    expect(packet.pages).toBe(1); expect(await seal.validateAvowSignablePdf(packet.bytes)).toEqual({ pages: 1 });
+    expect(original).toEqual(retained);
+  });
+  it.each(["nonidentity matrix", "extra appearance", "remote action", "JavaScript action", "additional action", "action chain", "oversized appearance", "invalid compression", "joined operators"])("refuses %s instead of extending the zero-ink exception", async kind => {
+    const doc = await ordinary();
+    const orphan = doc.context.register(doc.context.obj({ Type: "Page", MediaBox: [0, 0, 400, 600], Resources: {} }));
+    const destination = doc.context.obj([orphan, "Fit"]);
+    const appearance = kind === "invalid compression"
+      ? doc.context.stream("q Q", { Type: "XObject", Subtype: "Form", BBox: [0, 0, 0, 0], Filter: "FlateDecode" })
+      : doc.context.flateStream(kind === "oversized appearance" ? `${" ".repeat(10000)}q Q` : kind === "joined operators" ? "qQ" : "q Q", { Type: "XObject", Subtype: "Form", BBox: [0, 0, 0, 0] });
+    if (kind === "nonidentity matrix") appearance.dict.set(PDFName.of("Matrix"), doc.context.obj([1, 0, 0, 1, 1, 0]));
+    const action = doc.context.obj({ S: kind === "remote action" ? "GoToR" : kind === "JavaScript action" ? "JavaScript" : "GoTo", D: destination });
+    if (kind === "action chain") action.set(PDFName.of("Next"), doc.context.obj({ S: "GoTo", D: destination }));
+    const ap = doc.context.obj({ N: doc.context.register(appearance) });
+    if (kind === "extra appearance") ap.set(PDFName.of("R"), doc.context.register(appearance));
+    const annotation = doc.context.obj({ Type: "Annot", Subtype: "Link", F: 4, Border: [0, 0, 0], BS: { W: 0 }, Rect: [30, 300, 150, 320], A: doc.context.register(action), Dest: destination, AP: ap });
+    if (kind === "additional action") annotation.set(PDFName.of("AA"), doc.context.obj({ E: action }));
+    doc.getPage(0).node.set(PDFName.of("Annots"), doc.context.obj([doc.context.register(annotation)]));
+    const bytes = await save(doc), retained = Buffer.from(bytes);
+    await expect(prepareAvowDocumentPdf(bytes)).rejects.toThrow(); expect(bytes).toEqual(retained);
+  });
   it.each(["missing AP", "needs new appearances", "XFA", "signature", "JavaScript"])("does not silently discard %s from a filled form", async kind => {
     const doc = await filledForm(), form = doc.getForm();
     if (kind === "missing AP") form.getTextField("outside-party-reference").acroField.getWidgets()[0].dict.delete(PDFName.of("AP"));

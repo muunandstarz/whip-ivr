@@ -7,6 +7,30 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-native-avowprint-static-navigation-20261216', publishedAt: Date.parse('2026-12-16T00:05:00Z'), source: 'release',
+    title: 'More compatible native PDF previews',
+    message: 'Standalone AvowPrint can prepare supported PDFs with proven invisible, stale local navigation without changing visible pages. Original uploads and sent or completed versions remain unchanged; encrypted, signed, active or otherwise unsafe inputs stay blocked.',
+    actionLabel: 'Open Standalone AvowPrint', actionHref: '/avowprint',
+  },
+  {
+    id: 'release-native-avowprint-docx-compatibility-20261215', publishedAt: Date.parse('2026-12-15T23:58:00Z'), source: 'release',
+    title: 'More reliable Word uploads in standalone AvowPrint',
+    message: 'DOCX files can be selected or dropped even when a browser reports a generic file type. Native Word conversion retains the original upload; review the converted PDF and place signing fields before sending.',
+    actionLabel: 'Open Standalone AvowPrint', actionHref: '/avowprint',
+  },
+  {
+    id: 'release-insurance-direct-header-swap-20261215', publishedAt: Date.parse('2026-12-15T23:58:00Z'), source: 'release',
+    title: 'Estimate Header Swap is under Insurance Direct',
+    message: 'Find Estimate Header Swap under Insurance Direct beside the DV and Loss of Use tools. Supported compact bills retain totals and estimate-version details on mixed warranty pages, with original estimate values and photos verified before both reviewed copies are available.',
+    actionLabel: 'Open Estimate Header Swap', actionHref: '/doc-generator?tab=estimate-header-swap',
+  },
+  {
+    id: 'release-claims-direct-google-signin-20261215', publishedAt: Date.parse('2026-12-15T23:51:00Z'), source: 'release',
+    title: 'A fresh Claims Desk sign-in with Google',
+    message: 'Sign in directly with your Whip Google work account from the refreshed desktop and phone-friendly entry page. Your approved Claims access stays separate from company AvowPrint, and existing accounts and file history are retained.',
+    actionLabel: 'Open Claims Desk', actionHref: '/',
+  },
+  {
     id: 'release-native-avowprint-light-entry-20261215', publishedAt: Date.parse('2026-12-15T22:14:00Z'), source: 'release',
     title: 'Lighter standalone AvowPrint opening',
     message: 'The standalone file library opens without downloading the full document editor; saved files still open in the native workspace. The existing official local logo mark appears while the full wordmark loads or if its image service fails.',

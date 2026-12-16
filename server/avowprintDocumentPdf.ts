@@ -2,7 +2,7 @@ import {
   PDFArray, PDFDict, PDFDocument, PDFName, PDFNull, PDFNumber, PDFStream, degrees,
 } from "pdf-lib";
 import {
-  assertAvowTLSourcePdf, prepareAvowTLStaticPdf, validateAvowSignablePdf,
+  assertAvowTLSourcePdf, isAvowInvisibleNavigationAppearance, prepareAvowTLStaticPdf, validateAvowSignablePdf,
 } from "./avowprintSeal";
 
 export type AvowDocumentPdfPlan = {
@@ -101,6 +101,9 @@ export async function inspectAvowDocumentPdf(bytes: Uint8Array, options: { willC
           const opacity = raw(annotation, "CA") === undefined ? 1 : annotation.lookup(PDFName.of("CA"), PDFNumber).asNumber();
           if (opacity !== 1 || raw(annotation, "BM") !== undefined || flags & (8 | 16) ||
               normal.dict.lookup(PDFName.of("Subtype"), PDFName).decodeText() !== "Form") throw originalFailure;
+          // Full original graph admission above remains mandatory. Only its
+          // shared proven zero-ink Link appearance may bypass collapsed geometry.
+          if (subtype === "Link" && isAvowInvisibleNavigationAppearance(source, annotation)) { removedLinks++; continue; }
           const box = normal.dict.lookup(PDFName.of("BBox"), PDFArray).asArray().map(value => source.context.lookup(value, PDFNumber).asNumber());
           const matrix = raw(normal.dict, "Matrix") === undefined ? [1, 0, 0, 1, 0, 0] :
             normal.dict.lookup(PDFName.of("Matrix"), PDFArray).asArray().map(value => source.context.lookup(value, PDFNumber).asNumber());

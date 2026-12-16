@@ -65,6 +65,7 @@ import {
 import mysql from "mysql2/promise";
 import { assertClaimsAccess, getApplicationAccess } from "../avowWorkspaceAccess";
 import { begin as beginAvowGoogle, finish as finishAvowGoogle, beginCompany as beginAvowCompanyGoogle, finishCompany as finishAvowCompanyGoogle, isAvowGoogleState } from "../avowGoogleAuth";
+import { beginClaimsGoogle, finishClaimsGoogle } from "../claimsGoogleAuth";
 import { createCompanyAvowApiGate } from "./avowCompanyWeb";
 import { isCompanyAvowDevelopmentPreview } from "./avowCompanyPreview";
 import { isAvowUploadTransportRoute } from "./avowUploadRoutes";
@@ -101,6 +102,7 @@ export function classifyHttpApplicationAccess(method: string, rawPath: string): 
   const verb = method.toUpperCase();
   const read = verb === "GET" || verb === "HEAD";
   if (path === "/api/trpc" || path.startsWith("/api/trpc/")) return "procedure";
+  if (read && path === "/api/claims/google/start") return "independent";
   if (read && ["/api/avowprint/google/company-start", "/api/avowprint/google/callback"].includes(path)) return "independent";
   if (read && ["/api/avowprint/drive/readiness", "/api/avowprint/drive/callback"].includes(path)) return "independent";
   if (verb === "POST" && ["/api/avowprint/drive/start", "/api/avowprint/drive/picker-token", "/api/avowprint/drive/download", "/api/avowprint/drive/disconnect"].includes(path)) return "independent";
@@ -327,6 +329,7 @@ async function startServer() {
   registerOAuthRoutes(app);
   registerKlutchPolicyApi(app);
   registerAvowPrintSigningApi(app);
+  app.get("/api/claims/google/start", (req, res) => { void beginClaimsGoogle(req, res); });
   app.get("/api/avowprint/google/start", (req, res) => { void beginAvowGoogle(req, res); });
   app.get("/api/avowprint/google/company-start", (req, res) => { void beginAvowCompanyGoogle(req, res); });
   app.get("/api/avowprint/google/callback", async (req, res) => {
@@ -336,10 +339,11 @@ async function startServer() {
   app.post("/api/scheduled/avowprintSigningReminder", avowprintSigningReminderHandler);
   registerInsuranceDirectDvApi(app);
   // This exact canonical callback is shared with legacy Rental Gmail. Dispatch
-  // only the reserved avow1.* state; malformed reserved states fail closed and
+  // only reserved claims1.* / avow1.* states; malformed states fail closed and
   // all other states continue to the untouched legacy handler.
   app.get("/api/rental-handoff/gmail/callback", async (req, res, next) => {
     const state = typeof req.query.state === "string" ? req.query.state : "";
+    if (state.startsWith("claims1.")) { await finishClaimsGoogle(req, res); return; }
     if (state.startsWith("avow1.")) {
       if (!isAvowGoogleState(state)) { res.status(400).send("Invalid Google login state."); return; }
       await finishAvowGoogle(req, res); return;

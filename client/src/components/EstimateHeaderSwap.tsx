@@ -691,6 +691,11 @@ export default function EstimateHeaderSwap({
           Replace the CCC1 shop header with Whip’s header. Line items, numbers,
           notes, estimator, Workfile ID and photos stay unchanged.
         </p>
+        <p className="text-xs text-muted-foreground">
+          A warranty page is not required. Only a verified warranty-only page is
+          deleted; pages containing estimate totals or versions are kept. Unsupported
+          layouts stop without releasing either output.
+        </p>
       </header>
       <details className="rounded-xl border border-border bg-card p-4">
         <summary className="cursor-pointer text-sm font-semibold">

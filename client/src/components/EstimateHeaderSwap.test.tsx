@@ -330,6 +330,41 @@ describe("EstimateHeaderSwap", () => {
     expect(localWrite).not.toHaveBeenCalled();
     localWrite.mockRestore();
   });
+  it("accepts an unchanged estimate page count without inventing a warranty deletion and still requires review", async () => {
+    const output = response();
+    output.files[0].pages = 2;
+    output.report.originals[0].pages = 2;
+    output.report.removed = ["Verified header/billing only; protected totals/version retained"];
+    mocks.transform.mockResolvedValue(output);
+    await render();
+    await both();
+    await transform();
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(container.textContent).not.toContain("Shop warranty page");
+    expect(container.textContent).toContain("protected totals/version retained");
+    expect(button("Download reviewed estimate").disabled).toBe(true);
+    expect(el<HTMLInputElement>("#estimate-header-reviewed").disabled).toBe(true);
+    await review();
+    expect(button("Download reviewed estimate").disabled).toBe(false);
+    await click(button("Download reviewed estimate"));
+    expect(mocks.download).toHaveBeenCalledOnce();
+  });
+
+  it("retains source downloads and settings when a mixed final page is not safely supported", async () => {
+    mocks.transform.mockRejectedValue(new Error("Mixed final page contains unknown/protected warranty text; refusing redaction."));
+    await render();
+    await both();
+    await transform();
+    expect(container.textContent).toContain("Your originals and settings are retained. No partial output can be downloaded.");
+    expect(container.querySelector("#estimate-header-reviewed")).toBeNull();
+    expect(button("Download reviewed estimate")).toBeUndefined();
+    expect(el<HTMLInputElement>("#estimate-header-companyName").value).toBe("Whip Claims Management");
+    await click(button("Download original estimate"));
+    await click(button("Download original image report"));
+    expect(mocks.download).toHaveBeenCalledTimes(2);
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
+
   it("requires all four genuine preview callbacks and explicit review, then downloads exact verified URLs", async () => {
     await render();
     await both();

@@ -67,6 +67,15 @@ const sha = (bytes: Uint8Array) =>
 const fail = (message: string): never => {
   throw new Error(`AvowPrint: ${message}`);
 };
+const appearanceText = (stream: PDFStream): string => {
+  const bytes = Buffer.from(stream.getContents());
+  if (bytes.length > 512 || stream.dict.has(PDFName.of("DecodeParms"))) return "";
+  const filter = stream.dict.lookupMaybe(PDFName.of("Filter"), PDFName);
+  if (!filter) return bytes.toString("latin1");
+  if (filter.decodeText() !== "FlateDecode") return "";
+  try { return inflateSync(bytes, { maxOutputLength: 512 }).toString("latin1"); }
+  catch { return ""; }
+};
 
 export type AvowCompletionRecipient = {
   id: string;
@@ -283,6 +292,34 @@ export async function validateAvowSignablePdf(
   return { pages: doc.getPageCount() };
 }
 
+/** A shared bounded proof of a truly zero-ink Link appearance, not admission by itself. */
+export function isAvowInvisibleNavigationAppearance(doc: PDFDocument, dict: PDFDict): boolean {
+  const resolve = (input: PDFObject | undefined): PDFObject | undefined => {
+    const seen = new Set<PDFRef>();
+    while (input instanceof PDFRef) {
+      if (seen.has(input) || seen.size >= 64) return undefined;
+      seen.add(input); input = doc.context.lookup(input);
+    }
+    return input;
+  };
+  const get = (object: PDFDict, key: string) => resolve(object.get(PDFName.of(key), true));
+  const zeros = (object: PDFObject | undefined, count: number) => object instanceof PDFArray && object.size() === count &&
+    object.asArray().every(value => resolve(value) instanceof PDFNumber && (resolve(value) as PDFNumber).asNumber() === 0);
+  const border = get(dict, "Border"), bs = get(dict, "BS");
+  if (!zeros(border, 3) || !(bs instanceof PDFDict) || bs.entries().some(([key]) => key.decodeText() !== "W") ||
+      !(get(bs, "W") instanceof PDFNumber) || (get(bs, "W") as PDFNumber).asNumber() !== 0) return false;
+  const ap = get(dict, "AP");
+  if (!(ap instanceof PDFDict) || ap.entries().some(([key]) => key.decodeText() !== "N")) return false;
+  const normal = get(ap, "N");
+  if (!(normal instanceof PDFStream) || !(get(normal.dict, "Subtype") instanceof PDFName) ||
+      (get(normal.dict, "Subtype") as PDFName).decodeText() !== "Form" || !zeros(get(normal.dict, "BBox"), 4)) return false;
+  const matrix = get(normal.dict, "Matrix");
+  if (matrix !== undefined && (!(matrix instanceof PDFArray) || matrix.size() !== 6 ||
+      matrix.asArray().some((value, index) => !(resolve(value) instanceof PDFNumber) ||
+        (resolve(value) as PDFNumber).asNumber() !== [1, 0, 0, 1, 0, 0][index]))) return false;
+  return /^\s*q\s+Q\s*$/.test(appearanceText(normal));
+}
+
 /** Generated TL preparation ONLY, before preview/hash. No frozen/standalone PDF
  * is repaired by validation or send. Inspect ALL objects before copying pages:
  * copyPages alone can silently discard malicious catalog or orphan objects. */
@@ -366,19 +403,23 @@ async function loadTLSource(bytes: Uint8Array): Promise<PDFDocument> {
     }
   };
   if (names instanceof PDFDict && names.has(PDFName.of("Dests"))) readDestinationTree(names.get(PDFName.of("Dests")));
-  const validateDestination = (input: PDFObject | undefined, chain = new Set<PDFObject>()) => {
+  const validateDestination = (input: PDFObject | undefined, chain = new Set<PDFObject>(), allowOrphanPage = false) => {
     const value = resolve(input);
     if (!value || chain.has(value) || chain.size >= 64) return fail("Unsupported cyclic or missing PDF destination.");
     chain.add(value);
     const key = destinationKey(value);
     if (key !== undefined) {
-      validateDestination(destinations.get(key), chain); return;
+      validateDestination(destinations.get(key), chain, allowOrphanPage); return;
     }
     if (value instanceof PDFDict) {
       if (value.entries().length !== 1 || !value.has(PDFName.of("D"))) return fail("Unsupported malformed PDF destination.");
-      allow(value, "D"); validateDestination(get(value, "D"), chain); return;
+      allow(value, "D"); validateDestination(get(value, "D"), chain, allowOrphanPage); return;
     }
-    if (!(value instanceof PDFArray) || value.size() < 2 || !pageObjects.has(resolve(value.get(0))!))
+    if (!(value instanceof PDFArray) || value.size() < 2)
+      return fail("Unsupported non-local or malformed PDF destination.");
+    const target = resolve(value.get(0));
+    if (
+        (!pageObjects.has(target!) && !(allowOrphanPage && target instanceof PDFDict && nameOf(get(target, "Type")) === "Page")))
       return fail("Unsupported non-local or malformed PDF destination.");
     const mode = nameOf(resolve(value.get(1)));
     const lengths: Record<string, number> = { XYZ: 5, Fit: 2, FitH: 3, FitV: 3, FitR: 6, FitB: 2, FitBH: 3, FitBV: 3 };
@@ -387,7 +428,7 @@ async function loadTLSource(bytes: Uint8Array): Promise<PDFDocument> {
     })) return fail("Unsupported malformed PDF destination geometry.");
   };
   for (const value of Array.from(destinations.values())) validateDestination(value);
-  const admitAction = (input: PDFObject | undefined) => {
+  const admitAction = (input: PDFObject | undefined, allowOrphanPage = false) => {
     const action = resolve(input);
     if (!(action instanceof PDFDict)) return fail("Unsupported malformed PDF navigation action.");
     const subtype = nameOf(get(action, "S")), type = get(action, "Type");
@@ -401,16 +442,22 @@ async function loadTLSource(bytes: Uint8Array): Promise<PDFDocument> {
       if (!isString(get(action, "URI")) || (get(action, "IsMap") !== undefined && !(get(action, "IsMap") instanceof PDFBool)))
         return fail("Unsupported malformed PDF URI action.");
       // The URI is opaque data: never fetched, opened, evaluated or logged.
-    } else if (subtype === "GoTo") { validateDestination(get(action, "D")); allow(action, "D"); }
+    } else if (subtype === "GoTo") { validateDestination(get(action, "D"), new Set<PDFObject>(), allowOrphanPage); allow(action, "D"); }
     else if (!["FirstPage", "LastPage", "NextPage", "PrevPage"].includes(nameOf(get(action, "N")) ?? ""))
       return fail("Unsupported non-navigation named PDF action.");
     actions.add(action);
     allow(action, "S"); if (type !== undefined) allow(action, "Type");
   };
-  const admitNavigation = (dict: PDFDict) => {
-    if (dict.has(PDFName.of("A")) && dict.has(PDFName.of("Dest"))) return fail("Unsupported ambiguous PDF navigation.");
-    if (dict.has(PDFName.of("A"))) { admitAction(get(dict, "A")); allow(dict, "A"); navigation.push({ dict, key: "A" }); }
-    if (dict.has(PDFName.of("Dest"))) { validateDestination(get(dict, "Dest")); allow(dict, "Dest"); navigation.push({ dict, key: "Dest" }); }
+  const admitNavigation = (dict: PDFDict, allowOrphanPage = false) => {
+    const hasAction = dict.has(PDFName.of("A")), hasDestination = dict.has(PDFName.of("Dest"));
+    if (allowOrphanPage && (!hasAction || !hasDestination)) return fail("Unsupported invisible navigation exception.");
+    if (hasAction && hasDestination && !allowOrphanPage) return fail("Unsupported ambiguous PDF navigation.");
+    if (allowOrphanPage) {
+      const action = resolve(dict.get(PDFName.of("A"), true));
+      if (!(action instanceof PDFDict) || nameOf(get(action, "S")) !== "GoTo") return fail("Unsupported invisible navigation exception.");
+    }
+    if (hasAction) { admitAction(get(dict, "A"), allowOrphanPage); allow(dict, "A"); navigation.push({ dict, key: "A" }); }
+    if (hasDestination) { validateDestination(get(dict, "Dest"), new Set<PDFObject>(), allowOrphanPage); allow(dict, "Dest"); navigation.push({ dict, key: "Dest" }); }
   };
   const outlines = get(doc.catalog, "Outlines"), outlineSeen = new Set<PDFObject>();
   const readOutline = (input: PDFObject | undefined) => {
@@ -445,7 +492,13 @@ async function loadTLSource(bytes: Uint8Array): Promise<PDFDocument> {
         return fail("Unsupported active or unknown PDF annotation.");
       annotations.add(annot);
       if (subtype === "Widget") { widgets.add(annot); allow(annot, "Subtype"); }
-      if (subtype === "Link") admitNavigation(annot);
+      if (subtype === "Link") {
+        // A producer may leave duplicate local GoTo edges to an orphan page leaf.
+        // Admit this only when the annotation is provably non-painting and both
+        // edges are removed from the fresh static review copy below.
+        const invisibleNavigation = isAvowInvisibleNavigationAppearance(doc, annot);
+        admitNavigation(annot, invisibleNavigation);
+      }
       // These are labels, not action selectors. They disappear with the
       // annotation; only the two passive reserved tokens need an exception.
       for (const key of ["NM", "T", "Contents"]) if (["URI", "Action"].includes(nameOf(get(annot, key)) ?? "")) allow(annot, key);
@@ -615,6 +668,7 @@ export async function prepareAvowTLStaticPdf(bytes: Uint8Array, label: string): 
             normal.dict.lookupMaybe(PDFName.of("Subtype"), PDFName)?.decodeText() !== "Form")
           fail("Unsupported annotation appearance rendering properties; obtain a flattened reviewed original.");
         const bbox = normal.dict.lookup(PDFName.of("BBox"), PDFArray).asArray().map(v => source.context.lookup(v, PDFNumber).asNumber());
+        if (subtype === "Link" && isAvowInvisibleNavigationAppearance(source, annot)) continue;
         const matrix = normal.dict.lookupMaybe(PDFName.of("Matrix"), PDFArray)?.asArray().map(v => source.context.lookup(v, PDFNumber).asNumber()) ?? [1, 0, 0, 1, 0, 0];
         if (rect.length !== 4 || bbox.length !== 4 || matrix.length !== 6 || ![...rect, ...bbox, ...matrix].every(Number.isFinite)) fail("Unsupported annotation appearance geometry.");
         const [a, b, c, d, e, f] = matrix;

@@ -112,6 +112,8 @@ describe("fresh Claims admission critical path", () => {
   it("does not admit anonymous identities despite an inconsistent access grant", async () => {
     await render(); await resolve("auth.access", granted); await resolve("auth.me", null);
     expect(mounted).not.toHaveBeenCalled(); expect(host.textContent).toContain("Sign in to continue");
+    expect(host.querySelector('a[aria-label="Sign in with Google"]')?.getAttribute("href")).toBe("/api/claims/google/start");
+    expect(pending.map(request => request.path)).toEqual(["auth.me", "auth.access"]);
   });
   it("does not mount Claims children for workspace-only employees", async () => {
     await render(); await resolve("auth.me", user); await resolve("auth.access", { ...denied, workspace: true });

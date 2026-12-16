@@ -8,6 +8,7 @@ import type { User } from "../../drizzle/schema";
 import * as db from "../db";
 import { ENV } from "./env";
 import { getApplicationAccess } from "../avowWorkspaceAccess";
+import { authenticateClaimsGoogleRequest, hasClaimsGoogleSessionCookie } from "../claimsGoogleAuth";
 import type {
   ExchangeTokenRequest,
   ExchangeTokenResponse,
@@ -285,6 +286,11 @@ class SDKServer {
   }
 
   async authenticateRequest(req: Request): Promise<AuthenticatedUser> {
+    if (hasClaimsGoogleSessionCookie(req)) {
+      const native = await authenticateClaimsGoogleRequest(req);
+      if (!native) throw ForbiddenError("Invalid Claims Google session");
+      return native;
+    }
     // Regular authentication flow
     const cookies = this.parseCookies(req.headers.cookie);
     const sessionCookie = cookies.get(COOKIE_NAME);

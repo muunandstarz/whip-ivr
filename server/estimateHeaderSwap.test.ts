@@ -78,6 +78,20 @@ describe("bounded local native transformation", () => {
     await expect(transformEstimateHeaders({ ...fixture, settings: { companyName: "W".repeat(60) } })).rejects.toThrow(/fit/);
   }, 30_000);
 
+  it("keeps a synthetic compact mixed warranty/totals page through the real service", async () => {
+    const compact: EstimateHeaderSwapInput = JSON.parse(execFileSync(python, [resolve("server/pdf/estimate_header_swap_test.py"), "--fixture", "--compact"], { env: blankDbEnv, encoding: "utf8", maxBuffer: 4 * 1024 * 1024 }));
+    const unchanged = structuredClone(compact);
+    const result = await transformEstimateHeaders(compact);
+    expect(compact).toEqual(unchanged);
+    expect(result.files.map(file => file.pages)).toEqual([2, 2]);
+    expect(result.report.originals.map(file => file.pages)).toEqual([2, 2]);
+    expect(result.report.claimNumber).toBe("TEST-123456789-00042");
+    expect(result.report.removed.join(" ")).toContain("protected totals/version retained");
+    expect(result.report.removed.join(" ")).not.toContain("entire warranty-only");
+    const overridden = await transformEstimateHeaders({ ...compact, claimNumber: "OVERRIDE-42" });
+    expect(overridden.report.claimNumber).toBe("OVERRIDE-42");
+  }, 30_000);
+
   it("bounds concurrency rather than accumulating an unbounded queue", async () => {
     const first = transformEstimateHeaders(fixture);
     const second = transformEstimateHeaders(fixture);

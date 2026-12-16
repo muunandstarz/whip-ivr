@@ -1,0 +1,7 @@
+Official Google Sign in with Google button, unmodified PNG bytes.
+Source: https://developers.google.com/static/identity/images/signin-assets.zip
+Asset: Android + Web/PNG @2x/Light/Theme=Light, Show text=Yes, Shape=Pill, Platform=Android+Web@2x.png
+Retrieved December 15, 2026.
+Use is governed by Google Identity Branding Guidelines:
+https://developers.google.com/identity/branding-guidelines
+Google and the Google logo are trademarks of Google LLC.

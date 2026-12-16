@@ -20,6 +20,14 @@
       ]
     },
     {
+      "href": "/doc-generator?tab=estimate-header-swap",
+      "mode": "static-help-only",
+      "passageCount": 69,
+      "sources": [
+        "client/src/components/EstimateHeaderSwap.tsx"
+      ]
+    },
+    {
       "href": "https://dvcalc-unkzbfqd.manus.space/agent-login",
       "mode": "external-metadata-only",
       "passageCount": 0,
@@ -173,9 +181,10 @@
   ],
   "sourceHashes": {
     "client/src/pages/ProRataCalc.tsx": "346fa1b9630ea121452286f37eef173bef7169745c5e853a768ea00dc96e3341",
-    "client/src/pages/DocGenerator.tsx": "b0c83b3fb57132db7b26ef16c1a394ab6e99b06dd4412371d64b4efc3093e6b7",
+    "client/src/pages/DocGenerator.tsx": "574b7c0354df48ce17158c3a2fc35355264ce95999beb60c566b1bb16f719286",
     "client/src/components/InsuranceDirectRepairUpload.tsx": "4522947790e05f77a5524da4ca412341cdb80289b2f8357a6fd00e1067f24e8e",
     "client/src/components/InsuranceDirectDvReview.tsx": "4a8c4edb4060364666adc3b03f3653632994ff0f21f621ed9011394e5ff89624",
+    "client/src/components/EstimateHeaderSwap.tsx": "682dee2c92ced925418b975cbdb7ab33a0a572387b79f12e320d807d55fb4033",
     "client/src/pages/kb/MarketsAndPolicy.tsx": "4c3afb54e91b183f5a483620c8cab7bd485a4f70c02afb5ed3f2c2ae976ac8d9",
     "client/src/pages/kb/ReferenceHub.tsx": "528e62e233eca2d003e8bbcd825744aa31be5c223be8b37abd24d3bc257efad7",
     "client/src/pages/kb/Glossary.tsx": "45a46c250f78352ceac4b51f51971d6685d4f14d4d6f994d39682a886f5b487c",
@@ -1485,6 +1494,353 @@
         "label": "Static page help",
         "text": "Report prefilled. Review the remaining fields, then generate your demand.",
         "source": "Static local page copy — review full page and applicability"
+      }
+    ],
+    "/doc-generator?tab=estimate-header-swap": [
+      {
+        "label": "Static page help",
+        "text": "Estimate header swap",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Replace the CCC1 shop header with Whip’s header. Line items, numbers, notes, estimator, Workfile ID and photos stay unchanged.",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "A warranty page is not required. Only a verified warranty-only page is deleted; pages containing estimate totals or versions are kept. Unsupported layouts stop without releasing either output.",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Header settings · · No logo",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "· No logo",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "One header for estimates, supplements and image reports. Administrators can save a later company change without a rebuild.",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Logo: off. No logo is added. Estimator and Workfile ID are kept.",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Saving settings…",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Save header settings",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Header settings are managed by an administrator.",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Unsaved header changes apply to this run only until saved.",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Loading saved header settings…",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Header settings could not be loaded.",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Retry settings",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "original",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "CCC1 Final Bill, exactly as printed. Drop one PDF here or browse.",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "CCC1 Image Report, with all photos and comments. Drop one PDF here or browse.",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "original PDF",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Reading and hashing",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "· · Original unchanged",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "· Original unchanged",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Download original",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Clear",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "PDF only · 20 MiB per file · 30 MiB combined. Uploaded bytes stay in this session, never in browser storage or saved drafts. Claim save retains untouched originals alongside the outputs.",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Claim number / override (optional)",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Use claim number from the original estimate",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Transforming and checking…",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Transform both PDFs",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Verifying numbers, photos and removals. Edits discard this run’s result; originals stay selected.",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Integrity checked · Claim",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Numbers match · Photos, dates and comments verified · Originals untouched. Review both document pairs below before downloading or saving.",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Removals and file integrity",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Original ·",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "pages ·",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "SHA-256",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Output ·",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "· Before and after",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Before · Original CCC1 PDF",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "After ·",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "A PDF preview could not be displayed. Retry that preview and review both pairs before downloading or saving. Originals remain available.",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "I reviewed all pages of these exact before-and-after PDFs, the claim number and listed removals. Numbers, notes and photos are unchanged.",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Wait for all four PDF previews to render before confirming review.",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Download reviewed",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Saving to Claims Desk…",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Saved to Claims Desk",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Save to Claims Desk claim file",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Saves originals, outputs and their integrity record to your Claims Desk claim file. This does not submit anything to Snapsheet, a carrier or another external system.",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "The originals, transformed PDFs and integrity record were saved to Claims Desk claim",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": ". Reopen them in Saved files, including after reload.",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Before ·",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Saved files",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Hide saved files",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Open saved files",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Your saved Claims Desk claim files only. Originals and verified outputs can be reopened after reload; no external claim submission.",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Refresh saved files",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Loading your saved records…",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Your saved records could not be loaded. Refresh to retry.",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "No saved header swaps yet.",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Claim",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "outputs · Originals retained",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Open claim",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Reopen saved file #",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Authorizing saved PDF access…",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Saved claim",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "· File #",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Numbers and photos verified. Review the exact reopened PDFs before downloading outputs.",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Saved removals and hashes",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "I reviewed all pages of these exact saved originals and outputs, the claim number and listed removals.",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Wait for all saved previews to render. If access has expired, reopen the record to refresh it.",
+        "source": "Static local help only — not workspace or caller records"
       }
     ],
     "https://dvcalc-unkzbfqd.manus.space/agent-login": [],

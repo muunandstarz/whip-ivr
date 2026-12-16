@@ -360,7 +360,6 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { id: "subro-demand", label: "Subro Demand Letter", icon: Scale },
       { id: "subro-rebuttal", label: "Subro Rebuttal Letter", icon: Scale },
-      { id: "estimate-header-swap", label: "Estimate Header Swap", icon: FileText },
       { id: "carrier-rebuttal", label: "Carrier Rebuttal", icon: Scale },
       { id: "payment-receipt", label: "Total Recon Payment Receipt", icon: Receipt },
       { id: "urgently-invoice", label: "Towing Invoice", icon: Truck },
@@ -371,6 +370,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { id: "lou-calculator", label: "Insurance Direct: Loss of Use", icon: Calculator },
       { id: "dv-calculator", label: "DV Calculator", icon: TrendingDown },
+      { id: "estimate-header-swap", label: "Estimate Header Swap", icon: FileText },
     ],
   },
   {

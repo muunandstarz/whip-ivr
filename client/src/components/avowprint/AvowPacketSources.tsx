@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useRef, useState } from "react";
 import type { z } from "zod";
 import type { AvowAsset } from "@shared/avowprint";
+import { AVOW_DOCX_MIME, AVOW_WORD_MAX_BYTES } from "@shared/avowUpload";
 import {
   workflowSnapshotSchema,
   validateWorkflowAttachments,
@@ -36,15 +37,17 @@ const MAX_UPLOAD_BYTES = 100 * MB;
 const MAX_PACKET_BYTES = 150 * MB;
 const MAX_PAGES = 250;
 const DOC_MIME = "application/msword";
-const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-const MAX_DOCX_BYTES = 20 * MB;
+const DOCX_MIME = AVOW_DOCX_MIME;
+const MAX_DOCX_BYTES = AVOW_WORD_MAX_BYTES;
 const isSource = (asset: AvowAsset, allowImages: boolean, allowDocx: boolean) =>
   asset.slot === "document" && (asset.mimeType === "application/pdf" ||
     (allowImages && ["image/png", "image/jpeg"].includes(asset.mimeType)) ||
     (allowDocx && [DOC_MIME, DOCX_MIME].includes(asset.mimeType)));
 const fileIsSource = (file: File, allowImages: boolean, allowDocx: boolean) => {
   if (/\.pdf$/i.test(file.name)) return !file.type || file.type === "application/pdf";
-  if (allowDocx && /\.docx$/i.test(file.name)) return !file.type || file.type === DOCX_MIME;
+  // Generic browser MIME is a transport hint, not proof of a wrong package.
+  // Keep the DOCX extension fence; server byte/package admission remains strict.
+  if (allowDocx && /\.docx$/i.test(file.name)) return !file.type || [DOCX_MIME, "application/octet-stream"].includes(file.type);
   // Legacy Word can have a generic browser MIME; native byte admission still
   // verifies the binary Word container before any original is retained.
   if (allowDocx && /\.doc$/i.test(file.name)) return !file.type || [DOC_MIME, "application/octet-stream"].includes(file.type);

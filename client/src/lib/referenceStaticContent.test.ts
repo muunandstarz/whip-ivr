@@ -38,8 +38,21 @@ describe("Reference Hub deterministic static source-copy index", () => {
   });
   it("explicitly covers every current Hub resource and only indexes local sources", () => {
     const resources = referenceResources({ authenticated: true, admin: true, isImpersonating: false });
-    expect(REFERENCE_CONTENT_MANIFEST.map(entry => entry.href)).toEqual(resources.map(resource => resource.href));
-    expect(staticContent.coverage.map(entry => entry.href)).toEqual(resources.map(resource => resource.href));
+    const headerHref = "/doc-generator?tab=estimate-header-swap";
+    expect(REFERENCE_CONTENT_MANIFEST.filter(entry => entry.href !== headerHref).map(entry => entry.href)).toEqual(resources.map(resource => resource.href));
+    expect(staticContent.coverage.filter(entry => entry.href !== headerHref).map(entry => entry.href)).toEqual(resources.map(resource => resource.href));
+    const header = REFERENCE_CONTENT_MANIFEST.filter(entry => entry.href === headerHref);
+    expect(header).toHaveLength(1);
+    expect(header[0].mode).toBe("static-help-only");
+    expect(header[0].sources).toEqual([{ file: "client/src/components/EstimateHeaderSwap.tsx", jsx: ["EstimateHeaderSwap"], helperCalls: {} }]);
+    const headerCoverage = staticContent.coverage.filter(entry => entry.href === headerHref);
+    expect(headerCoverage).toHaveLength(1);
+    const headerPassages = staticContent.passages[headerHref];
+    expect(headerCoverage[0].passageCount).toBe(headerPassages.length);
+    const headerText = headerPassages.map(passage => passage.text).join(" ");
+    expect(headerText).toContain("Estimate header swap");
+    expect(headerText).toContain("A warranty page is not required.");
+    expect(headerText).not.toMatch(/useMutation|mutateAsync|estimate_header_swap\.py/);
     for (const resource of resources) {
       const coverage = staticContent.coverage.find(entry => entry.href === resource.href)!;
       const passages = staticContent.passages[resource.href as keyof typeof staticContent.passages];

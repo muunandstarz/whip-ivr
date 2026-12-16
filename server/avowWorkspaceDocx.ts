@@ -16,10 +16,10 @@ import { pathToFileURL } from "node:url";
 import { inflateRawSync } from "node:zlib";
 import { SaxesParser, type SaxesTagNS } from "saxes";
 import { validateAvowSignablePdf } from "./avowprintSeal";
+import { AVOW_DOCX_MIME, AVOW_WORD_MAX_BYTES } from "../shared/avowUpload";
 
-export const WORKSPACE_DOCX_MIME =
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document" as const;
-export const MAX_WORKSPACE_DOCX_BYTES = 20 * 1024 * 1024;
+export const WORKSPACE_DOCX_MIME = AVOW_DOCX_MIME;
+export const MAX_WORKSPACE_DOCX_BYTES = AVOW_WORD_MAX_BYTES;
 export const MAX_WORKSPACE_DOCX_EXPANDED_BYTES = 100 * 1024 * 1024;
 export const MAX_WORKSPACE_DOCX_ENTRIES = 2000;
 const MAX_RATIO = 200;

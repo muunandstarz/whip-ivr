@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { COOKIE_NAME } from "@shared/const";
 import { getSessionCookieOptions } from "./_core/cookies";
+import { clearClaimsGoogleSessionCookie } from "./claimsGoogleAuth";
 import { systemRouter } from "./_core/systemRouter";
 import { publicProcedure, protectedProcedure, router } from "./_core/trpc";
 import { classifyCallBatch, getUnclassifiedCount } from "./classifyCalls";
@@ -161,6 +162,7 @@ export const appRouter = router({
     logout: publicProcedure.mutation(({ ctx }) => {
       const cookieOptions = getSessionCookieOptions(ctx.req);
       ctx.res.clearCookie(COOKIE_NAME, { ...cookieOptions, maxAge: -1 });
+      clearClaimsGoogleSessionCookie(ctx.req, ctx.res);
       return { success: true } as const;
     }),
     markOnboardingSeen: protectedProcedure.mutation(async ({ ctx }) => {

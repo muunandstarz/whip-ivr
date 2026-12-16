@@ -6,6 +6,7 @@ import { sdk } from "./sdk";
 import { getUserByOpenId } from "../db";
 import { getApplicationAccess } from "../avowWorkspaceAccess";
 import { authenticateAvowGoogleRequest } from "../avowGoogleAuth";
+import { authenticateClaimsGoogleRequest, hasClaimsGoogleSessionCookie } from "../claimsGoogleAuth";
 
 export type TrpcContext = {
   req: CreateExpressContextOptions["req"];
@@ -37,6 +38,7 @@ export async function createContext(opts: CreateExpressContextOptions): Promise<
   const readClaimsUser = () => {
     if (!readPromise) readPromise = (async () => {
       try {
+        if (hasClaimsGoogleSessionCookie(opts.req)) return await authenticateClaimsGoogleRequest(opts.req);
         const token = parseCookie(opts.req.headers.cookie ?? "")[COOKIE_NAME];
         if (!token) return null;
         const session = await sdk.verifySession(token);

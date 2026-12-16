@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { attachmentSlots } from "./avowprint";
 
+// Browser hints are not admission: the server verifies the actual Word package
+// after native resource authorization and retains the original bytes unchanged.
+export const AVOW_DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document" as const;
+export const AVOW_WORD_MAX_BYTES = 20 * 1024 * 1024;
+
 export const AVOW_UPLOAD_CHUNK_BYTES = 4 * 1024 * 1024;
 // Leave ample room below the production gateway's approximately 32 MiB ceiling.
 export const AVOW_UPLOAD_MULTIPART_BYTES = 24 * 1024 * 1024;

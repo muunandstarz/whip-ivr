@@ -2417,7 +2417,11 @@ describe("native ordered sources and workflow generation readiness", () => {
     expect(mocks.data!.versions).toEqual(original.versions); expect(button("Send with AvowPrint").disabled).toBe(true);
     expect(mocks.save).not.toHaveBeenCalled(); expect(mocks.generate).not.toHaveBeenCalled(); expect(mocks.send).not.toHaveBeenCalled();
   });
-  it.each([["docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"], ["doc", "application/msword"]])("uploads a Claims %s release without replacing PDF originals and requires fresh generated field review before Send", async (extension, mime) => {
+  it.each([
+    ["docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+    ["docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/octet-stream"],
+    ["doc", "application/msword", "application/msword"],
+  ])("uploads a Claims %s release without replacing PDF originals and requires fresh generated field review before Send (browser MIME %s/%s)", async (extension, mime, browserMime) => {
     const original = structuredClone(mocks.data!);
     const addition = { ...original.assets[0], id: "word-release", filename: `carrier-release.${extension}`, mimeType: mime, pages: 2 };
     const uploaded = { ...original, revision: 5, currentVersion: null, status: "draft", assets: [...original.assets, addition], draft: { ...original.draft, attachments: { ...original.draft.attachments, document: ["original", addition.id] } } } as AvowDocument;
@@ -2426,7 +2430,7 @@ describe("native ordered sources and workflow generation readiness", () => {
     expect(input.accept).toContain(".doc,application/msword"); expect(input.accept).toContain(".docx"); expect(input.accept).toContain(".pdf"); expect(input.accept).not.toContain("image/");
     expect(container.textContent).toContain("Word files are converted to PDF with the original retained");
     expect(container.textContent).toContain("Review the converted layout before sending");
-    await act(async () => { Object.defineProperty(input, "files", { configurable: true, value: [new File(["synthetic Word source"], addition.filename, { type: mime })] }); input.dispatchEvent(new Event("change", { bubbles: true })); });
+    await act(async () => { Object.defineProperty(input, "files", { configurable: true, value: [new File(["synthetic Word source"], addition.filename, { type: browserMime })] }); input.dispatchEvent(new Event("change", { bubbles: true })); });
     expect(mocks.fetch).toHaveBeenCalledOnce(); const options = mocks.fetch.mock.calls[0][1];
     expect(options.credentials).toBe("same-origin"); expect(options.body.get("append")).toBe("true"); expect(options.body.get("revision")).toBe("4");
     expect(options.body.getAll("files").map((file: File) => file.name)).toEqual([addition.filename]);

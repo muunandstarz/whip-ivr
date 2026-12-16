@@ -1,9 +1,9 @@
 import React, { lazy, Suspense } from "react";
 import { useLocation } from "wouter";
 import { trpc } from "@/lib/trpc";
-import { getLoginUrl } from "@/const";
 import { Button } from "@/components/ui/button";
 import { AvowBrand } from "./AvowBrand";
+import { ClaimsDeskSignIn, getClaimsGoogleError } from "@/components/ClaimsDeskSignIn";
 
 const RentalHandoff = lazy(() => import("@/pages/RentalHandoff"));
 const RentalHandoffPwa = lazy(() => import("@/components/RentalHandoffPwa"));
@@ -96,21 +96,10 @@ export function CompanyApplicationAccess({
     );
   if (!auth.data || auth.error)
     return (
-      <NeutralAccess>
-        <h1 className="text-xl font-semibold">Sign in to continue</h1>
-        <p className="mt-3 text-sm text-muted-foreground">
-          Use your work account. Claims and company AvowPrint access are granted
-          separately.
-        </p>
-        {auth.error && (
-          <p role="alert" className="mt-3 text-sm text-red-700">
-            {auth.error.message}
-          </p>
-        )}
-        <Button asChild className="mt-5">
-          <a href={getLoginUrl()}>Sign in</a>
-        </Button>
-      </NeutralAccess>
+      <ClaimsDeskSignIn
+        loginUrl="/api/claims/google/start"
+        error={getClaimsGoogleError(typeof window === "undefined" ? "" : window.location.search) ?? auth.error?.message}
+      />
     );
   if (access.error)
     return (

@@ -95,6 +95,63 @@ def fixture():
     return result
 
 
+def compact_fixture():
+    """Synthetic compact header, wrapped claim, and mixed protected final page."""
+    estimate = fitz.open()
+    p = estimate.new_page(width=612, height=792)
+    text(p, 238, 20.64, "Total Recon- Example", 12)
+    text(p, 446, 16.68, "Workfile ID:"); text(p, 538, 16.68, "testabcd")
+    text(p, 449, 27.36, "Federal ID:"); text(p, 530, 27.36, "22-3334444")
+    text(p, 198, 37.44, "100 Test Road, Example, MD 20000", 9.9)
+    text(p, 246, 50.76, "Phone: (301) 762-2195", 9.9)
+    text(p, 277, 77.04, "Final Bill", 9.9)
+    text(p, 23.28, 103.32, "RO Number: 654321", 9.9)
+    text(p, 24, 121.92, "Customer: Synthetic Person")
+    text(p, 429, 121.92, "Estimator: Example Estimator")
+    text(p, 290.52, 149.04, "Claim:"); text(p, 345.96, 149.04, "TEST-123456789-")
+    text(p, 345.96, 159.72, "00042")
+    text(p, 290, 173.16, "Loss Date: 1/2/2026")
+    text(p, 24, 186.72, "(000) 000-0000")
+    text(p, 24, 218.28, "2024 TEST Sedan Grey")
+    text(p, 467.69, 238.2, "Vehicle Out:"); text(p, 467.85, 265.32, "Job #:")
+    text(p, 24, 320, "1 E01 Repair TEST PANEL 1 123.45 0.5 Body 2.4")
+    text(p, 24, 335, "NOTE: Preserve synthetic protected amount 42.00")
+    text(p, 85, 600, "Estimate Totals Grand Total 123.45")
+    p.draw_line((21.6, 86.28), (576, 86.28), color=(0, 0, 0))
+    p.draw_line((21.6, 350), (576, 350), color=(0, 0, 0))
+    p = estimate.new_page(width=612, height=792)
+    common(p, 2)
+    remove_text(estimate, 1, "98765", "654321", (85, 43.4), fill=None)
+    text(p, 85.32, 98.64, "Net Total"); text(p, 544.45, 98.64, "123.45")
+    text(p, 301.56, 123.6, "Estimate Version"); text(p, 545, 123.6, "Total $")
+    text(p, 301.56, 137.16, "Original"); text(p, 548, 137.16, "123.45")
+    p.draw_rect((298.8, 114.24, 576, 141.36), color=(0, 0, 0))
+    for y, label, amount in [(162.24, "Insurance Total $:", "0.00"), (175.8, "Received from Insurance $:", "0.00"),
+                             (189.36, "Balance due from Insurance $:", "0.00"), (214.32, "Customer Total $:", "123.45"),
+                             (227.88, "Received from Customer $:", "0.00"), (241.44, "Balance due from Customer $:", "123.45")]:
+        text(p, 301.56, y, label); text(p, 548, y, amount)
+    p.draw_line((298.8, 179.88), (576, 179.88), color=(0, 0, 0))
+    p.draw_line((298.8, 232.08), (576, 232.08), color=(0, 0, 0))
+    p.draw_line((21.6, 257.04), (576, 257.04), color=(0, 0, 0))
+    fontfile = "/usr/share/fonts/truetype/dejavu/DejaVuSansCondensed.ttf"
+    p.insert_font(fontname="SyntheticUnicode", fontfile=fontfile)
+    assert p.insert_textbox((23, 259.15, 575, 690), "\n\n".join(swap.WARRANTY_PARAGRAPHS), fontsize=8, fontname="SyntheticUnicode") >= 0
+    value = fixture()
+    value["estimate"]["base64"] = base64.b64encode(estimate.tobytes(no_new_id=True)).decode()
+    estimate.close()
+    def report(d):
+        for p in d:
+            for old, new, point, size in [("Total Recon Auto", "Total Recon- Example", (31.08, 39.24), 14),
+                                          ("627 Southlawn Lane, Rockville, MD 20850", "100 Test Road, Example, MD 20000", (30.48, 53.76), 9.9),
+                                          ("Phone: (301) 762-2195, Fax: (301) 762-2198", "Phone: (301) 762-2195", (30.48, 67.08), 9.9),
+                                          ("98765", "654321", (86.2, 117.6), 8),
+                                          ("SYN-0000123", "TEST-123456789-", (233.9, 117.6), 8)]:
+                remove_text(d, p.number, old, fill=None)
+                text(d[p.number], *point, new, size)
+            text(d[p.number], 234, 128.28, "00042")
+    return modify(value, "imageReport", report)
+
+
 def modify(value, kind, fn):
     value = copy.deepcopy(value)
     with fitz.open(stream=base64.b64decode(value[kind]["base64"]), filetype="pdf") as doc:
@@ -103,10 +160,10 @@ def modify(value, kind, fn):
     return value
 
 
-def remove_text(doc, page, target, replacement=None, point=None):
+def remove_text(doc, page, target, replacement=None, point=None, fill=(1, 1, 1)):
     p = doc[page]
     box = p.search_for(target)[0]
-    p.add_redact_annot(box, fill=(1, 1, 1)); p.apply_redactions(images=0)
+    p.add_redact_annot(box, fill=fill); p.apply_redactions(images=0)
     if replacement:
         text(p, *(point or (box.x0, box.y1)), replacement)
 
@@ -144,6 +201,69 @@ class HeaderSwapTest(unittest.TestCase):
                     self.assertEqual(sum(len(p.get_image_info()) for p in doc), 2)
                     self.assertEqual(full.count("Comments: Preserve exact photo note 123.00"), 2)
                     self.assertEqual(full.count("10/16/2026 E01"), 2)
+
+    def test_warranty_page_is_optional(self):
+        value = modify(self.value, "estimate", lambda d: d.delete_page(len(d) - 1))
+        result = swap.transform(value)
+        self.assertEqual([f["pages"] for f in result["files"]], [2, 2])
+        self.assertFalse(any("entire warranty-only" in text for text in result["report"]["removed"]))
+
+    def test_compact_mixed_final_keeps_totals_versions_and_wrapped_claim(self):
+        value = compact_fixture()
+        result = swap.transform(value)
+        self.assertEqual([f["pages"] for f in result["files"]], [2, 2])
+        self.assertEqual(result["report"]["claimNumber"], "TEST-123456789-00042")
+        self.assertFalse(any("entire warranty-only" in text for text in result["report"]["removed"]))
+        with fitz.open(stream=base64.b64decode(result["files"][0]["base64"]), filetype="pdf") as d:
+            full = "\n".join(p.get_text() for p in d)
+            for protected_text in ["Net Total", "123.45", "Estimate Version", "Original", "42.00", "testabcd", "Example Estimator"]:
+                self.assertIn(protected_text, full)
+            self.assertNotRegex(full, r"guarantees the repairs|Customer Total|Insurance Total|Total Recon")
+            self.assertTrue(any(abs(a["rect"].x0 - 305.55) < .02 and abs(a["rect"].y0 - 114.24) < .02 for a in d[1].get_drawings()))
+        for kind, source, output in zip(("estimate", "imageReport"), (value["estimate"], value["imageReport"]), result["files"]):
+            with fitz.open(stream=base64.b64decode(source["base64"]), filetype="pdf") as before, fitz.open(stream=base64.b64decode(output["base64"]), filetype="pdf") as after:
+                if kind == "imageReport":
+                    for a, b in zip(before, after):
+                        swap.verify_photos(swap.photos(a), swap.photos(b), 3.5)
+                    self.assertEqual(sum(len(p.get_image_info()) for p in after), 2)
+
+    def test_compact_warranty_is_optional_and_unknown_body_fails(self):
+        def without_warranty(d):
+            p = d[-1]
+            p.add_redact_annot((21, 250, 577, 710), fill=None)
+            p.apply_redactions(images=0, graphics=1)
+        result = swap.transform(modify(compact_fixture(), "estimate", without_warranty))
+        self.assertEqual([f["pages"] for f in result["files"]], [2, 2])
+        self.assertFalse(any("warranty boilerplate" in text for text in result["report"]["removed"]))
+        value = modify(compact_fixture(), "estimate", lambda d: text(d[-1], 24, 650, "Unknown owner text 99.99"))
+        with self.assertRaisesRegex(swap.Unsupported, "unknown/protected"):
+            swap.transform(value)
+
+    def test_compact_claim_override_preserves_every_photo(self):
+        value = compact_fixture()
+        value["claimNumber"] = "OVERRIDE-42"
+        result = swap.transform(value)
+        for output in result["files"]:
+            with fitz.open(stream=base64.b64decode(output["base64"]), filetype="pdf") as d:
+                self.assertTrue(all("Claim Number: OVERRIDE-42" in p.get_text() for p in d))
+                if output["kind"] == "imageReport":
+                    self.assertNotIn("00042", "\n".join(p.get_text() for p in d))
+                    self.assertEqual(sum(len(p.get_image_info()) for p in d), 2)
+
+    def test_compact_unknown_note_and_photo_cannot_be_removed(self):
+        for change, expected in [(lambda d: text(d[-1], 24, 650, "NOTE: Keep amount 88.88"), "protected warranty"),
+                                 (lambda d: picture(d[-1], fitz.Rect(40, 300, 140, 350), 90), "native photos"),
+                                 (lambda d: text(d[-1], 310, 200, "Protected 77.77"), "protected text")]:
+            with self.subTest(expected=expected), self.assertRaisesRegex(swap.Unsupported, expected):
+                swap.transform(modify(compact_fixture(), "estimate", change))
+
+    def test_compact_mismatch_and_shifted_anchors_fail_closed(self):
+        value = modify(compact_fixture(), "imageReport", lambda d: remove_text(d, 1, "00042", "00043", (234, 128.28)))
+        with self.assertRaisesRegex(swap.Unsupported, "mismatch"):
+            swap.transform(value)
+        value = modify(compact_fixture(), "estimate", lambda d: remove_text(d, 1, "Net Total", "Net Total", (85, 500)))
+        with self.assertRaisesRegex(swap.Unsupported, "Net Total"):
+            swap.transform(value)
 
     def test_settings_and_claim_override(self):
         self.value.update(claimNumber="OVERRIDE-42", settings={"companyName": "Klutch Claims", "addressLines": ["PO BOX 222", "Rockville, MD 20850"], "phone": "(855) 123-4567", "supplementLine": "Call for supplement requests", "logoEnabled": False})
@@ -229,6 +349,6 @@ class HeaderSwapTest(unittest.TestCase):
 
 if __name__ == "__main__":
     if "--fixture" in sys.argv:
-        print(json.dumps(fixture()))
+        print(json.dumps(compact_fixture() if "--compact" in sys.argv else fixture()))
     else:
         unittest.main()
