@@ -21,7 +21,9 @@ describe("December 16 current repair team notes", () => {
     expect(note.actionHref).toBe("/doc-generator?tab=subro-demand");
     expect(note.message).toContain("recognize claim photos directly in an uploaded image report");
     expect(note.message).toContain("without requiring the same PDF twice");
-    expect(note.message).toContain("reviewed PDF/ZIP downloads");
+    expect(note.message.toLowerCase()).toContain("reviewed pdf/zip downloads");
+    expect(note.message).toContain("Upload claim photos for a JPEG/PNG batch");
+    expect(note.message).toContain("choose images directly in More photo evidence");
     expect(note.message).toContain("estimates above $5,000 require it");
     expect(note.message).toContain("original sources and individual photos");
     expect(note.message).toContain("existing review and resource limits preserved");

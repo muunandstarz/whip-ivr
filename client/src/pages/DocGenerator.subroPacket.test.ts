@@ -45,6 +45,26 @@ describe("actual native Subro tab packet integration", () => {
     expect(source).toContain('case "carrier-rebuttal": return <CarrierRebuttalTab');
     expect(source).toContain('case "lou-calculator": return <LOUCalculatorTab');
   });
+  it("opens the dedicated image chooser from the visible pre-form photo shortcut, never estimate parsing", () => {
+    let shortcut: ts.JsxOpeningElement | undefined;
+    const visit = (node: ts.Node) => {
+      if (ts.isJsxOpeningElement(node) && node.attributes.properties.some(property =>
+        ts.isJsxAttribute(property) && property.name.getText(tree) === "id" && property.initializer?.getText(tree) === '"sd-upload-claim-photos"')) shortcut = node;
+      ts.forEachChild(node, visit);
+    };
+    visit(tab);
+    expect(shortcut).toBeDefined();
+    const attribute = shortcut!.attributes.properties.find(property => ts.isJsxAttribute(property) && property.name.getText(tree) === "onClick") as ts.JsxAttribute;
+    const expression = (attribute.initializer as ts.JsxExpression).expression!;
+    const code = ts.transpileModule(`const openPhotos = ${expression.getText(tree)};`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
+    const clicked: string[] = [];
+    const document = { getElementById(id: string) { return { click() { clicked.push(id); } }; } };
+    new Function("document", `${code}; openPhotos();`)(document);
+    expect(clicked).toEqual(["sd-packet-individualPhotos"]);
+    expect(text.indexOf('id="sd-upload-claim-photos"')).toBeLessThan(text.indexOf('<Panel title="Claim Information"'));
+    expect(text).toContain("Choose repair estimate");
+    expect(text).toContain("Attach damage photos separately");
+  });
   it.each(["handleLoadDraft", "handleLoadSharedTemplate"])("%s remounts same-tab Subro rather than retaining old packet sources", name => {
     const context = draftContext(); const fn = callback(name)(context);
     fn({ id: 34, tabKey: "subro-demand", formData: { scalar: "restored" } });
@@ -58,7 +78,11 @@ describe("actual native Subro tab packet integration", () => {
   });
   it("has one compact affected-page-linked note with the current required-image policy", () => {
     const note = TEAM_RELEASE_NOTES.find(item => item.id === "release-subro-photos-packet-20261216")!;
-    expect(note.actionHref).toBe("/doc-generator?tab=subro-demand"); expect(note.message).toContain("require actual photo evidence");
-    expect(note.message).toContain("above $5,000 require the ZIP"); expect(note.message.length).toBeLessThan(600);
+    expect(note.actionHref).toBe("/doc-generator?tab=subro-demand");
+    expect(note.message).toContain("Upload claim photos for a JPEG/PNG batch");
+    expect(note.message).toContain("recognize claim photos directly in an uploaded image report");
+    expect(note.message).toContain("estimates above $5,000 require it");
+    expect(note.message).toContain("existing review and resource limits preserved");
+    expect(note.message.length).toBeLessThan(600);
   });
 });

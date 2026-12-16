@@ -172,6 +172,17 @@ export default function SubroDemandPacket({ text, fingerprint, filename, buildLe
       if (alive.current && loads.current[kind] === request) setError(failure instanceof Error ? failure.message : "Could not read individual photos.");
     } finally { finishLoad(kind, request); }
   }
+  function choosePhotoEvidence(files: File[]) {
+    if (!files.length) return;
+    if (files.every(file => /\.(jpe?g|png)$/i.test(file.name) || /^image\/(jpeg|png)$/i.test(file.type))) {
+      void chooseIndividual(files);
+    } else if (files.length === 1 && (/\.pdf$/i.test(files[0].name) || files[0].type === "application/pdf")) {
+      void choose("photos", files[0]);
+    } else {
+      invalidate();
+      setError("Select a batch of JPEG/PNG photos or one photos PDF, not a mixed selection. Previously attached sources are retained.");
+    }
+  }
   function remove(kind: LoadKind) {
     releaseReservation(kind, loads.current[kind]);
     loads.current[kind] += 1; pending.current[kind] = false;
@@ -223,23 +234,29 @@ export default function SubroDemandPacket({ text, fingerprint, filename, buildLe
   return <section aria-label="Subro demand packet" className="min-w-0 space-y-4 rounded-lg border border-border bg-card p-4">
     <div className="space-y-3" aria-label="Subro PDF enclosures">
       <h3 className="text-sm font-semibold">Demand packet enclosures</h3>
+      <div id="sd-packet-photo-dropzone" className="space-y-2 rounded-lg border-2 border-dashed border-primary/40 bg-primary/5 p-3" onDragOver={event => event.preventDefault()} onDrop={event => {
+        event.preventDefault();
+        const files = Array.from(event.dataTransfer.files);
+        if (files.length) void chooseIndividual(files);
+      }}>
+        <Label htmlFor="sd-packet-individualPhotos" className="text-sm font-semibold">Upload photos — JPEG / PNG</Label>
+        <p id="sd-packet-photo-help" className="text-xs text-muted-foreground">Select one photo or a batch, including 20+ photos, in the same chooser. On a computer, use Shift or Command/Ctrl to select several files. You can also drop JPEG/PNG photos here.</p>
+        <Input id="sd-packet-individualPhotos" type="file" multiple accept=".jpg,.jpeg,.png,image/jpeg,image/png" aria-describedby="sd-packet-photo-help" className="min-h-11 text-xs" onChange={event => {
+          const files = Array.from(event.target.files ?? []); event.target.value = ""; void chooseIndividual(files);
+        }} />
+        {(photos.length > 0 || loading.individualPhotos) && <div className="text-xs"><span role="status">{loading.individualPhotos ? "Checking individual photos…" : `${photos.length} original photos selected: ${photos.map(photo => photo.name).join(", ")}`}</span><Button type="button" variant="ghost" size="sm" aria-label="Remove individual photos" onClick={() => remove("individualPhotos")}><X className="h-4 w-4" /></Button></div>}
+      </div>
       {kinds.map(kind => <div key={kind} className="space-y-1">
-        <Label htmlFor={`sd-packet-${kind}`} className="text-xs font-semibold">{labels[kind]}{kind !== "photos" ? " (optional)" : " — or individual photos below"}</Label>
-        <Input id={`sd-packet-${kind}`} type="file" accept=".pdf,application/pdf" className="text-xs" onChange={event => {
-          const file = event.target.files?.[0]; event.target.value = ""; void choose(kind, file);
+        <Label htmlFor={`sd-packet-${kind}`} className="text-xs font-semibold">{kind === "photos" ? "More photo evidence — JPEG / PNG batch or one photos PDF" : `${labels[kind]} (optional)`}</Label>
+        <Input id={`sd-packet-${kind}`} type="file" multiple={kind === "photos"} accept={kind === "photos" ? ".jpg,.jpeg,.png,image/jpeg,image/png,.pdf,application/pdf" : ".pdf,application/pdf"} className="text-xs" onChange={event => {
+          const files = Array.from(event.target.files ?? []); event.target.value = "";
+          if (kind === "photos") choosePhotoEvidence(files); else void choose(kind, files[0]);
         }} />
         {(attachments[kind] || loading[kind]) && <div className="flex min-w-0 items-center gap-2 text-xs">
           <span role="status" className="min-w-0 break-all">{loading[kind] ? "Checking PDF…" : attachments[kind]?.name}</span>
           <Button type="button" variant="ghost" size="sm" aria-label={`Remove ${labels[kind]}`} onClick={() => remove(kind)}><X className="h-4 w-4" /></Button>
         </div>}
       </div>)}
-      <div className="space-y-1">
-        <Label htmlFor="sd-packet-individualPhotos" className="text-xs font-semibold">Individual original photos (JPEG / PNG)</Label>
-        <Input id="sd-packet-individualPhotos" type="file" multiple accept=".jpg,.jpeg,.png,image/jpeg,image/png" className="text-xs" onChange={event => {
-          const files = Array.from(event.target.files ?? []); event.target.value = ""; void chooseIndividual(files);
-        }} />
-        {(photos.length > 0 || loading.individualPhotos) && <div className="text-xs"><span role="status">{loading.individualPhotos ? "Checking individual photos…" : `${photos.length} original photos selected: ${photos.map(photo => photo.name).join(", ")}`}</span><Button type="button" variant="ghost" size="sm" aria-label="Remove individual photos" onClick={() => remove("individualPhotos")}><X className="h-4 w-4" /></Button></div>}
-      </div>
       <p id="sd-packet-photo-status" role="status" className="text-xs leading-5">{hasEvidence ? "Photo evidence attached. Verify these are actual claim photos during review." : "Photo evidence required: upload an image report or photos PDF with actual claim photos, or individual JPEG/PNG files."} {evidence && `${evidence.imageCount} qualifying raster images across image report / photos PDF; ${evidence.extracted.length} exact JPEG streams extractable.`}</p>
       {!zipAvailable && <p className="text-xs leading-5 text-amber-700 dark:text-amber-300">For the full ZIP, add individual original JPEG/PNG files covering the photo evidence. Only self-contained embedded JPEGs can be extracted from a photo PDF; other raster formats, masks or transforms need individual originals. PDF page renders are not original individual photos.</p>}
       <p className="text-xs leading-5 text-muted-foreground"><strong>Packet order:</strong> demand letter and enabled LOU support → final bill → image report → photos PDF → individually uploaded photos, in selection order. All selected pages are included. Other checked exhibits must be supplied separately.</p>

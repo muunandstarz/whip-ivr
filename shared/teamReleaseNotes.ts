@@ -25,9 +25,9 @@ export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
     actionLabel: 'Open Claims Desk', actionHref: '/',
   },
   {
-    id: 'release-subro-photos-packet-20261216', publishedAt: Date.parse('2026-12-16T19:42:00Z'), source: 'release',
+    id: 'release-subro-photos-packet-20261216', publishedAt: Date.parse('2026-12-16T20:08:00Z'), source: 'release',
     title: 'Photo evidence and full Subro packages',
-    message: 'Subro demand packets now recognize claim photos directly in an uploaded image report without requiring the same PDF twice, and reviewed PDF/ZIP downloads use browser file downloads rather than oversized data links. The full ZIP includes the reviewed packet, original sources and individual photos; estimates above $5,000 require it, with existing review and resource limits preserved.',
+    message: 'Use Upload claim photos for a JPEG/PNG batch, or choose images directly in More photo evidence; packets also recognize claim photos directly in an uploaded image report without requiring the same PDF twice. Reviewed PDF/ZIP downloads use browser file downloads, and the full ZIP retains the packet, original sources and individual photos; estimates above $5,000 require it, with existing review and resource limits preserved.',
     actionLabel: 'Open Subro Demand Letter', actionHref: '/doc-generator?tab=subro-demand',
   },
   {

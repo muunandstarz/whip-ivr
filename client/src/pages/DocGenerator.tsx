@@ -4577,11 +4577,11 @@ We accordingly submit this formal demand for reimbursement of the damages set fo
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
             <p className="text-sm font-semibold text-[#171b31] dark:text-[#ff9c73]">1. Start with the repair estimate</p>
-            <p className="mt-0.5 text-xs text-muted-foreground">Drop a PDF or image here, then read it to pre-fill the claim, carrier, vehicle, VIN, claimant, loss date, and repair amount below.</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">Drop the repair estimate PDF or image here to pre-fill the claim, carrier, vehicle, VIN, claimant, loss date, and repair amount. Attach damage photos separately using Upload claim photos below.</p>
           </div>
           <div className="flex shrink-0 gap-2">
             <label htmlFor="sd-estimate-upload" className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-md border border-[#ff6221]/50 px-3 text-xs font-medium text-[#d84f18] hover:bg-[#ff6221]/10">
-              <Upload className="h-3.5 w-3.5" /> {estimateFile ? "Replace" : "Choose file"}
+              <Upload className="h-3.5 w-3.5" /> {estimateFile ? "Replace estimate" : "Choose repair estimate"}
             </label>
             <Button type="button" size="sm" className="h-9 bg-[#ff6221] text-xs text-white hover:bg-[#e5541a]" disabled={!estimateFile || estimateParsing} onClick={() => void parseEstimateFile()}>
               {estimateParsing ? <RefreshCw className="mr-1 h-3.5 w-3.5 animate-spin" /> : <Sparkles className="mr-1 h-3.5 w-3.5" />} {estimateParsing ? "Reading…" : "Read & pre-fill"}
@@ -4590,6 +4590,12 @@ We accordingly submit this formal demand for reimbursement of the damages set fo
         </div>
         {estimateFile && <p className="mt-2 truncate text-[11px] font-medium text-foreground/75">Selected: {estimateFile.name}</p>}
       </section>
+      <div className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3 sm:flex-row sm:items-center">
+        <Button id="sd-upload-claim-photos" type="button" variant="outline" className="min-h-11 shrink-0 gap-2" onClick={() => document.getElementById("sd-packet-individualPhotos")?.click()}>
+          <Upload className="h-4 w-4" /> Upload claim photos (JPG / PNG)
+        </Button>
+        <p className="text-xs text-muted-foreground">Select one photo or a batch of 20+ photos. Your originals attach to the demand packet, not estimate prefill.</p>
+      </div>
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
       <div>
         <Panel title="Claim Information" tag="REQUIRED">
