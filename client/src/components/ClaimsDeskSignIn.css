@@ -45,9 +45,6 @@
 .claims-signin__google:hover { background: #f8f9fc; }
 .claims-signin__google:focus-visible { outline: 3px solid #6a62ad; }
 .claims-signin__account-help { color: var(--signin-muted); text-align: center; font-size: 11px; line-height: 1.7; margin: 12px 0 26px; overflow-wrap: anywhere; }
-.claims-signin__access-note { border-top: 1px solid var(--signin-border); padding-top: 22px; display: flex; align-items: flex-start; gap: 9px; color: var(--signin-muted); }
-.claims-signin__access-note svg { flex-shrink: 0; margin-top: 2px; }
-.claims-signin__access-note p { font-size: 11px; line-height: 1.8; }
 .claims-signin__help { margin-top: 20px; font-size: 11px; color: var(--signin-muted); text-align: center; line-height: 1.7; }
 .claims-signin__error { color: #9f2630; background: #fff0f1; border: 1px solid #f2c6cb; border-radius: 10px; padding: 12px; font-size: 12px; line-height: 1.7; margin-bottom: 18px; overflow-wrap: anywhere; }
 .claims-signin__footer { padding-top: 0; padding-bottom: 24px; color: var(--signin-muted); font-size: 11px; }

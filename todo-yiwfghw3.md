@@ -2722,3 +2722,9 @@ Save intended source/tests/additive migrations/official asset/docs after fresh c
 - [x] Earlier full repair checkpoint afdd93375192e932b45a1f8ee4fb3f2cb1e1bae5 was saved and matched by the connected mirror00:16:34UTC; nothing was published.
 - [x] Latest owner selection is exactly “Claims Desk.” / “Built to move claims forward.” Replace only the introductory headline, retaining the current accent, responsive CSS, surrounding content, official Google action, all admission/authentication and native upload/signing behavior. Requirements reconciled in place; no duplicate high-level release note for a wording-only edit.
 - [x] Persistent exact-copy regression added; sign-in20tests and unchanged fresh-admission16tests PASS00:25:52UTC with all six database aliases blank. Diff check passes. Prior browser/build evidence is not claimed as a fresh copy-specific visual run; no screenshot reopened, runtime restart, provider/DB/customer/signing/Mailroom action or publication.
+
+## December15 — Remove sign-in access explanation (UNPUBLISHED)
+
+- [x] Removed exactly the requested existing-Claims-access/company-AvowPrint explanation, its icon and unused scoped CSS. Organizational account guidance, administrator help, approved headline and real Google action remain. Claims/company authorization and all native document/signing behavior are unchanged.
+- [x] Updated persistent display assertions and reconciled requirements;20sign-in+16fresh-admission tests PASS00:27:51UTC with six DB aliases blank. Current Preview source confirms the note is absent; diff check passes. No new high-level announcement, provider/DB/signing/Mailroom action or publication.
+- [x] Pre-save configuration unexpectedly showed automatic publishing ON00:28:03UTC. No canonical push was made while enabled; restored only publishing.auto_publish=false00:28:14UTC under the existing no-auto-publish directive. No hosting/authentication/domain or other configuration change.

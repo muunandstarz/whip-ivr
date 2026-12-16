@@ -1,5 +1,5 @@
 import React from "react";
-import { ArrowUpRight, BookOpen, FileText, LockKeyhole, Phone, Sparkles } from "lucide-react";
+import { ArrowUpRight, BookOpen, FileText, Phone, Sparkles } from "lucide-react";
 import "./ClaimsDeskSignIn.css";
 
 type ClaimsDeskSignInProps = { loginUrl: string; error?: string };
@@ -51,7 +51,6 @@ export function ClaimsDeskSignIn({ loginUrl, error }: ClaimsDeskSignInProps) {
             <img src="/google-signin-light.png" width="360" height="80" alt="" />
           </a>
           <p id="claims-signin-account-help" className="claims-signin__account-help">Use your @drivewhip.com or @drivewhip.page account.</p>
-          <div className="claims-signin__access-note"><LockKeyhole size={16} aria-hidden="true" /><p>Your existing Claims access stays with your account. Company AvowPrint access is separate.</p></div>
           <p className="claims-signin__help">Need Claims access? Contact your administrator.</p>
         </section>
       </div>

@@ -51,11 +51,13 @@ describe("Claims Desk public sign-in presentation", () => {
     await render(undefined, "/synthetic-exact-login");
     expect(host.querySelector("a")!.getAttribute("href")).toBe("/synthetic-exact-login");
   });
-  it("retains readable organizational-account and separate access guidance", async () => {
+  it("retains organizational-account guidance without the removed access note", async () => {
     await render();
     expect(host.textContent).toContain("@drivewhip.com or @drivewhip.page");
-    expect(host.textContent).toContain("Your existing Claims access stays with your account");
-    expect(host.textContent).toContain("Company AvowPrint access is separate");
+    expect(host.textContent).not.toContain("Your existing Claims access stays with your account");
+    expect(host.textContent).not.toContain("Company AvowPrint access is separate");
+    expect(host.querySelector(".claims-signin__access-note")).toBeNull();
+    expect(host.textContent).toContain("Need Claims access? Contact your administrator.");
     expect(host.querySelector("a")!.getAttribute("aria-describedby")).toBe("claims-signin-account-help");
   });
   it("keeps generic product descriptions noninteractive and free of fake metrics", async () => {
