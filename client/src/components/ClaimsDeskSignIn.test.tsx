@@ -27,6 +27,15 @@ describe("Claims Desk public sign-in presentation", () => {
     expect(host.textContent).toContain("by Whip");
     expect(host.querySelector('img[alt="AvowPrint"]')).toBeNull();
   });
+  it("uses the exact owner-approved Claims Desk headline and tagline", async () => {
+    await render();
+    const intro = host.querySelector("#claims-signin-intro")!;
+    expect(intro.childNodes[0].textContent).toBe("Claims Desk.");
+    expect(intro.querySelectorAll("br")).toHaveLength(1);
+    expect(intro.textContent).toBe("Claims Desk.Built to move claims forward.");
+    expect(intro.querySelector("span")!.textContent).toBe("claims forward.");
+    expect(host.textContent).not.toMatch(/A fresh start\.|A clearer claims day\./);
+  });
   it("exposes exactly one direct Google action without a Manus/password form", async () => {
     await render();
     const actions = host.querySelectorAll("a[href]");

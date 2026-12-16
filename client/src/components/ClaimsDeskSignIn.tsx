@@ -32,7 +32,7 @@ export function ClaimsDeskSignIn({ loginUrl, error }: ClaimsDeskSignInProps) {
       <div className="claims-signin__content">
         <section className="claims-signin__intro" aria-labelledby="claims-signin-intro">
           <p className="claims-signin__eyebrow"><Sparkles size={15} aria-hidden="true" /> YOUR WORKDAY, CONNECTED</p>
-          <h2 id="claims-signin-intro">A fresh start.<br />A clearer <span>claims day.</span></h2>
+          <h2 id="claims-signin-intro">Claims Desk.<br />Built to move <span>claims forward.</span></h2>
           <p className="claims-signin__description">Your calls, claim tools, and team knowledge.<br className="claims-signin__desktop-break" /> Together in one thoughtful workspace.</p>
           <ul className="claims-signin__features" aria-label="Inside Claims Desk">
             <li><span className="claims-signin__feature-icon claims-signin__feature-icon--blue"><Phone size={20} aria-hidden="true" /></span><span><strong>Keep the conversation moving</strong><span>Calls, intake, and follow-ups.</span></span></li>
