@@ -7,6 +7,12 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-subro-preview-retry-20261216', publishedAt: Date.parse('2026-12-16T20:55:00Z'), source: 'release',
+    title: 'Retry a stalled Subro preview',
+    message: 'A stalled Subro PDF load now stops with Retry preview instead of spinning indefinitely, keeping selected photos and entered fields in the current workspace. After an edit or retry, the current packet must render and be reviewed before downloading.',
+    actionLabel: 'Open Subro Demand Letter', actionHref: '/doc-generator?tab=subro-demand',
+  },
+  {
     id: 'release-docgen-draft-saves-20261216', publishedAt: Date.parse('2026-12-16T20:24:00Z'), source: 'release',
     title: 'Save and reopen Document Generator drafts',
     message: 'Save Draft keeps entered form fields and restores them from My Documents, with clearer save failures and protections against updating a different form’s draft. Reattach uploaded files after reopening; native Total Loss files and reviewed Header Swap claim files retain their separate save workflows.',

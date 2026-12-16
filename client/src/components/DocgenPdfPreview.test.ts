@@ -452,3 +452,292 @@ describe("optional rendered-page display overlays", () => {
     expect(host.querySelector("a[download]")).toBeNull();
   });
 });
+
+describe("opt-in PDF preview load timeout", () => {
+  const loadTimeoutMs = 30_000;
+
+  async function withLoadTimers(test: () => Promise<void>) {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await test();
+    } finally {
+      // Do not let a failed assertion leave a deadline for the shared cleanup.
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    }
+  }
+
+  async function advanceLoadTime(ms: number) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  }
+
+  function enableRendering() {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(800);
+    vi.stubGlobal("IntersectionObserver", undefined);
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(
+      {} as CanvasRenderingContext2D
+    );
+  }
+
+  function renderableDocument(renderPromise = Promise.resolve()) {
+    const document = pdf(1);
+    document.getPage.mockResolvedValue({
+      getViewport: ({ scale }: { scale: number }) => ({
+        width: 600 * scale,
+        height: 800 * scale,
+      }),
+      render: () => ({ promise: renderPromise, cancel: vi.fn() }),
+    });
+    return document;
+  }
+
+  function expectTimeout(src: string) {
+    const alert = host.querySelector('[role="alert"]');
+    expect(alert).not.toBeNull();
+    expect(alert!.textContent).toMatch(/took too long/i);
+    expect(alert!.textContent).toContain("original PDF is unchanged");
+    expect(alert!.textContent).toContain("Retry preview");
+    for (const link of host.querySelectorAll<HTMLAnchorElement>("a[download]")) {
+      expect(link.href).toBe(src);
+    }
+    expect(host.querySelector<HTMLAnchorElement>("a[download]")!.href).toBe(src);
+    expect(host.querySelector("[data-pdf-page]")).toBeNull();
+  }
+
+  const stalledStages = ["fetch", "module", "task"] as const;
+  const lateOutcomes = ["resolve", "reject"] as const;
+
+  it.each(
+    stalledStages.flatMap(stage =>
+      lateOutcomes.map(outcome => ({ stage, outcome }))
+    )
+  )(
+    "times out pending $stage and ignores its late $outcome without unlocking review",
+    async ({ stage, outcome }) => {
+      await withLoadTimers(async () => {
+        enableRendering();
+        const pending = deferred<any>();
+        const lateDocument = renderableDocument();
+        const task = {
+          promise: stage === "task" ? pending.promise : Promise.resolve(lateDocument),
+          destroy: vi.fn().mockResolvedValue(undefined),
+        };
+        if (stage === "fetch") mocks.fetch.mockReturnValueOnce(pending.promise);
+        else if (stage === "module") mocks.load.mockReturnValueOnce(pending.promise);
+        else mocks.load.mockResolvedValueOnce(task);
+        const onFirstPageRendered = vi.fn();
+        const onPreviewError = vi.fn();
+        const src = `blob:subro-timeout-${stage}-${outcome}`;
+
+        await mount(src, true, {
+          loadTimeoutMs,
+          onFirstPageRendered,
+          onPreviewError,
+        });
+        const signal = mocks.fetch.mock.calls[0][1].signal as AbortSignal;
+        expect(host.textContent).toContain("Loading PDF preview");
+        expect(onFirstPageRendered).not.toHaveBeenCalled();
+        await advanceLoadTime(loadTimeoutMs - 1);
+        expect(signal.aborted).toBe(false);
+        expect(onPreviewError).not.toHaveBeenCalled();
+        expect(task.destroy).not.toHaveBeenCalled();
+
+        await advanceLoadTime(1);
+        expect(signal.aborted).toBe(true);
+        expect(onPreviewError).toHaveBeenCalledOnce();
+        expectTimeout(src);
+        expect(task.destroy).toHaveBeenCalledTimes(stage === "task" ? 1 : 0);
+        expect(vi.getTimerCount()).toBe(0);
+
+        await act(async () => {
+          if (outcome === "reject") {
+            pending.reject(new Error("late private loading failure"));
+          } else if (stage === "fetch") {
+            pending.resolve({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) });
+          } else {
+            pending.resolve(stage === "module" ? task : lateDocument);
+          }
+        });
+        expectTimeout(src);
+        expect(host.textContent).not.toContain("late private loading failure");
+        expect(onFirstPageRendered).not.toHaveBeenCalled();
+        expect(onPreviewError).toHaveBeenCalledOnce();
+        expect(lateDocument.getPage).not.toHaveBeenCalled();
+        expect(mocks.load).toHaveBeenCalledTimes(stage === "fetch" ? 0 : 1);
+        expect(task.destroy).toHaveBeenCalledTimes(
+          stage === "task" || (stage === "module" && outcome === "resolve") ? 1 : 0
+        );
+
+        await act(async () => root.unmount());
+        root = createRoot(host);
+        expect(task.destroy).toHaveBeenCalledTimes(
+          stage === "task" || (stage === "module" && outcome === "resolve") ? 1 : 0
+        );
+      });
+    }
+  );
+
+  it.each(lateOutcomes)(
+    "retries with a fresh task and waits for page 1 to render despite the retired task's late %s",
+    async outcome => {
+      await withLoadTimers(async () => {
+        enableRendering();
+        const retired = deferred<ReturnType<typeof pdf>>();
+        const oldDocument = renderableDocument();
+        const oldTask = {
+          promise: retired.promise,
+          destroy: vi.fn().mockResolvedValue(undefined),
+        };
+        const rendered = deferred<void>();
+        const currentDocument = renderableDocument(rendered.promise);
+        const currentTask = loading(currentDocument);
+        mocks.load.mockResolvedValueOnce(oldTask).mockResolvedValueOnce(currentTask);
+        const onFirstPageRendered = vi.fn();
+        const onPreviewError = vi.fn();
+        const src = "blob:subro-retry";
+
+        await mount(src, true, { loadTimeoutMs, onFirstPageRendered, onPreviewError });
+        const oldSignal = mocks.fetch.mock.calls[0][1].signal as AbortSignal;
+        await advanceLoadTime(loadTimeoutMs);
+        expectTimeout(src);
+        expect(oldTask.destroy).toHaveBeenCalledOnce();
+        expect(onPreviewError).toHaveBeenCalledOnce();
+        await act(async () =>
+          Array.from(host.querySelectorAll("button"))
+            .find(button => button.textContent?.includes("Retry preview"))!
+            .click()
+        );
+        expect(mocks.fetch).toHaveBeenCalledTimes(2);
+        expect(mocks.fetch.mock.calls.map(call => call[0])).toEqual([src, src]);
+        expect(mocks.load).toHaveBeenCalledTimes(2);
+        expect(oldSignal.aborted).toBe(true);
+        expect(mocks.fetch.mock.calls[1][1].signal).not.toBe(oldSignal);
+        expect(mocks.fetch.mock.calls[1][1].signal.aborted).toBe(false);
+        expect(host.querySelector('[role="alert"]')).toBeNull();
+        expect(currentDocument.getPage).toHaveBeenCalledWith(1);
+        expect(host.querySelector('canvas[data-rendered="true"]')).toBeNull();
+        expect(onFirstPageRendered).not.toHaveBeenCalled();
+        expect(vi.getTimerCount()).toBe(0);
+
+        await act(async () => {
+          if (outcome === "resolve") retired.resolve(oldDocument);
+          else retired.reject(new Error("retired parse failed"));
+        });
+        expect(oldDocument.getPage).not.toHaveBeenCalled();
+        expect(onFirstPageRendered).not.toHaveBeenCalled();
+        await advanceLoadTime(loadTimeoutMs);
+        expect(onPreviewError).toHaveBeenCalledOnce();
+        expect(host.querySelector('[role="alert"]')).toBeNull();
+
+        await act(async () => rendered.resolve());
+        expect(host.querySelector('canvas[data-pdf-page="1"][data-rendered="true"]')).not.toBeNull();
+        expect(onFirstPageRendered).toHaveBeenCalledOnce();
+        expect(oldTask.destroy).toHaveBeenCalledOnce();
+        expect(currentTask.destroy).not.toHaveBeenCalled();
+        expect(host.querySelector<HTMLAnchorElement>("a[download]")!.href).toBe(src);
+        await act(async () => root.unmount());
+        root = createRoot(host);
+        expect(oldTask.destroy).toHaveBeenCalledOnce();
+        expect(currentTask.destroy).toHaveBeenCalledOnce();
+      });
+    }
+  );
+
+  it("clears a replaced source's timer and gives the new source its full deadline", async () => {
+    await withLoadTimers(async () => {
+      const oldRequest = deferred<any>();
+      const newRequest = deferred<any>();
+      const onPreviewError = vi.fn();
+      const onFirstPageRendered = vi.fn();
+      mocks.fetch.mockReturnValueOnce(oldRequest.promise).mockReturnValueOnce(newRequest.promise);
+      const callbacks = { loadTimeoutMs, onPreviewError, onFirstPageRendered };
+      await mount("blob:subro-old", true, callbacks);
+      const oldSignal = mocks.fetch.mock.calls[0][1].signal as AbortSignal;
+      await advanceLoadTime(loadTimeoutMs / 2);
+      await mount("blob:subro-new", true, callbacks);
+      expect(oldSignal.aborted).toBe(true);
+      expect(vi.getTimerCount()).toBe(1);
+      await advanceLoadTime(loadTimeoutMs / 2);
+      expect(onPreviewError).not.toHaveBeenCalled();
+      expect(host.querySelector('[role="alert"]')).toBeNull();
+      expect(host.textContent).toContain("Loading PDF preview");
+      await advanceLoadTime(loadTimeoutMs / 2 - 1);
+      expect(onPreviewError).not.toHaveBeenCalled();
+      await advanceLoadTime(1);
+      expectTimeout("blob:subro-new");
+      expect(onPreviewError).toHaveBeenCalledOnce();
+      expect(onFirstPageRendered).not.toHaveBeenCalled();
+      expect(mocks.fetch.mock.calls[1][1].signal.aborted).toBe(true);
+    });
+  });
+
+  it("clears the deadline on unmount and disposes the pending task only once", async () => {
+    await withLoadTimers(async () => {
+      enableRendering();
+      const pending = deferred<ReturnType<typeof pdf>>();
+      const document = renderableDocument();
+      const task = { promise: pending.promise, destroy: vi.fn().mockResolvedValue(undefined) };
+      const onPreviewError = vi.fn();
+      const onFirstPageRendered = vi.fn();
+      mocks.load.mockResolvedValueOnce(task);
+      await mount("blob:subro-unmount", true, { loadTimeoutMs, onPreviewError, onFirstPageRendered });
+      const signal = mocks.fetch.mock.calls[0][1].signal as AbortSignal;
+      expect(vi.getTimerCount()).toBe(1);
+      await act(async () => root.unmount());
+      root = createRoot(host);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(signal.aborted).toBe(true);
+      expect(task.destroy).toHaveBeenCalledOnce();
+      await advanceLoadTime(loadTimeoutMs * 2);
+      await act(async () => pending.resolve(document));
+      expect(host.textContent).toBe("");
+      expect(document.getPage).not.toHaveBeenCalled();
+      expect(onPreviewError).not.toHaveBeenCalled();
+      expect(onFirstPageRendered).not.toHaveBeenCalled();
+      expect(task.destroy).toHaveBeenCalledOnce();
+    });
+  });
+
+  it.each(stalledStages)(
+    "does not impose a deadline on pending %s when the optional prop is omitted",
+    async stage => {
+      await withLoadTimers(async () => {
+        enableRendering();
+        const pending = deferred<any>();
+        const document = renderableDocument();
+        const task = {
+          promise: stage === "task" ? pending.promise : Promise.resolve(document),
+          destroy: vi.fn().mockResolvedValue(undefined),
+        };
+        if (stage === "fetch") {
+          mocks.fetch.mockReturnValueOnce(pending.promise);
+          mocks.load.mockResolvedValueOnce(task);
+        } else if (stage === "module") mocks.load.mockReturnValueOnce(pending.promise);
+        else mocks.load.mockResolvedValueOnce(task);
+        const onPreviewError = vi.fn();
+        const onFirstPageRendered = vi.fn();
+        await mount("blob:ordinary-no-deadline", true, { onPreviewError, onFirstPageRendered });
+        const signal = mocks.fetch.mock.calls[0][1].signal as AbortSignal;
+        expect(vi.getTimerCount()).toBe(0);
+        await advanceLoadTime(loadTimeoutMs * 3);
+        expect(signal.aborted).toBe(false);
+        expect(task.destroy).not.toHaveBeenCalled();
+        expect(host.textContent).toContain("Loading PDF preview");
+        expect(host.querySelector('[role="alert"]')).toBeNull();
+        expect(onPreviewError).not.toHaveBeenCalled();
+        expect(onFirstPageRendered).not.toHaveBeenCalled();
+        await act(async () => {
+          pending.resolve(stage === "fetch"
+            ? { ok: true, arrayBuffer: async () => new ArrayBuffer(8) }
+            : stage === "module" ? task : document);
+        });
+        expect(host.querySelector('canvas[data-pdf-page="1"][data-rendered="true"]')).not.toBeNull();
+        expect(onFirstPageRendered).toHaveBeenCalledOnce();
+        expect(onPreviewError).not.toHaveBeenCalled();
+        expect(vi.getTimerCount()).toBe(0);
+      });
+    }
+  );
+});

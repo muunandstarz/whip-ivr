@@ -277,7 +277,7 @@ export default function SubroDemandPacket({ text, fingerprint, filename, buildLe
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {showText && <pre className="max-h-[600px] overflow-auto whitespace-pre-wrap break-words font-sans text-xs leading-5">{text}</pre>}
     {current && <>
-      <DocgenPdfPreview key={`${current.revision}:${current.fingerprint}`} src={current.url} title="Subro demand packet PDF preview" filename={filename} allowDownload={false} onFirstPageRendered={markRendered} onPreviewError={markFailed} className="w-full h-[600px]" />
+      <DocgenPdfPreview key={`${current.revision}:${current.fingerprint}`} src={current.url} title="Subro demand packet PDF preview" filename={filename} allowDownload={false} loadTimeoutMs={30_000} onFirstPageRendered={markRendered} onPreviewError={markFailed} className="w-full h-[600px]" />
       <label className="flex items-start gap-2 text-xs leading-5"><input id="sd-packet-review" type="checkbox" checked={reviewed === current} disabled={rendered !== current || busy || zipBusy || hasLoads} onChange={event => { if (livePacket.current === current && rendered === current) setReviewed(event.target.checked ? current : null); }} />I reviewed this exact demand PDF and all enclosures, confirmed actual claim photos, and verified any individual files cover the photo evidence.</label>
     </>}
     <p className="text-xs leading-5 text-muted-foreground">Any demand or source change requires a new preview and review. Each download starts one browser download only; confirm the saved file in your browser. Download does not email, sign or settle the claim.</p>

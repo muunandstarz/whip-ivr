@@ -123,6 +123,30 @@ describe("native Subro required photo / reviewed PDF and ZIP controls", () => {
     const ids = Array.from(container.querySelectorAll("[id]"), item => item.id);
     expect(new Set(ids).size).toBe(ids.length);
   });
+  it("opts into bounded PDF loading and keeps originals through failed-preview retry without retaining review", async () => {
+    await mount("loading-recovery", "one", "6000");
+    const original = selectedFile(image, image.length, "retained.png");
+    await uploadFiles("individualPhotos", [original]);
+    await ready();
+    expect(mocks.viewer.loadTimeoutMs).toBe(30_000);
+    expect(button("download-zip").disabled).toBe(false);
+    const currentSource = mocks.viewer.src;
+    const reads = vi.mocked(original.arrayBuffer).mock.calls.length;
+    await act(async () => mocks.viewer.onPreviewError());
+    expect(button("download-zip").disabled).toBe(true);
+    expect(element<HTMLInputElement>("sd-packet-review").disabled).toBe(true);
+    expect(element<HTMLInputElement>("sd-packet-review").checked).toBe(false);
+    expect(container.textContent).toContain("retained.png");
+    expect(mocks.viewer.src).toBe(currentSource);
+    await act(async () => mocks.viewer.onFirstPageRendered());
+    expect(element<HTMLInputElement>("sd-packet-review").disabled).toBe(false);
+    expect(button("download-zip").disabled).toBe(true);
+    await click(element("sd-packet-review"));
+    await downloadArchive();
+    const zip = await JSZip.loadAsync(Buffer.from(mocks.download.mock.calls.at(-1)![0].split(",")[1], "base64"));
+    expect(await zip.file("photos/original-001-retained.png")!.async("uint8array")).toEqual(image);
+    expect(vi.mocked(original.arrayBuffer).mock.calls.length).toBe(reads);
+  });
   it("requires actual photos; empty, checkbox-only or text-only PDF cannot produce a packet", async () => {
     await mount(); expect(button("preview").disabled).toBe(true);
     await upload("finalBill", await pdf(["BILL"])); await upload("imageReport", await pdf(["REPORT"]));

@@ -29,6 +29,8 @@ export type DocgenPdfPreviewProps = {
   allowDownload?: boolean;
   onFirstPageRendered?: () => void;
   onPreviewError?: () => void;
+  /** Optional deadline for fetching and opening a PDF; retry keeps source bytes. */
+  loadTimeoutMs?: number;
   /** Display only; never included in printing, downloading, or source bytes. */
   renderPageOverlay?: (page: DocgenPdfPageOverlayContext) => React.ReactNode;
 };
@@ -179,10 +181,12 @@ export default function DocgenPdfPreview({
   style,
   onFirstPageRendered,
   onPreviewError,
+  loadTimeoutMs,
   renderPageOverlay,
 }: DocgenPdfPreviewProps) {
   const [loaded, setLoaded] = useState<LoadedPdf | null>(null);
   const [error, setError] = useState(false);
+  const [loadTimedOut, setLoadTimedOut] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [zoom, setZoom] = useState(1);
   const [printing, setPrinting] = useState(false);
@@ -214,12 +218,25 @@ export default function DocgenPdfPreview({
     const abort = new AbortController();
     setLoaded(null);
     setError(false);
+    setLoadTimedOut(false);
     setPrintError(false);
     setPrinting(false);
     setDownloading(false);
     setDownloadError(false);
     setZoom(1);
     scroll.current?.scrollTo?.(0, 0);
+    // A stalled module/worker/fetch must not leave Subro on an endless spinner.
+    // Retire this attempt before abort/destroy: even a late success is obsolete.
+    const deadline = loadTimeoutMs !== undefined && Number.isFinite(loadTimeoutMs) && loadTimeoutMs > 0
+      ? setTimeout(() => {
+          disposed = true;
+          abort.abort();
+          disposeTask?.();
+          setLoadTimedOut(true);
+          setError(true);
+        }, loadTimeoutMs)
+      : undefined;
+    const clearDeadline = () => { if (deadline !== undefined) clearTimeout(deadline); };
     void (async () => {
       // Native AvowPrint artifacts use bounded authenticated read-only ranges.
       const buffer = await fetchAvowPdfBytes(src, {
@@ -235,12 +252,19 @@ export default function DocgenPdfPreview({
         return;
       }
       const document = await task.promise;
-      if (!disposed) setLoaded({ src, document });
+      if (!disposed) {
+        clearDeadline();
+        setLoaded({ src, document });
+      }
     })().catch(() => {
-      if (!disposed) setError(true);
+      if (!disposed) {
+        clearDeadline();
+        setError(true);
+      }
     });
     return () => {
       disposed = true;
+      clearDeadline();
       abort.abort();
       downloadRequest.current?.abort();
       downloadRequest.current = null;
@@ -248,7 +272,7 @@ export default function DocgenPdfPreview({
       printWindow.current?.close();
       printWindow.current = null;
     };
-  }, [src, attempt]);
+  }, [src, attempt, loadTimeoutMs]);
 
   async function download(event: React.MouseEvent<HTMLAnchorElement>) {
     if (!isAvowArtifactUrl(src)) return;
@@ -434,7 +458,9 @@ export default function DocgenPdfPreview({
             className="mx-auto max-w-md space-y-3 rounded border bg-background p-5 text-sm"
           >
             <p>
-              The PDF could not be displayed. Your original PDF is unchanged.
+              {loadTimedOut
+                ? "PDF loading took too long. Your original PDF is unchanged. Retry the preview; your selected files and form entries are retained."
+                : "The PDF could not be displayed. Your original PDF is unchanged."}
             </p>
             <button
               type="button"
