@@ -48,6 +48,8 @@ describe("December 16 current repair team notes", () => {
     const note = TEAM_RELEASE_NOTES.find(note => note.id === currentIds[3])!;
     expect(note.actionHref).toBe("/doc-generator?tab=estimate-header-swap");
     expect(note.message).toContain("dedicated tested PDF runtime");
+    expect(note.message).toContain("proven clear space");
+    expect(note.message).toContain("wraps complete claim overrides without shortening them");
     expect(note.message).toContain("Originals remain untouched");
     expect(note.message).toContain("both output documents must pass integrity checks");
     expect(note.message).toContain("before-and-after review");

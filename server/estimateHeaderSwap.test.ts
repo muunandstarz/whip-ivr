@@ -73,6 +73,21 @@ describe("bounded local native transformation", () => {
     expect(defaultEstimateHeaderSettings.companyName).toBe("Whip Claims Management");
   }, 30_000);
 
+  it("accepts a complete ordinary claim override without truncating it or changing the original pair", async () => {
+    const unchanged = structuredClone(fixture);
+    const claimNumber = "RCK-13995-982000-462315";
+    const result = await transformEstimateHeaders({ ...fixture, claimNumber });
+    expect(result.report.claimNumber).toBe(claimNumber);
+    expect(result.report.numericVerified).toBe(true);
+    expect(result.report.photosVerified).toBe(true);
+    expect(result.files.map(file => [file.kind, file.pages])).toEqual([["estimate", 2], ["imageReport", 2]]);
+    expect(fixture).toEqual(unchanged);
+    result.report.originals.forEach((file, index) => {
+      const source = index ? fixture.imageReport : fixture.estimate;
+      expect(file.sha256).toBe(createHash("sha256").update(Buffer.from(source.base64, "base64")).digest("hex"));
+    });
+  }, 30_000);
+
   it("refuses a missing/mismatched second PDF without returning a partial estimate", async () => {
     await expect(transformEstimateHeaders({ ...fixture, imageReport: fixture.estimate })).rejects.toThrow();
     await expect(transformEstimateHeaders({ ...fixture, settings: { companyName: "W".repeat(60) } })).rejects.toThrow(/fit/);

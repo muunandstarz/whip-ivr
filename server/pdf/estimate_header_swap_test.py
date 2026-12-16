@@ -4,8 +4,11 @@ import base64
 import copy
 import json
 import io
+import os
+import subprocess
 import sys
 import unittest
+from unittest import mock
 import fitz
 import estimate_header_swap as swap
 
@@ -173,6 +176,30 @@ class HeaderSwapTest(unittest.TestCase):
     def setUp(self):
         self.value = fixture()
 
+    def assert_claim(self, doc, kind, claim):
+        for page in doc:
+            if kind == "estimate":
+                self.assertIn("Claim Number: " + claim, page.get_text())
+            else:
+                labels = page.search_for("Claim Number:")
+                self.assertEqual(len(labels), 1)
+                # Keep the native label and join value-only rows in reading order;
+                # a wrap is not truncation and must not add/change claim characters.
+                value = sorted([s for s in swap.spans(page) if s["bbox"][0] >= 236
+                                and 110 < s["bbox"][1] < 133], key=lambda s: s["origin"][1])
+                self.assertEqual("".join(s["text"] for s in value), claim)
+                self.assertTrue(all(abs(s["size"] - 8.0248) < .001 for s in value))
+
+    def native_chars(self, page):
+        result = []
+        for block in page.get_text("rawdict")["blocks"]:
+            for line in block.get("lines", []):
+                for span in line["spans"]:
+                    if span["font"].startswith("DejaVuSans"):
+                        continue
+                    result.extend((c["c"], *c["bbox"]) for c in span["chars"] if not c["c"].isspace())
+        return sorted(result, key=lambda c: (round(c[2], 1), c[1], c[0]))
+
     def test_native_preservation_receipts_and_determinism(self):
         original = copy.deepcopy(self.value)
         result = swap.transform(self.value)
@@ -246,7 +273,7 @@ class HeaderSwapTest(unittest.TestCase):
         result = swap.transform(value)
         for output in result["files"]:
             with fitz.open(stream=base64.b64decode(output["base64"]), filetype="pdf") as d:
-                self.assertTrue(all("Claim Number: OVERRIDE-42" in p.get_text() for p in d))
+                self.assert_claim(d, output["kind"], "OVERRIDE-42")
                 if output["kind"] == "imageReport":
                     self.assertNotIn("00042", "\n".join(p.get_text() for p in d))
                     self.assertEqual(sum(len(p.get_image_info()) for p in d), 2)
@@ -272,8 +299,95 @@ class HeaderSwapTest(unittest.TestCase):
         self.assertEqual(result["report"]["claimNumber"], "OVERRIDE-42")
         for out in result["files"]:
             with fitz.open(stream=base64.b64decode(out["base64"]), filetype="pdf") as doc:
-                self.assertTrue(all("Claim Number: OVERRIDE-42" in p.get_text() for p in doc))
+                self.assert_claim(doc, out["kind"], "OVERRIDE-42")
                 self.assertIn("Klutch Claims", doc[0].get_text())
+
+    def test_complete_full_claim_override_both_profiles_files_and_pages(self):
+        for make in (fixture, compact_fixture):
+            for claim in ("TEST-123456789-00043", "TST-13995-982000-462315", "TST-9350-265076-800773", "TST-9350-265076-8 00773"):
+                with self.subTest(profile=make.__name__, claim=claim):
+                    value = make()
+                    value["claimNumber"] = claim
+                    original = copy.deepcopy(value)
+                    result = swap.transform(value)
+                    self.assertEqual(value, original)
+                    self.assertTrue(result["report"]["numericVerified"])
+                    self.assertTrue(result["report"]["photosVerified"])
+                    with fitz.open(stream=base64.b64decode(value["estimate"]["base64"]), filetype="pdf") as estimate:
+                        plans, source, forbidden, _ = swap.estimate_plans(estimate)
+                        compact_shop = [forbidden[3], forbidden[4], forbidden[2]] if len(forbidden) == 5 else None
+                        with fitz.open(stream=base64.b64decode(value["imageReport"]["base64"]), filetype="pdf") as image:
+                            imageplans = swap.image_plans(image, source, forbidden[0], claim, compact_shop)
+                            for kind, before, pageplans, out, shift in zip(("estimate", "imageReport"), (estimate, image), (plans, imageplans), result["files"], (6.75, 3.5)):
+                                with fitz.open(stream=base64.b64decode(out["base64"]), filetype="pdf") as after:
+                                    self.assertEqual(len(after), 2)
+                                    self.assert_claim(after, kind, claim)
+                                    for a, b, plan in zip(before, after, pageplans):
+                                        swap.verify_chars(swap.chars(a, plan["masks"]), self.native_chars(b), shift)
+                                        swap.verify_photos(swap.photos(a, plan["masks"]), swap.photos(b), shift)
+                                    if kind == "imageReport":
+                                        self.assertEqual(sum(len(p.get_image_info()) for p in after), 2)
+                                        self.assertEqual("\n".join(p.get_text() for p in after).count("Comments: Preserve exact photo note 123.00"), 2)
+
+    def test_normal_longer_header_uses_only_proven_empty_space(self):
+        for make in (fixture, compact_fixture):
+            value = make()
+            value["settings"] = {"companyName": "Whip Claims Management and Recovery Services",
+                                 "addressLines": ["PO BOX 10622", "Rockville, Maryland 20850, United States of America"]}
+            result = swap.transform(value)
+            for out in result["files"]:
+                with fitz.open(stream=base64.b64decode(out["base64"]), filetype="pdf") as doc:
+                    self.assertIn(value["settings"]["companyName"], doc[0].get_text())
+                    self.assertIn(value["settings"]["addressLines"][1], doc[0].get_text())
+                    self.assertTrue(all(s["bbox"][2] < 612 for p in doc for s in swap.spans(p)))
+
+    def test_unknown_unwrapped_continuation_is_not_authorized_for_removal(self):
+        value = modify(self.value, "imageReport", lambda d: text(d[1], 234, 128.28, "NOTE-KEEP-77.77"))
+        value["claimNumber"] = "TST-9350-265076-800773"
+        original = copy.deepcopy(value)
+        with mock.patch.object(swap, "apply", side_effect=AssertionError("redaction must not begin")):
+            with self.assertRaisesRegex(swap.Unsupported, "overlaps protected"):
+                swap.transform(value)
+        self.assertEqual(value, original)
+
+    def test_claim_continuation_photo_vector_and_neighbor_fail_before_edits(self):
+        changes = [lambda d: picture(d[1], fitz.Rect(234, 124, 300, 133), 90),
+                   lambda d: d[1].draw_line((234, 129), (300, 129), color=(0, 0, 0)),
+                   lambda d: text(d[1], 250, 128.28, "KEEP-99.99")]
+        for change in changes:
+            value = modify(self.value, "imageReport", change)
+            value["claimNumber"] = "TST-9350-265076-800773"
+            original = copy.deepcopy(value)
+            with mock.patch.object(swap, "apply", side_effect=AssertionError("redaction must not begin")):
+                with self.assertRaisesRegex(swap.Unsupported, "overlaps protected|does not fit"):
+                    swap.transform(value)
+            self.assertEqual(value, original)
+
+    def test_longer_header_refuses_protected_neighbor_and_workfile_overlap(self):
+        value = modify(self.value, "imageReport", lambda d: text(d[1], 325, 39.2, "KEEP-88.88"))
+        value["settings"] = {"companyName": "Whip Claims Management and Recovery Services"}
+        with mock.patch.object(swap, "apply", side_effect=AssertionError("redaction must not begin")):
+            with self.assertRaisesRegex(swap.Unsupported, "does not fit|header envelope"):
+                swap.transform(value)
+        value = compact_fixture()
+        value["settings"] = {"companyName": "W" * 40}
+        with mock.patch.object(swap, "apply", side_effect=AssertionError("redaction must not begin")):
+            with self.assertRaisesRegex(swap.Unsupported, "overlaps another|required font size"):
+                swap.transform(value)
+
+    def test_impossible_claim_fails_atomically_with_empty_stdout(self):
+        value = compact_fixture()
+        value["claimNumber"] = "W" * 60
+        original = copy.deepcopy(value)
+        with mock.patch.object(swap, "apply", side_effect=AssertionError("redaction must not begin")):
+            with self.assertRaisesRegex(swap.Unsupported, "does not fit"):
+                swap.transform(value)
+        self.assertEqual(value, original)
+        env = {**os.environ, **{key: "" for key in ("DATABASE_URL", "DRIZZLE_DATABASE_URL", "TEST_DATABASE_URL", "MYSQL_URL", "TIDB_DATABASE_URL", "DB_URL")}}
+        run = subprocess.run([sys.executable, swap.__file__], input=json.dumps(value), text=True, capture_output=True, env=env, timeout=20)
+        self.assertEqual(run.returncode, 2)
+        self.assertEqual(run.stdout, "")
+        self.assertIn("does not fit", run.stderr)
 
     def test_missing_anchor(self):
         value = modify(self.value, "estimate", lambda d: remove_text(d, 0, "Workfile ID:"))

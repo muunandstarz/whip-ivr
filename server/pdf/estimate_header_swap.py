@@ -29,6 +29,7 @@ _DIAGNOSTIC_FUNCTIONS = frozenset({
     "apply", "finalize", "shift_native", "forbidden_check", "write_text",
     "require", "rect", "anchor", "baseline", "row", "wrapped_claim", "spans",
     "chars", "photos", "verify_chars", "verify_photos", "digest",
+    "text_capacity", "image_text_plans", "estimate_text_plans",
 })
 
 import fitz
@@ -542,8 +543,19 @@ def image_plans(doc, source_claim, source_ro, claim, compact_shop=None):
                      (phone.x0, baseline(page, phone) - 0.08, "phone", 9.9, True)]
         if claim != native_claim:
             # An explicit owner claim override is the only allowed claim edit; otherwise retain native text.
-            masks.append(claim_row)
-            additions.append((claim_row.x0 + 0.15, claim_y, "claim", 8.0248, False))
+            label = anchor(page, "Claim Number:", (160, 108, 305, 122))
+            values = [s for s in spans(page) if s["bbox"][0] > label.x1
+                      and within(s["bbox"], claim_row) and claim_y - .25 <= s["origin"][1] <= claim_y + 10.93]
+            first = [s for s in values if abs(s["origin"][1] - claim_y) < .25]
+            require(len(first) == 1 and len(values) <= 2, "Unsupported native claim value slots.")
+            values.sort(key=lambda s: s["origin"][1])
+            require("".join(s["text"].strip() for s in values) == native_claim
+                    and (bool(compact_shop) or len(values) == 1), "Unsupported native claim value slots.")
+            # Keep the original label. Clear only the verified value glyphs, not
+            # the rectangle between the label and the native continuation.
+            masks.extend(rect((s["bbox"][0] - .15, s["bbox"][1] - .15,
+                               s["bbox"][2] + .15, s["bbox"][3] + .15)) for s in values)
+            additions.append((first[0]["origin"][0], claim_y, "claim", 8.0248, False))
         plans.append({"masks": masks, "additions": additions, "removed": ["Image report page %d: shop name/address/phone/fax, RO Number and Vehicle Out" % (page.number + 1)]})
     return plans
 
@@ -554,6 +566,90 @@ def fonts():
     bold = os.path.join(directory, "DejaVuSansCondensed-Bold.ttf")
     require(os.path.isfile(regular) and os.path.isfile(bold), "DejaVu Sans Condensed regular and bold fonts are required.")
     return {False: (regular, fitz.Font(fontfile=regular)), True: (bold, fitz.Font(fontfile=bold))}
+
+
+def text_capacity(page, font, x, y, size, masks, shift, right=612):
+    """Horizontal space proven clear at the actual inserted glyph height.
+
+    Source text, photos and vectors outside designated masks are obstacles. A
+    longer header may use empty space, never erase or cover a neighboring field.
+    """
+    top, bottom = y - font.ascender * size, y - font.descender * size
+    require(0 <= top < bottom <= 792, "Header setting would clip vertically.")
+    edge = min(right, page.rect.width - shift - .5)
+    obstacles = [rect(s["bbox"]) for s in spans(page)]
+    obstacles += [rect(p["bbox"]) for p in page.get_image_info()]
+    for drawing in page.get_drawings():
+        box = drawing["rect"]
+        pad = (drawing.get("width") or 0) / 2 + .05
+        obstacles.append(rect((box.x0 - pad, box.y0 - pad, box.x1 + pad, box.y1 + pad)))
+    for box in obstacles:
+        if any(within(box, mask) for mask in masks):
+            continue
+        if box.y0 < bottom + .15 and box.y1 > top - .15 and box.x1 > x:
+            edge = min(edge, box.x0 - .3)
+    require(edge > x, "Header setting overlaps protected native content.")
+    return edge - x
+
+
+def image_text_plans(page, plan, fontset, settings, claim):
+    """Preflight every insertion, including a bounded two-line value-only claim."""
+    values = {"companyName": settings["companyName"], "address": ", ".join(settings["addressLines"]),
+              "phone": "Phone: " + settings["phone"], "claim": claim}
+    result = []
+    for x, y, key, size, bold in plan["additions"]:
+        font = fontset[bold][1]
+        value = values[key]
+        if key != "claim":
+            width = text_capacity(page, font, x, y, size, plan["masks"], 3.5)
+            require(font.text_length(value, fontsize=size) <= width,
+                    "Header setting or claim number does not fit at the required font size.")
+            result.append((value, x, y, size, bold, width))
+            continue
+        # Native CCC value columns end at x=305 and advance by 10.68pt.
+        # A missing native continuation grants no redaction: its proposed glyph
+        # area must independently be empty. Preserve every character in order.
+        remaining = value
+        for line in range(2):
+            line_y = y + line * 10.68
+            width = text_capacity(page, font, x, line_y, size, plan["masks"], 3.5, right=305)
+            count = 0
+            while count < len(remaining) and font.text_length(remaining[:count + 1], fontsize=size) <= width:
+                count += 1
+            require(count > 0, "Header setting or claim number does not fit at the required font size.")
+            result.append((remaining[:count], x, line_y, size, bold, width))
+            remaining = remaining[count:]
+            if not remaining:
+                break
+        require(not remaining, "Header setting or claim number does not fit at the required font size.")
+    return result
+
+
+def estimate_text_plans(page, plan, fontset, settings, claim):
+    result, boxes = [], []
+
+    def add(value, x, y, size, bold=False, center=False, right=False, limit=560):
+        font = fontset[bold][1]
+        width = font.text_length(value, fontsize=size)
+        start = x - width / 2 if center else x - width if right else x
+        capacity = text_capacity(page, font, start, y, size, plan["masks"], 6.75)
+        require(start >= 0 and width <= min(limit, capacity),
+                "Header setting or claim number does not fit at the required font size.")
+        box = rect((start, y - font.ascender * size, start + width, y - font.descender * size))
+        require(not any(box.intersects(other) for other in boxes),
+                "Header setting overlaps another required header field at the required font size.")
+        boxes.append(box)
+        result.append((value, start, y, size, bold, min(limit, capacity)))
+
+    if page.number == 0:
+        add(settings["companyName"], 296, plan["company_y"], 12, bold=True, center=True)
+        for index, value in enumerate([*settings["addressLines"], "Phone: " + settings["phone"], settings["supplementLine"]]):
+            add(value, 296, plan.get("header_line_y", plan["company_y"] + 20.8) + index * plan.get("header_line_step", 13.3), 9.9, center=True)
+        add("Workfile ID:", 488.6, plan["work_y"], 8, right=True)
+        add(plan["work_id"], 572.4, plan["work_y"], 8, right=True)
+    add("Estimate of Record", 298, plan["title_y"], 9.9, bold=True, center=True)
+    add("Claim Number: " + claim, plan["ro_x"], plan["ro_y"], 9.9, bold=True, limit=250)
+    return result
 
 
 def write_text(page, fontset, text, x, y, size, bold=False, center=False, right=False, max_width=560):
@@ -715,6 +811,12 @@ def transform(value):
         claim = override or source_claim
         compact_shop = [forbidden[3], forbidden[4], forbidden[2]] if len(forbidden) == 5 else None
         imageplans = image_plans(image, source_claim, forbidden[0], claim, compact_shop)
+        # Claim/header fit and empty continuation space in every image page are
+        # proven before redacting either document or preparing a partial output.
+        for page, plan in zip(image, imageplans):
+            plan["text"] = image_text_plans(page, plan, fontset, settings, claim)
+        for page, plan in zip(estimate, plans):
+            plan["text"] = estimate_text_plans(page, plan, fontset, settings, claim)
         # All anchors in both files are validated before either document is changed.
         for (kind, name, data), doc in zip(files, (estimate, image)):
             originals.append({"filename": name, "sha256": digest(data), "size": len(data), "pages": len(doc)})
@@ -724,23 +826,16 @@ def transform(value):
         snapshots = []
         for page, plan in zip(estimate, plans):
             apply(page, plan["masks"], plan.get("editable_rules", ()), shift=6.75)
-            if page.number == 0:
-                write_text(page, fontset, settings["companyName"], 296, plan["company_y"], 12, bold=True, center=True)
-                for index, text in enumerate([*settings["addressLines"], "Phone: " + settings["phone"], settings["supplementLine"]]):
-                    write_text(page, fontset, text, 296, plan.get("header_line_y", plan["company_y"] + 20.8) + index * plan.get("header_line_step", 13.3), 9.9, center=True)
-                write_text(page, fontset, "Workfile ID:", 488.6, plan["work_y"], 8, right=True)
-                write_text(page, fontset, plan["work_id"], 572.4, plan["work_y"], 8, right=True)
-            write_text(page, fontset, "Estimate of Record", 298, plan["title_y"], 9.9, bold=True, center=True)
-            write_text(page, fontset, "Claim Number: " + claim, plan["ro_x"], plan["ro_y"], 9.9, bold=True, max_width=250)
+            for text, x, y, size, bold, width in plan["text"]:
+                write_text(page, fontset, text, x, y, size, bold, max_width=width)
             snapshots.append((chars(page), photos(page)))
             removed.extend(plan["removed"])
         estimate_data = finalize(estimate, snapshots, 6.75, forbidden)
         snapshots = []
         for page, plan in zip(image, imageplans):
             apply(page, plan["masks"], shift=3.5)
-            values = {"companyName": settings["companyName"], "address": ", ".join(settings["addressLines"]), "phone": "Phone: " + settings["phone"], "claim": "Claim Number: " + claim}
-            for x, y, key, size, bold in plan["additions"]:
-                write_text(page, fontset, values[key], x, y, size, bold, max_width=310 if key != "claim" else 140)
+            for text, x, y, size, bold, width in plan["text"]:
+                write_text(page, fontset, text, x, y, size, bold, max_width=width)
             snapshots.append((chars(page), photos(page)))
             removed.extend(plan["removed"])
         image_data = finalize(image, snapshots, 3.5, forbidden)

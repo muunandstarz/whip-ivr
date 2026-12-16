@@ -7,9 +7,9 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
-    id: 'release-header-swap-runtime-20261216', publishedAt: Date.parse('2026-12-16T17:36:00Z'), source: 'release',
+    id: 'release-header-swap-runtime-20261216', publishedAt: Date.parse('2026-12-16T18:03:00Z'), source: 'release',
     title: 'Header Swap PDF compatibility repaired',
-    message: 'Header Swap now uses a dedicated tested PDF runtime to avoid the server library failure when removing original headers. Originals remain untouched, both output documents must pass integrity checks, and before-and-after review is still required before download or claim-file save.',
+    message: 'Header Swap uses a dedicated tested PDF runtime, fits ordinary longer header text in proven clear space, and wraps complete claim overrides without shortening them. Originals remain untouched, both output documents must pass integrity checks, and before-and-after review is still required before download or claim-file save.',
     actionLabel: 'Open Estimate Header Swap', actionHref: '/doc-generator?tab=estimate-header-swap',
   },
   {
