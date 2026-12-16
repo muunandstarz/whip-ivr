@@ -3,6 +3,7 @@
 import base64
 import copy
 import json
+import io
 import sys
 import unittest
 import fitz
@@ -388,6 +389,31 @@ class HeaderSwapTest(unittest.TestCase):
             swap.verify_chars([("1", 20, 20, 25, 30)], [("2", 20, 20, 25, 30)])
         with self.assertRaisesRegex(swap.Unsupported, "changed"):
             swap.verify_photos([("a", None, 60, 30, 20, 20, 80, 50)], [("b", None, 60, 30, 20, 20, 80, 50)])
+
+    def test_unexpected_diagnostic_is_safe_bounded_and_does_not_leak(self):
+        secret = "customer@example.test /tmp/private.pdf claim-SECRET-42"
+        try:
+            raise RuntimeError(secret)
+        except RuntimeError as error:
+            stream = io.StringIO()
+            original = swap.sys.stderr
+            try:
+                swap.sys.stderr = stream
+                swap._emit_unexpected_diagnostic(error)
+            finally:
+                swap.sys.stderr = original
+        encoded = stream.getvalue()
+        parsed = json.loads(encoded.split("HEADER_SWAP_DIAGNOSTIC: ", 1)[1])
+        self.assertEqual(set(parsed), {"schema", "exceptionType", "pythonVersion", "pymupdfVersion", "mupdfVersion", "frames"})
+        self.assertEqual(parsed["schema"], 1)
+        self.assertIn(parsed["exceptionType"], ("unknown", "native"))
+        self.assertLessEqual(len(parsed["frames"]), 8)
+        self.assertNotIn(secret, encoded)
+        self.assertNotIn("RuntimeError", encoded)
+        self.assertNotIn("filename", encoded)
+        self.assertNotIn("locals", encoded)
+        self.assertNotIn("traceback", encoded)
+        self.assertNotIn(".py", encoded)
 
 
 if __name__ == "__main__":

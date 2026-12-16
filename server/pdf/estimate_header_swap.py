@@ -13,6 +13,7 @@ import os
 import re
 import resource
 import sys
+import traceback
 
 # Bounds apply even when launched directly rather than through the Node service.
 resource.setrlimit(resource.RLIMIT_CPU, (55, 60))
@@ -20,6 +21,15 @@ resource.setrlimit(resource.RLIMIT_AS, (1024 * 1024 * 1024, 1024 * 1024 * 1024))
 MAX_PDF = 20 * 1024 * 1024
 MAX_TOTAL = 30 * 1024 * 1024
 MAX_JSON = 43 * 1024 * 1024
+DIAGNOSTIC_SCHEMA = 1
+DIAGNOSTIC_FRAME_LIMIT = 8
+_DIAGNOSTIC_FUNCTIONS = frozenset({
+    "main", "transform", "native_runtime", "validate_input", "fonts", "open_pdf",
+    "estimate_plans", "compact_estimate_plans", "warranty_only", "image_plans",
+    "apply", "finalize", "shift_native", "forbidden_check", "write_text",
+    "require", "rect", "anchor", "baseline", "row", "wrapped_claim", "spans",
+    "chars", "photos", "verify_chars", "verify_photos", "digest",
+})
 
 import fitz
 
@@ -35,6 +45,46 @@ def require(condition, message):
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
+
+
+def _safe_version(value):
+    value = str(value or "")
+    match = re.match(r"^(\d{1,3})\.(\d{1,3})(?:\.(\d{1,3}))?", value)
+    return ".".join(part for part in match.groups() if part is not None) if match else "unknown"
+
+
+def _unexpected_diagnostic(error):
+    """Return only fixed-schema, non-document details for an unexpected failure."""
+    frames = []
+    try:
+        filename = os.path.basename(__file__)
+        for frame in traceback.extract_tb(error.__traceback__)[-DIAGNOSTIC_FRAME_LIMIT:]:
+            if os.path.basename(frame.filename) == filename and frame.name in _DIAGNOSTIC_FUNCTIONS:
+                frames.append({"function": frame.name, "line": int(frame.lineno)})
+    except Exception:
+        frames = []
+    try:
+        python_version = "%d.%d.%d" % sys.version_info[:3]
+        pymupdf_version = _safe_version(getattr(fitz, "VersionBind", None))
+        mupdf_version = _safe_version(fitz.TOOLS.mupdf_version())
+    except Exception:
+        python_version, pymupdf_version, mupdf_version = "unknown", "unknown", "unknown"
+    return {
+        "schema": DIAGNOSTIC_SCHEMA,
+        "exceptionType": "native",
+        "pythonVersion": python_version,
+        "pymupdfVersion": pymupdf_version,
+        "mupdfVersion": mupdf_version,
+        "frames": frames,
+    }
+
+
+def _emit_unexpected_diagnostic(error):
+    """Best-effort bounded diagnostic; never interferes with the generic error."""
+    try:
+        sys.stderr.write("HEADER_SWAP_DIAGNOSTIC: " + json.dumps(_unexpected_diagnostic(error), separators=(",", ":"), ensure_ascii=True) + "\n")
+    except Exception:
+        pass
 
 
 def rect(value):
@@ -720,6 +770,7 @@ if __name__ == "__main__":
     except Unsupported as error:
         sys.stderr.write("HEADER_SWAP_ERROR: " + str(error) + "\n")
         sys.exit(2)
-    except Exception:
+    except Exception as error:
+        _emit_unexpected_diagnostic(error)
         sys.stderr.write("HEADER_SWAP_ERROR: Native PDF processing failed; no output was released.\n")
         sys.exit(2)
