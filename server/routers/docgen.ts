@@ -605,7 +605,7 @@ export const docgenRouter = router({
       const bytes = Buffer.from(input.fileBase64, "base64");
       try {
         // Filename is untrusted metadata and is deliberately not passed to extraction.
-        return await analyzeInsuranceDirectRepairUpload({ bytes, mimeType: input.mimeType });
+        return await analyzeInsuranceDirectRepairUpload({ bytes, mimeType: input.mimeType, isolatePdf: true });
       } catch {
         return { modelId: "none", error: "The repair document could not be read reliably. Enter repair facts manually.", warnings: [] };
       } finally { bytes.fill(0); }

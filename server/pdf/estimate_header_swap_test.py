@@ -304,6 +304,49 @@ class HeaderSwapTest(unittest.TestCase):
         with self.assertRaisesRegex(swap.Unsupported, "billing block"):
             swap.transform(value)
 
+    def test_unknown_protected_billing_note_fails_without_changing_originals(self):
+        value = modify(self.value, "estimate", lambda d: text(d[1], 450, 654, "NOTE: Keep 88.88", 6))
+        original = copy.deepcopy(value)
+        with self.assertRaisesRegex(swap.Unsupported, "protected text inside insurance billing"):
+            swap.transform(value)
+        self.assertEqual(value, original)
+        with fitz.open(stream=base64.b64decode(value["estimate"]["base64"]), filetype="pdf") as d:
+            self.assertIn("NOTE: Keep 88.88", d[1].get_text())
+
+    def test_unknown_warranty_vector_fails_without_changing_originals(self):
+        value = modify(self.value, "estimate", lambda d: d[-1].draw_rect((30, 700, 130, 710), color=(1, 0, 0), fill=(1, 0, 0)))
+        original = copy.deepcopy(value)
+        with self.assertRaisesRegex(swap.Unsupported, "vector artwork on warranty page"):
+            swap.transform(value)
+        self.assertEqual(value, original)
+        with fitz.open(stream=base64.b64decode(value["estimate"]["base64"]), filetype="pdf") as d:
+            self.assertEqual(len(d), 3)
+            self.assertTrue(any(a.get("fill") == (1., 0., 0.) for a in d[-1].get_drawings()))
+
+    def test_protected_vector_shift_clipping_fails_without_changing_originals(self):
+        for kind, page, x0, x1, y in [("estimate", 1, 608, 610, 400), ("imageReport", 0, 609, 611, 400)]:
+            with self.subTest(kind=kind):
+                value = modify(self.value, kind, lambda d: d[page].draw_line((x0, y), (x1, y), color=(0, 0, 0)))
+                original = copy.deepcopy(value)
+                with self.assertRaisesRegex(swap.Unsupported, "clip protected vector artwork"):
+                    swap.transform(value)
+                self.assertEqual(value, original)
+                with fitz.open(stream=base64.b64decode(value[kind]["base64"]), filetype="pdf") as d:
+                    self.assertTrue(any(abs(a["rect"].x1 - x1) < .01 for a in d[page].get_drawings()))
+
+    def test_known_warranty_rules_and_in_bounds_vector_remain_supported(self):
+        def known_rules(d):
+            d[-1].draw_line((300, 106), (575, 106), color=(0, 0, 0), width=.5)
+            d[-1].draw_line((23, 129), (575, 129), color=(0, 0, 0), width=.5)
+            d[1].draw_line((590, 400), (600, 400), color=(0, 0, 0), width=.5)
+        value = modify(self.value, "estimate", known_rules)
+        original = copy.deepcopy(value)
+        result = swap.transform(value)
+        self.assertEqual(value, original)
+        self.assertEqual([f["pages"] for f in result["files"]], [2, 2])
+        with fitz.open(stream=base64.b64decode(result["files"][0]["base64"]), filetype="pdf") as d:
+            self.assertTrue(any(abs(a["rect"].x1 - 606.75) < .01 for a in d[1].get_drawings()))
+
     def test_photo_intersecting_header_fails(self):
         value = modify(self.value, "imageReport", lambda d: picture(d[0], fitz.Rect(40, 60, 100, 180), 100))
         with self.assertRaisesRegex(swap.Unsupported, "image"):

@@ -880,6 +880,23 @@ describe("AvowPrint frozen source review", () => {
 });
 
 describe("AvowPrint co-owner signing", () => {
+  it.each(["1", "2", "3", "4"] as const)("describes only applicable co-owner execution documents for disposition %s", async variant => {
+    mocks.data = coOwnedSample();
+    mocks.data.draft.tl!.variant = variant;
+    const before = structuredClone(mocks.data);
+    await render();
+    await click(button("2 · Recipients & fields"));
+    const help = Array.from(container.querySelectorAll("details")).find(details => details.querySelector("summary")?.textContent === "Total Loss field requirements")!;
+    expect(help).toBeDefined();
+    expect(help.textContent).toContain(variant === "1"
+      ? "Both owners must sign the settlement letter, general release and power of attorney."
+      : "Both owners must sign the settlement letter, general release.");
+    if (variant !== "1") expect(help.textContent).not.toContain("power of attorney");
+    expect(mocks.data).toEqual(before);
+    expect(mocks.save).not.toHaveBeenCalled();
+    expect(mocks.generate).not.toHaveBeenCalled();
+    expect(mocks.send).not.toHaveBeenCalled();
+  });
   it.each(["2", "3", "4"] as const)("removes only known managed POA fields when explicitly changing to disposition %s", async variant => {
     mocks.data = sample(true);
     const fields = mocks.data.draft.fields;

@@ -109,7 +109,14 @@ const filenames = {
 };
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
 const kinds = ["estimate", "imageReport"] as const;
-const response = (claimNumber = "CL-2026-071"): EstimateHeaderSwapOutput => ({
+const replacementText = {
+  estimate: `${sourceText.estimate}\nreplacement estimate claim CL-NEW-SOURCE`,
+  imageReport: `${sourceText.imageReport}\nreplacement photos claim CL-NEW-SOURCE`,
+};
+const response = (
+  claimNumber = "CL-2026-071",
+  originals = sourceText
+): EstimateHeaderSwapOutput => ({
   files: kinds.map(kind => ({
     kind,
     filename: filenames[kind].replace(/\.pdf$/, " - Whip.pdf"),
@@ -122,8 +129,8 @@ const response = (claimNumber = "CL-2026-071"): EstimateHeaderSwapOutput => ({
     claimNumber,
     originals: kinds.map(kind => ({
       filename: filenames[kind],
-      size: sourceText[kind].length,
-      sha256: hash(sourceText[kind]),
+      size: originals[kind].length,
+      sha256: hash(originals[kind]),
       pages: kind === "estimate" ? 5 : 20,
     })),
     removed: [
@@ -329,6 +336,210 @@ describe("EstimateHeaderSwap", () => {
     );
     expect(localWrite).not.toHaveBeenCalled();
     localWrite.mockRestore();
+  });
+  it.each(["estimate", "imageReport", "both"] as const)(
+    "retires the automatic claim after %s replacement, even with unchanged filenames",
+    async replacement => {
+      await render();
+      await both();
+      await transform();
+      await review();
+      const old = mocks.viewers.get("Estimate transformed preview")!;
+      expect(el<HTMLInputElement>("#estimate-header-claim-number").value).toBe("CL-2026-071");
+      expect(draft.mock.calls.at(-1)![0]).toEqual({ claimNumber: "" });
+      const originals = { ...sourceText };
+      for (const kind of kinds) {
+        if (replacement !== "both" && replacement !== kind) continue;
+        originals[kind] = replacementText[kind];
+        await upload(kind, [new File([originals[kind]], filenames[kind], { type: "application/pdf" })]);
+        expect(el<HTMLInputElement>("#estimate-header-claim-number").value).toBe("");
+        expect(container.querySelector("#estimate-header-reviewed")).toBeNull();
+      }
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith(old.src);
+      mocks.transform.mockResolvedValue(response("CL-NEW-SOURCE", originals));
+      await transform();
+      expect(mocks.transform.mock.calls.at(-1)![0]).not.toHaveProperty("claimNumber");
+      for (const kind of kinds)
+        expect(mocks.transform.mock.calls.at(-1)![0][kind].base64).toBe(btoa(originals[kind]));
+      expect(container.querySelector('[role="alert"]')).toBeNull();
+      expect(el<HTMLInputElement>("#estimate-header-claim-number").value).toBe("CL-NEW-SOURCE");
+      expect(container.textContent).not.toContain("Integrity checked · Claim CL-2026-071");
+      expect(el("#estimate-header-claim-help").textContent).toContain("Read from the original estimate");
+      expect(button("Download reviewed estimate").disabled).toBe(true);
+      await act(async () => {
+        old.onFirstPageRendered!();
+        old.onPreviewError!();
+      });
+      expect(el<HTMLInputElement>("#estimate-header-reviewed").disabled).toBe(true);
+      await review();
+      expect(button("Download reviewed estimate").disabled).toBe(false);
+      expect(draft.mock.calls.at(-1)![0]).toEqual({ claimNumber: "" });
+      expect(mocks.download).not.toHaveBeenCalled();
+      expect(mocks.save).not.toHaveBeenCalled();
+    }
+  );
+  it.each(kinds)("clearing %s retires an extracted claim and requires a fresh pair and review", async kind => {
+    await render();
+    await both();
+    await transform();
+    await review();
+    await click(button(`Clear ${kind === "estimate" ? "estimate" : "image report"}`));
+    expect(el<HTMLInputElement>("#estimate-header-claim-number").value).toBe("");
+    expect(el("#estimate-header-claim-help").textContent).toContain("Leave blank");
+    expect(el<HTMLButtonElement>("#estimate-header-transform").disabled).toBe(true);
+    expect(container.querySelector("#estimate-header-reviewed")).toBeNull();
+    expect(draft.mock.calls.at(-1)![0]).toEqual({ claimNumber: "" });
+    await upload(kind);
+    mocks.transform.mockResolvedValue(response("CL-REEXTRACTED"));
+    await transform();
+    expect(mocks.transform.mock.calls.at(-1)![0]).not.toHaveProperty("claimNumber");
+    expect(el<HTMLInputElement>("#estimate-header-claim-number").value).toBe("CL-REEXTRACTED");
+    expect(button("Download reviewed estimate").disabled).toBe(true);
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
+  it("re-extracts on the same source pair and after settings edits without relabeling the automatic claim as an override", async () => {
+    await render();
+    await both();
+    await transform();
+    await transform();
+    expect(mocks.transform.mock.calls.at(-1)![0]).not.toHaveProperty("claimNumber");
+    expect(el("#estimate-header-claim-help").textContent).toContain("Read from the original estimate");
+    await edit("#estimate-header-companyName", "Klutch Claims Management");
+    expect(el<HTMLInputElement>("#estimate-header-claim-number").value).toBe("CL-2026-071");
+    await transform();
+    expect(mocks.transform.mock.calls.at(-1)![0]).not.toHaveProperty("claimNumber");
+    expect(mocks.transform.mock.calls.at(-1)![0].settings.companyName).toBe("Klutch Claims Management");
+    expect(el("#estimate-header-claim-help").textContent).toContain("Read from the original estimate");
+    expect(draft.mock.calls.at(-1)![0]).toEqual({ claimNumber: "" });
+  });
+  it("keeps an extracted claim on rejected replacement while retiring output and never sends it as an override", async () => {
+    await render();
+    await both();
+    await transform();
+    await upload("estimate", [new File(["not a real PDF"], filenames.estimate, { type: "application/pdf" })]);
+    expect(el<HTMLInputElement>("#estimate-header-claim-number").value).toBe("CL-2026-071");
+    expect(container.querySelector("#estimate-header-reviewed")).toBeNull();
+    await transform();
+    expect(mocks.transform.mock.calls.at(-1)![0]).not.toHaveProperty("claimNumber");
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  });
+  it.each(["estimate", "imageReport", "both", "clear estimate", "clear imageReport"] as const)(
+    "explicitly retains a deliberate override through %s, even when it equals the previous extracted claim",
+    async change => {
+      await render();
+      await both();
+      await transform();
+      await edit("#estimate-header-claim-number", "CL-2026-071 ");
+      expect(draft.mock.calls.at(-1)![0]).toEqual({ claimNumber: "CL-2026-071 " });
+      const originals = { ...sourceText };
+      if (change.startsWith("clear ")) {
+        const kind = change === "clear estimate" ? "estimate" : "imageReport";
+        await click(button(`Clear ${kind === "estimate" ? "estimate" : "image report"}`));
+        expect(el<HTMLInputElement>("#estimate-header-claim-number").value).toBe("CL-2026-071 ");
+        expect(el("#estimate-header-claim-help").textContent).toContain("override is retained");
+        await upload(kind);
+      } else {
+        for (const kind of kinds) {
+          if (change !== "both" && change !== kind) continue;
+          originals[kind] = replacementText[kind];
+          await upload(kind, [new File([originals[kind]], filenames[kind], { type: "application/pdf" })]);
+        }
+      }
+      expect(el<HTMLInputElement>("#estimate-header-claim-number").value).toBe("CL-2026-071 ");
+      expect(el("#estimate-header-claim-help").textContent).toContain("override is retained");
+      expect(container.querySelector("#estimate-header-reviewed")).toBeNull();
+      mocks.transform.mockResolvedValue(response("CL-2026-071", originals));
+      await transform();
+      expect(mocks.transform.mock.calls.at(-1)![0].claimNumber).toBe("CL-2026-071");
+      expect(container.querySelector('[role="alert"]')).toBeNull();
+      expect(el("#estimate-header-claim-help").textContent).toContain("Your override was applied");
+      expect(button("Download reviewed estimate").disabled).toBe(true);
+      expect(draft.mock.calls.at(-1)![0]).toEqual({ claimNumber: "CL-2026-071 " });
+    }
+  );
+  it("clearing a manual override returns to automatic extraction rather than restoring the previous detected value", async () => {
+    await render();
+    await both();
+    await transform();
+    await edit("#estimate-header-claim-number", "MANUAL-9");
+    await edit("#estimate-header-claim-number", "");
+    expect(el<HTMLInputElement>("#estimate-header-claim-number").value).toBe("");
+    expect(el("#estimate-header-claim-help").textContent).toContain("Leave blank");
+    mocks.transform.mockResolvedValue(response("CL-REEXTRACTED"));
+    await transform();
+    expect(mocks.transform.mock.calls.at(-1)![0]).not.toHaveProperty("claimNumber");
+    expect(el<HTMLInputElement>("#estimate-header-claim-number").value).toBe("CL-REEXTRACTED");
+    expect(draft.mock.calls.at(-1)![0]).toEqual({ claimNumber: "" });
+  });
+  it("restores only the deliberate scalar override and saved ID, and keeps both across source replacement", async () => {
+    await render({ initialDraft: { claimNumber: "DRAFT-MANUAL", savedHeaderSwapId: "12" } });
+    await settle();
+    await both();
+    await upload("estimate", [new File([replacementText.estimate], filenames.estimate, { type: "application/pdf" })]);
+    mocks.transform.mockResolvedValue(response("DRAFT-MANUAL", { ...sourceText, estimate: replacementText.estimate }));
+    await transform();
+    expect(mocks.open).toHaveBeenCalledWith({ id: 12 });
+    expect(mocks.transform.mock.calls.at(-1)![0].claimNumber).toBe("DRAFT-MANUAL");
+    expect(el<HTMLInputElement>("#estimate-header-claim-number").value).toBe("DRAFT-MANUAL");
+    expect(draft.mock.calls.at(-1)![0]).toEqual({ claimNumber: "DRAFT-MANUAL", savedHeaderSwapId: "12" });
+    expect(el<HTMLInputElement>("#estimate-header-saved-reviewed").checked).toBe(false);
+  });
+  it.each(["estimate", "imageReport", "both", "clear estimate", "clear imageReport", "manual edit"] as const)(
+    "cannot restore a retired automatic claim or output from a pending response after %s",
+    async change => {
+      await render();
+      await both();
+      await transform();
+      const pending = deferred<EstimateHeaderSwapOutput>();
+      mocks.transform.mockReturnValueOnce(pending.promise);
+      await click(el("#estimate-header-transform"));
+      await settle();
+      expect(mocks.transform.mock.calls.at(-1)![0]).not.toHaveProperty("claimNumber");
+      if (change === "manual edit") await edit("#estimate-header-claim-number", "MANUAL-PENDING");
+      else if (change.startsWith("clear "))
+        await click(button(change === "clear estimate" ? "Clear estimate" : "Clear image report"));
+      else
+        for (const kind of kinds) {
+          if (change !== "both" && change !== kind) continue;
+          await upload(kind, [new File([replacementText[kind]], filenames[kind], { type: "application/pdf" })]);
+        }
+      const urlCount = vi.mocked(URL.createObjectURL).mock.calls.length;
+      await act(async () => pending.resolve(response("CL-STALE-RESPONSE")));
+      await settle();
+      expect(el<HTMLInputElement>("#estimate-header-claim-number").value).toBe(change === "manual edit" ? "MANUAL-PENDING" : "");
+      expect(container.querySelector("#estimate-header-reviewed")).toBeNull();
+      expect(container.querySelector('[data-preview="Estimate transformed preview"]')).toBeNull();
+      expect(container.textContent).not.toContain("CL-STALE-RESPONSE");
+      expect(URL.createObjectURL).toHaveBeenCalledTimes(urlCount);
+      expect(mocks.download).not.toHaveBeenCalled();
+      expect(mocks.save).not.toHaveBeenCalled();
+    }
+  );
+  it("discards extraction and output when the source pair is cleared during output hash verification", async () => {
+    await render();
+    await both();
+    await transform();
+    const pendingHash = deferred<ArrayBuffer>();
+    const digest = vi.spyOn(crypto.subtle, "digest").mockImplementationOnce(() => pendingHash.promise);
+    try {
+      await click(el("#estimate-header-transform"));
+      await settle();
+      expect(digest).toHaveBeenCalledTimes(1);
+      await click(button("Clear image report"));
+      const urlCount = vi.mocked(URL.createObjectURL).mock.calls.length;
+      const bytes = Uint8Array.from(Buffer.from(hash(outputText.estimate), "hex"));
+      await act(async () => pendingHash.resolve(bytes.buffer));
+      await settle();
+      expect(el<HTMLInputElement>("#estimate-header-claim-number").value).toBe("");
+      expect(el("#estimate-header-claim-help").textContent).toContain("Leave blank");
+      expect(container.querySelector("#estimate-header-reviewed")).toBeNull();
+      expect(container.querySelector('[data-preview="Estimate transformed preview"]')).toBeNull();
+      expect(URL.createObjectURL).toHaveBeenCalledTimes(urlCount);
+      expect(mocks.download).not.toHaveBeenCalled();
+      expect(mocks.save).not.toHaveBeenCalled();
+    } finally {
+      digest.mockRestore();
+    }
   });
   it("accepts an unchanged estimate page count without inventing a warranty deletion and still requires review", async () => {
     const output = response();

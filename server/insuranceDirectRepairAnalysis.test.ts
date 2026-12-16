@@ -99,6 +99,23 @@ describe("synthetic final repair bill", () => {
     expect(result.facts).toMatchObject({ repairTotal: "9876.54", repairStart: "2026-09-03", repairCompleted: "2026-10-13", returnedToService: "2026-10-15", invoiceDate: "2026-10-14" });
     expect(result.modelId).toBe("deterministic-repair"); expect(bytes.every(byte => byte === 0)).toBe(true);
   });
+  it.each([false, true])("matches direct parsing with actual synthetic isolated PDF parsing (scanned=%s)", async scanned => {
+    const { PDFParse } = await vi.importActual<typeof import("pdf-parse")>("pdf-parse");
+    mocks.pdf.mockImplementationOnce(options => new PDFParse(options));
+    const value = facts();
+    if (scanned) value.sourcePages = Object.fromEntries(Object.keys(value.sourcePages).map(key => [key, "1"]));
+    mocks.invoke.mockResolvedValue(response(value));
+    const directBytes = await realPdf(scanned);
+    const isolatedBytes = Buffer.from(directBytes);
+    const direct = await analyzeInsuranceDirectRepairUpload({ bytes: directBytes, mimeType: "application/pdf" });
+    const isolated = await analyzeInsuranceDirectRepairUpload({ bytes: isolatedBytes, mimeType: "application/pdf", isolatePdf: true });
+    expect(isolated.error).toBeUndefined(); expect(isolated).toEqual(direct);
+    expect(isolated.facts?.repairTotal).toBe("9876.54");
+    expect(mocks.pdf).toHaveBeenCalledOnce();
+    expect(mocks.invoke).toHaveBeenCalledTimes(scanned ? 2 : 0);
+    expect(directBytes.every(byte => byte === 0)).toBe(true);
+    expect(isolatedBytes.every(byte => byte === 0)).toBe(true);
+  }, 30_000);
   it("supports CCC net-cost estimate labels without turning estimates into completion dates", async () => {
     const result = await analyze([`CCC ONE\nRepair Estimate\nVIN: ${VIN}\nRO Number: CCC-1\nVehicle: 2024 Tesla Model 3\nEstimate Date: 10/14/2026\nNet Cost of Repairs: $1,234.50\nEstimated Completion Date: 10/19/2026\nLabor: 4.0 hours\n${filler}`]);
     expect(result.facts).toMatchObject({ documentKind: "repair_estimate", repairTotal: "1234.50", invoiceDate: "", estimateDate: "2026-10-14", estimateDateKind: "estimate_written", repairStart: "2026-10-14", repairStartSource: "estimate_date", repairCompleted: "", returnedToService: "", sourcePages: { estimateDate: "1", repairStart: "1" } });

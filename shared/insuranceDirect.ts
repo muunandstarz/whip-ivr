@@ -124,16 +124,17 @@ export function validateInsuranceDirectDemand(input: {
   marketCode?: string;
 }) {
   const errors: string[] = [];
-  const required = { "letter date": input.draft.letterDate, "Whip claim number": input.claimNumber, "carrier claim number": input.carrierClaimNumber, "carrier name": input.carrier, "date of loss": input.dateOfLoss, "driver": input.driver, "vehicle year/make/model": input.vehicle, "repair facility": input.repairFacility, "repair completed date": input.draft.repairCompleted || input.repairEnd, "liability statement": input.draft.liabilityStatement, "handler": input.handlerName, "handler title": input.handlerTitle };
+  const required = { "letter date": input.draft.letterDate, "Whip claim number": input.claimNumber, "carrier claim number": input.carrierClaimNumber, "carrier name": input.carrier, "date of loss": input.dateOfLoss, "driver": input.driver, "vehicle year/make/model": input.vehicle, "repair facility": input.repairFacility, "repair completed date": input.draft.repairCompleted, "handler": input.handlerName, "handler title": input.handlerTitle };
   for (const [label, value] of Object.entries(required)) if (!value.trim()) errors.push(`Enter the ${label}.`);
   if (input.claimNumber.trim() && !isFullWhipClaimNumber(input.claimNumber)) errors.push("Enter the full Whip claim number: a 2–3 letter prefix, a 4–5 digit member number, and both 6-digit suffixes (for example, MD-12345-123456-123456).");
   if (/[\[\]{}]/.test(input.draft.liabilityStatement)) errors.push("Replace every square-bracket or brace placeholder in the liability statement with verified claim facts and source/exhibit references, or remove unused placeholders before generating the letter.");
-  for (const [label, value] of [["letter date", input.draft.letterDate], ["date of loss", input.dateOfLoss], ["repair completed date", input.draft.repairCompleted || input.repairEnd]]) {
+  for (const [label, value] of [["letter date", input.draft.letterDate], ["date of loss", input.dateOfLoss], ["repair completed date", input.draft.repairCompleted]]) {
     const time = Date.parse(`${value}T00:00:00Z`);
     if (value && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== value)) errors.push(`Enter a valid ${label}.`);
   }
   if (!/^[A-HJ-NPR-Z0-9]{17}$/i.test(input.vin)) errors.push("Enter a valid 17-character VIN.");
-  const completed = input.draft.repairCompleted || input.repairEnd;
+  // Actual repair completion is distinct from release/return to service.
+  const completed = input.draft.repairCompleted;
   if (completed && input.dateOfLoss && completed < input.dateOfLoss) errors.push("Repair completion cannot precede the date of loss.");
   if (completed && input.draft.letterDate && completed > input.draft.letterDate) errors.push("Repair completion cannot follow the letter date; this form is for completed repairs.");
   const { hasLou, hasDv } = directDemandItems(input.draft.mode);
@@ -146,6 +147,9 @@ export function validateInsuranceDirectDemand(input: {
     if (!Number.isFinite(input.louAmount) || input.louAmount <= 0) errors.push("The loss-of-use amount must be positive and finite.");
     else if (days > 0 && input.dailyRate > 0 && Number.isFinite(input.dailyRate) && directMoney(input.louAmount) !== directMoney(days * input.dailyRate)) errors.push("The loss-of-use amount must equal out-of-service days multiplied by the effective daily rate; occupancy is supporting context only.");
     if (input.repairStart && input.dateOfLoss && input.repairStart < input.dateOfLoss) errors.push("Out-of-service start cannot precede the date of loss.");
+    if (completed && input.repairStart && completed < input.repairStart) errors.push("Repair completion cannot precede the out-of-service start.");
+    if (completed && input.repairEnd && completed > input.repairEnd) errors.push("Repair completion cannot follow the return-to-service date.");
+    if (input.repairEnd && input.draft.letterDate && input.repairEnd > input.draft.letterDate) errors.push("Return-to-service date cannot follow the letter date; this form is for completed repairs.");
   }
   if (hasDv) {
     const rawAmount = Number(input.draft.dvAmount.replace(/[$,\s]/g, ""));

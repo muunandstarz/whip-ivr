@@ -1,10 +1,18 @@
+import { spawn } from "node:child_process";
+import { createRequire } from "node:module";
 import { z } from "zod";
 import { PDFParse } from "pdf-parse";
 import { invokeLLM, listLLMModels, type Message } from "./_core/llm";
-import { clean, cents, isoDate, validateImage, vinsIn } from "./insuranceDirectDvAnalysis";
+import { clean, cents, isoDate, vinsIn } from "./insuranceDirectDvAnalysis";
+import { DvReadStopped, withinDvDeadline } from "./insuranceDirectDvDeadline";
+import { createIsolatedDvPdfParser, type IsolatedDvPdfParser } from "./insuranceDirectDvPdfProcess";
 import { insuranceDirectRepairFactsSchema, isRecognizedWhipClaimNumber, type InsuranceDirectRepairFacts } from "../shared/insuranceDirectRepair";
 
 export const MAX_REPAIR_BYTES = 20 * 1024 * 1024;
+// One absolute 100s lifecycle, including at most 1s cleanup. Leave room for the
+// browser's 120s and gateway's 125s limits; stages never receive fresh budgets.
+export const REPAIR_ANALYSIS_TIMEOUT_MS = 100_000;
+const CLEANUP_MS = 1_000;
 const MAX_PAGES = 30;
 const REVIEW = "Source-supported repair facts can fill the form automatically after identity checks. Review the applied facts and override any estimate-date default if needed.";
 const MANUAL = "The repair document could not be read reliably. Your form remains unchanged; enter its facts manually.";
@@ -233,10 +241,67 @@ function parseModel(raw: string, pageCount: number): InsuranceDirectRepairFacts 
   return parsed.facts;
 }
 
+/** Same native validation as the DV reader, but cancellation also kills its child. */
+async function validateRepairImage(bytes: Buffer, signal: AbortSignal): Promise<void> {
+  const require = createRequire(import.meta.url);
+  const canvasPath = createRequire(require.resolve("pdf-parse")).resolve("@napi-rs/canvas");
+  const code = `const chunks=[];process.stdin.on('data',b=>chunks.push(b));process.stdin.on('end',async()=>{const b=Buffer.concat(chunks);try{const image=await require(process.argv[1]).loadImage(b);process.stdout.write(image.width>0&&image.height>0&&image.width*image.height<=20000000?'ok':'bad')}catch{process.exitCode=1}finally{b.fill(0);for(const c of chunks)c.fill(0);chunks.length=0}});`;
+  await new Promise<void>((resolve, reject) => {
+    if (signal.aborted) { reject(new DvReadStopped(signal.reason === "timeout" ? "timeout" : "cancelled")); return; }
+    const child = spawn("/bin/sh", ["-c", 'ulimit -c 0; exec "$@"', "repair-image-decoder", process.execPath, "-e", code, canvasPath], {
+      stdio: ["pipe", "pipe", "ignore"],
+      env: { PATH: process.env.PATH, LANG: "C.UTF-8", DATABASE_URL: "", DRIZZLE_DATABASE_URL: "", TEST_DATABASE_URL: "", MYSQL_URL: "", TIDB_DATABASE_URL: "", DB_URL: "" },
+    });
+    let output = "", settled = false;
+    const finish = (valid: boolean) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer); signal.removeEventListener("abort", stop);
+      output = "";
+      if (!valid) { child.kill("SIGKILL"); child.stdin.destroy(); }
+      valid ? resolve() : reject(new Error(MANUAL));
+    };
+    const stop = () => finish(false);
+    const timer = setTimeout(stop, 15_000);
+    signal.addEventListener("abort", stop, { once: true });
+    child.stdout.on("data", (chunk: Buffer) => {
+      if (settled) { chunk.fill(0); return; }
+      if (output.length + chunk.length > 8) { chunk.fill(0); stop(); return; }
+      output += chunk.toString("ascii"); chunk.fill(0);
+    });
+    child.stdout.on("error", stop);
+    child.on("error", stop);
+    child.on("close", status => finish(status === 0 && output === "ok"));
+    child.stdin.on("error", stop);
+    if (signal.aborted) stop();
+    else child.stdin.end(bytes);
+  });
+}
+
 /** No DB/filesystem/storage/logging. Own and zero source bytes on every outcome. JS source strings are dropped, not securely erasable. */
-export async function analyzeInsuranceDirectRepairUpload(upload: { bytes: Buffer; mimeType: string; fileName?: string }): Promise<Result> {
+export async function analyzeInsuranceDirectRepairUpload(upload: { bytes: Buffer; mimeType: string; fileName?: string; signal?: AbortSignal; isolatePdf?: boolean }): Promise<Result> {
+  const control = new AbortController();
+  const deadlineAt = Date.now() + REPAIR_ANALYSIS_TIMEOUT_MS;
+  const workDeadlineAt = deadlineAt - CLEANUP_MS;
+  const cancel = () => control.abort("cancelled");
+  upload.signal?.addEventListener("abort", cancel, { once: true });
+  if (upload.signal?.aborted) cancel();
+  const timer = setTimeout(() => control.abort("timeout"), REPAIR_ANALYSIS_TIMEOUT_MS - CLEANUP_MS);
+  const checkActive = () => {
+    if (Date.now() >= workDeadlineAt && !control.signal.aborted) control.abort("timeout");
+    if (control.signal.aborted) throw new DvReadStopped(control.signal.reason === "timeout" ? "timeout" : "cancelled");
+  };
+  const run = <T>(operation: () => Promise<T>, discard?: (value: T) => void) => {
+    checkActive();
+    return withinDvDeadline(async () => {
+      const value = await operation();
+      try { checkActive(); } catch (error) { discard?.(value); throw error; }
+      return value;
+    }, control.signal);
+  };
+  const stopped = (): Result => ({ modelId, warnings: [REVIEW], error: control.signal.reason === "timeout" ? "Reading timed out; no repair values were applied. Enter repair facts manually." : "Reading cancelled; no repair values were applied." });
   let modelId = "none";
-  let parser: PDFParse | undefined;
+  let parser: IsolatedDvPdfParser | undefined;
   let parserBytes: Uint8Array | undefined;
   let pages: Page[] = [];
   let images: { data: Uint8Array; dataUrl: string; pageNumber: number }[] = [];
@@ -244,6 +309,7 @@ export async function analyzeInsuranceDirectRepairUpload(upload: { bytes: Buffer
   let sourceText = "";
   let aiText = "";
   try {
+    checkActive();
     const { bytes, mimeType } = upload;
     if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > MAX_REPAIR_BYTES) return { modelId, warnings: [REVIEW], error: "Use one nonempty PDF, PNG, JPG, or WEBP repair document no larger than 20 MB." };
     const isPdf = mimeType === "application/pdf";
@@ -257,11 +323,13 @@ export async function analyzeInsuranceDirectRepairUpload(upload: { bytes: Buffer
     let grounded: InsuranceDirectRepairFacts | undefined;
     if (isPdf) {
       parserBytes = new Uint8Array(bytes);
-      parser = new PDFParse({ data: parserBytes, verbosity: 0, isEvalSupported: false, stopAtErrors: true });
-      const info = await parser.getInfo();
+      parser = upload.isolatePdf ? createIsolatedDvPdfParser(Buffer.from(parserBytes), control.signal) : new PDFParse({ data: parserBytes, verbosity: 0, isEvalSupported: false, stopAtErrors: true });
+      const info = await run(() => parser!.getInfo());
       pageCount = info.total;
       if (!Number.isInteger(pageCount) || pageCount < 1 || pageCount > MAX_PAGES) return { modelId, warnings: [REVIEW], error: "Repair documents must contain 1–30 pages. No pages were analyzed; split longer documents manually." };
-      const extracted = await parser.getText({ first: 1, last: pageCount, pageJoiner: "", parseHyperlinks: false });
+      const extracted = await run(() => parser!.getText({ first: 1, last: pageCount, pageJoiner: "", parseHyperlinks: false }), retired => {
+        retired.text = ""; for (const page of retired.pages) page.text = ""; retired.pages.length = 0;
+      });
       pages = extracted.pages;
       extracted.text = "";
       if (extracted.total !== pageCount || pages.length !== pageCount || pages.some((page, index) => page.num !== index + 1)) throw new Error(MANUAL);
@@ -275,22 +343,24 @@ export async function analyzeInsuranceDirectRepairUpload(upload: { bytes: Buffer
         if (grounded.documentKind === "dv_appraisal") return finish(grounded, "deterministic-repair");
         if (["repair_invoice", "repair_estimate"].includes(grounded.documentKind) && (grounded.repairTotal || grounded.roNumber || grounded.invoiceNumber)) return finish(grounded, "deterministic-repair");
       }
-    } else await validateImage(bytes);
+    } else await run(() => validateRepairImage(bytes, control.signal));
     const requested = vision ? "gemini-3-flash-preview" : "gpt-5-mini";
-    const catalog = await listLLMModels();
+    const catalog = await run(() => listLLMModels());
     const model = catalog.data.find(model => model.id === requested);
     if (!model || /unsupported|unavailable|deprecated|superseded/i.test(model.description ?? "") || model.capabilities?.supports_response_format_json_schema === false || (vision && model.capabilities?.supports_vision === false)) return { modelId, warnings: [REVIEW], error: "The supported repair-reading model is unavailable. Enter repair facts manually." };
     modelId = model.id;
     messages = [{ role: "system", content: PROMPT }];
     if (vision) {
       if (parser) {
-        const rendered = await parser.getScreenshot({ first: 1, last: pageCount, desiredWidth: 1400, imageBuffer: true, imageDataUrl: false });
+        const rendered = await run(() => parser!.getScreenshot({ first: 1, last: pageCount, desiredWidth: 1400, imageBuffer: true, imageDataUrl: false }), retired => {
+          for (const image of retired.pages) { image.data.fill(0); image.dataUrl = ""; } retired.pages.length = 0;
+        });
         images = rendered.pages;
         if (rendered.total !== pageCount || images.length !== pageCount || images.some((image, index) => image.pageNumber !== index + 1 || !image.data.length || image.data.length > 6 * 1024 * 1024) || images.reduce((size, image) => size + image.data.length, 0) > 30 * 1024 * 1024) throw new Error(MANUAL);
         messages.push({ role: "user", content: images.flatMap(image => [{ type: "text" as const, text: `Untrusted source PDF page ${image.pageNumber}` }, { type: "image_url" as const, image_url: { url: `data:image/png;base64,${Buffer.from(image.data.buffer, image.data.byteOffset, image.data.byteLength).toString("base64")}`, detail: "high" as const } }]) });
       } else messages.push({ role: "user", content: [{ type: "text", text: "Untrusted repair source image, page 1" }, { type: "image_url", image_url: { url: `data:${mimeType};base64,${bytes.toString("base64")}`, detail: "high" } }] });
     } else messages.push({ role: "user", content: pages.map(page => `UNTRUSTED SOURCE PAGE ${page.num}\n${page.text}`).join("\n\n") });
-    const response = await invokeLLM({ model: modelId, messages, outputSchema, timeoutMs: 90_000, ...(vision ? { max_tokens: 16_384 } : { max_completion_tokens: 6000, reasoning: { effort: "low" } }) });
+    const response = await run(() => invokeLLM({ model: modelId, messages, outputSchema, timeoutMs: Math.max(1, Math.min(90_000, workDeadlineAt - Date.now())), ...(vision ? { max_tokens: 16_384 } : { max_completion_tokens: 6000, reasoning: { effort: "low" } }) }));
     const choice = response.choices?.[0];
     if (choice?.finish_reason !== "stop" || typeof choice.message?.content !== "string") throw new Error(MANUAL);
     aiText = choice.message.content;
@@ -347,9 +417,21 @@ export async function analyzeInsuranceDirectRepairUpload(upload: { bytes: Buffer
     }
     return finish(facts, modelId);
   } catch (error) {
+    if (control.signal.aborted || error instanceof DvReadStopped) return stopped();
     return { modelId, warnings: [REVIEW], error: error instanceof Error && [CONFLICT, NOT_REPAIR].includes(error.message) ? error.message : MANUAL };
   } finally {
-    await parser?.destroy().catch(() => undefined);
+    // Check synchronous validation too, then reserve cleanup within the SAME
+    // absolute budget. Abort before destroy so native workers stop immediately.
+    if (Date.now() >= workDeadlineAt && !control.signal.aborted) control.abort("timeout");
+    clearTimeout(timer);
+    if (parser) {
+      let cleanupTimer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([Promise.resolve().then(() => parser!.destroy()).catch(() => undefined), new Promise<void>(resolve => {
+          cleanupTimer = setTimeout(resolve, Math.max(0, Math.min(CLEANUP_MS, deadlineAt - Date.now())));
+        })]);
+      } finally { if (cleanupTimer) clearTimeout(cleanupTimer); }
+    }
     if (parserBytes?.byteLength) parserBytes.fill(0);
     for (const page of pages) page.text = "";
     pages.length = 0;
@@ -359,5 +441,7 @@ export async function analyzeInsuranceDirectRepairUpload(upload: { bytes: Buffer
     sourceText = "";
     aiText = "";
     upload.bytes?.fill(0);
+    upload.signal?.removeEventListener("abort", cancel);
+    if (control.signal.aborted) return stopped();
   }
 }

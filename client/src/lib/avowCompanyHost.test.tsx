@@ -8,6 +8,7 @@ import { companyGoogleError, getCompanyGoogleLoginUrl } from "./avowGoogle";
 import { CompanyAvowIntro } from "@/components/avowprint/CompanyAvowIntro";
 import App from "@/App";
 import { AVOW_COMPANY_FAVICON } from "@shared/avowCompanyBrand";
+import { CLAIMS_DESK_HEAD_ATTRIBUTE, CLAIMS_DESK_ICON, CLAIMS_DESK_INSTALL_META, CLAIMS_DESK_MANIFEST, CLAIMS_DESK_TOUCH_ICON } from "@shared/claimsDeskPwa";
 
 // Synthetic routing only: no backend, database, browser automation or network.
 const m = vi.hoisted(() => ({
@@ -98,6 +99,21 @@ function expectNoClaimsProviders() {
   expect(fetch).not.toHaveBeenCalled();
 }
 
+function expectClaimsIdentity() {
+  expect(document.title).toBe("Claims Desk");
+  for (const [rel, href] of [["icon", CLAIMS_DESK_ICON], ["apple-touch-icon", CLAIMS_DESK_TOUCH_ICON], ["manifest", CLAIMS_DESK_MANIFEST]]) {
+    const links = document.head.querySelectorAll(`link[rel~="${rel}"]`);
+    expect(links).toHaveLength(1);
+    expect(links[0].getAttribute("href")).toBe(href);
+    expect(links[0].hasAttribute(CLAIMS_DESK_HEAD_ATTRIBUTE)).toBe(true);
+  }
+  for (const [name, content] of CLAIMS_DESK_INSTALL_META) {
+    const metas = document.head.querySelectorAll(`meta[name="${name}"]`);
+    expect(metas).toHaveLength(1); expect(metas[0].getAttribute("content")).toBe(content);
+  }
+  expect(document.head.querySelector(`link[href="${AVOW_COMPANY_FAVICON}"]`)).toBeNull();
+}
+
 describe("exact AvowPrint company hostname", () => {
   it("matches only the literal approved browser hostname", () => {
     expect(isAvowPrintCompanyHost("avowprint.drivewhip.com")).toBe(true);
@@ -136,7 +152,7 @@ describe("hostname-aware company entry provider isolation", () => {
     expectNoClaimsProviders();
   });
 
-  it("sets only the A favicon on the company surface and restores legacy icons when leaving it", async () => {
+  it("sets only the A favicon on the company surface and replaces legacy metadata with the Claims PWA identity on exit", async () => {
     const legacy = document.createElement("link");
     legacy.rel = "icon";
     legacy.href = "/synthetic-claims-icon.png";
@@ -147,9 +163,22 @@ describe("hostname-aware company entry provider isolation", () => {
       expect(icons).toHaveLength(1);
       expect(icons[0].getAttribute("href")).toBe(AVOW_COMPANY_FAVICON);
       expect(icons[0].type).toBe("image/png");
+      expect(document.head.querySelector(`[${CLAIMS_DESK_HEAD_ATTRIBUTE}]`)).toBeNull();
+      expectNoClaimsProviders();
       await render("whipclaimsivr.com");
-      expect(document.head.querySelector('link[rel~="icon"]')).toBe(legacy);
-      expect(document.title).toBe("Claims Desk synthetic title");
+      expectClaimsIdentity();
+      expect(legacy.isConnected).toBe(false);
+      expect(host.querySelector("[data-claims-home]")).not.toBeNull();
+      expect(host.querySelector("[data-workspace]")).toBeNull();
+      expect(m.claimsAccess).toHaveBeenCalled(); expect(m.impersonation).toHaveBeenCalled(); expect(m.softphone).toHaveBeenCalled();
+      expect(fetch).not.toHaveBeenCalled();
+      vi.clearAllMocks();
+      await render("avowprint.drivewhip.com");
+      expect(document.title).toBe("AvowPrint by Whip");
+      expect(document.head.querySelectorAll('link[rel~="icon"]')).toHaveLength(1);
+      expect(document.head.querySelector('link[rel~="icon"]')?.getAttribute("href")).toBe(AVOW_COMPANY_FAVICON);
+      expect(document.head.querySelector(`[${CLAIMS_DESK_HEAD_ATTRIBUTE}]`)).toBeNull();
+      expectNoClaimsProviders();
     } finally {
       legacy.remove();
     }
@@ -165,7 +194,7 @@ describe("hostname-aware company entry provider isolation", () => {
     expect(m.claimsAccess).toHaveBeenCalled();
     expect(m.impersonation).toHaveBeenCalled();
     expect(m.softphone).toHaveBeenCalled();
-    expect(document.title).toBe("Claims Desk synthetic title");
+    expectClaimsIdentity();
     expect(fetch).not.toHaveBeenCalled();
   });
 

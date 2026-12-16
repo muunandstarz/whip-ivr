@@ -6522,9 +6522,14 @@ export function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft
   const publishedRate = vehicleOptions.find(v => v.model === vehicleClass);
   const usesPublishedRate = !customRate.trim() && !!publishedRate && Number(dailyRate) === publishedRate.dailyRate;
   // ── tRPC utilization rows ──
+  const days = directRepairDays(dropOffDate, pickUpDate);
+  // Reuse strict calendar-date parsing before querying or expanding daily rows.
+  // A completed range must also fit within a valid letter date; do not clamp
+  // or rewrite an invalid entry, so the existing feedback remains correctable.
+  const utilizationRangeValid = days > 0 && directRepairDays(dropOffDate, directDraft.letterDate) >= days;
   const { data: utilRowsData } = trpc.lou.getUtilRows.useQuery(
     { marketCode, dropOff: dropOffDate, pickUp: pickUpDate },
-    { enabled: !!(marketCode && dropOffDate && pickUpDate && dropOffDate < pickUpDate), staleTime: 300_000 }
+    { enabled: !!marketCode && utilizationRangeValid, staleTime: 300_000 }
   );
   const utilRows = utilRowsData || [];
   // ── sessionStorage persistence: restore on mount ──
@@ -6574,7 +6579,7 @@ export function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft
           manualHandler.current.extension = !previewMismatch && Boolean(s.directDraft.handlerExtension) && s.handlerManual?.extension !== false;
           manualHandler.current.email = !previewMismatch && Boolean(s.directDraft.handlerEmail && s.directDraft.handlerEmail !== "claims@drivewhip.com") && s.handlerManual?.email !== false;
           setDirectDraft({ ...initialInsuranceDirectDraft(), ...s.directDraft, mode,
-            liabilityStatement: s.directDraft.liabilityStatement?.trim() ? s.directDraft.liabilityStatement : initialInsuranceDirectDraft().liabilityStatement,
+            liabilityStatement: typeof s.directDraft.liabilityStatement === "string" ? s.directDraft.liabilityStatement : initialInsuranceDirectDraft().liabilityStatement,
             ...(previewMismatch ? { handlerExtension: "", handlerEmail: effectiveHandlerEmail || "claims@drivewhip.com" } : {}),
             carfaxReported: false, evidenceConfirmed: false, dopConfirmed: false,
           });
@@ -6678,9 +6683,6 @@ export function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft
     finally { setVinDecoding(false); }
   };
 
-  // Calculate days
-  const calcDays = () => directRepairDays(dropOffDate, pickUpDate);
-  const days = calcDays();
   const effectiveRate = directMoney(customRate || dailyRate || "0");
   const louTotal = (days * effectiveRate).toFixed(2);
 
@@ -6688,6 +6690,9 @@ export function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft
   // derive a percentage from the display counts here: the source columns have
   // distinct meanings and that error previously produced 10,000% rates.
   const getUtilizationRows = () => {
+    // Disabled queries can retain cached/placeholder rows. Reject those too,
+    // before mapping source data or building unavailable daily fallback rows.
+    if (!utilizationRangeValid) return [];
     if (utilRows.length > 0) {
       return utilRows.map(r => ({
         date: new Date(r.date + "T00:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
@@ -6732,7 +6737,7 @@ export function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft
   const directErrors = [...dvCompletionErrors, ...dvAttachmentErrors, ...claimErrors];
   const missingClaimFacts = !claimNumber.trim() || !adverseClaimNo.trim() || !adverseCarrier.trim() || !dateOfLoss;
   const missingVehicleFacts = !ymm.trim() || !/^[A-HJ-NPR-Z0-9]{17}$/i.test(vin) || !memberDriver.trim() || (hasLou && (!marketCode || (!dailyRate && !customRate)));
-  const missingRepairFacts = !repairFacility.trim() || !(directDraft.repairCompleted || pickUpDate) || (hasLou && (!dropOffDate || !pickUpDate));
+  const missingRepairFacts = !repairFacility.trim() || !directDraft.repairCompleted.trim() || (hasLou && (!dropOffDate || !pickUpDate));
 
   // One source record feeds the normal LOU PDF and the active-claim cover letter.
   const louRecord: StandaloneLouInput = {
@@ -6750,6 +6755,7 @@ export function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft
     verifiedAuthority: directDraft.authorityVerified ? directDraft.stateAuthority : "",
   };
   const handleStandaloneLou = (shouldDownload = true) => {
+    if (!utilizationRangeValid) { toast.error("Enter a valid completed out-of-service period ending on or before a valid letter date."); return; }
     if (directLou.error || !claimNumber.trim() || !ymm.trim() || !marketCode) { toast.error(directLou.error || "Enter the claim number, vehicle, and market before producing the LOU form."); return; }
     setPreviewKind("lou");
     const doc = createStandaloneLouPdf(louRecord);
@@ -6767,7 +6773,7 @@ export function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft
         letterDate: formatNorthAmericanLetterDate(directDraft.letterDate), claimNumber, carrierClaimNumber: adverseClaimNo,
         dateOfLoss: formatNorthAmericanLetterDate(dateOfLoss), carrier: adverseCarrier, adjuster, insuredName: directDraft.insuredName,
         driver: memberDriver, vehicle: ymm, vin, repairFacility,
-        repairCompleted: formatNorthAmericanLetterDate(directDraft.repairCompleted || pickUpDate),
+        repairCompleted: formatNorthAmericanLetterDate(directDraft.repairCompleted),
         liabilityStatement: directDraft.liabilityStatement,
         hasLou, hasDv, louDays: days, dailyRate: effectiveRate,
         louAmount: hasLou ? directLou.amount : 0, repairStart: formatNorthAmericanLetterDate(dropOffDate), repairEnd: formatNorthAmericanLetterDate(pickUpDate),
@@ -6832,10 +6838,10 @@ export function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft
       <section aria-label="Step 2 uploads" className="rounded-lg border border-teal-200 bg-teal-50/70 p-4 text-teal-950 dark:border-teal-800 dark:bg-teal-950/25 dark:text-teal-100 space-y-3">
         <div><h3 className="text-sm font-semibold">Step 2 · {hasDv ? "Upload Completed Report" : "LOU Workspace"}</h3><p className="mt-1 text-xs leading-5">{hasDv ? "Upload the completed DV appraisal below. Source-supported facts fill blank fields automatically; your edits stay intact. Only missing facts need attention." : "No Carfax or DV report is required. Enter the LOU facts below, or optionally prefill them from the repair document."}</p></div>
         {hasDv && <Suspense fallback={<DocGeneratorLoading label="DV report review" />}><InsuranceDirectDvReview current={{ claimNumber, vin, dvAmount: directDraft.dvAmount, dvMethod: directDraft.dvMethod, prelossValue: directDraft.prelossValue, postlossValue: directDraft.postlossValue }} confirmed={dvSourceConfirmed} onApply={applyDvReport} onSourceFile={updateDvReportFile} onInvalidate={() => { appliedDvSource.current = null; setDvSourceConfirmation(""); setPreviewPdfUrl(null); }} onManualConfirm={confirmManualDvSource} /></Suspense>}
-        <details open={!hasDv || (hasLou ? !dropOffDate || !pickUpDate : !(directDraft.repairCompleted || pickUpDate))} className="rounded-md border border-teal-200 p-3 dark:border-teal-800">
+        <details open={!hasDv || !directDraft.repairCompleted.trim() || (hasLou && (!dropOffDate || !pickUpDate))} className="rounded-md border border-teal-200 p-3 dark:border-teal-800">
           <summary className="cursor-pointer text-xs font-semibold">Optional repair bill / estimate upload{dropOffDate && pickUpDate ? " · dates already filled" : " · use if repair dates are missing"}</summary>
           <p className="mt-2 text-xs leading-5">If the DV report does not supply the repair dates, optionally upload a final repair bill or estimate—or enter the missing dates below. Document dates are not automatically treated as return-to-service dates. Files are not attached to the PDF.</p>
-          <div className="mt-3"><Suspense fallback={<DocGeneratorLoading label="repair document upload" />}><InsuranceDirectRepairUpload current={{ claimNumber, vin, vehicle: ymm, dateOfLoss, repairFacility: repairFacility === "Total Recon" ? "" : repairFacility, roNumber, repairStart: dropOffDate, returnedToService: pickUpDate, repairCompleted: directDraft.repairCompleted || pickUpDate, carrier: adverseCarrier, carrierClaimNumber: adverseClaimNo, adjuster, insuredName: directDraft.insuredName, driver: memberDriver }} analyze={input => repairReader.mutateAsync(input)} onApply={applyRepairFields} /></Suspense></div>
+          <div className="mt-3"><Suspense fallback={<DocGeneratorLoading label="repair document upload" />}><InsuranceDirectRepairUpload current={{ claimNumber, vin, vehicle: ymm, dateOfLoss, repairFacility: repairFacility === "Total Recon" ? "" : repairFacility, roNumber, repairStart: dropOffDate, returnedToService: pickUpDate, repairCompleted: directDraft.repairCompleted, carrier: adverseCarrier, carrierClaimNumber: adverseClaimNo, adjuster, insuredName: directDraft.insuredName, driver: memberDriver }} analyze={input => repairReader.mutateAsync(input)} onApply={applyRepairFields} /></Suspense></div>
         </details>
       </section>
       <p className="text-xs leading-5 text-muted-foreground">Fill missing claim, vehicle, and completed-repair facts. Prefilled sections can be expanded to edit any value. The demand is produced here; it is not sent automatically.</p>
@@ -6921,11 +6927,11 @@ export function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft
       <details open={missingRepairFacts} className="rounded-lg bg-amber-50/70 text-amber-950 dark:bg-amber-950/25 dark:text-amber-100 [&>div]:border-amber-200 dark:[&>div]:border-amber-800">
         <summary className="cursor-pointer px-4 py-3 text-xs font-semibold">Completed repair facts{missingRepairFacts ? " · fill missing dates" : ` · ${repairFacility} · edit`}</summary>
       <Panel title="Completed Repair Period" tag="RETURN DATE EXCLUDED FROM LOU DAYS">
-        <p className="mb-3 text-xs leading-5 text-muted-foreground">Brought-in date uses Vehicle In when stated, otherwise the labeled estimate-written date. Vehicle Out is the release date. Correct these if the actual dates differ; missing dates must be entered.</p>
+        <p className="mb-3 text-xs leading-5 text-muted-foreground">Brought-in date uses Vehicle In when stated, otherwise the labeled estimate-written date. Vehicle Out is the release date, not repair completion. Enter the actual repair completed date if the source does not supply it. Correct these if the actual dates differ; missing dates must be entered.</p>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Repair Facility" id="lou-facility" value={repairFacility} onChange={setRepairFacility} placeholder="e.g. Total Recon — Laurel" />
           <Field label="RO Number" id="lou-ro" value={roNumber} onChange={setRoNumber} placeholder="e.g. 1739" />
-          <Field label="Repair Completed Date" id="lou-completed" value={directDraft.repairCompleted || pickUpDate} onChange={value => setDirect("repairCompleted", value)} type="date" required />
+          <Field label="Repair Completed Date" id="lou-completed" value={directDraft.repairCompleted} onChange={value => setDirect("repairCompleted", value)} type="date" required />
         </div>
         {hasLou && <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-3">
           <Field label="Brought-In / Repair Start Date" id="lou-dropoff" value={dropOffDate} onChange={setDropOffDate} type="date" required />
@@ -6993,14 +6999,14 @@ export function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft
           </div>
           <div className="mt-3 rounded-md border border-violet-200 bg-background/70 p-3 dark:border-violet-800">
             <p className="text-xs font-semibold">Liability position</p><p className="mt-1 text-xs leading-5 whitespace-pre-wrap">{directDraft.liabilityStatement}</p>
-            <details className="mt-2"><summary className="cursor-pointer text-xs font-medium">Edit liability statement / add exception details</summary><div className="mt-3"><TextareaField label="Liability Statement" id="lou-liability" value={directDraft.liabilityStatement} onChange={value => setDirect("liabilityStatement", value)} placeholder="Edit if the accepted-liability position does not describe this claim." rows={3} /></div><p className="mt-2 text-xs text-muted-foreground">Use only actual claim facts. No acceptance date, communication method, or manual source entry is required.</p></details>
+            <details className="mt-2"><summary className="cursor-pointer text-xs font-medium">Edit liability statement / add exception details</summary><div className="mt-3"><TextareaField label="Liability Statement (optional)" id="lou-liability" value={directDraft.liabilityStatement} onChange={value => setDirect("liabilityStatement", value)} placeholder="Edit if the accepted-liability position does not describe this claim, or leave blank to omit it." rows={3} /></div><p className="mt-2 text-xs text-muted-foreground">Use only actual claim facts, or leave blank to omit this statement. No acceptance date, communication method, or manual source entry is required.</p></details>
           </div>
           <details className="mt-3"><summary className="cursor-pointer text-xs font-medium">Optional verified loss-state authority</summary><div className="mt-3"><TextareaField label="Optional Verified Authority" id="lou-state-authority" value={directDraft.stateAuthority} onChange={value => setDirectDraft(current => ({ ...current, stateAuthority: value, authorityVerified: Boolean(value.trim()) }))} placeholder="Leave blank unless the exact citation and relevance to the loss state have been verified." rows={2} /></div><p className="mt-2 text-xs text-muted-foreground">Only enter authority you have verified for this loss state. No legal authority is supplied by default.</p></details>
         </Panel>
       </div>
       {hasLou && <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-4 text-amber-950 dark:border-amber-800 dark:bg-amber-950/25 dark:text-amber-100 space-y-3">
         <div><div className="text-xs font-semibold uppercase">Standalone LOU Calculator — Total</div><div id="lou-calculator-total" className="text-3xl font-bold">${louTotal}</div><p className="text-xs">{days} days × ${effectiveRate.toFixed(2)}/day = ${louTotal}</p></div>
-        <div className="flex flex-wrap gap-2"><Button id="lou-preview-form" variant="outline" size="sm" onClick={() => handleStandaloneLou(false)}>Preview LOU Form</Button><Button id="lou-download-form" variant="outline" size="sm" onClick={() => handleStandaloneLou()}>Download LOU Form</Button></div>
+        <div className="flex flex-wrap gap-2"><Button id="lou-preview-form" disabled={!utilizationRangeValid} variant="outline" size="sm" onClick={() => handleStandaloneLou(false)}>Preview LOU Form</Button><Button id="lou-download-form" disabled={!utilizationRangeValid} variant="outline" size="sm" onClick={() => handleStandaloneLou()}>Download LOU Form</Button></div>
         <p className="text-xs leading-5">This exact LOU record is included automatically in the active-claim demand packet. The usual complete LOU support form can also be produced on its own; no subrogation handoff is used.</p>
       </div>}
       {showDemand && <div className="p-4 rounded-xl border border-violet-200 bg-violet-50/60 text-foreground dark:border-violet-800 dark:bg-violet-950/25">
@@ -7024,7 +7030,7 @@ export function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft
       </div>}
 
       {/* Monthly Fleet Utilization Preview */}
-      {(!showDemand || hasLou) && days > 0 && dropOffDate && pickUpDate && (
+      {(!showDemand || hasLou) && utilizationRangeValid && (
         <Panel title="Monthly Fleet Utilization Snapshot Preview" tag="INCLUDED IN PDF">
           <p className="mb-2 text-xs text-muted-foreground">One row is shown for each source reporting month. “Reported unrented” accounts for the unoccupied portion of the report’s rentable-fleet denominator; this is not a daily utilization feed.</p>
           <div className="overflow-x-auto">

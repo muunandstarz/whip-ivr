@@ -134,6 +134,17 @@ describe("recipient correction rendered review", () => {
     if (mode === "blocked") expect(container.textContent).toContain("Invitation acceptance is uncertain.");
     if (mode === "missing") expect(container.textContent).toContain("Recipient correction is unavailable");
   });
+  it.each(["waiting", "invited"] as const)("does not trust an allowed correction flag for stale %s status with retained signedAt", async status => {
+    current = request(recipient({ status, signedAt: 0, correction: { allowed: true, invitationAttempts: status === "waiting" ? 0 : 3 } }));
+    const before = structuredClone(current);
+    await render();
+    expect(button("Correct recipient").disabled).toBe(true);
+    await click("Correct recipient");
+    expect(dialog()).toBeNull();
+    expect(mocks.correct).not.toHaveBeenCalled();
+    expect(mocks.refresh).not.toHaveBeenCalled();
+    expect(current).toEqual(before);
+  });
 });
 
 describe("recipient correction concurrency and cleanup", () => {
@@ -169,7 +180,7 @@ describe("recipient correction concurrency and cleanup", () => {
     await click("Correct recipient"); expect(dialog()).toBeNull(); expect(mocks.correct).toHaveBeenCalledOnce();
   });
 
-  it.each(["name", "email", "attempts", "capability", "away-and-back", "request-id", "recipient-id"])("fences refreshed %s while preserving edited inputs and the original review", async mode => {
+  it.each(["name", "email", "attempts", "capability", "away-and-back", "request-id", "recipient-id", "signed-time"])("fences refreshed %s while preserving edited inputs and the original review", async mode => {
     await render(); await ready();
     const original = structuredClone(current);
     if (mode === "name") current.recipients[0].name = "Other saved spelling";
@@ -178,6 +189,7 @@ describe("recipient correction concurrency and cleanup", () => {
     if (mode === "capability" || mode === "away-and-back") current.recipients[0].correction!.allowed = false;
     if (mode === "request-id") current.id = DOCUMENT_ID;
     if (mode === "recipient-id") current.recipients[0].id = "different-signer";
+    if (mode === "signed-time") current.recipients[0].signedAt = 5;
     await render();
     if (mode === "away-and-back") { current = original; await render(); }
     expect(button("Save recipient correction").disabled).toBe(true); expect(dialog()!.textContent).toContain("Cancel and refresh signing history");

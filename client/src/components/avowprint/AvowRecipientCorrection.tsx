@@ -71,7 +71,7 @@ export default function AvowRecipientCorrection({ request, recipient, disabled, 
 
   const current: Contact = { name: recipient.name, email: recipient.email, invitationAttempts: recipient.correction?.invitationAttempts ?? -1 };
   const key = contactKey(request.id, recipient.id, current);
-  const eligible = request.status === "active" && recipient.role === "signer" && recipient.status !== "signed" && !!recipient.correction?.allowed;
+  const eligible = request.status === "active" && recipient.role === "signer" && recipient.status !== "signed" && recipient.signedAt == null && !!recipient.correction?.allowed;
   if (open && baseline && (contactKey(baseline.requestId, baseline.recipientId, baseline) !== key || !eligible)) invalidated.current = true;
   const stale = invalidated.current;
   const pending = working || !!correction.isPending;

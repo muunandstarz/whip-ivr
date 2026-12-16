@@ -123,3 +123,73 @@ describe("Insurance Direct calculations and evidence", () => {
   it("omits optional insured/adjuster requirements and requires a missing market only for LOU", () => { const input={...baseInput(),adjuster:"",draft:{...baseInput().draft,insuredName:"",evidenceConfirmed:false,dopConfirmed:false},marketCode:"DC"}; expect(validateInsuranceDirectDemand(input)).toEqual([]); expect(validateInsuranceDirectDemand({...input,marketCode:""}).join(" ")).toContain("Select the claim's market"); expect(validateInsuranceDirectDemand({...input,draft:dvDraft(),marketCode:"",repairStart:"",repairEnd:"",dailyRate:0,louAmount:0})).toEqual([]); });
   it("still requires source-missing dates, complete claim identity and coherent chronology", () => { const input=baseInput(); expect(validateInsuranceDirectDemand({...input,repairStart:"",repairEnd:"",draft:{...input.draft,repairCompleted:""}}).join(" ")).toContain("repair completed date"); expect(validateInsuranceDirectDemand({...input,claimNumber:"RCK-1234"}).join(" ")).toContain("full Whip claim number"); expect(validateInsuranceDirectDemand({...input,repairEnd:"2026-10-05"}).join(" ")).toContain("return date must follow drop-off"); });
  });
+
+describe("Insurance Direct actual completion and optional liability regressions", () => {
+  const completedInput = (mode: "lou" | "dv" | "both" = "lou") => ({
+    ...baseInput(),
+    draft: { ...dvDraft(), mode, letterDate: "2026-12-01", repairCompleted: "2026-11-12" },
+    dateOfLoss: "2026-11-01", repairStart: "2026-11-03", repairEnd: "2026-11-13",
+  });
+
+  it.each(["lou", "dv", "both"] as const)("requires actual completion in %s even when release is supplied", mode => {
+    const input = completedInput(mode);
+    for (const repairCompleted of ["", " "]) {
+      const missing = { ...input, draft: { ...input.draft, repairCompleted } };
+      const before = structuredClone(missing);
+      expect(validateInsuranceDirectDemand(missing)).toContain("Enter the repair completed date.");
+      expect(missing).toEqual(before);
+      expect(missing.repairEnd).toBe("2026-11-13");
+    }
+    expect(validateInsuranceDirectDemand(input)).toEqual([]);
+  });
+
+  it("validates the supplied actual completion rather than the valid release date", () => {
+    const input = completedInput();
+    expect(validateInsuranceDirectDemand({ ...input, draft: { ...input.draft, repairCompleted: "2026-02-30" } })).toContain("Enter a valid repair completed date.");
+  });
+
+  const invalidChronology = [
+    { name: "completion before intake", repairCompleted: "2026-11-02", repairEnd: "2026-11-13", error: "Repair completion cannot precede the out-of-service start." },
+    { name: "completion after release", repairCompleted: "2026-11-14", repairEnd: "2026-11-13", error: "Repair completion cannot follow the return-to-service date." },
+    { name: "release after letter", repairCompleted: "2026-11-12", repairEnd: "2027-01-01", error: "Return-to-service date cannot follow the letter date; this form is for completed repairs." },
+  ];
+  for (const mode of ["lou", "both"] as const) {
+    it.each(invalidChronology)(`rejects $name in ${mode} while retaining the correct amount`, ({ repairCompleted, repairEnd, error }) => {
+      const input = completedInput(mode);
+      const invalid = { ...input, repairEnd, louAmount: directRepairDays(input.repairStart, repairEnd) * input.dailyRate, draft: { ...input.draft, repairCompleted } };
+      const before = structuredClone(invalid);
+      expect(validateInsuranceDirectDemand(invalid)).toContain(error);
+      expect(invalid).toEqual(before);
+    });
+    it.each(["2026-11-03", "2026-11-12", "2026-11-13"])(`accepts start ≤ completion ≤ release = letter in ${mode}: %s`, repairCompleted => {
+      const input = completedInput(mode);
+      expect(validateInsuranceDirectDemand({ ...input, draft: { ...input.draft, repairCompleted, letterDate: input.repairEnd } })).toEqual([]);
+    });
+  }
+
+  it("retains loss-date and completed-by-letter checks", () => {
+    const input = completedInput();
+    expect(validateInsuranceDirectDemand({ ...input, repairStart: "2026-10-31", louAmount: 650 })).toContain("Out-of-service start cannot precede the date of loss.");
+    expect(validateInsuranceDirectDemand({ ...input, draft: { ...input.draft, repairCompleted: "2026-10-31" } })).toContain("Repair completion cannot precede the date of loss.");
+    expect(validateInsuranceDirectDemand({ ...input, draft: { ...input.draft, letterDate: "2026-11-11" } })).toContain("Repair completion cannot follow the letter date; this form is for completed repairs.");
+  });
+
+  it("keeps DV-only independent of unused LOU start/release dates and amounts", () => {
+    const input = completedInput("dv");
+    expect(validateInsuranceDirectDemand({ ...input, repairStart: "2026-11-30", repairEnd: "2027-01-01", dailyRate: 0, louAmount: 0, louError: "No LOU source" })).toEqual([]);
+    expect(validateInsuranceDirectDemand({ ...input, repairStart: "", repairEnd: "", dailyRate: 0, louAmount: 0 })).toEqual([]);
+    expect(input.draft.dvAmount).toBe("$3,000.00");
+  });
+
+  it.each(["lou", "dv", "both"] as const)("permits deliberate blank liability in %s without mutating it", mode => {
+    const input = completedInput(mode);
+    for (const liabilityStatement of ["", " \n "]) {
+      const blank = { ...input, draft: { ...input.draft, liabilityStatement } };
+      const before = structuredClone(blank);
+      expect(validateInsuranceDirectDemand(blank)).toEqual([]);
+      expect(blank).toEqual(before);
+    }
+    expect(validateInsuranceDirectDemand({ ...input, draft: { ...input.draft, liabilityStatement: "[carrier] accepted liability." } }).join(" ")).toContain("placeholder");
+    expect(initialInsuranceDirectDraft().liabilityStatement).toBe(INSURANCE_DIRECT_ACCEPTED_LIABILITY);
+  });
+});

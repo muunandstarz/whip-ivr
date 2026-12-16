@@ -2061,6 +2061,8 @@ function expectPdfFinal() {
 
 const appearanceFailure =
   "These entries cannot fit the frozen signing fields or use unsupported characters. Shorten the text/signature, or ask the sender to void and correct the field layout. No signature was recorded.";
+const compactAppearanceFailure =
+  "These entries cannot fit the frozen signing fields or use unsupported characters. Adopt a shorter supported signature mark, draw it, or ask the sender to void and provide a larger box. No signature was recorded.";
 
 describe("top-only explicit submission", () => {
   it.each(["Total Loss packet", "Standalone document"])(
@@ -2207,6 +2209,41 @@ describe("top-only explicit submission", () => {
     expectPdfFinal();
     await click(button("Submit signature"));
     expect(mocks.submit).toHaveBeenCalledTimes(2);
+    expect(host.textContent).toContain("Your signature is recorded");
+  });
+
+  it.each([appearanceFailure, compactAppearanceFailure])("retains combined mark adoption, consent and values after definitive fit rejection %s and permits only an explicit corrected retry", async message => {
+    const base = request({ fields: [field("signature", "signature"), field("initials", "initials"), field("name", "name"), field("date", "date")] });
+    mocks.open.mockResolvedValue(base);
+    mocks.submit.mockRejectedValueOnce({ data: { code: "BAD_REQUEST" }, message });
+    await mount();
+    await createTemplate("Synthetic Reusable Signature", true, true, "SY");
+    await click(button("Apply signature and initials"));
+    await click(button("Submit signature"));
+    expect(mocks.submit).toHaveBeenCalledOnce();
+    expect(host.textContent).toContain(message);
+    expect(host.textContent).not.toContain("Submission outcome unconfirmed");
+    expect(host.textContent).toContain("Signature and initials certified");
+    expect(target("signature").textContent).toBe("Synthetic Reusable Signature");
+    expect(target("initials").textContent).toBe("SY");
+    expect(button("Submit signature").disabled).toBe(false);
+    expect(mocks.open).toHaveBeenCalledOnce();
+    expect(mocks.check).not.toHaveBeenCalled();
+    await selectField("signature");
+    await click(button("Use a different signature"));
+    expect(fieldAdoption().checked).toBe(true);
+    await enter(host.querySelector<HTMLInputElement>("#avow-field-0")!, "Short Mark");
+    if (!fieldAdoption().checked) await click(fieldAdoption());
+    await click(button("Apply field"));
+    expect(target("signature").textContent).toBe("Short Mark");
+    expect(target("initials").textContent).toBe("SY");
+    expect(button("Submit signature").disabled).toBe(false);
+    expect(mocks.submit).toHaveBeenCalledOnce();
+    await click(button("Submit signature"));
+    expect(mocks.submit).toHaveBeenCalledTimes(2);
+    expect(mocks.submit.mock.calls[1][0]).toMatchObject({ sourceSha256: SHA, consent: true, values: { signature: "Short Mark", initials: "SY" } });
+    expect(mocks.open).toHaveBeenCalledOnce();
+    expect(mocks.check).not.toHaveBeenCalled();
     expect(host.textContent).toContain("Your signature is recorded");
   });
 
@@ -2393,6 +2430,8 @@ describe("top-only explicit submission", () => {
       new Error(TOKEN_A),
       { data: { code: "BAD_REQUEST" }, message: `private ${TOKEN_A}` },
       { data: { code: "INTERNAL_SERVER_ERROR" }, message: appearanceFailure },
+      { data: { code: "INTERNAL_SERVER_ERROR" }, message: compactAppearanceFailure },
+      { data: { code: "BAD_REQUEST" }, message: `${compactAppearanceFailure} private ${TOKEN_A}` },
     ]) {
       expect(signingSubmissionError(error)).toContain(
         "Check the request status"
@@ -2408,6 +2447,7 @@ describe("top-only explicit submission", () => {
         message: appearanceFailure,
       })
     ).toContain(appearanceFailure);
+    expect(signingSubmissionError({ data: { code: "BAD_REQUEST" }, message: compactAppearanceFailure })).toContain(compactAppearanceFailure);
   });
 });
 

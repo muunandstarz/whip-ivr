@@ -7,6 +7,24 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-header-swap-preservation-20261216', publishedAt: Date.parse('2026-12-16T03:41:00Z'), source: 'release',
+    title: 'Protecting more estimate content',
+    message: 'Header Swap stops when a removal or shift could lose unrelated notes or artwork, and auto-extracted claims reset when sources change. Originals remain unchanged; deliberate manual overrides stay, and reviewed copies are still required for download or claim-file save.',
+    actionLabel: 'Open Estimate Header Swap', actionHref: '/doc-generator?tab=estimate-header-swap',
+  },
+  {
+    id: 'release-lou-repair-reading-recovery-20261216', publishedAt: Date.parse('2026-12-16T03:41:00Z'), source: 'release',
+    title: 'Retry a stalled repair upload',
+    message: 'Insurance Direct bounds repair reading and lets you explicitly retry the same attached source after a timeout or cancellation. Entered demand facts remain in place; actual completion and ordered repair dates are required, invalid date ranges stay responsive, and the liability statement may be left blank.',
+    actionLabel: 'Open Insurance Direct / Loss of Use', actionHref: '/doc-generator?tab=lou-calculator',
+  },
+  {
+    id: 'release-avowprint-audit-recovery-20261216', publishedAt: Date.parse('2026-12-16T03:41:00Z'), source: 'release',
+    title: 'Clearer signing recovery and Total Loss guidance',
+    message: 'Supported signature-fit errors show correction guidance without an unnecessary status-check detour, while signed recipients remain protected from identity corrections. Total Loss field help requests POA signatures only when Whip is acquiring the vehicle.',
+    actionLabel: 'Open AvowPrint', actionHref: '/avowprint',
+  },
+  {
     id: 'release-claims-mobile-install-20261216', publishedAt: Date.parse('2026-12-16T01:08:00Z'), source: 'release',
     title: 'Claims Desk on your phone or desktop',
     message: 'Use Install Claims Desk to add the workspace to your phone or supported desktop browser with the new C icon and Claims Desk by Whip branding. The install option includes Android, iPhone and desktop instructions when your browser needs a manual step.',

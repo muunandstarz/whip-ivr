@@ -12,7 +12,7 @@
     {
       "href": "/doc-generator?tab=lou-calculator",
       "mode": "static-local",
-      "passageCount": 176,
+      "passageCount": 177,
       "sources": [
         "client/src/pages/DocGenerator.tsx",
         "client/src/components/InsuranceDirectRepairUpload.tsx",
@@ -147,7 +147,7 @@
     {
       "href": "/avowprint",
       "mode": "static-help-only",
-      "passageCount": 172,
+      "passageCount": 173,
       "sources": [
         "client/src/pages/AvowPrint.tsx",
         "client/src/components/avowprint/AvowNativeWorkspace.tsx",
@@ -181,10 +181,10 @@
   ],
   "sourceHashes": {
     "client/src/pages/ProRataCalc.tsx": "346fa1b9630ea121452286f37eef173bef7169745c5e853a768ea00dc96e3341",
-    "client/src/pages/DocGenerator.tsx": "574b7c0354df48ce17158c3a2fc35355264ce95999beb60c566b1bb16f719286",
-    "client/src/components/InsuranceDirectRepairUpload.tsx": "4522947790e05f77a5524da4ca412341cdb80289b2f8357a6fd00e1067f24e8e",
+    "client/src/pages/DocGenerator.tsx": "d873bcabb85683f43272768f3bdc8a6c7cf61fe5df68bc03f60e74aa8043641e",
+    "client/src/components/InsuranceDirectRepairUpload.tsx": "a4ebb5fce12c888e40104b19739e63d1454b9e92f8055ef1abe8e7e7f87f3d3e",
     "client/src/components/InsuranceDirectDvReview.tsx": "4a8c4edb4060364666adc3b03f3653632994ff0f21f621ed9011394e5ff89624",
-    "client/src/components/EstimateHeaderSwap.tsx": "682dee2c92ced925418b975cbdb7ab33a0a572387b79f12e320d807d55fb4033",
+    "client/src/components/EstimateHeaderSwap.tsx": "693c77e5a452af6e8d4416c1fa9f74166fde0ae92d739a2c8d9d45a8507e02d1",
     "client/src/pages/kb/MarketsAndPolicy.tsx": "4c3afb54e91b183f5a483620c8cab7bd485a4f70c02afb5ed3f2c2ae976ac8d9",
     "client/src/pages/kb/ReferenceHub.tsx": "528e62e233eca2d003e8bbcd825744aa31be5c223be8b37abd24d3bc257efad7",
     "client/src/pages/kb/Glossary.tsx": "45a46c250f78352ceac4b51f51971d6685d4f14d4d6f994d39682a886f5b487c",
@@ -199,7 +199,7 @@
     "client/src/components/PipBillLineEditor.tsx": "93e0156bbf01f0abd1c0852b052e7e2cb88573bb1581513ef9ceb8730e613ea3",
     "client/src/components/PipMedicalAdvicePanel.tsx": "fecbaf44bf7c69d1caf9e0c35884ae7160753146b354b7d11bfa8f7f04a3e51a",
     "client/src/components/PipCorrespondenceEditor.tsx": "007283c0a995753487fe69695c77d51ce94f3f42c27006f15e6b02ebdda9c35b",
-    "client/src/pages/AvowPrint.tsx": "ddea70bba6ce634b9fec14a4693d1e51dc1bee688ddb769d471fae60838e388b",
+    "client/src/pages/AvowPrint.tsx": "e4fd38b1959ec5cc9f8754b367262898be5c8e60bb5b5cbf2b8d76344827f6ce",
     "client/src/components/avowprint/AvowNativeWorkspace.tsx": "27968c3f7970937b8cd3b983bd09880f647cf74bfcb843f8ee57139fbfc2a9ec",
     "client/src/components/avowprint/AvowLibrary.tsx": "f0890828c601ae90575921b59c88cc10cab36e86ae3a5b98da3516c029c5539a",
     "client/src/pages/RentalHandoff.tsx": "8ceaedb586afbef3fbe03e1fa42cebf114b25fa4467902ae4d9d84b08537555d",
@@ -912,7 +912,7 @@
       },
       {
         "label": "Static page help",
-        "text": "Brought-in date uses Vehicle In when stated, otherwise the labeled estimate-written date. Vehicle Out is the release date. Correct these if the actual dates differ; missing dates must be entered.",
+        "text": "Brought-in date uses Vehicle In when stated, otherwise the labeled estimate-written date. Vehicle Out is the release date, not repair completion. Enter the actual repair completed date if the source does not supply it. Correct these if the actual dates differ; missing dates must be entered.",
         "source": "Static local page copy — review full page and applicability"
       },
       {
@@ -1097,12 +1097,12 @@
       },
       {
         "label": "Static page help",
-        "text": "Liability Statement Edit if the accepted-liability position does not describe this claim.",
+        "text": "Liability Statement (optional) Edit if the accepted-liability position does not describe this claim, or leave blank to omit it.",
         "source": "Static local page copy — review full page and applicability"
       },
       {
         "label": "Static page help",
-        "text": "Use only actual claim facts. No acceptance date, communication method, or manual source entry is required.",
+        "text": "Use only actual claim facts, or leave blank to omit this statement. No acceptance date, communication method, or manual source entry is required.",
         "source": "Static local page copy — review full page and applicability"
       },
       {
@@ -1297,7 +1297,7 @@
       },
       {
         "label": "Static page help",
-        "text": "Only needed if your DV report does not include the repair facts. Upload once to fill missing fields automatically. Estimate-written date defaults to brought-in date; Vehicle Out is the release date. Correct dates below if needed. The bill total is repair cost, not diminished value or loss of use. Sources are processed temporarily, not stored or attached.",
+        "text": "Only needed if your DV report does not include the repair facts. Upload once to fill missing fields automatically. Estimate-written date defaults to brought-in date; Vehicle Out is the release date. Correct dates below if needed. The bill total is repair cost, not diminished value or loss of use. Sources are processed temporarily, not stored or attached. The file stays in browser memory for manual Retry Reading until cleared, replaced, or the claim changes.",
         "source": "Static local page copy — review full page and applicability"
       },
       {
@@ -1312,12 +1312,22 @@
       },
       {
         "label": "Static page help",
+        "text": "Retry Reading",
+        "source": "Static local page copy — review full page and applicability"
+      },
+      {
+        "label": "Static page help",
         "text": "Cancel Reading",
         "source": "Static local page copy — review full page and applicability"
       },
       {
         "label": "Static page help",
         "text": "Clear Upload Details",
+        "source": "Static local page copy — review full page and applicability"
+      },
+      {
+        "label": "Static page help",
+        "text": "Reading the repair file and prefilling missing facts. This browser stops waiting within two minutes; your entries stay intact.",
         "source": "Static local page copy — review full page and applicability"
       },
       {
@@ -1373,11 +1383,6 @@
       {
         "label": "Static page help",
         "text": "PDF pages. Report-supported facts and the final DV opinion prefill automatically; correct anything below before downloading. Opening the calculator does not submit a request. The uploaded DV report is attached automatically to your demand PDF. It stays in browser memory only, not saved in drafts or server storage.",
-        "source": "Static local page copy — review full page and applicability"
-      },
-      {
-        "label": "Static page help",
-        "text": "Retry Reading",
         "source": "Static local page copy — review full page and applicability"
       },
       {
@@ -6578,7 +6583,12 @@
       },
       {
         "label": "Static page help",
-        "text": "Owner, co-owner and representative fields must match this packet. Both owners must sign the settlement letter, general release and power of attorney. Continue to review saves pending changes and generates the final immutable PDF. The server must confirm its required fields; Save draft alone does not complete this step.",
+        "text": "Owner, co-owner and representative fields must match this packet.",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Continue to review saves pending changes and generates the final immutable PDF. The server must confirm its required fields; Save draft alone does not complete this step.",
         "source": "Static local help only — not workspace or caller records"
       },
       {

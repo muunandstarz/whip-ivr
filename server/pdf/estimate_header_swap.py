@@ -204,6 +204,18 @@ def warranty_only(doc):
     # Strict boilerplate whitelist: an unknown note or line item cannot be silently deleted.
     allowed = normalized(" ".join(WARRANTY_PARAGRAPHS))
     require(actual == allowed, "Last page is not the supported warranty-only boilerplate; refusing deletion.")
+    # Text-only proof cannot authorize deleting arbitrary path-based artwork.
+    # Permit only the native thin black horizontal billing/body separator rules.
+    billing = rect((295, total.y0, 585, balance.y1))
+    separator = rect((20, 124, 585, min(s["bbox"][1] for s in body)))
+    for drawing in page.get_drawings():
+        require(drawing["type"] == "s" and drawing.get("fill") is None
+                and drawing.get("color") == (0., 0., 0.) and 0 < drawing["width"] <= 1
+                and drawing.get("stroke_opacity", 1) == 1 and drawing.get("dashes") == "[] 0"
+                and all(item[0] == "l" and abs(item[1].y - item[2].y) < .01 for item in drawing["items"])
+                and drawing["rect"].height < .01
+                and any(within(drawing["rect"], area) for area in (billing, separator)),
+                "Unknown vector artwork on warranty page; refusing deletion.")
     # Outside the billing/warranty body only the repeated CCC title/vehicle/footer is allowed.
     outside = [s for s in spans(page) if not any(rect(s["bbox"]).intersects(r) for r in [total, received, balance])
                and not (125 <= s["bbox"][1] < 710)]
@@ -403,9 +415,12 @@ def estimate_plans(doc):
             plan["removed"] += ["Estimate page 1: shop name/address/phone/fax/Tesla line and logo", "Estimate page 1: Federal ID and License Number", "Estimate page 1: customer-block shop phone, Vehicle Out and Job #"]
         if i < warranty_index and page.search_for("Insurance Total $:"):
             require(not payment_seen and i == warranty_index - 1, "Insurance billing block is not on the final kept estimate page.")
-            start, _, _ = row(page, "Insurance Total $:", (295, 350, 585, 700), 585)
-            row(page, "Received from Insurance $:", (295, start.y0, 585, 710), 585)
-            end, _, _ = row(page, "Balance due from Insurance $:", (295, start.y0, 585, 710), 585)
+            start, start_amount, start_y = row(page, "Insurance Total $:", (295, 350, 585, 700), 585)
+            received, received_amount, received_y = row(page, "Received from Insurance $:", (295, start.y0, 585, 710), 585)
+            end, end_amount, end_y = row(page, "Balance due from Insurance $:", (295, start.y0, 585, 710), 585)
+            money = r"(?:\d{1,3}(?:,\d{3})*|\d+)\.\d{2}"
+            require(all(re.fullmatch(money, value) for value in (start_amount, received_amount, end_amount)),
+                    "Unsupported insurance billing amount; protected text cannot be removed.")
             versions = anchor(page, "Estimate Version", (20, 300, 585, start.y0))
             anchor(page, "Estimate Totals", (20, 200, 585, versions.y0))
             require(end.y0 > start.y1 and versions.y1 < start.y0, "Payment redaction overlaps estimate totals/versions.")
@@ -415,7 +430,27 @@ def estimate_plans(doc):
                              and d["rect"].x0 >= 295]
             payment_left = min([start.x0] + [r.x0 for r in billing_lines]) - 0.15
             require(295 <= payment_left <= 302, "Unsupported insurance-payment rule geometry.")
-            masks.append(rect((payment_left, start.y0, page.rect.x1 - 7, end.y1)))
+            billing = rect((payment_left, start.y0, page.rect.x1 - 7, end.y1))
+            # Every removed span must belong to a proven label/amount row or an
+            # aligned two-column insurer-payment detail row. Unknown notes inside
+            # the broad billing-rule envelope are protected, not implicit edits.
+            extras = [s for s in spans(page) if rect(s["bbox"]).intersects(billing)
+                      and not any(within(s["bbox"], area) for area in (start, received, end))]
+            detail_rows = collections.defaultdict(list)
+            for span in extras:
+                require(within(span["bbox"], billing) and received_y < span["origin"][1] < end_y,
+                        "Unexpected protected text inside insurance billing block.")
+                detail_rows[round(span["origin"][1], 2)].append(span)
+            for y, items in detail_rows.items():
+                items.sort(key=lambda s: s["bbox"][0])
+                require(len(items) == 2 and abs((y - received_y) / 13.56 - round((y - received_y) / 13.56)) < .025
+                        and within(items[0]["bbox"], (305, billing.y0, 520, billing.y1))
+                        and within(items[1]["bbox"], (520, billing.y0, 585, billing.y1))
+                        and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 .&'()/-]*", items[0]["text"])
+                        and not re.search(r"\b(?:NOTE|PROTECT|KEEP)\b", items[0]["text"], re.I)
+                        and re.fullmatch(money, items[1]["text"]),
+                        "Unexpected protected text inside insurance billing block.")
+            masks.append(billing)
             plan["removed"].append("Estimate page %d: Insurance Total, Received from Insurance and Balance due billing block" % (i + 1))
             payment_seen = True
         plans.append(plan)
@@ -486,7 +521,7 @@ def write_text(page, fontset, text, x, y, size, bold=False, center=False, right=
     page.insert_text((x, y), text, fontsize=size, fontname=fontname, color=(0, 0, 0))
 
 
-def apply(page, masks, editable_rules=()):
+def apply(page, masks, editable_rules=(), shift=0):
     expected = chars(page, masks)
     images = photos(page, masks)
     # Older native redaction APIs do not expose a graphics policy. Fail closed if
@@ -507,6 +542,12 @@ def apply(page, masks, editable_rules=()):
                     "Unexpected vector artwork intersects a redaction; unsupported header layout.")
         else:
             protected_drawings.append(drawing)
+    for drawing in protected_drawings:
+        # Check original protected paths, not generated white redaction fills.
+        # Include stroke extents when proving the required translation fits.
+        pad = drawing.get("width", 0) / 2 if "s" in drawing["type"] else 0
+        require(drawing["rect"].x1 + shift + pad < page.rect.x1 + .01,
+                "Content shift would clip protected vector artwork.")
     original_vectors = collections.Counter(repr({k: v for k, v in drawing.items() if k != "seqno"}) for drawing in protected_drawings)
     for area in masks:
         page.add_redact_annot(area, fill=(1, 1, 1), cross_out=False)
@@ -632,7 +673,7 @@ def transform(value):
             removed.append("Estimate page %d: entire warranty-only page and Customer Total/Received/Balance billing block" % (last + 1))
         snapshots = []
         for page, plan in zip(estimate, plans):
-            apply(page, plan["masks"], plan.get("editable_rules", ()))
+            apply(page, plan["masks"], plan.get("editable_rules", ()), shift=6.75)
             if page.number == 0:
                 write_text(page, fontset, settings["companyName"], 296, plan["company_y"], 12, bold=True, center=True)
                 for index, text in enumerate([*settings["addressLines"], "Phone: " + settings["phone"], settings["supplementLine"]]):
@@ -646,7 +687,7 @@ def transform(value):
         estimate_data = finalize(estimate, snapshots, 6.75, forbidden)
         snapshots = []
         for page, plan in zip(image, imageplans):
-            apply(page, plan["masks"])
+            apply(page, plan["masks"], shift=3.5)
             values = {"companyName": settings["companyName"], "address": ", ".join(settings["addressLines"]), "phone": "Phone: " + settings["phone"], "claim": "Claim Number: " + claim}
             for x, y, key, size, bold in plan["additions"]:
                 write_text(page, fontset, values[key], x, y, size, bold, max_width=310 if key != "claim" else 140)

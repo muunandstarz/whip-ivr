@@ -27,6 +27,11 @@ type Source = {
   sha256: string;
   url: string;
 };
+type ClaimState = {
+  override: string;
+  extracted: { value: string; estimate: Source; imageReport: Source } | null;
+  origin: string;
+};
 type OutputFile = EstimateHeaderSwapOutput["files"][number] & { url: string };
 type Result = {
   input: EstimateHeaderSwapInput;
@@ -99,6 +104,9 @@ const sizeLabel = (bytes: number) =>
   `${(bytes / (1024 * 1024)).toFixed(2)} MiB`;
 const message = (failure: unknown, fallback: string) =>
   failure instanceof Error ? failure.message : fallback;
+
+const defaultClaimHelp =
+  "Leave blank to use the Claim: field on the estimate’s first page.";
 
 function bytesFromBase64(base64: string, maxBytes = ESTIMATE_HEADER_MAX_PDF_BYTES): Uint8Array<ArrayBuffer> {
   if (
@@ -204,17 +212,30 @@ export default function EstimateHeaderSwap({
   const [settingsNotice, setSettingsNotice] = useState("");
   const [savingSettings, setSavingSettings] = useState(false);
   const settingsLock = useRef(false);
-  const [claimNumber, setClaimNumber] = useState(() =>
-    typeof initialDraft?.claimNumber === "string" &&
-    initialDraft.claimNumber.length <= 60
-      ? initialDraft.claimNumber
-      : ""
-  );
-  const [claimOrigin, setClaimOrigin] = useState(
-    "Leave blank to use the Claim: field on the estimate’s first page."
-  );
+  const [claim, setClaim] = useState<ClaimState>(() => {
+    const override =
+      typeof initialDraft?.claimNumber === "string" &&
+      initialDraft.claimNumber.length <= 60
+        ? initialDraft.claimNumber
+        : "";
+    return {
+      override,
+      extracted: null,
+      origin: override.trim()
+        ? "Your saved override is retained. Transform and review it with the selected originals."
+        : defaultClaimHelp,
+    };
+  });
   const [sources, setSources] = useState<Partial<Record<Kind, Source>>>({});
   const sourceRef = useRef<Partial<Record<Kind, Source>>>({});
+  // Extraction belongs only to these exact source objects, never to a scalar draft.
+  const claimNumber = claim.override || (
+    claim.extracted &&
+    claim.extracted.estimate === sources.estimate &&
+    claim.extracted.imageReport === sources.imageReport
+      ? claim.extracted.value
+      : ""
+  );
   const [reading, setReading] = useState<Partial<Record<Kind, boolean>>>({});
   const epochs = useRef<Record<Kind, number>>({ estimate: 0, imageReport: 0 });
   const readers = useRef(new Set<FileReader>());
@@ -259,6 +280,15 @@ export default function EstimateHeaderSwap({
     setError("");
     setSaveAttempted(false);
   };
+  const retireSourceClaim = () => {
+    setClaim(previous => ({
+      ...previous,
+      extracted: null,
+      origin: previous.override.trim()
+        ? "Your manual override is retained. Transform and review it with the selected originals."
+        : defaultClaimHelp,
+    }));
+  };
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -274,10 +304,10 @@ export default function EstimateHeaderSwap({
   }, []);
   useEffect(() => {
     draftCallback.current?.({
-      claimNumber,
+      claimNumber: claim.override,
       ...(savedId ? { savedHeaderSwapId: String(savedId) } : {}),
     });
-  }, [claimNumber, savedId]);
+  }, [claim.override, savedId]);
   useEffect(() => {
     if (!settingsQuery.data || settingsTouched.current) return;
     const parsed = estimateHeaderSettingsSchema.safeParse(
@@ -356,6 +386,7 @@ export default function EstimateHeaderSwap({
       };
       if (previous) revoke(previous.url);
       sourceRef.current = { ...sourceRef.current, [kind]: source };
+      retireSourceClaim();
       setSources(sourceRef.current);
     } catch (failure) {
       if (current())
@@ -378,6 +409,7 @@ export default function EstimateHeaderSwap({
     const next = { ...sourceRef.current };
     delete next[kind];
     sourceRef.current = next;
+    retireSourceClaim();
     setSources(next);
     setReading(previousReading => ({ ...previousReading, [kind]: false }));
   }
@@ -409,7 +441,7 @@ export default function EstimateHeaderSwap({
           filename: imageReport.filename,
           base64: imageReport.base64,
         },
-        ...(claimNumber.trim() ? { claimNumber: claimNumber.trim() } : {}),
+        ...(claim.override.trim() ? { claimNumber: claim.override.trim() } : {}),
         settings,
       });
       const output = estimateHeaderSwapOutputSchema.parse(
@@ -492,15 +524,18 @@ export default function EstimateHeaderSwap({
       setRendered([]);
       setPreviewFailed([]);
       setReviewed(false);
-      if (!claimNumber.trim()) {
-        setClaimNumber(detected);
-        setClaimOrigin(
-          "Read from the original estimate’s Claim: field. You can override it; changing it requires a new transformation."
-        );
+      if (!input.claimNumber) {
+        setClaim({
+          override: "",
+          extracted: { value: detected, estimate, imageReport },
+          origin: "Read from the original estimate’s Claim: field. You can override it; changing it requires a new transformation.",
+        });
       } else
-        setClaimOrigin(
-          "Your override was applied. The estimator and Workfile ID remain unchanged."
-        );
+        setClaim(previous => ({
+          ...previous,
+          extracted: null,
+          origin: "Your override was applied. The estimator and Workfile ID remain unchanged.",
+        }));
     } catch (failure) {
       if (current())
         setError(
@@ -912,10 +947,14 @@ export default function EstimateHeaderSwap({
           placeholder="Use claim number from the original estimate"
           onChange={event => {
             invalidate();
-            setClaimNumber(event.target.value);
-            setClaimOrigin(
-              "Override edited. Transform again before reviewing or downloading."
-            );
+            const override = event.target.value;
+            setClaim({
+              override,
+              extracted: null,
+              origin: override.trim()
+                ? "Override edited. Transform again before reviewing or downloading."
+                : defaultClaimHelp,
+            });
           }}
         />
       </label>
@@ -923,7 +962,7 @@ export default function EstimateHeaderSwap({
         id="estimate-header-claim-help"
         className="text-sm text-muted-foreground"
       >
-        {claimOrigin}
+        {claim.origin}
       </p>
       <div className="flex flex-wrap items-center gap-3">
         <Button

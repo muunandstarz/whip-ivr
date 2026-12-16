@@ -78,25 +78,30 @@ describe("Official AvowPrint presentation", () => {
     ).toContain("No matching files");
   });
   it("shows actual file metadata and status without invented signed counts", () => {
+    const file = {
+      id: "fictional", title: "Reviewed agreement", claimNumber: null,
+      avowId: "AP-FICTIONAL", status: "preview_ready" as const, updatedAt: 1796691600000,
+      signing: { awaitingSignatures: false, latestCompleted: { id: "retained-request", versionNumber: 1,
+        completedUrl: "/api/avowprint/requests/retained-request/completed", auditUrl: "/api/avowprint/requests/retained-request/audit" } },
+    };
+    const before = structuredClone(file);
     const el = markup(
       <AvowLibrary
         {...defaults}
-        files={[
-          {
-            id: "fictional",
-            title: "Reviewed agreement",
-            claimNumber: null,
-            avowId: "AP-FICTIONAL",
-            status: "preview_ready",
-            updatedAt: 1796691600000,
-          },
-        ]}
+        files={[file]}
       />
     );
     expect(el.querySelectorAll(".avow-file-row")).toHaveLength(1);
     expect(el.textContent).toContain("Reviewed agreement");
     expect(el.textContent).toContain("Independent document");
-    expect(el.textContent).toContain("AP-FICTIONAL");
+    expect(el.textContent).not.toContain("AP-FICTIONAL");
+    expect(el.querySelector('button[aria-label="Open file: Reviewed agreement"]')).not.toBeNull();
+    const audit = el.querySelector('a[aria-label="Download audit record, version 1, Reviewed agreement"]')!;
+    expect(audit.getAttribute("href")).toBe(file.signing.latestCompleted.auditUrl);
+    expect(audit.hasAttribute("download")).toBe(true);
+    expect(audit.getAttribute("rel")).toBe("noopener noreferrer");
+    expect(el.querySelector('a[aria-label="Download signed PDF, version 1, Reviewed agreement"]')?.getAttribute("href")).toBe(file.signing.latestCompleted.completedUrl);
+    expect(file).toEqual(before); expect(file.avowId).toBe("AP-FICTIONAL");
     expect(el.textContent).toContain("PDF generated");
     expect(el.textContent).not.toContain("100% secure");
     expect(el.textContent).not.toContain("Adobe certified");

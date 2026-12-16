@@ -2421,6 +2421,27 @@ describe("same-person unsigned recipient correction", () => {
     await expect(f.service.correctRecipient(owner, input(row, status === "cc" ? "copy" : "r0"))).rejects.toMatchObject({ code: "CONFLICT" });
     expect(f.state()).toEqual(before); expect(f.notify).not.toHaveBeenCalled();
   });
+  it.each(["waiting", "invited"] as const)("retains all evidence and rejects correction for stale %s status with a signed timestamp", async status => {
+    const f = await fixture({ routing: "sequential", orders: [1, 2] });
+    const row = await f.service.send(owner, f.sendInput);
+    f.clock(f.now() + 60_001);
+    const id = status === "waiting" ? "r1" : "r0";
+    const recipient = f.state().recipients.find(r => r.recipientId === id)!;
+    recipient.signer.status = status;
+    recipient.signer.signedAt = f.now() - 1;
+    const before = copy(f.state());
+    const oldToken = f.token(id);
+    const stored = [...f.storage.entries()].map(([key, bytes]) => [key, bytes.toString("base64")]);
+    f.notify.mockClear();
+    const projected = (await f.service.requests(owner, { documentId: f.doc.id }))[0].recipients.find(r => r.id === id)!;
+    expect(projected.correction).toMatchObject({ allowed: false, reason: "Already signed. Corrections require a new version and fresh signatures." });
+    await expect(f.service.correctRecipient(owner, input(row, id, status === "waiting" ? 0 : 1))).rejects.toMatchObject({ code: "CONFLICT", message: "Already signed. Corrections require a new version and fresh signatures." });
+    expect(f.state()).toEqual(before);
+    expect(f.token(id)).toBe(oldToken);
+    expect([...f.storage.entries()].map(([key, bytes]) => [key, bytes.toString("base64")])).toEqual(stored);
+    expect(f.notify).not.toHaveBeenCalled();
+    expect(f.assemble).not.toHaveBeenCalled();
+  });
   it("fences stale identity, attempts, and duplicate concurrent corrections", async () => {
     const f = await fixture(); const row = await f.service.send(owner, f.sendInput); f.clock(f.now() + 60_001); f.notify.mockClear();
     for (const patch of [{ expectedName: "Other" }, { expectedEmail: "other@example.test" }, { invitationAttempts: 0 }])

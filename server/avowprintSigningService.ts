@@ -764,7 +764,7 @@ export function createAvowPrintSigningService(
   function correctionBlocked(row: RequestRow, recipient: RecipientRow, delivery: DeliveryRow | undefined, rr: RecipientRow[], ss: SubmissionRow[]) {
     if (row.status !== "active" || row.expiresAt <= deps.now()) return "Only an active, unexpired signing request can be corrected.";
     if (recipient.signer.role !== "signer") return "Copy recipients are not signers.";
-    if (recipient.signer.status === "signed" || ss.some(s => s.recipientId === recipient.recipientId)) return "Already signed. Corrections require a new version and fresh signatures.";
+    if (recipient.signer.status === "signed" || recipient.signer.signedAt != null || ss.some(s => s.recipientId === recipient.recipientId)) return "Already signed. Corrections require a new version and fresh signatures.";
     if (recipient.revokedAt != null || recipient.signer.declinedAt != null) return "This signer link was revoked or declined.";
     if (recipient.signer.status === "waiting") {
       // Future stages have no outbox entry. Never reset a pending or ambiguous

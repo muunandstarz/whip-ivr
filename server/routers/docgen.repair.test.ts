@@ -1,8 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({ analyze: vi.fn(), storage: vi.fn(), write: vi.fn() }));
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+const mocks = vi.hoisted(() => ({ analyze: vi.fn(), storage: vi.fn(), put: vi.fn(() => { throw new Error("Storage forbidden in repair router tests"); }), write: vi.fn(), getDb: vi.fn(() => { throw new Error("DB forbidden in repair router tests"); }) }));
 vi.mock("../insuranceDirectRepairAnalysis", () => ({ analyzeInsuranceDirectRepairUpload: mocks.analyze, MAX_REPAIR_BYTES: 20 * 1024 * 1024 }));
-vi.mock("../storage", () => ({ storageGetSignedUrl: mocks.storage }));
-vi.mock("../db", () => ({ createInsuranceDirectDvReview: mocks.write }));
+vi.mock("../storage", () => ({ storageGetSignedUrl: mocks.storage, storagePut: mocks.put }));
+vi.mock("../db", () => ({ createInsuranceDirectDvReview: mocks.write, getDb: mocks.getDb }));
+// Application authorization is tested separately. Never resolve it through a DB
+// in this transient extraction contract suite; unauthenticated gating stays real.
+vi.mock("../avowWorkspaceAccess", () => ({ assertClaimsAccess: vi.fn().mockResolvedValue(undefined) }));
 import { docgenRouter } from "./docgen";
 import type { TrpcContext } from "../_core/context";
 const ctx = { user: { id: 7, name: "Synthetic Handler", role: "user" }, req: {}, res: {} } as TrpcContext;
@@ -10,6 +13,7 @@ const fileBase64 = Buffer.from("%PDF-1.7 synthetic bytes").toString("base64");
 const input = { fileBase64, mimeType: "application/pdf", fileName: "untrusted-private-filename.pdf" };
 const result = { modelId: "deterministic-repair", warnings: ["Review facts."], error: "Synthetic fixed result" };
 beforeEach(() => { vi.clearAllMocks(); mocks.analyze.mockReset().mockResolvedValue(result); });
+afterEach(() => { expect(mocks.getDb).not.toHaveBeenCalled(); expect(mocks.put).not.toHaveBeenCalled(); });
 describe("protected transient Insurance Direct repair mutation", () => {
   it("exposes the separately named repair mutation", () => expect(Object.keys(docgenRouter._def.procedures)).toContain("readInsuranceDirectRepair"));
   it("blocks unauthenticated users before decoding/extraction/storage", async () => {
@@ -39,7 +43,7 @@ describe("protected transient Insurance Direct repair mutation", () => {
   });
   it("passes only transient bytes and MIME, not filename/auth/source persistence metadata, and zeros caller bytes", async () => {
     let reference: Buffer | undefined;
-    mocks.analyze.mockImplementation(async upload => { reference = upload.bytes; expect(upload).toEqual({ bytes: Buffer.from("%PDF-1.7 synthetic bytes"), mimeType: "application/pdf" }); return result; });
+    mocks.analyze.mockImplementation(async upload => { reference = upload.bytes; expect(upload).toEqual({ bytes: Buffer.from("%PDF-1.7 synthetic bytes"), mimeType: "application/pdf", isolatePdf: true }); return result; });
     await expect(docgenRouter.createCaller(ctx).readInsuranceDirectRepair(input)).resolves.toEqual(result);
     expect(reference?.every(byte => byte === 0)).toBe(true); expect(mocks.storage).not.toHaveBeenCalled(); expect(mocks.write).not.toHaveBeenCalled();
   });

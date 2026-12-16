@@ -48,7 +48,7 @@ async function settled(check: () => void) {
 }
 beforeEach(() => {
   vi.resetAllMocks();
-  for (const key of ["DATABASE_URL", "DRIZZLE_DATABASE_URL", "TEST_DATABASE_URL", "MYSQL_URL", "DB_URL"]) vi.stubEnv(key, "");
+  for (const key of ["DATABASE_URL", "DRIZZLE_DATABASE_URL", "TEST_DATABASE_URL", "MYSQL_URL", "TIDB_DATABASE_URL", "DB_URL"]) vi.stubEnv(key, "");
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("Unexpected network access")));
   notifyManager.setNotifyFunction(callback => { act(callback); });
@@ -70,7 +70,12 @@ describe("real query observer same-mount request counts", () => {
     expect(state.document).toBe(initial);
     expect(m.get).not.toHaveBeenCalled();
     expect(client.getQueryData(["synthetic-native-get", ID])).toBeUndefined();
-    await act(async () => state.changeTitle("Keep local input"));
+    await act(async () => {
+      state.changeTitle("Keep local input"); state.changeClaim("TYPED-FULL-REFERENCE");
+      state.change(previous => ({ ...previous, composition: { body: "Keep typed independent wording." }, recipients: [{ id: "typed-recipient", name: "Typed Recipient", email: "typed@example.invalid", role: "signer", order: 1, authentication: "email" }] }));
+      state.setReviewedId("prior-exact-review");
+    });
+    const typed = structuredClone(state.draft);
     await render("company", sample("Later company response"));
     expect(state.title).toBe("Keep local input");
     expect(m.get).not.toHaveBeenCalled();
@@ -80,13 +85,41 @@ describe("real query observer same-mount request counts", () => {
     expect(m.get).toHaveBeenCalledWith({ id: ID });
     expect(state.busy).toBe(true);
     expect(state.title).toBe("Keep local input");
-    const fresh = sample("Authorized fresh native reload");
+    const fresh = { ...sample("Authorized fresh native reload"), revision: 2, updatedAt: 2 };
     await act(async () => { gate.resolve(fresh); await reload; });
-    expect(state.title).toBe(fresh.title);
-    expect(state.dirty).toBe(false);
+    expect(state.document).toEqual(fresh); expect(state.title).toBe("Keep local input");
+    expect(state.draft).toEqual(typed); expect(state.claimNumber).toBe("TYPED-FULL-REFERENCE");
+    expect(state.dirty).toBe(true); expect(state.busy).toBe(false); expect(state.reviewedId).toBeNull();
+    expect(state.recoveryConflict).toEqual(fresh); expect(state.recoveryNotice).toContain("Your inputs were kept");
     expect(m.get).toHaveBeenCalledOnce();
+    await act(async () => { await state.save(); });
+    expect(state.error).toContain("choose which draft to keep");
     expect(m.save).not.toHaveBeenCalled(); expect(m.generate).not.toHaveBeenCalled();
-    console.log("Isolated document handoff: company full-document read is reused; duplicate initial native get 1→0. Explicit Reload native gets=1. Deferred synthetic transport only, not production timing.");
+    await act(async () => state.resolveRecovery("keep-local"));
+    expect(state.recoveryConflict).toBeNull(); expect(state.error).toBeNull(); expect(state.dirty).toBe(true);
+    expect(state.title).toBe("Keep local input"); expect(state.draft).toEqual(typed); expect(state.claimNumber).toBe("TYPED-FULL-REFERENCE");
+    expect(state.document?.revision).toBe(2); expect(state.recoveryNotice).toContain("Save or Continue explicitly");
+    expect(m.get).toHaveBeenCalledOnce(); expect(m.save).not.toHaveBeenCalled(); expect(m.generate).not.toHaveBeenCalled(); expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("uses only the latest reviewed saved draft after an explicit choice, never a later company prop", async () => {
+    await render("company", sample("Initial company admission"));
+    await act(async () => { state.changeTitle("Typed title to retain until choice"); state.changeClaim("TYPED-REFERENCE"); state.change(previous => ({ ...previous, composition: { body: "Typed wording to retain." } })); });
+    const typed = structuredClone(state.draft);
+    const first = { ...sample("First saved conflict"), revision: 2 };
+    const latest = { ...sample("Latest authorized saved conflict"), revision: 3, claimNumber: "SAVED-REFERENCE", draft: { ...sample("").draft, composition: { body: "Latest saved wording." } } };
+    m.get.mockResolvedValueOnce(first).mockResolvedValueOnce(latest);
+    await act(async () => { await state.reload(); });
+    expect(state.recoveryConflict).toEqual(first); expect(state.title).toBe("Typed title to retain until choice");
+    await act(async () => { await state.reload(); });
+    expect(state.recoveryConflict).toEqual(latest); expect(state.document?.revision).toBe(3);
+    expect(state.draft).toEqual(typed); expect(state.title).toBe("Typed title to retain until choice"); expect(state.claimNumber).toBe("TYPED-REFERENCE");
+    await render("company", sample("Later prop must not replace either draft"));
+    expect(state.recoveryConflict).toEqual(latest); expect(state.title).toBe("Typed title to retain until choice");
+    await act(async () => state.resolveRecovery("use-saved"));
+    expect(state.title).toBe(latest.title); expect(state.draft).toEqual(latest.draft); expect(state.claimNumber).toBe("SAVED-REFERENCE");
+    expect(state.document).toEqual(latest); expect(state.dirty).toBe(false); expect(state.recoveryConflict).toBeNull(); expect(state.reviewedId).toBeNull();
+    expect(m.get).toHaveBeenCalledTimes(2); expect(m.save).not.toHaveBeenCalled(); expect(m.generate).not.toHaveBeenCalled(); expect(fetch).not.toHaveBeenCalled();
   });
 
   it("keeps an ordinary native remount on a fresh delayed get instead of admitting the prior cached document", async () => {

@@ -233,6 +233,7 @@ const safeEntryErrors = new Set([
   "Enter a typed name or text; image and remote signature inputs are not accepted.",
   "Typed signature name must be at most 256 characters.",
   "These entries cannot fit the frozen signing fields or use unsupported characters. Shorten the text/signature, or ask the sender to void and correct the field layout. No signature was recorded.",
+  "These entries cannot fit the frozen signing fields or use unsupported characters. Adopt a shorter supported signature mark, draw it, or ask the sender to void and provide a larger box. No signature was recorded.",
 ]);
 function knownEntryFailure(error: unknown): boolean {
   const failure = error as {
