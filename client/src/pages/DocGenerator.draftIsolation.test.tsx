@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import ts from "typescript";
+import { draftIdForTab, saveContextIsCurrent } from "../lib/docgenDraftState";
 
 const source = readFileSync(new URL("./DocGenerator.tsx", import.meta.url), "utf8");
 const tree = ts.createSourceFile("DocGenerator.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -16,14 +17,19 @@ const callbackNames = ["handleSaveDraft", "handleClearForm", "handleSelectTab", 
 const callbackCode = ts.transpileModule(callbackNames.map(local).join("\n"), {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
 }).outputText;
+const supportedCode = ts.transpileModule(local("genericSaveSupported"), {
+  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+}).outputText;
+const supportsSave = new Function("context", `with (context) { ${supportedCode}\nreturn genericSaveSupported; }`) as (context: Record<string, any>) => boolean;
 
 type Draft = { id: number; tabKey: string; formData: unknown };
-type SaveCall = { payload: Record<string, unknown>; onSuccess: (draft: Draft) => void };
+type SaveCall = { payload: Record<string, unknown>; resolve: (draft: Draft) => void };
 
 function harness() {
   const calls: SaveCall[] = [];
   const context: Record<string, any> = {
     normalizeDocGeneratorTab(value: string) { return value; },
+    draftIdForTab, saveContextIsCurrent,
     LOU_DEMAND_HANDOFF_KEY: "lou_demand_handoff",
     activeTab: "lou-calculator",
     activeLabel: "Insurance Direct: Loss of Use",
@@ -32,32 +38,60 @@ function harness() {
     formResetKey: 0,
     nativeDraftOrigins: { current: {} },
     nativeFormOrigins: { current: {} },
+    genericDraftIdentity: { current: undefined },
+    genericSaveInFlight: { current: false },
     draftSaveContext: { current: 0 },
     draftSaveMounted: { current: true },
     draftSaveTab: { current: "lou-calculator" },
+    draftSaveStatus: null,
     toast: { success() {}, info() {}, error() {} },
     setCurrentDraftId(value: number | undefined) { context.currentDraftId = value; },
     setCurrentFormData(value: Record<string, unknown>) { context.currentFormData = value; },
     setActiveTab(value: string) { context.activeTab = value; context.draftSaveTab.current = value; },
     setFormResetKey(value: (key: number) => number) { context.formResetKey = value(context.formResetKey); },
+    setDraftSaveStatus(value: unknown) { context.draftSaveStatus = value; },
     setLouDemandHandoff() {}, setPreviewPdfUrl() {}, setFullScreenPreview() {},
     setShowMyDocs() {}, setShowSharedTemplates() {},
     sessionStorage: { removeItem() {} },
     markReadMut: { mutate() {} },
-    saveDraftMut: { mutate(payload: Record<string, unknown>, options: { onSuccess: (draft: Draft) => void }) { calls.push({ payload, onSuccess: options.onSuccess }); } },
+    saveDraftMut: {
+      mutateAsync(payload: Record<string, unknown>) {
+        return new Promise<Draft>(resolve => calls.push({ payload, resolve }));
+      },
+    },
   };
-  const handlers = new Function("context", `with (context) { ${callbackCode}\nreturn { ${callbackNames.join(", ")} }; }`)(context) as Record<string, (...args: any[]) => void>;
+  // Re-evaluate the source's derived support flag as React would on a tab render.
+  Object.defineProperty(context, "genericSaveSupported", { get: () => supportsSave(context) });
+  const handlers = new Function("context", `with (context) { ${callbackCode}\nreturn { ${callbackNames.join(", ")} }; }`)(context) as {
+    handleSaveDraft: () => Promise<void>;
+    handleClearForm: () => void;
+    handleSelectTab: (tab: string) => void;
+    handleLoadDraft: (draft: Draft & { status?: string }) => void;
+    handleLoadSharedTemplate: (draft: Draft) => void;
+  };
   return { context, calls, handlers };
 }
 
 function save(result: ReturnType<typeof harness>, formData?: Record<string, unknown>) {
   if (formData) result.context.currentFormData = formData;
-  result.handlers.handleSaveDraft();
-  return result.calls.at(-1)!;
+  const previousCount = result.calls.length;
+  const completion = result.handlers.handleSaveDraft();
+  expect(result.calls).toHaveLength(previousCount + 1);
+  const call = result.calls.at(-1)!;
+  return {
+    payload: call.payload,
+    async complete(draft: Draft) {
+      call.resolve(draft);
+      await completion;
+      expect(result.context.genericSaveInFlight.current).toBe(false);
+    },
+  };
 }
 
+const savedLou = { id: 71, tabKey: "lou-calculator", formData: {} };
+
 describe("Document Generator native DV/LOU draft-source isolation", () => {
-  it("keeps loaded LOU 71 and its edited form through DV and back to LOU", () => {
+  it("keeps loaded LOU 71 and its edited form through DV and back to LOU", async () => {
     const result = harness();
     result.handlers.handleLoadDraft({ id: 71, tabKey: "lou-calculator", formData: { directDraft: { claimNumber: "LOU-71" } } });
     result.context.currentFormData = { directDraft: { claimNumber: "LOU-71", dvAmount: "1250" } };
@@ -65,66 +99,95 @@ describe("Document Generator native DV/LOU draft-source isolation", () => {
     result.handlers.handleSelectTab("lou-calculator");
     expect(result.context.currentDraftId).toBe(71);
     expect(result.context.currentFormData).toEqual({ directDraft: { claimNumber: "LOU-71", dvAmount: "1250" } });
-    expect(save(result).payload.draftId).toBe(71);
+    const call = save(result);
+    expect(call.payload.draftId).toBe(71);
+    await call.complete(savedLou);
   });
 
-  it("does not carry a foreign tab draft into LOU", () => {
+  it("does not carry a foreign tab draft into LOU", async () => {
     const result = harness();
     result.context.activeTab = "denial";
     result.context.draftSaveTab.current = "denial";
     result.handlers.handleLoadDraft({ id: 44, tabKey: "denial", formData: { denial: { member: "Foreign" } } });
     result.handlers.handleSelectTab("lou-calculator");
     expect(result.context.currentDraftId).toBeUndefined();
-    expect(save(result).payload.draftId).toBeUndefined();
+    const call = save(result);
+    expect(call.payload.draftId).toBeUndefined();
+    await call.complete(savedLou);
   });
 
-  it("always detaches a shared LOU template from draft 71", () => {
+  it("always detaches a shared LOU template from draft 71", async () => {
     const result = harness();
     result.handlers.handleLoadDraft({ id: 71, tabKey: "lou-calculator", formData: { directDraft: { claimNumber: "LOU-71" } } });
     result.handlers.handleLoadSharedTemplate({ id: 900, tabKey: "lou-calculator", formData: { directDraft: { claimNumber: "TEMPLATE" } } });
     expect(result.context.currentDraftId).toBeUndefined();
-    expect(save(result).payload).toMatchObject({ tabKey: "lou-calculator", formData: { directDraft: { claimNumber: "TEMPLATE" } } });
-    expect(save(result).payload.draftId).toBeUndefined();
+    const call = save(result);
+    expect(call.payload).toMatchObject({ tabKey: "lou-calculator", formData: { directDraft: { claimNumber: "TEMPLATE" } } });
+    expect(call.payload.draftId).toBeUndefined();
+    await call.complete({ ...savedLou, id: 72 });
   });
 
-  it("uses the same-source ID for an ordinary loaded-draft edit", () => {
+  it("uses the same-source ID for an ordinary loaded-draft edit", async () => {
     const result = harness();
     result.handlers.handleLoadDraft({ id: 71, tabKey: "lou-calculator", formData: { directDraft: { claimNumber: "LOU-71" } } });
     const call = save(result, { directDraft: { claimNumber: "LOU-71", days: 12 } });
     expect(call.payload).toMatchObject({ draftId: 71, formData: { directDraft: { claimNumber: "LOU-71", days: 12 } } });
+    await call.complete(savedLou);
   });
 
-  it("does not let a delayed obsolete save adopt an ID after navigation or shared-template load", () => {
+  it("does not let a delayed obsolete save adopt an ID after navigation or shared-template load", async () => {
     const result = harness();
     const first = save(result);
     result.handlers.handleSelectTab("dv-calculator");
     result.handlers.handleLoadSharedTemplate({ id: 900, tabKey: "lou-calculator", formData: { directDraft: { claimNumber: "TEMPLATE" } } });
-    first.onSuccess({ id: 71, tabKey: "lou-calculator", formData: {} });
+    await first.complete(savedLou);
     expect(result.context.currentDraftId).toBeUndefined();
-    expect(save(result).payload.draftId).toBeUndefined();
+    const next = save(result);
+    expect(next.payload.draftId).toBeUndefined();
+    await next.complete({ ...savedLou, id: 72 });
   });
 
-  it("clears the native source binding explicitly without erasing unrelated tab state", () => {
+  it("clears the native source binding explicitly without erasing unrelated tab state", async () => {
     const result = harness();
     result.handlers.handleLoadDraft({ id: 71, tabKey: "lou-calculator", formData: { directDraft: { claimNumber: "LOU-71" } } });
+    result.context.nativeDraftOrigins.current.denial = 44;
+    result.context.nativeFormOrigins.current.denial = { member: "Unrelated" };
     result.handlers.handleClearForm();
     expect(result.context.currentDraftId).toBeUndefined();
     expect(result.context.currentFormData).toEqual({});
-    expect(save(result).payload.draftId).toBeUndefined();
+    expect(result.context.nativeDraftOrigins.current.denial).toBe(44);
+    expect(result.context.nativeFormOrigins.current.denial).toEqual({ member: "Unrelated" });
+    const call = save(result);
+    expect(call.payload.draftId).toBeUndefined();
+    await call.complete({ ...savedLou, id: 72 });
   });
 
-  it("reopens a preserved header run by scalar reference and never updates that finalized row", () => {
-    const result = harness();
-    result.handlers.handleLoadDraft({ id: 7755, tabKey: "estimate-header-swap", formData: { version: 1, privateMetadata: "not a browser draft" } });
-    expect(result.context.currentFormData).toEqual({ savedHeaderSwapId: 7755 });
-    expect(save(result).payload).toMatchObject({ tabKey: "estimate-header-swap", formData: { savedHeaderSwapId: 7755 } });
-    expect(save(result).payload.draftId).toBeUndefined();
+  it("reopens a preserved header run by scalar reference and never updates that finalized row", async () => {
+    for (const record of [
+      { id: 7755, tabKey: "estimate-header-swap", formData: { version: 1, privateMetadata: "not a browser draft" } },
+      { id: 7755, tabKey: "estimate-header-swap", status: "finalized", formData: { claimNumber: "FINALIZED" } },
+    ]) {
+      const result = harness();
+      result.handlers.handleLoadDraft(record);
+      expect(result.context.currentDraftId).toBeUndefined();
+      expect(result.context.currentFormData).toEqual({ savedHeaderSwapId: 7755 });
+      const call = save(result);
+      expect(call.payload).toMatchObject({ tabKey: "estimate-header-swap", formData: { savedHeaderSwapId: 7755 } });
+      expect(call.payload.draftId).toBeUndefined();
+      await call.complete({ id: 7757, tabKey: "estimate-header-swap", formData: { savedHeaderSwapId: 7755 } });
+      const repeat = save(result);
+      expect(repeat.payload.draftId).toBe(7757);
+      expect(repeat.payload.draftId).not.toBe(7755);
+      await repeat.complete({ id: 7757, tabKey: "estimate-header-swap", formData: { savedHeaderSwapId: 7755 } });
+    }
   });
 
-  it("keeps a real scalar header draft editable before a saved-run reference exists", () => {
+  it("keeps a real scalar header draft editable before a saved-run reference exists", async () => {
     const result = harness();
     result.handlers.handleLoadDraft({ id: 7756, tabKey: "estimate-header-swap", formData: { claimNumber: "SYNTHETIC-42" } });
-    expect(save(result).payload).toMatchObject({ draftId: 7756, formData: { claimNumber: "SYNTHETIC-42" } });
+    const call = save(result);
+    expect(call.payload).toMatchObject({ draftId: 7756, formData: { claimNumber: "SYNTHETIC-42" } });
     expect(source).toContain('!(draft.tabKey === "estimate-header-swap" && draft.status === "finalized")');
+    await call.complete({ id: 7756, tabKey: "estimate-header-swap", formData: { claimNumber: "SYNTHETIC-42" } });
   });
 });

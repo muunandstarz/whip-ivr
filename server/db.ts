@@ -1801,12 +1801,23 @@ export async function getMissedCallBreakdown(yearMonth: string) {
 export async function saveDocgenDraft(userId: number, tabKey: string, tabLabel: string, claimNumber: string | null, formData: Record<string, unknown>, draftId?: number) {
   const db = await getDb();
   if (!db) throw new Error("Database not available");
-  if (draftId) {
-    await db.update(docgenDrafts).set({ formData, claimNumber, updatedAt: new Date() }).where(and(eq(docgenDrafts.id, draftId), eq(docgenDrafts.userId, userId)));
-    return draftId;
+  if (draftId !== undefined) {
+    const unavailable = () => new Error("Draft is unavailable or cannot be updated. Reload drafts and try again.");
+    if (!Number.isSafeInteger(draftId) || draftId <= 0) throw unavailable();
+    return db.transaction(async tx => {
+      const [draft] = await tx.select({ id: docgenDrafts.id, userId: docgenDrafts.userId, tabKey: docgenDrafts.tabKey, status: docgenDrafts.status })
+        .from(docgenDrafts).where(and(eq(docgenDrafts.id, draftId), eq(docgenDrafts.userId, userId))).limit(1).for("update");
+      if (!draft || draft.id !== draftId || draft.userId !== userId || draft.tabKey !== tabKey || draft.status !== "draft") throw unavailable();
+      // The locked row proves a valid target exists, even when MySQL reports zero changed rows.
+      await tx.update(docgenDrafts).set({ formData, claimNumber, updatedAt: new Date() })
+        .where(and(eq(docgenDrafts.id, draftId), eq(docgenDrafts.userId, userId), eq(docgenDrafts.tabKey, tabKey), eq(docgenDrafts.status, "draft")));
+      return draftId;
+    });
   }
   const result = await db.insert(docgenDrafts).values({ userId, tabKey, tabLabel, claimNumber, formData });
-  return (result[0] as any).insertId as number;
+  const insertedId = result[0]?.insertId;
+  if (!Number.isSafeInteger(insertedId) || insertedId <= 0) throw new Error("Draft could not be saved. Please try again.");
+  return insertedId;
 }
 
 export async function getDocgenDrafts(userId: number) {

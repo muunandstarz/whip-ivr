@@ -7,6 +7,18 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-docgen-draft-saves-20261216', publishedAt: Date.parse('2026-12-16T20:24:00Z'), source: 'release',
+    title: 'Save and reopen Document Generator drafts',
+    message: 'Save Draft keeps entered form fields and restores them from My Documents, with clearer save failures and protections against updating a different form’s draft. Reattach uploaded files after reopening; native Total Loss files and reviewed Header Swap claim files retain their separate save workflows.',
+    actionLabel: 'Open Document Generator', actionHref: '/doc-generator',
+  },
+  {
+    id: 'release-lou-scratch-calculator-20261216', publishedAt: Date.parse('2026-12-16T20:24:00Z'), source: 'release',
+    title: 'A calculator beside Loss of Use',
+    message: 'Click the small calculator icon beside Add to demand for regular arithmetic, on screen or in a separate window. Calculations stay separate from demand amounts; existing LOU rates, dates and document calculations are unchanged.',
+    actionLabel: 'Open Subro Demand', actionHref: '/doc-generator?tab=subro-demand',
+  },
+  {
     id: 'release-header-swap-runtime-20261216', publishedAt: Date.parse('2026-12-16T20:00:00Z'), source: 'release',
     title: 'Header Swap titles and combined downloads',
     message: 'Header Swap keeps the source document title by default and offers a free-edit document title in Header settings, including Final Bill, Estimate of Record or Supplement 1/2/3. Download the reviewed estimate and image report separately or together as one PDF; originals, integrity checks and before-and-after review stay intact.',
@@ -25,9 +37,9 @@ export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
     actionLabel: 'Open Claims Desk', actionHref: '/',
   },
   {
-    id: 'release-subro-photos-packet-20261216', publishedAt: Date.parse('2026-12-16T20:08:00Z'), source: 'release',
+    id: 'release-subro-photos-packet-20261216', publishedAt: Date.parse('2026-12-16T20:24:00Z'), source: 'release',
     title: 'Photo evidence and full Subro packages',
-    message: 'Use Upload claim photos for a JPEG/PNG batch, or choose images directly in More photo evidence; packets also recognize claim photos directly in an uploaded image report without requiring the same PDF twice. Reviewed PDF/ZIP downloads use browser file downloads, and the full ZIP retains the packet, original sources and individual photos; estimates above $5,000 require it, with existing review and resource limits preserved.',
+    message: 'Use the single Upload photos area for a JPEG/PNG batch or one photos PDF; packets also recognize claim photos directly in an uploaded image report without requiring the same PDF twice. Reviewed PDF/ZIP downloads use browser file downloads, and the full ZIP retains the packet, original sources and individual photos; estimates above $5,000 require it, with existing review and resource limits preserved.',
     actionLabel: 'Open Subro Demand Letter', actionHref: '/doc-generator?tab=subro-demand',
   },
   {

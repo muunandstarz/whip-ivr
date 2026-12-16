@@ -21,8 +21,9 @@ describe("Estimate Header Swap Insurance Direct placement", () => {
     expect(source).toContain('const EstimateHeaderSwap = lazy(() => import("@/components/EstimateHeaderSwap"))');
     expect(source).toContain('case "estimate-header-swap": return <EstimateHeaderSwap initialDraft={currentFormData} onDraftChange={setCurrentFormData} />');
     expect(source).toContain('"subro-rebuttal","estimate-header-swap","carrier-rebuttal"');
-    expect(source).toContain('draft.tabKey === "estimate-header-swap" && (draft.formData as { version?: number })?.version === 1 ? { savedHeaderSwapId: draft.id }');
-    expect(source).toContain('"storage-mitigation", "estimate-header-swap"].includes(next)');
+    expect(source).toContain('const finalizedHeader = next === "estimate-header-swap" && (draft.status === "finalized" || data.version === 1)');
+    expect(source).toContain('setCurrentFormData(finalizedHeader ? { savedHeaderSwapId: draft.id } : data)');
+    expect(source).toContain('genericDraftIdentity.current = finalizedHeader ? undefined : { tabKey: next, id: draft.id }');
     expect(source).toContain('draft.tabKey === "estimate-header-swap" && draft.status === "finalized"');
   });
 

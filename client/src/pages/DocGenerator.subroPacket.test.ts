@@ -18,6 +18,8 @@ function callback(name: string) {
 function draftContext() {
   const context: Record<string, any> = {
     activeTab: "subro-demand", activeLabel: "Subro", draftSaveContext: { current: 0 }, formResetKey: 0,
+    draftSaveTab: { current: "subro-demand" }, genericDraftIdentity: { current: { tabKey: "subro-demand", id: 12 } },
+    nativeDraftOrigins: { current: {} }, nativeFormOrigins: { current: {} }, setDraftSaveStatus() {},
     currentFormData: { scalar: "old" }, currentDraftId: 12, normalizeDocGeneratorTab: (value: string) => value,
     setActiveTab(value: string) { context.activeTab = value; }, setCurrentDraftId(value: number | undefined) { context.currentDraftId = value; },
     setCurrentFormData(value: unknown) { context.currentFormData = value; },
@@ -40,30 +42,18 @@ describe("actual native Subro tab packet integration", () => {
     expect(text).toContain("appendLouSupportingSchedule(doc, louSupportingSchedule)");
     expect(text).toContain("JSON.stringify([form, selectedAttachments, handlerName, handlerExtension, claimEmail, today, buildLouSupportingSchedule()])");
     expect(text).not.toContain("<PreviewPanel"); expect(text).not.toContain("downloadPDF(");
-    expect(text).not.toContain("onDraftChange"); expect(text).not.toContain("setCurrentFormData");
+    expect(text).not.toContain("setCurrentFormData");
     expect(source).toContain('case "subro-demand": return <SubroDemandTab');
     expect(source).toContain('case "carrier-rebuttal": return <CarrierRebuttalTab');
     expect(source).toContain('case "lou-calculator": return <LOUCalculatorTab');
   });
-  it("opens the dedicated image chooser from the visible pre-form photo shortcut, never estimate parsing", () => {
-    let shortcut: ts.JsxOpeningElement | undefined;
-    const visit = (node: ts.Node) => {
-      if (ts.isJsxOpeningElement(node) && node.attributes.properties.some(property =>
-        ts.isJsxAttribute(property) && property.name.getText(tree) === "id" && property.initializer?.getText(tree) === '"sd-upload-claim-photos"')) shortcut = node;
-      ts.forEachChild(node, visit);
-    };
-    visit(tab);
-    expect(shortcut).toBeDefined();
-    const attribute = shortcut!.attributes.properties.find(property => ts.isJsxAttribute(property) && property.name.getText(tree) === "onClick") as ts.JsxAttribute;
-    const expression = (attribute.initializer as ts.JsxExpression).expression!;
-    const code = ts.transpileModule(`const openPhotos = ${expression.getText(tree)};`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
-    const clicked: string[] = [];
-    const document = { getElementById(id: string) { return { click() { clicked.push(id); } }; } };
-    new Function("document", `${code}; openPhotos();`)(document);
-    expect(clicked).toEqual(["sd-packet-individualPhotos"]);
-    expect(text.indexOf('id="sd-upload-claim-photos"')).toBeLessThan(text.indexOf('<Panel title="Claim Information"'));
+  it("keeps one native packet photo area instead of redundant shortcuts, independent of estimate prefill", () => {
+    expect(text).not.toContain('id="sd-upload-claim-photos"');
+    expect(text.match(/<SubroDemandPacket\b/g)).toHaveLength(1);
     expect(text).toContain("Choose repair estimate");
-    expect(text).toContain("Attach damage photos separately");
+    const packetSource = readFileSync(new URL("../components/SubroDemandPacket.tsx", import.meta.url), "utf8");
+    expect(packetSource).toContain("Upload photos — JPEG / PNG or one PDF");
+    expect(packetSource).not.toContain('id="sd-packet-photos"');
   });
   it.each(["handleLoadDraft", "handleLoadSharedTemplate"])("%s remounts same-tab Subro rather than retaining old packet sources", name => {
     const context = draftContext(); const fn = callback(name)(context);
@@ -79,7 +69,7 @@ describe("actual native Subro tab packet integration", () => {
   it("has one compact affected-page-linked note with the current required-image policy", () => {
     const note = TEAM_RELEASE_NOTES.find(item => item.id === "release-subro-photos-packet-20261216")!;
     expect(note.actionHref).toBe("/doc-generator?tab=subro-demand");
-    expect(note.message).toContain("Upload claim photos for a JPEG/PNG batch");
+    expect(note.message).toContain("single Upload photos area for a JPEG/PNG batch or one photos PDF");
     expect(note.message).toContain("recognize claim photos directly in an uploaded image report");
     expect(note.message).toContain("estimates above $5,000 require it");
     expect(note.message).toContain("existing review and resource limits preserved");

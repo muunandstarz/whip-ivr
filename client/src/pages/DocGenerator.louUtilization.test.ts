@@ -68,7 +68,8 @@ describe("Insurance Direct standalone Loss of Use calculator and evidence", () =
     expect(normalLou).toContain("appendStandaloneLouForm(doc, input");
     expect(source).toContain("appendLouPacketAttachment(doc, {");
     expect(normalLou).not.toContain("paragraph(`RATE SOURCE:");
-    expect(source).toContain('sessionStorage.removeItem("lou_calc_state")');
+    expect(source).toContain('["lou_calc_state", LOU_DEMAND_HANDOFF_KEY, "lou_total", "lou_claim", "lou_days", "lou_rate"]');
+    expect(source).toContain('sessionStorage.removeItem(key)');
     expect(standalone).toContain("onDraftChange?.(draftData)");
   });
 

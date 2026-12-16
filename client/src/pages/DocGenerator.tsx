@@ -1,4 +1,5 @@
 import { useDocgenPdfUrl } from "@/hooks/useDocgenPdfUrl";
+import { ScalarDraftProvider, useScalarDraftState, useHasScalarDraft, restoreScalarRecord, scalarRows, scalarValue, scalarChoice, stringList, draftIdForTab, saveContextIsCurrent, type GenericDraftIdentity } from "@/lib/docgenDraftState";
 import type { RepairPrefillPatch } from "@shared/insuranceDirectRepair";
 import UadDenialFields from "@/components/UadDenialFields";
 import UadDenialDraftPreview from "@/components/UadDenialDraftPreview";
@@ -84,6 +85,7 @@ import {
 
 // Keep component identities stable across query updates and form edits. Only
 // rendering a selected tool starts its import; the navigation remains immediate.
+const LouDeskCalculator = lazy(() => import("@/components/LouDeskCalculator"));
 const DocgenPdfPreview = lazy(() => import("@/components/DocgenPdfPreview"));
 const TotalReconReceiptForm = lazy(() => import("@/components/TotalReconReceiptForm"));
 const PendingClosureForm = lazy(() => import("@/components/PendingClosureForm"));
@@ -1321,7 +1323,7 @@ function PreviewPanel({
 function BlankLetterheadTab() {
   type CoreSectionId = "date" | "recipient" | "reference" | "subject" | "greeting" | "body" | "closing" | "signature" | "contact";
   type CustomSection = { id: string; title: string; content: string; enabled: boolean };
-  const [form, setForm] = useState({
+  const [form, setForm] = useScalarDraftState("form", {
     letterDate: new Date().toISOString().slice(0, 10),
     claimNumber: "",
     dateOfLoss: "",
@@ -1337,7 +1339,7 @@ function BlankLetterheadTab() {
     companyAddress: "P.O. Box 10622, Rockville, MD 20849",
     companyEmail: "claims@drivewhip.com",
     companyPhone: "",
-  });
+  }, restoreScalarRecord);
   const coreSections: { id: CoreSectionId; label: string }[] = [
     { id: "date", label: "Letter date" },
     { id: "recipient", label: "Recipient block" },
@@ -1349,7 +1351,7 @@ function BlankLetterheadTab() {
     { id: "signature", label: "Handler signature" },
     { id: "contact", label: "Company contact block" },
   ];
-  const [enabledSections, setEnabledSections] = useState<Record<CoreSectionId, boolean>>({
+  const [enabledSections, setEnabledSections] = useScalarDraftState<Record<CoreSectionId, boolean>>("enabledSections", {
     date: true,
     recipient: true,
     reference: true,
@@ -1359,9 +1361,9 @@ function BlankLetterheadTab() {
     closing: true,
     signature: true,
     contact: true,
-  });
-  const [customSections, setCustomSections] = useState<CustomSection[]>([]);
-  const [sectionOrder, setSectionOrder] = useState<string[]>(coreSections.map(section => section.id));
+  }, restoreScalarRecord);
+  const [customSections, setCustomSections] = useScalarDraftState<CustomSection[]>("customSections", [], scalarRows<CustomSection>(() => ({ id: "", title: "", content: "", enabled: true })));
+  const [sectionOrder, setSectionOrder] = useScalarDraftState<string[]>("sectionOrder", coreSections.map(section => section.id), stringList);
   const [previewPdfUrl, setPreviewPdfUrl] = useDocgenPdfUrl();
   const [aiLoading, setAiLoading] = useState(false);
   const improveMutation = trpc.docgen.improveWithAI.useMutation();
@@ -1549,7 +1551,7 @@ function BlankLetterheadTab() {
 
 // ─── Tab: Claimant Contact ────────────────────────────────────────────────────
 function ClaimantContactTab() {
-  const [form, setForm] = useState({
+  const [form, setForm] = useScalarDraftState("form", {
     claimantName: "",
     claimNumber: "",
     dateOfLoss: "",
@@ -1560,7 +1562,7 @@ function ClaimantContactTab() {
     adjusterEmail: "",
     contactType: "initial",
     additionalNotes: "",
-  });
+  }, restoreScalarRecord);
   const [previewPdfUrl, setPreviewPdfUrl] = useDocgenPdfUrl();
 
   const set = (k: keyof typeof form) => (v: string) =>
@@ -1676,7 +1678,7 @@ Email: ${form.adjusterEmail || "claims@drivewhip.com"}`;
 
 // ─── Tab: Failed Contact ──────────────────────────────────────────────────────
 function FailedContactTab() {
-  const [form, setForm] = useState({
+  const [form, setForm] = useScalarDraftState("form", {
     claimantName: "",
     claimNumber: "",
     dateOfLoss: "",
@@ -1688,7 +1690,7 @@ function FailedContactTab() {
     attemptCount: "3",
     lastAttemptDate: "",
     deadline: "10",
-  });
+  }, restoreScalarRecord);
   const [previewPdfUrl, setPreviewPdfUrl] = useDocgenPdfUrl();
 
   const set = (k: keyof typeof form) => (v: string) =>
@@ -1819,8 +1821,14 @@ function StorageMitigationWorkspace({ initialDraft, onDraftChange }: { initialDr
   const [mode, setMode] = useState<"a" | "b">(initialMode);
   const [visitedB, setVisitedB] = useState(initialMode === "b");
   const data = useRef(initialDraft);
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+  const handleAChange = useCallback((value: Record<string, unknown>) => {
+    data.current = { ...data.current, storageMitigationA: value, storageMitigationVariant: modeRef.current };
+    onDraftChange(data.current);
+  }, [onDraftChange]);
   const handleBChange = useCallback((value: Record<string, unknown>) => {
-    data.current = { ...value, storageMitigationVariant: mode };
+    data.current = { ...data.current, ...value, storageMitigationVariant: mode };
     onDraftChange(data.current);
   }, [mode, onDraftChange]);
   function select(next: "a" | "b") {
@@ -1834,7 +1842,7 @@ function StorageMitigationWorkspace({ initialDraft, onDraftChange }: { initialDr
       <Button variant={mode === "a" ? "default" : "outline"} aria-pressed={mode === "a"} onClick={() => select("a")}>A — Standard storage notice</Button>
       <Button variant={mode === "b" ? "default" : "outline"} aria-pressed={mode === "b"} onClick={() => select("b")}>B — First-touch notice (PD SOP)</Button>
     </div>
-    <div hidden={mode !== "a"}><StorageMitigationTab /></div>
+    <div hidden={mode !== "a"}><ScalarDraftProvider initialDraft={(initialDraft.storageMitigationA as Record<string, unknown>) ?? initialDraft} onDraftChange={handleAChange}><StorageMitigationTab /></ScalarDraftProvider></div>
     {visitedB && <div hidden={mode !== "b"}><Suspense fallback={<DocGeneratorLoading label="first-touch storage notice" />}>
       <StorageMitigationSop initialDraft={initialDraft} onDraftChange={handleBChange} renderPreview={(text, filename, disabled) => <PdSopLetterPreview text={text} filename={filename} disabled={disabled} logoBase64={WHIP_LOGO_B64} />} />
     </Suspense></div>}
@@ -1842,7 +1850,7 @@ function StorageMitigationWorkspace({ initialDraft, onDraftChange }: { initialDr
 }
 
 function StorageMitigationTab() {
-  const [form, setForm] = useState({
+  const [form, setForm] = useScalarDraftState("form", {
     recipientName: "",
     claimNumber: "",
     dateOfLoss: "",
@@ -1857,7 +1865,7 @@ function StorageMitigationTab() {
     adjusterPhone: "",
     adjusterEmail: "",
     deadline: "5",
-  });
+  }, restoreScalarRecord);
   const [previewPdfUrl, setPreviewPdfUrl] = useDocgenPdfUrl();
 
   const set = (k: keyof typeof form) => (v: string) =>
@@ -1988,7 +1996,7 @@ function CertOfCoverageTab({ initialState = "MD" }: { initialState?: string }) {
     TX: { statute: "Texas Insurance Code § 1952.101", stateName: "Texas", bi_pp: "$30,000", bi_po: "$60,000", pd: "$25,000", pip: false, um: true, uim: true },
   };
 
-  const [form, setForm] = useState({
+  const [form, setForm] = useScalarDraftState("form", {
     memberName: "",
     claimNumber: "",
     dateOfLoss: "",
@@ -2005,7 +2013,7 @@ function CertOfCoverageTab({ initialState = "MD" }: { initialState?: string }) {
     certNumber: "",
     requestedBy: "",
     adjusterName: "",
-  });
+  }, restoreScalarRecord);
   const [previewPdfUrl, setPreviewPdfUrl] = useDocgenPdfUrl();
   const [lookupClaim, setLookupClaim] = useState("");
   const [lookupEnabled, setLookupEnabled] = useState(false);
@@ -2421,7 +2429,7 @@ COMP: INCLUDED`;
 
 // ─── Tab: Coverage Position — TNC Primary ────────────────────────────────────
 function CoverageTNCTab() {
-  const [form, setForm] = useState({
+  const [form, setForm] = useScalarDraftState("form", {
     carrier: "metrocars" as "metrocars" | "klutch",
     recipientName: "",
     claimNumber: "",
@@ -2437,7 +2445,7 @@ function CoverageTNCTab() {
     adjusterName: "",
     adjusterPhone: "",
     adjusterEmail: "",
-  });
+  }, restoreScalarRecord);
   const [previewPdfUrl, setPreviewPdfUrl] = useDocgenPdfUrl();
 
   const set = (k: keyof typeof form) => (v: string) =>
@@ -2821,7 +2829,7 @@ RE: ${reference || template.label}` : "";
 
 // ─── Tab: Damage Denial ───────────────────────────────────────────────────────
 function DamageDenialTab() {
-  const [form, setForm] = useState({
+  const [form, setForm] = useScalarDraftState("form", {
     recipientName: "",
     claimNumber: "",
     dateOfLoss: "",
@@ -2832,7 +2840,7 @@ function DamageDenialTab() {
     adjusterName: "",
     adjusterPhone: "",
     adjusterEmail: "",
-  });
+  }, restoreScalarRecord);
   const [previewPdfUrl, setPreviewPdfUrl] = useDocgenPdfUrl();
 
   const set = (k: keyof typeof form) => (v: string) =>
@@ -2954,7 +2962,7 @@ Email: ${form.adjusterEmail || "claims@drivewhip.com"}`;
 
 // ─── Tab: Reservation of Rights ───────────────────────────────────────────────
 function RORTab() {
-  const [form, setForm] = useState({
+  const [form, setForm] = useScalarDraftState("form", {
     memberName: "",
     claimNumber: "",
     dateOfLoss: "",
@@ -2965,16 +2973,16 @@ function RORTab() {
     handlerPhone: "",
     handlerEmail: "",
     violationDetail: "",
-  });
+  }, restoreScalarRecord);
   const [previewPdfUrl, setPreviewPdfUrl] = useDocgenPdfUrl();
-  const [reasons, setReasons] = useState<Record<string, boolean>>({
+  const [reasons, setReasons] = useScalarDraftState<Record<string, boolean>>("reasons", {
     tnc: false,
     unauth: false,
     violation: false,
     investigation: false,
     coverage: false,
     fraud: false,
-  });
+  }, restoreScalarRecord);
 
   const set = (k: keyof typeof form) => (v: string) =>
     setForm((p) => ({ ...p, [k]: v }));
@@ -3118,7 +3126,7 @@ Email: ${form.handlerEmail || "claims@drivewhip.com"}`;
 // ─── Tab: General Release — BI ────────────────────────────────────────────────
 function ReleaseBITab() {
   const WHIP_STATES = ["MD", "VA", "PA", "FL", "IL", "GA", "MA", "TX"];
-  const [form, setForm] = useState({
+  const [form, setForm] = useScalarDraftState("form", {
     claimantName: "",
     claimNumber: "",
     dateOfLoss: "",
@@ -3133,7 +3141,7 @@ function ReleaseBITab() {
     minorGuardianName: "",
     isCarrierPayee: false,
     carrierName: "",
-  });
+  }, restoreScalarRecord);
   const [previewPdfUrl, setPreviewPdfUrl] = useDocgenPdfUrl();
   const [emailDraft, setEmailDraft] = useState("");
   const [emailLoading, setEmailLoading] = useState(false);
@@ -3309,7 +3317,7 @@ function ReleaseBITab() {
 // ─── Tab: General Release — PD ────────────────────────────────────────────────
 function ReleasePDTab() {
   const WHIP_STATES = ["MD", "VA", "PA", "FL", "IL", "GA", "MA", "TX"];
-  const [form, setForm] = useState({
+  const [form, setForm] = useScalarDraftState("form", {
     claimantName: "",
     claimNumber: "",
     dateOfLoss: "",
@@ -3325,7 +3333,7 @@ function ReleasePDTab() {
     minorGuardianName: "",
     isCarrierPayee: false,
     carrierName: "",
-  });
+  }, restoreScalarRecord);
   const [previewPdfUrl, setPreviewPdfUrl] = useDocgenPdfUrl();
   const [emailDraft, setEmailDraft] = useState("");
   const [emailLoading, setEmailLoading] = useState(false);
@@ -4077,7 +4085,8 @@ function TLSettlementTab() {
 
 // ─── Tab: Subro Demand Letter ─────────────────────────────────────────────────
 function SubroDemandTab({ onNavigate, louHandoff, onLouHandoffConsumed }: { onNavigate?: (tab: DocGenTab) => void; louHandoff?: LouDemandHandoff | null; onLouHandoffConsumed?: (id: string) => void }) {
-  const [form, setForm] = useState({
+  const hasLoadedDraft = useHasScalarDraft();
+  const [form, setForm] = useScalarDraftState("form", {
     carrier: "",
     adjusterName: "",
     carrierAddress: "",
@@ -4100,20 +4109,20 @@ function SubroDemandTab({ onNavigate, louHandoff, onLouHandoffConsumed }: { onNa
     lou: "",
     valuation: "",
     openingParagraph: "",
-  });
-  const [handlerName, setHandlerName] = useState("");
-  const [handlerExtension, setHandlerExtension] = useState("");
-  const [claimEmail, setClaimEmail] = useState("");
+  }, restoreScalarRecord);
+  const [handlerName, setHandlerName] = useScalarDraftState("handlerName", "", scalarValue);
+  const [handlerExtension, setHandlerExtension] = useScalarDraftState("handlerExtension", "", scalarValue);
+  const [claimEmail, setClaimEmail] = useScalarDraftState("claimEmail", "", scalarValue);
   const [vinDecoding, setVinDecoding] = useState(false);
-  const [louRepairStart, setLouRepairStart] = useState("");
-  const [louRepairEnd, setLouRepairEnd] = useState("");
-  const [louDailyRate, setLouDailyRate] = useState("");
-  const [louMarketCode, setLouMarketCode] = useState("DC");
-  const [louVehicleClass, setLouVehicleClass] = useState("");
-  const [louRepairFacility, setLouRepairFacility] = useState("Total Recon");
-  const [louRoNumber, setLouRoNumber] = useState("");
-  const [louRegisteredOwner, setLouRegisteredOwner] = useState("Metrocars Leasing Corp.");
-  const [louSupportEnabled, setLouSupportEnabled] = useState(true);
+  const [louRepairStart, setLouRepairStart] = useScalarDraftState("louRepairStart", "", scalarValue);
+  const [louRepairEnd, setLouRepairEnd] = useScalarDraftState("louRepairEnd", "", scalarValue);
+  const [louDailyRate, setLouDailyRate] = useScalarDraftState("louDailyRate", "", scalarValue);
+  const [louMarketCode, setLouMarketCode] = useScalarDraftState("louMarketCode", "DC", scalarValue);
+  const [louVehicleClass, setLouVehicleClass] = useScalarDraftState("louVehicleClass", "", scalarValue);
+  const [louRepairFacility, setLouRepairFacility] = useScalarDraftState("louRepairFacility", "Total Recon", scalarValue);
+  const [louRoNumber, setLouRoNumber] = useScalarDraftState("louRoNumber", "", scalarValue);
+  const [louRegisteredOwner, setLouRegisteredOwner] = useScalarDraftState("louRegisteredOwner", "Metrocars Leasing Corp.", scalarValue);
+  const [louSupportEnabled, setLouSupportEnabled] = useScalarDraftState("louSupportEnabled", true, scalarValue);
   const [estimateFile, setEstimateFile] = useState<File | null>(null);
   const [estimateParsing, setEstimateParsing] = useState(false);
   const parseEstimateMutation = trpc.docgen.parseEstimate.useMutation();
@@ -4124,8 +4133,11 @@ function SubroDemandTab({ onNavigate, louHandoff, onLouHandoffConsumed }: { onNa
   const louVehicleOptions = louMarket?.vehicles || [];
   const louPublishedRate = louVehicleOptions.find((vehicle) => vehicle.model === louVehicleClass);
   const louUsesPublishedRate = !!louPublishedRate && Number(louDailyRate) === louPublishedRate.dailyRate;
+  const loadedRateSelection = useRef(useHasScalarDraft() ? JSON.stringify([louMarketCode, louVehicleClass]) : null);
   useEffect(() => {
     if (!louMarketsData || !louVehicleClass) return;
+    if (loadedRateSelection.current === JSON.stringify([louMarketCode, louVehicleClass])) return;
+    loadedRateSelection.current = null;
     const migrated = findLouVehicleRate(louMarketCode, louVehicleClass);
     const selected = louVehicleOptions.find((vehicle) => vehicle.model === migrated?.model);
     if (selected) { setLouVehicleClass(selected.model); setLouDailyRate(selected.dailyRate.toFixed(2)); }
@@ -4146,7 +4158,7 @@ function SubroDemandTab({ onNavigate, louHandoff, onLouHandoffConsumed }: { onNa
     "Tow Invoice",
     "Recorded Statement",
   ];
-  const [selectedAttachments, setSelectedAttachments] = useState<string[]>(["Estimate", "Image Report", "Police Report"]);
+  const [selectedAttachments, setSelectedAttachments] = useScalarDraftState<string[]>("selectedAttachments", ["Estimate", "Image Report", "Police Report"], stringList);
   const toggleAttachment = (att: string) => {
     setSelectedAttachments(prev =>
       prev.includes(att) ? prev.filter(a => a !== att) : [...prev, att]
@@ -4241,6 +4253,7 @@ function SubroDemandTab({ onNavigate, louHandoff, onLouHandoffConsumed }: { onNa
   // recovery path for a reload, while the in-memory contract prevents the
   // transfer from depending on mount timing.
   useEffect(() => {
+    if (hasLoadedDraft) return;
     const handoff = louHandoff ?? readLouDemandHandoff();
     if (handoff && appliedLouHandoffRef.current !== handoff.id) {
       appliedLouHandoffRef.current = handoff.id;
@@ -4264,11 +4277,9 @@ function SubroDemandTab({ onNavigate, louHandoff, onLouHandoffConsumed }: { onNa
       setLouRoNumber(handoff.roNumber);
       setLouRegisteredOwner(handoff.registeredOwner || "Metrocars Leasing Corp.");
       setLouSupportEnabled(true);
-      sessionStorage.removeItem(LOU_DEMAND_HANDOFF_KEY);
-      sessionStorage.removeItem("lou_total");
-      sessionStorage.removeItem("lou_claim");
-      sessionStorage.removeItem("lou_days");
-      sessionStorage.removeItem("lou_rate");
+      try {
+        for (const key of [LOU_DEMAND_HANDOFF_KEY, "lou_total", "lou_claim", "lou_days", "lou_rate"]) sessionStorage.removeItem(key);
+      } catch { /* The in-memory handoff does not require session storage. */ }
       onLouHandoffConsumed?.(handoff.id);
       toast.success(`LOU of $${handoff.total} added to this demand.`);
     }
@@ -4577,7 +4588,7 @@ We accordingly submit this formal demand for reimbursement of the damages set fo
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
             <p className="text-sm font-semibold text-[#171b31] dark:text-[#ff9c73]">1. Start with the repair estimate</p>
-            <p className="mt-0.5 text-xs text-muted-foreground">Drop the repair estimate PDF or image here to pre-fill the claim, carrier, vehicle, VIN, claimant, loss date, and repair amount. Attach damage photos separately using Upload claim photos below.</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">Drop the repair estimate PDF or image here to pre-fill the claim, carrier, vehicle, VIN, claimant, loss date, and repair amount. Attach damage photos separately in the single Upload photos area below.</p>
           </div>
           <div className="flex shrink-0 gap-2">
             <label htmlFor="sd-estimate-upload" className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-md border border-[#ff6221]/50 px-3 text-xs font-medium text-[#d84f18] hover:bg-[#ff6221]/10">
@@ -4590,12 +4601,6 @@ We accordingly submit this formal demand for reimbursement of the damages set fo
         </div>
         {estimateFile && <p className="mt-2 truncate text-[11px] font-medium text-foreground/75">Selected: {estimateFile.name}</p>}
       </section>
-      <div className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3 sm:flex-row sm:items-center">
-        <Button id="sd-upload-claim-photos" type="button" variant="outline" className="min-h-11 shrink-0 gap-2" onClick={() => document.getElementById("sd-packet-individualPhotos")?.click()}>
-          <Upload className="h-4 w-4" /> Upload claim photos (JPG / PNG)
-        </Button>
-        <p className="text-xs text-muted-foreground">Select one photo or a batch of 20+ photos. Your originals attach to the demand packet, not estimate prefill.</p>
-      </div>
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
       <div>
         <Panel title="Claim Information" tag="REQUIRED">
@@ -4734,6 +4739,7 @@ We accordingly submit this formal demand for reimbursement of the damages set fo
                   <output className="block text-sm font-bold text-foreground">${louCalculatedTotal.toFixed(2)}</output>
                 </div>
                 <Button type="button" size="sm" className="h-8 whitespace-nowrap bg-[#171b31] text-xs text-white hover:bg-[#1e2340]" onClick={applyLouCalculation}>Add to demand</Button>
+                <Suspense fallback={null}><LouDeskCalculator /></Suspense>
               </div>
             </div>
             <label className="mt-3 flex cursor-pointer items-start gap-2 text-xs text-foreground/80">
@@ -4908,11 +4914,15 @@ const carrierDate = (value: string) => {
   return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
 };
 
+const restoreCarrierForm = (value: unknown, fallback: CarrierRebuttalForm) => ({ ...restoreScalarRecord(value, fallback), stateRuleVerified: false });
+const restoreCarrierLines = (value: unknown, fallback: CarrierRebuttalLine[]) => scalarRows(emptyCarrierLine)(value, fallback).map(line => ({ ...line, evidenceConfirmed: false }));
+
 function CarrierRebuttalTab() {
-  const [form, setForm] = useState<CarrierRebuttalForm>(initialCarrierForm);
-  const [lineItems, setLineItems] = useState<CarrierRebuttalLine[]>([emptyCarrierLine()]);
-  const [exhibits, setExhibits] = useState<CarrierRebuttalExhibit[]>([]);
-  const [narrative, setNarrative] = useState("");
+  const hasLoadedDraft = useHasScalarDraft();
+  const [form, setForm] = useScalarDraftState<CarrierRebuttalForm>("form", initialCarrierForm, restoreCarrierForm);
+  const [lineItems, setLineItems] = useScalarDraftState<CarrierRebuttalLine[]>("lineItems", [emptyCarrierLine()], restoreCarrierLines);
+  const [exhibits, setExhibits] = useScalarDraftState<CarrierRebuttalExhibit[]>("exhibits", [], scalarRows(emptyCarrierExhibit));
+  const [narrative, setNarrative] = useScalarDraftState("narrative", "", scalarValue);
   const [ourEstimate, setOurEstimate] = useState<File | null>(null);
   const [supportingEvidence, setSupportingEvidence] = useState<File | null>(null);
   const [carrierResponse, setCarrierResponse] = useState<File | null>(null);
@@ -4944,15 +4954,16 @@ function CarrierRebuttalTab() {
 
   useEffect(() => {
     try {
+      if (hasLoadedDraft) return;
       const saved = JSON.parse(localStorage.getItem(CARRIER_REBUTTAL_STORAGE_KEY) || "{}") as Partial<{ form: CarrierRebuttalForm; lineItems: CarrierRebuttalLine[]; exhibits: CarrierRebuttalExhibit[]; narrative: string; selectedClaimSourceIds: string[] }>;
-      if (saved.form) setForm({ ...initialCarrierForm(), ...saved.form, oem: "tesla" });
-      if (Array.isArray(saved.lineItems) && saved.lineItems.length) setLineItems(saved.lineItems.map((line) => ({ ...emptyCarrierLine(), ...line })));
-      if (Array.isArray(saved.exhibits)) setExhibits(saved.exhibits);
+      if (saved.form) setForm(restoreCarrierForm(saved.form, initialCarrierForm()));
+      if (Array.isArray(saved.lineItems) && saved.lineItems.length) setLineItems(restoreCarrierLines(saved.lineItems, [emptyCarrierLine()]));
+      if (Array.isArray(saved.exhibits)) setExhibits(scalarRows(emptyCarrierExhibit)(saved.exhibits, []));
       if (typeof saved.narrative === "string") setNarrative(saved.narrative);
     } catch { /* malformed local draft is safely ignored */ }
   }, []);
   useEffect(() => {
-    localStorage.setItem(CARRIER_REBUTTAL_STORAGE_KEY, JSON.stringify({ form, lineItems, exhibits, narrative }));
+    try { localStorage.setItem(CARRIER_REBUTTAL_STORAGE_KEY, JSON.stringify({ form: restoreCarrierForm(form, initialCarrierForm()), lineItems: restoreCarrierLines(lineItems, []), exhibits, narrative })); } catch { /* Server drafts do not require browser storage. */ }
     setClaudeReview(null); setPreviewPdfUrl(null);
   }, [form, lineItems, exhibits, narrative, ourEstimate, supportingEvidence, carrierResponse]);
 
@@ -5374,7 +5385,7 @@ function CarrierRebuttalTab() {
   };
 
   const clearAll = () => {
-    setForm(initialCarrierForm()); setLineItems([emptyCarrierLine()]); setExhibits([]); setNarrative(""); setOurEstimate(null); setSupportingEvidence(null); setCarrierResponse(null); setAnalysisReady(false); setSourceSections({}); setPreviewPdfUrl(null); setAnalysisWarnings([]); setClaudeReview(null); localStorage.removeItem(CARRIER_REBUTTAL_STORAGE_KEY); toast.success("Carrier Rebuttal inputs cleared. Uploaded source files were never retained.");
+    setForm(initialCarrierForm()); setLineItems([emptyCarrierLine()]); setExhibits([]); setNarrative(""); setOurEstimate(null); setSupportingEvidence(null); setCarrierResponse(null); setAnalysisReady(false); setSourceSections({}); setPreviewPdfUrl(null); setAnalysisWarnings([]); setClaudeReview(null); try { localStorage.removeItem(CARRIER_REBUTTAL_STORAGE_KEY); } catch { /* optional cache */ } toast.success("Carrier Rebuttal inputs cleared. Uploaded source files were never retained.");
   };
   const uploadCard = (label: string, id: string, file: File | null, setter: (file: File | null) => void, required?: boolean) => (
     <div className="block rounded-lg border border-dashed border-border bg-muted/20 p-3">
@@ -5481,9 +5492,9 @@ const TOWING_PROVIDERS = [
 ];
 
 function UrgentlyInvoiceTab() {
-  const [provider, setProvider] = useState("urgently");
+  const [provider, setProvider] = useScalarDraftState("provider", "urgently", scalarValue);
   const [previewPdfUrl, setPreviewPdfUrl] = useDocgenPdfUrl();
-  const [form, setForm] = useState({
+  const [form, setForm] = useScalarDraftState("form", {
     invoiceNumber: "",
     invoiceDate: "",
     claimNumber: "",
@@ -5503,11 +5514,11 @@ function UrgentlyInvoiceTab() {
     customProviderName: "",
     customProviderAddress: "",
     customProviderPhone: "",
-  });
-  const [lineItems, setLineItems] = useState<TowingLineItem[]>([
+  }, restoreScalarRecord);
+  const [lineItems, setLineItems] = useScalarDraftState<TowingLineItem[]>("lineItems", [
     { description: "Towing Service", qty: "1", rate: "" },
     { description: "Storage Fee", qty: "1", rate: "" },
-  ]);
+  ], scalarRows(() => ({ description: "", qty: "1", rate: "" })));
 
   const set = (k: keyof typeof form) => (v: string) =>
     setForm((p) => ({ ...p, [k]: v }));
@@ -5881,8 +5892,8 @@ function PIPExhaustionTab() {
 	  const pipSearch = useSearch();
 	  const requestedPipState = new URLSearchParams(pipSearch).get("memberState")?.toLowerCase();
 	  const initialPipState = (["fl", "pa", "va", "ma"].includes(requestedPipState || "") ? requestedPipState : "fl") as "fl" | "pa" | "va" | "ma";
-	  const [state, setState] = useState<"fl" | "pa" | "va" | "ma">(initialPipState);
-  const [form, setForm] = useState({
+	  const [state, setState] = useScalarDraftState<"fl" | "pa" | "va" | "ma">("state", initialPipState, scalarChoice(["fl", "pa", "va", "ma"] as const));
+  const [form, setForm] = useScalarDraftState("form", {
     recipient: "",
     claimNo: "",
     dol: "",
@@ -5895,7 +5906,7 @@ function PIPExhaustionTab() {
     adjuster: "",
     contactInfo: "",
     benefitType: "medical expenses",
-  });
+  }, restoreScalarRecord);
   const [previewPdfUrl, setPreviewPdfUrl] = useDocgenPdfUrl();
   const set = (k: keyof typeof form) => (v: string) => setForm((p) => ({ ...p, [k]: v }));
   const [pipDoc, setPipDoc] = useState<File | null>(null);
@@ -6159,7 +6170,7 @@ Whip Claims Management`;
 
 // ─── Tab: Limited Liability Release — BI (Georgia) ────────────────────────────
 function LimitedLiabilityBITab() {
-  const [form, setForm] = useState({
+  const [form, setForm] = useScalarDraftState("form", {
     claimantName: "",
     claimNumber: "",
     dateOfLoss: "",
@@ -6171,7 +6182,7 @@ function LimitedLiabilityBITab() {
     isMinor: false,
     minorGuardianName: "",
     state: "Georgia",
-  });
+  }, restoreScalarRecord);
   const [previewPdfUrl, setPreviewPdfUrl] = useDocgenPdfUrl();
   const [emailDraft, setEmailDraft] = useState("");
   const [emailLoading, setEmailLoading] = useState(false);
@@ -6358,6 +6369,7 @@ export function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft
   const manualHandler = useRef({ name: false, extension: false, email: false });
   const marketClaimPrefix = useRef("");
   const marketExplicit = useRef(false);
+  const restoredRateSelection = useRef<string | null>(null);
   const manualVehicleRate = useRef(false);
   const automaticVehicleRate = useRef("");
   const [restored, setRestored] = useState(false);
@@ -6530,7 +6542,8 @@ export function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft
   const utilRows = utilRowsData || [];
   // ── sessionStorage persistence: restore on mount ──
   useEffect(() => {
-    const saved = initialDraft && Object.keys(initialDraft).length ? JSON.stringify(initialDraft) : sessionStorage.getItem("lou_calc_state");
+    let saved: string | null = null;
+    try { saved = initialDraft && Object.keys(initialDraft).length ? JSON.stringify(initialDraft) : sessionStorage.getItem("lou_calc_state"); } catch { /* Server drafts work with storage blocked. */ }
     if (saved) {
       try {
         const s = JSON.parse(saved);
@@ -6538,17 +6551,17 @@ export function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft
         const mode = ["lou", "dv", "both"].includes(s.directDraft?.mode) ? s.directDraft.mode : "lou";
         setWorkflowStage(mode === "lou" || s.workflowProgress?.stage >= 2 ? 2 : 1);
         marketClaimPrefix.current = typeof s.claimNumber === "string" ? s.claimNumber.trim().split("-")[0].toUpperCase() : "";
-        if (s.claimNumber) setClaimNumber(s.claimNumber);
-        if (s.adverseClaimNo) setAdverseClaimNo(s.adverseClaimNo);
-        if (s.dateOfLoss) setDateOfLoss(s.dateOfLoss);
-        if (s.adverseCarrier) setAdverseCarrier(s.adverseCarrier);
-        if (s.adjuster) setAdjuster(s.adjuster);
-        if (s.ymm) setYmm(s.ymm);
-        if (s.vin) setVin(s.vin);
-        if (s.memberDriver) setMemberDriver(s.memberDriver);
-        if (s.registeredOwner) setRegisteredOwner(s.registeredOwner);
-        if (s.vehicleStatus) setVehicleStatus(s.vehicleStatus);
-        if (s.vehicleClass) {
+        if (typeof s.claimNumber === "string") setClaimNumber(s.claimNumber);
+        if (typeof s.adverseClaimNo === "string") setAdverseClaimNo(s.adverseClaimNo);
+        if (typeof s.dateOfLoss === "string") setDateOfLoss(s.dateOfLoss);
+        if (typeof s.adverseCarrier === "string") setAdverseCarrier(s.adverseCarrier);
+        if (typeof s.adjuster === "string") setAdjuster(s.adjuster);
+        if (typeof s.ymm === "string") setYmm(s.ymm);
+        if (typeof s.vin === "string") setVin(s.vin);
+        if (typeof s.memberDriver === "string") setMemberDriver(s.memberDriver);
+        if (typeof s.registeredOwner === "string") setRegisteredOwner(s.registeredOwner);
+        if (typeof s.vehicleStatus === "string") setVehicleStatus(s.vehicleStatus);
+        if (typeof s.vehicleClass === "string") {
           setVehicleClass(s.vehicleClass);
           manualVehicleRate.current = s.vehicleRateManual !== false;
           automaticVehicleRate.current = s.vehicleRateManual === false ? s.vehicleClass : "";
@@ -6559,22 +6572,23 @@ export function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft
         // Old DC was a silent default, not reliable evidence of a deliberate selection.
         setMarketCode(isCurrentWorkflow ? savedMarket : inferredMarket || (savedMarket !== "DC" ? savedMarket : ""));
         marketExplicit.current = isCurrentWorkflow ? s.marketExplicit === true : Boolean(!inferredMarket && savedMarket && savedMarket !== "DC");
-        if (s.repairFacility) setRepairFacility(s.repairFacility);
-        if (s.roNumber) setRoNumber(s.roNumber);
-        if (s.dropOffDate) setDropOffDate(s.dropOffDate);
-        if (s.pickUpDate) setPickUpDate(s.pickUpDate);
-        if (s.dailyRate) setDailyRate(s.dailyRate);
-        if (s.customRate) setCustomRate(s.customRate);
-        if (s.louHandlerName && (!impersonating || s.louHandlerName === impersonating.name)) {
+        restoredRateSelection.current = JSON.stringify([isCurrentWorkflow ? savedMarket : inferredMarket || (savedMarket !== "DC" ? savedMarket : ""), typeof s.vehicleClass === "string" ? s.vehicleClass : ""]);
+        if (typeof s.repairFacility === "string") setRepairFacility(s.repairFacility);
+        if (typeof s.roNumber === "string") setRoNumber(s.roNumber);
+        if (typeof s.dropOffDate === "string") setDropOffDate(s.dropOffDate);
+        if (typeof s.pickUpDate === "string") setPickUpDate(s.pickUpDate);
+        if (typeof s.dailyRate === "string") setDailyRate(s.dailyRate);
+        if (typeof s.customRate === "string") setCustomRate(s.customRate);
+        if (typeof s.louHandlerName === "string" && (!impersonating || s.louHandlerName === impersonating.name)) {
           setLouHandlerName(s.louHandlerName);
           manualHandler.current.name = s.handlerManual?.name !== false;
         }
-        if (s.handlerTitle) setHandlerTitle(s.handlerTitle);
+        if (typeof s.handlerTitle === "string") setHandlerTitle(s.handlerTitle);
         if (s.directDraft && typeof s.directDraft === "object") {
           const previewMismatch = Boolean(impersonating && s.louHandlerName !== impersonating.name);
-          manualHandler.current.extension = !previewMismatch && Boolean(s.directDraft.handlerExtension) && s.handlerManual?.extension !== false;
-          manualHandler.current.email = !previewMismatch && Boolean(s.directDraft.handlerEmail && s.directDraft.handlerEmail !== "claims@drivewhip.com") && s.handlerManual?.email !== false;
-          setDirectDraft({ ...initialInsuranceDirectDraft(), ...s.directDraft, mode,
+          manualHandler.current.extension = !previewMismatch && typeof s.directDraft.handlerExtension === "string" && s.handlerManual?.extension !== false;
+          manualHandler.current.email = !previewMismatch && typeof s.directDraft.handlerEmail === "string" && s.handlerManual?.email !== false;
+          setDirectDraft({ ...restoreScalarRecord(s.directDraft, initialInsuranceDirectDraft()), mode,
             liabilityStatement: typeof s.directDraft.liabilityStatement === "string" ? s.directDraft.liabilityStatement : initialInsuranceDirectDraft().liabilityStatement,
             ...(previewMismatch ? { handlerExtension: "", handlerEmail: effectiveHandlerEmail || "claims@drivewhip.com" } : {}),
             carfaxReported: false, evidenceConfirmed: false, dopConfirmed: false,
@@ -6651,19 +6665,21 @@ export function LOUCalculatorTab({ initialDraft, onDraftChange }: { initialDraft
       louHandlerName, handlerTitle, directDraft, workflowProgress: { version: 2, stage: workflowStage }, marketExplicit: marketExplicit.current, handlerManual: { ...manualHandler.current },
       vehicleRateManual: manualVehicleRate.current,
     };
-    sessionStorage.setItem("lou_calc_state", JSON.stringify(draftData));
     onDraftChange?.(draftData);
+    try { sessionStorage.setItem("lou_calc_state", JSON.stringify(draftData)); } catch { /* Browser storage is optional; server save remains available. */ }
   }, [claimNumber, adverseClaimNo, dateOfLoss, adverseCarrier, adjuster, ymm, vin, memberDriver, registeredOwner, vehicleStatus, vehicleClass, marketCode, repairFacility, roNumber, dropOffDate, pickUpDate, dailyRate, customRate, louHandlerName, handlerTitle, directDraft, workflowStage, restored]);
   // A preview belongs only to the exact current inputs, never a stale prior claim.
   useEffect(() => { packetRevision.current += 1; setPreviewPdfUrl(null); }, [dvReportFile, claimNumber, adverseClaimNo, dateOfLoss, adverseCarrier, adjuster, ymm, vin, memberDriver, registeredOwner, vehicleStatus, vehicleClass, marketCode, repairFacility, roNumber, dropOffDate, pickUpDate, dailyRate, customRate, louHandlerName, handlerTitle, directDraft, showDemand, utilRowsData]);
   // Resolve only this market's published rate; never carry an unavailable model's old price.
   useEffect(() => {
-    if (!allMarkets || !vehicleClass) return;
+    if (!restored || !allMarkets || !vehicleClass) return;
+    if (restoredRateSelection.current === JSON.stringify([marketCode, vehicleClass])) return;
+    restoredRateSelection.current = null;
     const migrated = findLouVehicleRate(marketCode, vehicleClass);
     const found = vehicleOptions.find(v => v.model === migrated?.model);
     if (found) { setVehicleClass(found.model); setDailyRate(found.dailyRate.toFixed(2)); }
     else setDailyRate("");
-  }, [vehicleClass, marketCode, allMarkets]);
+  }, [vehicleClass, marketCode, allMarkets, restored]);
   const decodeVinLou = async () => {
     if (vin.length !== 17) { toast.error("VIN must be exactly 17 characters"); return; }
     setVinDecoding(true);
@@ -7136,13 +7152,16 @@ export function UnifiedCOITab({
   initialState?: string;
   carrierMode?: "auto" | "metrocars";
 }) {
-  const [state, setState] = React.useState(initialState || "MD");
+  const hasLoadedDraft = useHasScalarDraft();
+  const coiElectionMounted = useRef(false);
+  const coiNumberMounted = useRef(false);
+  const [state, setState] = useScalarDraftState("state", initialState || "MD", scalarValue);
   const [previewPdfUrl, setPreviewPdfUrl] = useDocgenPdfUrl();
-  const [umRejected, setUmRejected] = React.useState(false);
-  const [pipWaived, setPipWaived] = React.useState(false);
-  const [stillInRentalCOI, setStillInRentalCOI] = React.useState(false);
+  const [umRejected, setUmRejected] = useScalarDraftState("umRejected", false, scalarValue);
+  const [pipWaived, setPipWaived] = useScalarDraftState("pipWaived", false, scalarValue);
+  const [stillInRentalCOI, setStillInRentalCOI] = useScalarDraftState("stillInRentalCOI", false, scalarValue);
   const previouslyStillInRentalCOI = React.useRef(false);
-  const [form, setForm] = React.useState({
+  const [form, setForm] = useScalarDraftState("form", {
     namedOperator: "",
     insuredAddress: "14670 Southlawn Lane, Rockville, MD 20850",
     vehicleYear: "",
@@ -7156,7 +7175,7 @@ export function UnifiedCOITab({
     certNumber: "",
     revisionNumber: "",
     specialProvisions: "",
-  });
+  }, restoreScalarRecord);
   const set = (k: keyof typeof form) => (v: string) => setForm(p => ({ ...p, [k]: v }));
   const setCoiIssueAndSubscriptionDate = (value: string) => setForm(p => ({
     ...p,
@@ -7167,6 +7186,7 @@ export function UnifiedCOITab({
   const isAutomaticUmRejection = state === "FL";
   const isFloridaPipMandatory = state === "FL";
   React.useEffect(() => {
+    if (!coiElectionMounted.current) { coiElectionMounted.current = true; if (hasLoadedDraft) return; }
     setUmRejected(isAutomaticUmRejection);
     if (isFloridaPipMandatory) setPipWaived(false);
   }, [isAutomaticUmRejection, isFloridaPipMandatory]);
@@ -7231,6 +7251,7 @@ export function UnifiedCOITab({
   // Klutch: KIS + 4 random digits (e.g. KIS3847)
   // Metrocars: [state]000S0137 + 2-4 random digits (e.g. MD000S013712)
   React.useEffect(() => {
+    if (!coiNumberMounted.current) { coiNumberMounted.current = true; if (hasLoadedDraft) return; }
     if (isKlutch) {
       const num = Math.floor(1000 + Math.random() * 9000);
       setForm(p => ({ ...p, certNumber: `KIS${num}` }));
@@ -8437,6 +8458,9 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
   })();
   const [activeTab, setActiveTab] = useState<DocGenTab>(initialTab);
   const draftSaveContext = useRef(0);
+  const genericSaveInFlight = useRef(false);
+  const genericDraftIdentity = useRef<GenericDraftIdentity | undefined>(undefined);
+  const [draftSaveStatus, setDraftSaveStatus] = useState<{ kind: "success" | "error"; message: string } | null>(null);
   const draftSaveMounted = useRef(true);
   const draftSaveTab = useRef(activeTab);
   draftSaveTab.current = activeTab;
@@ -8449,13 +8473,7 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
   // ordinary in-page tab clicks, which must retain the user's current inputs.
   useEffect(() => {
     const next = normalizeDocGeneratorTab(directInitialTab || new URLSearchParams(search).get("tab"));
-    if (next !== activeTab) draftSaveContext.current += 1;
-    if (next !== activeTab && (["tl-notice-letters", "subro-rebuttal", "storage-mitigation", "estimate-header-swap"].includes(next) || ["tl-notice-letters", "subro-rebuttal", "storage-mitigation", "estimate-header-swap"].includes(activeTab))) {
-      setCurrentFormData({});
-      setCurrentDraftId(undefined);
-      setFormResetKey(key => key + 1);
-    }
-    setActiveTab(next);
+    handleSelectTab(next);
   }, [search, directInitialTab]);
   useEffect(() => {
     if (activeTab === "klutch-policy-documents") {
@@ -8493,7 +8511,7 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
     if (showSharedTemplates) void sharedTemplatesQ.refetch({ cancelRefetch: false });
   }, [showSharedTemplates]);
   const toggleFavMut = trpc.docgen.toggleFavorite.useMutation({ onSuccess: () => favoritesQ.refetch() });
-  const saveDraftMut = trpc.docgen.saveDraft.useMutation({ onSuccess: () => { if (showMyDocs) draftsQ.refetch(); toast.success("Draft saved"); } });
+  const saveDraftMut = trpc.docgen.saveDraft.useMutation({ onSuccess: () => { if (showMyDocs) void draftsQ.refetch(); } });
   const deleteDraftMut = trpc.docgen.deleteDraft.useMutation({ onSuccess: () => draftsQ.refetch() });
   const addRecentMut = trpc.docgen.addRecentDoc.useMutation({ onSuccess: () => { if (showRecentDocs) recentDocsQ.refetch(); } });
   const shareTemplateMut = trpc.docgen.shareTemplate.useMutation({ onSuccess: () => { setShareModalOpen(false); toast.success("Template shared"); } });
@@ -8516,33 +8534,31 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
   };
 
   const handleSelectTab = (next: DocGenTab) => {
-    if (next !== activeTab) draftSaveContext.current += 1;
-    if (next !== activeTab && (next === "lou-calculator" || next === "dv-calculator" || activeTab === "lou-calculator" || activeTab === "dv-calculator")) {
-      if (activeTab === "lou-calculator") nativeFormOrigins.current[activeTab] = currentFormData;
-      if (next === "lou-calculator") setCurrentFormData(nativeFormOrigins.current[next] ?? {});
-      setCurrentDraftId(next === "lou-calculator" ? nativeDraftOrigins.current["lou-calculator"] : undefined);
-    }
-    if (next !== activeTab && (["tl-notice-letters", "subro-rebuttal", "storage-mitigation", "estimate-header-swap"].includes(next) || ["tl-notice-letters", "subro-rebuttal", "storage-mitigation", "estimate-header-swap"].includes(activeTab))) {
-      setCurrentFormData({});
-      setCurrentDraftId(undefined);
-      setFormResetKey(key => key + 1);
-    }
+    if (next === activeTab) return;
+    draftSaveContext.current += 1;
+    draftSaveTab.current = next;
+    setDraftSaveStatus(null);
+    if (activeTab === "lou-calculator") nativeFormOrigins.current[activeTab] = currentFormData;
+    const nativeId = next === "lou-calculator" ? nativeDraftOrigins.current[next] : undefined;
+    genericDraftIdentity.current = nativeId === undefined ? undefined : { tabKey: next, id: nativeId };
+    setCurrentDraftId(nativeId);
+    setCurrentFormData(next === "lou-calculator" ? nativeFormOrigins.current[next] ?? {} : {});
+    setFormResetKey(key => key + 1);
     setActiveTab(next);
   };
 
   const handleClearForm = () => {
     draftSaveContext.current += 1;
+    genericDraftIdentity.current = undefined;
+    setDraftSaveStatus(null);
     if (activeTab === "lou-calculator" || activeTab === "dv-calculator") {
       nativeDraftOrigins.current[activeTab] = undefined;
       nativeFormOrigins.current[activeTab] = undefined;
     }
     if (activeTab === "lou-calculator") {
-      sessionStorage.removeItem("lou_calc_state");
-      sessionStorage.removeItem(LOU_DEMAND_HANDOFF_KEY);
-      sessionStorage.removeItem("lou_total");
-      sessionStorage.removeItem("lou_claim");
-      sessionStorage.removeItem("lou_days");
-      sessionStorage.removeItem("lou_rate");
+      try {
+        for (const key of ["lou_calc_state", LOU_DEMAND_HANDOFF_KEY, "lou_total", "lou_claim", "lou_days", "lou_rate"]) sessionStorage.removeItem(key);
+      } catch { /* Browser storage is optional. */ }
       setLouDemandHandoff(null);
     }
     setFormResetKey((key) => key + 1);
@@ -8553,34 +8569,55 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
     toast.success(`${activeLabel} form cleared`);
   };
 
-  const handleSaveDraft = () => {
-    const context = draftSaveContext.current;
+  const genericSaveSupported = !["tl-settlement", "dv-calculator", "pip-bill-review", "klutch-policy-declarations", "klutch-policy-documents"].includes(activeTab);
+  const handleSaveDraft = async () => {
+    if (genericSaveInFlight.current || !genericSaveSupported) return;
+    genericSaveInFlight.current = true;
+    const start = { context: draftSaveContext.current, tab: activeTab };
     const tabKey = activeTab;
-    const draftId = tabKey === "estimate-header-swap" && currentFormData.savedHeaderSwapId ? undefined : tabKey === "lou-calculator" ? nativeDraftOrigins.current[tabKey] : tabKey === "dv-calculator" ? undefined : currentDraftId;
-    saveDraftMut.mutate({ tabKey, tabLabel: activeLabel, formData: currentFormData, draftId }, {
-      onSuccess: (draft) => {
-        if (draftSaveMounted.current && draftSaveContext.current === context && draftSaveTab.current === tabKey) {
-          if (tabKey === "lou-calculator") nativeDraftOrigins.current[tabKey] = draft.id;
-          setCurrentDraftId(draft.id);
-        }
-      },
-    });
+    const isCurrent = () => saveContextIsCurrent(start, { context: draftSaveContext.current, tab: draftSaveTab.current, mounted: draftSaveMounted.current });
+    setDraftSaveStatus(null);
+    try {
+      const form = currentFormData.form && typeof currentFormData.form === "object" ? currentFormData.form as Record<string, unknown> : currentFormData;
+      const claimNumber = [form.claimNumber, form.ourClaim, form.claimNo].find(value => typeof value === "string" && value.trim()) as string | undefined;
+      const draft = await saveDraftMut.mutateAsync({ tabKey, tabLabel: activeLabel, formData: currentFormData, claimNumber, draftId: draftIdForTab(genericDraftIdentity.current, tabKey) });
+      if (!isCurrent()) return;
+      genericDraftIdentity.current = { tabKey, id: draft.id };
+      if (tabKey === "lou-calculator") nativeDraftOrigins.current[tabKey] = draft.id;
+      setCurrentDraftId(draft.id);
+      setDraftSaveStatus({ kind: "success", message: "Draft saved. Uploaded files and source reviews are not saved; reattach them after loading." });
+      toast.success("Draft saved");
+    } catch {
+      if (!isCurrent()) return;
+      const message = "Draft could not be saved. Your inputs are still here.";
+      setDraftSaveStatus({ kind: "error", message });
+      toast.error(message);
+    } finally {
+      genericSaveInFlight.current = false;
+    }
   };
 
-  const handleLoadDraft = (draft: { id: number; tabKey: string; formData: unknown }) => {
+  const handleLoadDraft = (draft: { id: number; tabKey: string; formData: unknown; status?: string }) => {
     draftSaveContext.current += 1;
-    setActiveTab(normalizeDocGeneratorTab(draft.tabKey));
-    setCurrentDraftId(draft.id);
-    if (draft.tabKey === "lou-calculator") {
-      nativeDraftOrigins.current[draft.tabKey] = draft.id;
-      nativeFormOrigins.current[draft.tabKey] = draft.formData as Record<string, unknown>;
+    const next = ["coverage-tnc", "coi-whip", "coi-klutch"].includes(draft.tabKey) ? draft.tabKey as DocGenTab : normalizeDocGeneratorTab(draft.tabKey);
+    draftSaveTab.current = next;
+    const data = draft.formData && typeof draft.formData === "object" && !Array.isArray(draft.formData) ? draft.formData as Record<string, unknown> : {};
+    const finalizedHeader = next === "estimate-header-swap" && (draft.status === "finalized" || data.version === 1);
+    genericDraftIdentity.current = finalizedHeader ? undefined : { tabKey: next, id: draft.id };
+    setActiveTab(next);
+    setCurrentDraftId(finalizedHeader ? undefined : draft.id);
+    setDraftSaveStatus(null);
+    if (next === "lou-calculator") {
+      nativeDraftOrigins.current[next] = draft.id;
+      nativeFormOrigins.current[next] = data;
     }
-    if (draft.tabKey === "dv-calculator") nativeDraftOrigins.current[draft.tabKey] = undefined;
-    setCurrentFormData(draft.tabKey === "estimate-header-swap" && (draft.formData as { version?: number })?.version === 1 ? { savedHeaderSwapId: draft.id } : draft.formData as Record<string, unknown>);
-    if (draft.tabKey === "subro-demand") setFormResetKey((key) => key + 1);
-    if (["lou-calculator", "payment-receipt", "denial", "pending-closure", "acord-certificate", "tl-notice-letters", "subro-rebuttal", "storage-mitigation", "estimate-header-swap"].includes(draft.tabKey)) setFormResetKey((key) => key + 1);
+    setCurrentFormData(finalizedHeader ? { savedHeaderSwapId: draft.id } : data);
+    setFormResetKey(key => key + 1);
     setShowMyDocs(false);
-    toast.info("Draft loaded — fill in the form and generate");
+    if (!Object.keys(data).length) {
+      setDraftSaveStatus({ kind: "error", message: "This saved record contains no form fields. Inputs were not captured when it was created." });
+      toast.info("This saved record has no captured form fields.");
+    } else toast.info("Draft loaded — reattach source files before generating");
   };
 
   const handleShareTemplate = () => {
@@ -8590,22 +8627,25 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
 
   const handleLoadSharedTemplate = (t: { id: number; tabKey: string; formData: unknown }) => {
     draftSaveContext.current += 1;
-    setActiveTab(normalizeDocGeneratorTab(t.tabKey));
-    setCurrentFormData(t.formData as Record<string, unknown>);
-    if (t.tabKey === "lou-calculator" || t.tabKey === "dv-calculator") {
-      nativeDraftOrigins.current[t.tabKey] = undefined;
-      nativeFormOrigins.current[t.tabKey] = t.tabKey === "lou-calculator" ? t.formData as Record<string, unknown> : undefined;
-      setCurrentDraftId(undefined);
+    const next = ["coverage-tnc", "coi-whip", "coi-klutch"].includes(t.tabKey) ? t.tabKey as DocGenTab : normalizeDocGeneratorTab(t.tabKey);
+    draftSaveTab.current = next;
+    const data = t.formData && typeof t.formData === "object" && !Array.isArray(t.formData) ? t.formData as Record<string, unknown> : {};
+    genericDraftIdentity.current = undefined;
+    setCurrentDraftId(undefined);
+    setDraftSaveStatus(null);
+    setActiveTab(next);
+    setCurrentFormData(data);
+    if (next === "lou-calculator" || next === "dv-calculator") {
+      nativeDraftOrigins.current[next] = undefined;
+      nativeFormOrigins.current[next] = next === "lou-calculator" ? data : undefined;
     }
-    if (["tl-notice-letters", "subro-rebuttal", "storage-mitigation", "estimate-header-swap"].includes(t.tabKey) || ["tl-notice-letters", "subro-rebuttal", "storage-mitigation", "estimate-header-swap"].includes(activeTab)) setCurrentDraftId(undefined);
-    if (t.tabKey === "subro-demand") setFormResetKey((key) => key + 1);
-    if (["lou-calculator", "payment-receipt", "denial", "pending-closure", "acord-certificate", "tl-notice-letters", "subro-rebuttal", "storage-mitigation", "estimate-header-swap"].includes(t.tabKey)) setFormResetKey((key) => key + 1);
+    setFormResetKey(key => key + 1);
     markReadMut.mutate({ templateId: t.id });
     setShowSharedTemplates(false);
-    toast.info("Shared template loaded");
+    toast.info("Shared template loaded as a new draft");
   };
 
-  const renderTab = () => {
+  const renderActiveTab = () => {
     switch (activeTab) {
       case "blank-letterhead": return <BlankLetterheadTab />;
       case "claimant-contact": return <ClaimantContactTab />;
@@ -8614,14 +8654,14 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
       case "storage-mitigation": return <StorageMitigationWorkspace initialDraft={currentFormData} onDraftChange={setCurrentFormData} />;
 
       case "coverage-tnc": return <CoverageTNCTab />;
-      case "denial": return <DenialTab onNavigate={setActiveTab} initialDraft={currentFormData} onDraftChange={setCurrentFormData} initialTemplate={new URLSearchParams(search).get("template") === UAD_DENIAL_TYPE ? UAD_DENIAL_TYPE : undefined} />;
+      case "denial": return <DenialTab onNavigate={handleSelectTab} initialDraft={currentFormData} onDraftChange={setCurrentFormData} initialTemplate={new URLSearchParams(search).get("template") === UAD_DENIAL_TYPE ? UAD_DENIAL_TYPE : undefined} />;
       case "damage-denial": return <DamageDenialTab />;
       case "ror": return <RORTab />;
       case "release-bi": return <ReleaseBITab />;
       case "release-pd": return <ReleasePDTab />;
       case "tl-settlement": return <TotalLossWorkspace />;
       case "tl-notice-letters": return <TlNoticeLetters initialDraft={currentFormData} onDraftChange={setCurrentFormData} logoBase64={WHIP_LOGO_B64} />;
-      case "subro-demand": return <SubroDemandTab onNavigate={setActiveTab} louHandoff={louDemandHandoff} onLouHandoffConsumed={handleLouHandoffConsumed} />;
+      case "subro-demand": return <SubroDemandTab onNavigate={handleSelectTab} louHandoff={louDemandHandoff} onLouHandoffConsumed={handleLouHandoffConsumed} />;
       case "subro-rebuttal": return <PdSubroRebuttal initialDraft={currentFormData} onDraftChange={setCurrentFormData} renderPreview={(text, filename, disabled) => <PdSopLetterPreview text={text} filename={filename} disabled={disabled} logoBase64={WHIP_LOGO_B64} />} />;
       case "estimate-header-swap": return <EstimateHeaderSwap initialDraft={currentFormData} onDraftChange={setCurrentFormData} />;
       case "carrier-rebuttal": return <CarrierRebuttalTab />;
@@ -8629,7 +8669,7 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
       case "urgently-invoice": return <UrgentlyInvoiceTab />;
       case "pip-exhaustion": return <PIPExhaustionTab />;
       case "limited-liability-bi": return <LimitedLiabilityBITab />;
-      case "lou-calculator": return <LOUCalculatorTab initialDraft={currentFormData.directDraft ? currentFormData : undefined} onDraftChange={setCurrentFormData} />;
+      case "lou-calculator": return <LOUCalculatorTab initialDraft={Object.keys(currentFormData).length ? currentFormData : undefined} onDraftChange={setCurrentFormData} />;
       case "pip-bill-review": return <MedicalReviewWorkspace />;
       case "acord-certificate": return <AcordCertificateBuilder initialDraft={currentFormData} onDraftChange={setCurrentFormData} />;
       case "coi-whip": return <UnifiedCOITab initialState={initialMemberState} />;
@@ -8639,6 +8679,11 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
       default: return null;
     }
   };
+
+  const scalarTabs: DocGenTab[] = ["blank-letterhead", "claimant-contact", "failed-contact", "coverage-tnc", "damage-denial", "ror", "release-bi", "release-pd", "limited-liability-bi", "subro-demand", "carrier-rebuttal", "urgently-invoice", "pip-exhaustion", "coi-whip", "coi-klutch"];
+  const renderTab = () => scalarTabs.includes(activeTab)
+    ? <ScalarDraftProvider initialDraft={currentFormData} onDraftChange={setCurrentFormData}>{renderActiveTab()}</ScalarDraftProvider>
+    : renderActiveTab();
 
   // Historical Document Generator URLs are retained for staff bookmarks and
   // recent-document links. They immediately move to the dedicated Knowledge
@@ -8655,7 +8700,9 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
 
   return (
     <WhipLayout>
-      <div className="document-neutral docgen-workspace flex h-full min-h-0">
+      {/* Fill WhipLayout's relative main slot, including below its mobile header.
+          Percentage height can leave the outer shell exposed below both panes. */}
+      <div className="document-neutral docgen-workspace absolute inset-0 flex min-h-0">
         {/* Sidebar Nav */}
         <aside aria-label="Document Generator navigation" className="docgen-navigation hidden md:flex w-56 shrink-0 border-r border-border bg-muted/20 overflow-y-auto flex-col">
           <div className="docgen-nav-divider p-3 border-b border-border">
@@ -8762,11 +8809,11 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
                   <RotateCcw className="w-3.5 h-3.5" /> Clear Form
                 </Button>
               )}
-              {activeTab !== "tl-settlement" && <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs" onClick={handleSaveDraft} disabled={saveDraftMut.isPending}>
+              {genericSaveSupported && <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs" onClick={handleSaveDraft} disabled={saveDraftMut.isPending}>
                 <Save className="w-3.5 h-3.5" />
                 {saveDraftMut.isPending ? "Saving..." : "Save Draft"}
               </Button>}
-              {activeTab !== "tl-settlement" && <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => setShareModalOpen(true)}>
+              {genericSaveSupported && <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => setShareModalOpen(true)}>
                 <Share2 className="w-3.5 h-3.5" />
                 Share Template
               </Button>}
@@ -8777,6 +8824,7 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
             </div>
           </div>
 
+          {draftSaveStatus && <p role={draftSaveStatus.kind === "error" ? "alert" : "status"} className={`shrink-0 border-b px-4 py-2 text-xs md:px-6 ${draftSaveStatus.kind === "error" ? "text-destructive" : "text-emerald-700 dark:text-emerald-300"}`}>{draftSaveStatus.message}</p>}
           {/* Recent Docs Panel */}
           {showRecentDocs && (
             <div className="border-b border-border bg-muted/10 px-6 py-3 shrink-0">

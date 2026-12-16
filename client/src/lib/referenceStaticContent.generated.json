@@ -22,7 +22,7 @@
     {
       "href": "/doc-generator?tab=estimate-header-swap",
       "mode": "static-help-only",
-      "passageCount": 69,
+      "passageCount": 74,
       "sources": [
         "client/src/components/EstimateHeaderSwap.tsx"
       ]
@@ -181,10 +181,10 @@
   ],
   "sourceHashes": {
     "client/src/pages/ProRataCalc.tsx": "346fa1b9630ea121452286f37eef173bef7169745c5e853a768ea00dc96e3341",
-    "client/src/pages/DocGenerator.tsx": "eb1cbcb58db0ae9064527c85b93b299c3fcd9542cb04a8e0f594627afb035509",
+    "client/src/pages/DocGenerator.tsx": "6698c4e1c8a2ab14fec8b1fb3ba2b5d40956e4dd8d0288212a87dd59722fd252",
     "client/src/components/InsuranceDirectRepairUpload.tsx": "a4ebb5fce12c888e40104b19739e63d1454b9e92f8055ef1abe8e7e7f87f3d3e",
     "client/src/components/InsuranceDirectDvReview.tsx": "4a8c4edb4060364666adc3b03f3653632994ff0f21f621ed9011394e5ff89624",
-    "client/src/components/EstimateHeaderSwap.tsx": "693c77e5a452af6e8d4416c1fa9f74166fde0ae92d739a2c8d9d45a8507e02d1",
+    "client/src/components/EstimateHeaderSwap.tsx": "853688220fe634e8b83d96a7ae1e75d3ca8ac12bb05e236a8687c21d91f6f4db",
     "client/src/pages/kb/MarketsAndPolicy.tsx": "4c3afb54e91b183f5a483620c8cab7bd485a4f70c02afb5ed3f2c2ae976ac8d9",
     "client/src/pages/kb/ReferenceHub.tsx": "528e62e233eca2d003e8bbcd825744aa31be5c223be8b37abd24d3bc257efad7",
     "client/src/pages/kb/Glossary.tsx": "45a46c250f78352ceac4b51f51971d6685d4f14d4d6f994d39682a886f5b487c",
@@ -1534,6 +1534,21 @@
       },
       {
         "label": "Static page help",
+        "text": "Document title / override",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Keep the original title (for example, Final Bill)",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Leave blank to keep the original document title. Or enter Final Bill, Estimate of Record, Supplement 1, Supplement 2, or any custom title. This applies only to this document, not shared company settings or the image report.",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
         "text": "Logo: off. No logo is added. Estimator and Workfile ID are kept.",
         "source": "Static local help only — not workspace or caller records"
       },
@@ -1719,6 +1734,16 @@
       },
       {
         "label": "Static page help",
+        "text": "Combining reviewed PDFs…",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
+        "text": "Download combined PDF",
+        "source": "Static local help only — not workspace or caller records"
+      },
+      {
+        "label": "Static page help",
         "text": "Saving to Claims Desk…",
         "source": "Static local help only — not workspace or caller records"
       },
@@ -1877,17 +1902,17 @@
       },
       {
         "label": "Static page help",
-        "text": "Drop a PDF or image here, then read it to pre-fill the claim, carrier, vehicle, VIN, claimant, loss date, and repair amount below.",
+        "text": "Drop the repair estimate PDF or image here to pre-fill the claim, carrier, vehicle, VIN, claimant, loss date, and repair amount. Attach damage photos separately in the single Upload photos area below.",
         "source": "Static local page copy — review full page and applicability"
       },
       {
         "label": "Static page help",
-        "text": "Replace",
+        "text": "Replace estimate",
         "source": "Static local page copy — review full page and applicability"
       },
       {
         "label": "Static page help",
-        "text": "Choose file",
+        "text": "Choose repair estimate",
         "source": "Static local page copy — review full page and applicability"
       },
       {

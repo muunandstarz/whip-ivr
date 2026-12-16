@@ -314,3 +314,26 @@ The owner still cannot select an image in Subro Demand. Make JPEG/PNG upload dir
 ## December 16, 20:00 UTC — Header Swap customer, insurer and download identity
 
 The owner clarifies these changes are also for Header Swap: saved/downloaded PDFs use the customer's last name and the last six or eight VIN characters; use eight consistently. Expose editable customer, insurance company, adjuster, customer telephone and adjuster telephone fields so missing or outdated source details can be supplied on the Whip-header copies. Prefer source-bound extracted current values, never guess absent customer identity, VIN or contacts, and keep intentional edits distinct from automatic extraction. Preserve the original uploaded PDFs and all unrelated estimate values/photos/comments; only explicitly reviewed authorized identity/contact fields may change. Every edit retires transformed output/review, persists only appropriate scalar draft inputs and requires a new transform/review. Naming must stay safe, deterministic and distinguish estimate/bill, image report and combined packet without losing the customer/VIN base. Update saved-file validation, download and reopening contracts consistently; historical immutable saved files keep existing names and contents. Implementation follows the already-approved urgent title/combined-PDF release and is not silently represented as included or published.
+
+
+## December 16, 20:17–20:19 UTC — Loss of Use scratch calculator and working draft saves
+
+Add a small standard arithmetic calculator to the existing Loss of Use workspace, usable on screen or in a separate pop-out. Preserve the existing market/rate/date/utilization calculations, current demand inputs and generated PDFs; scratch calculations must not silently change demand amounts. Reuse the Claims light/dark/high-contrast styling, keyboard and phone access, without dependencies, provider calls or persistent claim/calculator storage. If a browser blocks a pop-out, keep the on-screen calculator usable and explain it briefly.
+
+The owner also requests that Document Generator's Save Draft button work. Verify that clicking it saves the current entered scalar values, exposes genuine save failures without erasing inputs, and that loading a saved draft actually restores those values. Preserve source-tab identity, explicit template copies, finalized Header Swap records and native Total Loss/AvowPrint saved-file workflows. Uploaded PDFs/photos and object URLs remain memory-only and must be reattached; saving form inputs must not imply the source files or reviewed packet were saved. Use isolated synthetic persistence/browser checks, never test writes to the shared database. These requests authorize implementation and an unpublished checkpoint, not automatic publication or a second Subro publish.
+
+
+Calculator clarification20:23:15UTC: the owner wants a **regular arithmetic calculator**, not another LOU-specific calculator in the demand. Provide ordinary arithmetic beside the existing Loss of Use workspace, on screen or popped out; keep the existing LOU calculator and demand workflow unchanged and avoid adding a duplicate LOU calculation form.
+
+Photo simplification20:20:28UTC supersedes the earlier multiple-entrypoint discoverability fix: use one clear photo area for JPEG/PNG batches or one photos PDF, retaining typed routing, file order, original bytes, independent source removal and all existing resource/review/ZIP protections. Separate estimate prefill, final bill and image report remain.
+
+
+Calculator placement clarification20:27:34UTC supersedes the earlier standalone section placement: show only a small calculator icon immediately beside the existing **Add to demand** action in Subro's Loss of Use area. Clicking opens ordinary arithmetic in an accessible compact popover, with a pop-out option; do not add another LOU-specific formula, section, or automatic amount transfer. Existing entered demand values remain untouched.
+
+The owner reports existing My Documents entries reopen empty20:26:56UTC. Repair future save/restoration and preserve old records; do not fabricate or silently repopulate missing values. A read-only native lookup in the authorized owner Claims session found a Blank Letterhead draft with an empty formData object, so that row contains no scalar form inputs to restore; no saved data was changed or deleted.
+
+## December 16, 20:38–20:39 UTC — canvas finish and utilization clarification
+
+Remove the mismatched gray horizontal strip shown beneath Document Generator's My Documents canvas and inner navigation. Preserve the saved-files card, normal document scrolling, click navigation, mobile layouts, dark/high-contrast themes and unrelated Claims pages; fill available workspace height coherently rather than concealing content or adding an arbitrary fixed-height spacer.
+
+The owner asked whether daily utilization rates exist. The currently loaded utilization dataset is monthly, and resolveUtilizationRows maps each calendar date to the applicable reported monthly snapshot. A daily-row approval sample must explicitly state that provenance; do not invent daily measurements, relabel monthly snapshots as daily telemetry, change the live LOU layout without approval, or use occupancy as an unapproved discount on days-times-rate LOU.

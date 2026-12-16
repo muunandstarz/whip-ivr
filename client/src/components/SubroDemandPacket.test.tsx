@@ -37,7 +37,7 @@ async function upload(kind: keyof SubroAttachments | "individualPhotos", bytes: 
   const isPhoto = kind === "individualPhotos";
   const file = { name: options.name ?? (isPhoto ? "photo.png" : `${kind}.pdf`), type: options.type ?? (isPhoto ? "image/png" : "application/pdf"), size: options.size ?? bytes.length, arrayBuffer: () => options.promise ?? Promise.resolve(Uint8Array.from(bytes).buffer) };
   await act(async () => {
-    const input = element<HTMLInputElement>(`sd-packet-${kind}`);
+    const input = element<HTMLInputElement>(`sd-packet-${kind === "photos" ? "individualPhotos" : kind}`);
     Object.defineProperty(input, "files", { configurable: true, value: [file] });
     input.dispatchEvent(new Event("change", { bubbles: true }));
   });
@@ -55,10 +55,17 @@ async function ready() {
 }
 async function uploadFiles(kind: keyof SubroAttachments | "individualPhotos", files: File[]) {
   await act(async () => {
-    const input = element<HTMLInputElement>(`sd-packet-${kind}`);
+    const input = element<HTMLInputElement>(`sd-packet-${kind === "photos" ? "individualPhotos" : kind}`);
     Object.defineProperty(input, "files", { configurable: true, value: files });
     input.dispatchEvent(new Event("change", { bubbles: true }));
   });
+}
+async function photoFiles(method: "select" | "drop", files: File[]) {
+  if (method === "select") return uploadFiles("individualPhotos", files);
+  const dropzone = element("sd-packet-photo-dropzone"), dragover = new Event("dragover", { bubbles: true, cancelable: true }), drop = new Event("drop", { bubbles: true, cancelable: true });
+  Object.defineProperty(drop, "dataTransfer", { value: { files } });
+  await act(async () => { dropzone.dispatchEvent(dragover); dropzone.dispatchEvent(drop); });
+  expect(dragover.defaultPrevented).toBe(true); expect(drop.defaultPrevented).toBe(true);
 }
 function selectedFile(bytes: Uint8Array, size = bytes.length, name = "photo.png", promise?: Promise<ArrayBuffer>): File {
   return { name, type: name.endsWith(".pdf") ? "application/pdf" : "image/png", size, arrayBuffer: vi.fn(() => promise ?? Promise.resolve(Uint8Array.from(bytes).buffer)) } as unknown as File;
@@ -89,25 +96,30 @@ beforeEach(async () => {
 afterEach(async () => { await act(async () => { root.unmount(); }); container.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe("native Subro required photo / reviewed PDF and ZIP controls", () => {
-  it("puts the visibly labelled primary photo batch input before PDF enclosures with unique associated IDs", async () => {
+  it("has one visible photo input accepting JPEG/PNG batches or one PDF before the separate PDF enclosures", async () => {
     await mount();
-    const primary = element<HTMLInputElement>("sd-packet-individualPhotos"), legacy = element<HTMLInputElement>("sd-packet-photos");
+    const primary = element<HTMLInputElement>("sd-packet-individualPhotos");
     const primaryLabel = container.querySelector<HTMLLabelElement>('label[for="sd-packet-individualPhotos"]')!;
-    const legacyLabel = container.querySelector<HTMLLabelElement>('label[for="sd-packet-photos"]')!;
-    expect(primaryLabel.textContent).toBe("Upload photos — JPEG / PNG");
-    expect(legacyLabel.textContent).toBe("More photo evidence — JPEG / PNG batch or one photos PDF");
-    for (const [label, input] of [[primaryLabel, primary], [legacyLabel, legacy]] as const) {
-      expect(label.control).toBe(input); expect(Array.from(input.labels ?? [])).toContain(label);
-      expect(label.closest('[hidden], [aria-hidden="true"]')).toBeNull();
-      expect(getComputedStyle(label).display).not.toBe("none"); expect(getComputedStyle(label).visibility).not.toBe("hidden");
-      expect(input.type).toBe("file"); expect(input.multiple).toBe(true);
-      expect(input.accept.split(",")).toEqual(expect.arrayContaining([".jpg", ".jpeg", ".png", "image/jpeg", "image/png"]));
+    expect(primaryLabel.textContent).toBe("Upload photos — JPEG / PNG or one PDF");
+    expect(primaryLabel.control).toBe(primary); expect(Array.from(primary.labels ?? [])).toContain(primaryLabel);
+    expect(primaryLabel.closest('[hidden], [aria-hidden="true"]')).toBeNull(); expect(primary.closest('[hidden], [aria-hidden="true"]')).toBeNull();
+    for (const item of [primaryLabel, primary]) {
+      expect(getComputedStyle(item).display).not.toBe("none"); expect(getComputedStyle(item).visibility).not.toBe("hidden");
     }
-    expect(legacy.accept.split(",")).toEqual(expect.arrayContaining([".pdf", "application/pdf"]));
-    expect(primary.accept.split(",")).not.toEqual(expect.arrayContaining([".pdf", "application/pdf"]));
+    expect(primary.type).toBe("file"); expect(primary.multiple).toBe(true);
+    expect(primary.accept.split(",")).toEqual(expect.arrayContaining([".jpg", ".jpeg", ".png", "image/jpeg", "image/png", ".pdf", "application/pdf"]));
+    expect(container.querySelector('#sd-packet-photos, label[for="sd-packet-photos"]')).toBeNull();
+    expect(container.textContent).not.toContain("More photo evidence");
     expect(element("sd-packet-photo-dropzone").contains(primary)).toBe(true);
+    expect(element("sd-packet-photo-dropzone").querySelectorAll('input[type="file"]')).toHaveLength(1);
     expect(primary.getAttribute("aria-describedby")).toBe("sd-packet-photo-help"); expect(element("sd-packet-photo-help").textContent).toContain("20+ photos");
-    expect(Array.from(container.querySelectorAll('input[type="file"]'), input => input.id)).toEqual(["sd-packet-individualPhotos", "sd-packet-finalBill", "sd-packet-imageReport", "sd-packet-photos"]);
+    expect(element("sd-packet-photo-help").textContent).toContain("one photos PDF");
+    expect(Array.from(container.querySelectorAll('input[type="file"]'), input => input.id)).toEqual(["sd-packet-individualPhotos", "sd-packet-finalBill", "sd-packet-imageReport"]);
+    for (const kind of ["finalBill", "imageReport"]) {
+      const input = element<HTMLInputElement>(`sd-packet-${kind}`);
+      expect(input.accept).toBe(".pdf,application/pdf"); expect(input.multiple).toBe(false);
+      expect(element("sd-packet-photo-dropzone").contains(input)).toBe(false);
+    }
     const ids = Array.from(container.querySelectorAll("[id]"), item => item.id);
     expect(new Set(ids).size).toBe(ids.length);
   });
@@ -145,9 +157,9 @@ describe("native Subro required photo / reviewed PDF and ZIP controls", () => {
     expect(await zip.file("sources/03-photos-photos.pdf")!.async("uint8array")).toEqual(photos);
     expect(await zip.file("photos/original-001-photo.png")!.async("uint8array")).toEqual(image);
   });
-  it.each(["individualPhotos", "photos"] as const)("selects 24 mixed JPEG/PNG originals at once via %s and preserves every photo in selection order in the reviewed PDF and ZIP", async kind => {
+  it.each(["select", "drop"] as const)("accepts 24 mixed JPEG/PNG originals at once via unified %s and preserves every photo in selection order in the reviewed PDF and ZIP", async method => {
     await mount();
-    const input = element<HTMLInputElement>(`sd-packet-${kind}`);
+    const input = element<HTMLInputElement>("sd-packet-individualPhotos");
     expect(input.type).toBe("file"); expect(input.multiple).toBe(true);
     expect(input.accept.split(",")).toEqual(expect.arrayContaining([".jpg", ".jpeg", ".png", "image/jpeg", "image/png"]));
     const originals = await Promise.all(Array.from({ length: 24 }, async (_, index) => {
@@ -162,7 +174,7 @@ describe("native Subro required photo / reviewed PDF and ZIP controls", () => {
       const file = mime === "image/png" ? selected : { ...selected, type: "image/jpeg" } as File;
       return { name, mime, bytes, width, height, file };
     }));
-    await uploadFiles(kind, originals.map(photo => photo.file));
+    await photoFiles(method, originals.map(photo => photo.file));
     await waitFor(() => !button("preview").disabled);
     expect(container.textContent).toContain(`24 original photos selected: ${originals.map(photo => photo.name).join(", ")}`);
     originals.forEach(photo => expect(photo.file.arrayBuffer).toHaveBeenCalledTimes(1));
@@ -191,23 +203,28 @@ describe("native Subro required photo / reviewed PDF and ZIP controls", () => {
     expect(zip.file(/^photos\/original-/).map(file => file.name)).toEqual(paths);
     for (let index = 0; index < originals.length; index++) expect(await zip.file(paths[index])!.async("uint8array")).toEqual(originals[index].bytes);
   });
-  it("routes one legacy photos PDF through the real PDF parser and retains its pages and exact source bytes", async () => {
+  it.each(["select", "drop"] as const)("routes one photos PDF through unified %s and the real PDF parser, retaining pages and exact source bytes", async method => {
     await mount();
-    const bytes = await pdf(["LEGACY PHOTO 1", "LEGACY PHOTO 2"], jpeg, "jpeg"), file = selectedFile(bytes, bytes.length, "legacy-photos.pdf");
-    await uploadFiles("photos", [file]);
+    const bytes = await pdf(["PHOTO 1", "PHOTO 2"], jpeg, "jpeg"), file = selectedFile(bytes, bytes.length, "claim-photos.pdf");
+    await photoFiles(method, [file]);
     expect(mocks.read).toHaveBeenCalledTimes(1); expect(mocks.read.mock.calls[0][0]).toBe(file); expect(file.arrayBuffer).toHaveBeenCalledTimes(1);
-    expect(container.textContent).toContain("legacy-photos.pdf"); expect(container.textContent).not.toContain("original photos selected");
+    expect(container.textContent).toContain("claim-photos.pdf"); expect(container.textContent).not.toContain("original photos selected");
+    const area = element("sd-packet-photo-dropzone");
+    expect(area.textContent).toContain(file.name); expect(area.querySelector('[aria-label="Remove Photos PDF"]')).not.toBeNull();
     await ready(); expect((await decodedPreview()).getPageCount()).toBe(4);
     expect(mocks.assemble.mock.calls[0][1].photos).toMatchObject({ name: file.name, bytes }); expect(mocks.assemble.mock.calls[0][2]).toEqual([]);
     await downloadArchive();
     const zip = await JSZip.loadAsync(Buffer.from(mocks.download.mock.calls.at(-1)![0].split(",")[1], "base64"));
-    expect(await zip.file("sources/03-photos-legacy-photos.pdf")!.async("uint8array")).toEqual(bytes);
+    expect(await zip.file("sources/03-photos-claim-photos.pdf")!.async("uint8array")).toEqual(bytes);
     expect(await zip.file("photos/extracted-001-embedded-photo-001.jpg")!.async("uint8array")).toEqual(jpeg);
-    const invalid = selectedFile(image, image.length, "not-really-a.pdf"); await uploadFiles("photos", [invalid]);
+    const invalid = selectedFile(image, image.length, "not-really-a.pdf"); await photoFiles(method, [invalid]);
     expect(mocks.read.mock.calls.at(-1)![0]).toBe(invalid); expect(invalid.arrayBuffer).toHaveBeenCalledTimes(1);
     expect(container.querySelector('[role="alert"]')).not.toBeNull(); expect(button("preview").disabled).toBe(true); expect(button("download-zip").disabled).toBe(true);
   });
-  it.each(["pdf-first", "image-first", "multiple-pdfs"] as const)("rejects a legacy %s batch before any reads, retains every source and retires old review", async selection => {
+  it.each([
+    ["select", "pdf-first"], ["select", "image-first"], ["select", "multiple-pdfs"],
+    ["drop", "pdf-first"], ["drop", "image-first"], ["drop", "multiple-pdfs"],
+  ] as const)("rejects unified %s %s batches before any reads, retains every source and retires old review", async (method, selection) => {
     await mount();
     await upload("finalBill", await pdf(["RETAINED BILL"]), { name: "retained-bill.pdf" });
     await upload("imageReport", await pdf(["RETAINED REPORT"]), { name: "retained-report.pdf" });
@@ -216,7 +233,7 @@ describe("native Subro required photo / reviewed PDF and ZIP controls", () => {
     const old = mocks.viewer, sources = mocks.assemble.mock.calls[0][1], originals = mocks.assemble.mock.calls[0][2];
     const firstPdf = selectedFile(cover, cover.length, "first.pdf"), secondPdf = selectedFile(cover, cover.length, "second.pdf"), photo = selectedFile(image);
     const files = selection === "multiple-pdfs" ? [firstPdf, secondPdf] : selection === "pdf-first" ? [firstPdf, photo] : [photo, firstPdf];
-    const reads = mocks.read.mock.calls.length; await uploadFiles("photos", files);
+    const reads = mocks.read.mock.calls.length; await photoFiles(method, files);
     files.forEach(file => expect(file.arrayBuffer).not.toHaveBeenCalled()); expect(mocks.read).toHaveBeenCalledTimes(reads);
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("not a mixed selection. Previously attached sources are retained.");
     for (const name of ["retained-bill.pdf", "retained-report.pdf", "retained-photos.pdf", "retained-original.png"]) expect(container.textContent).toContain(name);
@@ -227,11 +244,11 @@ describe("native Subro required photo / reviewed PDF and ZIP controls", () => {
     await ready(); expect(mocks.assemble.mock.calls[1][1]).toEqual(sources); expect(mocks.assemble.mock.calls[1][2]).toEqual(originals);
     expect((await decodedPreview()).getPageCount()).toBe(6); expect(button("download-zip").disabled).toBe(false);
   });
-  it.each(["individualPhotos", "photos"] as const)("canceling the %s chooser keeps retained sources and the current reviewed packet", async kind => {
+  it.each(["select", "drop"] as const)("an empty unified %s event keeps retained sources and the current reviewed packet", async method => {
     await mount(); await upload("photos", await pdf(["RETAINED PHOTOS"], jpeg, "jpeg"), { name: "retained-photos.pdf" });
     await upload("individualPhotos", image, { name: "retained-original.png" }); await ready();
     const reviewed = mocks.viewer.src, reads = mocks.read.mock.calls.length;
-    await uploadFiles(kind, []);
+    await photoFiles(method, []);
     expect(container.textContent).toContain("retained-photos.pdf"); expect(container.textContent).toContain("1 original photos selected: retained-original.png");
     expect(mocks.read).toHaveBeenCalledTimes(reads); expect(mocks.assemble).toHaveBeenCalledTimes(1); expect(mocks.viewer.src).toBe(reviewed);
     expect(element<HTMLInputElement>("sd-packet-review").checked).toBe(true); expect(button("download").disabled).toBe(false); expect(button("download-zip").disabled).toBe(false);
@@ -282,11 +299,16 @@ describe("native Subro required photo / reviewed PDF and ZIP controls", () => {
   it.each(["photos", "finalBill", "imageReport", "individualPhotos"] as const)("replacement/removal of %s retires preview and review and preserves other sources", async kind => {
     await mount(); await upload("individualPhotos", image);
     for (const key of ["finalBill", "imageReport", "photos"] as const) await upload(key, await pdf([key], key === "photos" ? image : undefined));
+    const area = element("sd-packet-photo-dropzone");
+    expect(area.textContent).toContain("photos.pdf"); expect(area.textContent).toContain("1 original photos selected: photo.png");
+    expect(area.querySelector('[aria-label="Remove Photos PDF"]')).not.toBeNull(); expect(area.querySelector('[aria-label="Remove individual photos"]')).not.toBeNull();
     await ready(); const old = mocks.viewer;
     await upload(kind, kind === "individualPhotos" ? image : await pdf(["REPLACEMENT"], kind === "photos" ? image : undefined));
     expect(container.querySelector('[aria-label="Subro demand packet PDF preview"]')).toBeNull(); expect(button("download").disabled).toBe(true);
     await act(async () => { old.onFirstPageRendered(); }); await ready();
     await remove(kind); expect(button("download").disabled).toBe(true); await ready();
+    expect(area.querySelector('[aria-label="Remove Photos PDF"]') !== null).toBe(kind !== "photos");
+    expect(area.querySelector('[aria-label="Remove individual photos"]') !== null).toBe(kind !== "individualPhotos");
     expect((await decodedPreview()).getPageCount()).toBe(5);
   });
   it("rejects unsafe PDF and malformed original photo without retaining the old preview", async () => {
@@ -298,6 +320,8 @@ describe("native Subro required photo / reviewed PDF and ZIP controls", () => {
   it.each(["remove", "replace", "unmount"])("ignores late PDF upload success after %s", async action => {
     await mount(); await upload("individualPhotos", image); const bytes = await pdf(["OLD"], image); const late = deferred<ArrayBuffer>();
     await upload("photos", bytes, { name: "old.pdf", promise: late.promise }); expect(button("preview").disabled).toBe(true);
+    expect(element("sd-packet-photo-dropzone").textContent).toContain("Checking PDF…");
+    expect(element("sd-packet-photo-dropzone").querySelector('[aria-label="Remove Photos PDF"]')).not.toBeNull();
     if (action === "remove") await remove("photos");
     if (action === "replace") await upload("photos", await pdf(["NEW"], image), { name: "new.pdf" });
     if (action === "unmount") { await mount("original", "reopened"); await upload("individualPhotos", image); }

@@ -568,3 +568,20 @@ The subsequent customer-last-name+last8VIN naming and customer/insurer/adjuster/
 
 ## December16 20:11UTC — Focused Subro picker correction
 The owner-approved follow-up removes PDF-only ambiguity at the photo entry point and gives mobile/desktop a pre-form image-capable photo button. Final125affected tests/fullTypeScript/build and six actual visible native chooser→24photo→25page reviewed native ZIP checks passed, with source/evidence/resource/review/ZIP guards unchanged. Save and mirror the intended-only correction, publish once under20:11:04approval with auto-publishoff, then verify actual Claims revision and visible UI. Header title/combined cuta9b3be86 was already submitted separately; do not duplicate it or include additional contacts/naming.
+
+
+## December 16, 20:23 UTC — calculator, draft saves, and one photo area
+
+The prior photo-picker release is already published and native-live24photo/25page/exactoriginalZIP verified. Do not republish it. The owner's latest simplification supersedes the three visible photo entrypoints: retain one first-position JPEG/PNG-batch-or-one-PDF area, existing native admission and selected statuses/removals, with separate bill/image-report slots. Remove the redundant shortcut; preserve all resource/review/ZIP checks.
+
+The Loss of Use scratch calculator uses a bounded dependency-free parser, local React state and a user-initiated blank pop-out portal. No automatic amount transfer, source persistence, route, startup read, poll or API. Blocked windows retain inline use; match existing themes and keyboard/touch targets.
+
+Repair actual Save Draft round trips using explicit typed scalar state, not DOM capture. Keep identity bound to the active source tab, shared templates detached, same-tab restoration and native owned/editable/same-tab update acknowledgment. Preserve finalized Header runs and native TL/Avow files, transient attachments/review, LOU↔DV retention and unsaved inputs. Separate agents own frontend draft wiring, native backend guard and unified photo component with disjoint files. All tests use blank DB aliases and fully synthetic/intercepted storage. Save/mirror only tested intended files; automatic publishing remains false and publication of this new cut needs fresh approval.
+
+## December 16, 20:39 UTC — final follow-up acceptance
+
+The four obsolete regression harness assumptions were corrected without deleting assertions: supply the actual scalar restoration helper to the extracted LOU component, normalize only the authorized Storage scalar hook before its unchanged historical generation hash, and assert equivalent finalized-Header identity and complete session-clear-loop semantics. All four files/66 tests now pass. The first compiled browser pass verified all three native 24-photo/25-page/exact-original ZIP cases, then exposed two harness-only selectors and a genuine phone calculator popover collision-height defect. Preserve that initial evidence, fix the available-height cap and strengthen actual viewport-control checks; rerun the complete intercepted desktop/390/320 acceptance against the final production build.
+
+Owner additionally requests removal of the gray strip below My Documents. Isolate that layout correction, preserve scroll/themes/navigation and all existing draft/photo/calculator work, and verify the final desktop/phone geometry in the compiled browser. Final broader tests, TypeScript, build, diff and native browser acceptance must pass before intended-only canonical checkpoint/mirror. Automatic publication remains off; this new cut needs fresh owner publication approval. The external daily-row utilization PDF is ready for layout approval only; actual loaded utilization is monthly, not daily telemetry.
+
+Final acceptance20:44UTC:35files510tests, current static-help index and production build, full TypeScript, and all12compiled desktop/phone cases passed. Gray-strip geometry/internal scrolling and all three native24-photo/25-page/exact-original ZIP cases verified. Save intended checkpoint and mirror without publication; retain daily-PDF approval and owner-device chooser confirmation as pending.

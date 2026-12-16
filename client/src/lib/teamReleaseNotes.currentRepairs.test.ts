@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { TEAM_RELEASE_NOTES } from "../../../shared/teamReleaseNotes";
 
-const currentIds = ["release-subro-photos-packet-20261216", "release-claims-google-sidebar-20261216", "release-avowprint-word-tagged-pdf-20261216", "release-header-swap-runtime-20261216"];
+const currentIds = ["release-subro-photos-packet-20261216", "release-claims-google-sidebar-20261216", "release-avowprint-word-tagged-pdf-20261216", "release-header-swap-runtime-20261216", "release-docgen-draft-saves-20261216", "release-lou-scratch-calculator-20261216"];
 
 describe("December 16 current repair team notes", () => {
   it.each(currentIds)("%s has one compact dated affected-page update", id => {
@@ -22,8 +22,8 @@ describe("December 16 current repair team notes", () => {
     expect(note.message).toContain("recognize claim photos directly in an uploaded image report");
     expect(note.message).toContain("without requiring the same PDF twice");
     expect(note.message.toLowerCase()).toContain("reviewed pdf/zip downloads");
-    expect(note.message).toContain("Upload claim photos for a JPEG/PNG batch");
-    expect(note.message).toContain("choose images directly in More photo evidence");
+    expect(note.message).toContain("single Upload photos area for a JPEG/PNG batch or one photos PDF");
+    expect(note.message).not.toContain("More photo evidence");
     expect(note.message).toContain("estimates above $5,000 require it");
     expect(note.message).toContain("original sources and individual photos");
     expect(note.message).toContain("existing review and resource limits preserved");
