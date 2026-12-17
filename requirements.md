@@ -355,3 +355,7 @@ Owner resumes the General PD, General BI and Limited Liability release-spec impl
 ### Confirmed layout reconciliation — December 16, 23:51 UTC
 
 Owner explicitly selects: “Match the example PDFs; allow an extra page for optional signature blocks and place the long attorney label above its line when needed.” The supplied examples therefore control conflicting spacing/rule geometry. Preserve 11pt body/12pt title, exact approved legal wording and blank fields; permit one additional page only for requested optional witness/attorney blocks, with the attorney caption above its line when the full caption cannot fit the reference row. Baseline PD/BI/Limited remain1/1/2 pages, no shrinking/truncating and no arbitrary extra pages for oversized base legal content. This resolves the earlier deferred layout question; it does not authorize publication, sending, signing or changes to Total Loss.
+
+### Attorney signing room — December 17, 2026
+
+Owner reviewed the samples and says there is not much room for the attorney signature; otherwise the releases look good. Increase only the vertical clearance between the raised attorney caption and its blank signature rule to36points (half an inch). Keep the reference rule width, date alignment, printed-name row, legal wording, claimant/witness spacing and original base-page caps unchanged. Preflight the full taller attorney block atomically and use only the previously permitted optional extra page if needed. Return a revised sample for review; this feedback does not itself authorize publication.

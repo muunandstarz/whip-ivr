@@ -7,9 +7,9 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
-    id: 'release-standard-settlement-releases-20261216', publishedAt: Date.parse('2026-12-16T23:56:00Z'), source: 'release',
+    id: 'release-standard-settlement-releases-20261216', publishedAt: Date.parse('2026-12-17T19:12:00Z'), source: 'release',
     title: 'Updated PD, BI and Limited Liability releases',
-    message: 'The three standard releases use the approved wording and example-PDF layout, with state-specific rules, blank signing fields and optional witness/attorney blocks. Minor or incapacitated claimants are referred to counsel; Total Loss packets are unchanged.',
+    message: 'The three standard releases use the approved wording and example-PDF layout, with state-specific rules, blank signing fields and roomier optional attorney signing space. Minor or incapacitated claimants are referred to counsel; Total Loss packets are unchanged.',
     actionLabel: 'Open Standard Releases', actionHref: '/doc-generator?tab=release-pd',
   },
   {

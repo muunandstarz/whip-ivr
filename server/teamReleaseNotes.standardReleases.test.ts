@@ -10,9 +10,10 @@ describe("standard-release team update", () => {
     expect(notes).toHaveLength(1);
     const note = notes[0];
     expect(note.source).toBe("release");
-    expect(new Date(note.publishedAt).toISOString().slice(0, 10)).toBe("2026-12-16");
+    expect(new Date(note.publishedAt).toISOString().slice(0, 10)).toBe("2026-12-17");
     expect(note.title).toContain("PD, BI and Limited Liability");
     expect(note.message).toContain("blank signing fields");
+    expect(note.message).toContain("roomier optional attorney signing space");
     expect(note.message).toContain("Total Loss packets are unchanged");
     expect(note.message.length).toBeLessThan(400);
     expect(note.message.split(/(?<=[.!?])\s+/)).toHaveLength(2);

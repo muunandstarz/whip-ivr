@@ -254,7 +254,7 @@ describe("standard release actual PDFs — owner-approved example geometry", () 
     expect(attorney.labelAbove).toBe(true);
     const caption = result.layout.lines.find(line => line.role === "attorney" && line.text === "Attorney for Claimant Signature:")!;
     const firstRule = result.layout.rules.find(rule => rule.role === "attorney")!;
-    expect(firstRule.y - caption.baseline).toBeCloseTo(kind === "pd" ? 13.2 : 13.95, 5);
+    expect(firstRule.y - caption.baseline).toBeCloseTo(kind === "pd" ? 36 : 36.75, 5);
     const actual = await inspect(result.bytes);
     expect(Array.from(actual.streams.join("\n").matchAll(/ m\s*[\d.-]+ [\d.-]+ l\s*S/g))).toHaveLength(9);
     for (const words of bbox(result.path)) for (const word of words) {
@@ -263,6 +263,25 @@ describe("standard release actual PDFs — owner-approved example geometry", () 
       expect(word.yMin).toBeGreaterThanOrEqual(64.8 - 0.001);
       expect(word.yMax).toBeLessThanOrEqual(727.2);
     }
+  });
+
+  it.each(["pd", "bi", "limited"] as const)("%s leaves usable attorney signing space without moving claimant or witness blocks", kind => {
+    const prior = render(kind, { witness: true });
+    const result = render(kind, { witness: true, attorney: true });
+    assertText(result);
+    expect(result.layout.lines.filter(line => line.role !== "attorney")).toEqual(prior.layout.lines);
+    expect(result.layout.rules.filter(rule => rule.role !== "attorney")).toEqual(prior.layout.rules);
+    const group = result.layout.signatureGroups.find(item => item.role === "attorney")!;
+    const rules = result.layout.rules.filter(item => item.role === "attorney");
+    const caption = result.layout.lines.find(line => line.role === "attorney" && line.text === "Attorney for Claimant Signature:")!;
+    const date = result.layout.lines.find(line => line.role === "attorney" && line.text === "Date:")!;
+    expect(date.baseline - caption.baseline).toBe(36);
+    expect(rules.map(rule => rule.width)).toEqual([210.75, 105.75, 216]);
+    expect(rules.every(rule => rule.page === group.page)).toBe(true);
+    const captionWords = bbox(result.path)[group.page - 1].filter(word => word.yMin < caption.baseline && word.yMax > caption.baseline && word.xMin < 270);
+    expect(captionWords.length).toBeGreaterThan(0);
+    expect(rules[0].y - Math.max(...captionWords.map(word => word.yMax))).toBeGreaterThan(32);
+    expect(result.pages.length).toBeLessThanOrEqual(kind === "limited" ? 3 : 2);
   });
 
   for (const kind of ["pd", "bi", "limited"] as const) {

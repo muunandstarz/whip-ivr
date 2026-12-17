@@ -37,6 +37,7 @@ const LEADING = 13.2;
 const PARAGRAPH_GAP = 6.6;
 const TITLE_LEADING = 14.25;
 const FAMILY = "LiberationSans";
+const ATTORNEY_SIGNING_CLEARANCE = 36; // Half an inch below the caption, per owner review.
 const EPSILON = 0.001;
 const EXECUTION = "IN WITNESS WHEREOF, Claimant has executed this Release on the date set forth below.";
 const FONT_ERROR = "The release fonts could not be loaded. Your entries have been kept. Please try generating the PDF again.";
@@ -166,9 +167,10 @@ export function createStandardReleasePdf(content: ReleaseContent, fonts: Standar
   const addSignatureGroup = (role: SignatureRole) => {
     const firstBaseline = baseline;
     const labelAbove = LEFT + measure(doc, CAPTIONS[role], BODY_SIZE, "normal") + 4.5 > 173.25;
+    const captionClearance = labelAbove ? (role === "attorney" ? ATTORNEY_SIGNING_CLEARANCE : LEADING) : 0;
     const addLabel = (text: string, x: number) => layout.lines.push({ page, text, x, baseline, width: measure(doc, text, BODY_SIZE, "normal"), size: BODY_SIZE, style: "normal", section: "signature", role });
     addLabel(CAPTIONS[role], LEFT);
-    if (labelAbove) baseline += LEADING;
+    baseline += captionClearance;
     addLabel("Date:", 399.164);
     const signatureRuleOffset = content.kind === "pd" ? 0 : 0.75;
     layout.rules.push(
@@ -191,7 +193,8 @@ export function createStandardReleasePdf(content: ReleaseContent, fonts: Standar
     if (!role) continue;
     baseline += rowPitch;
     const labelAbove = LEFT + measure(doc, CAPTIONS[role], BODY_SIZE, "normal") + 4.5 > 173.25;
-    const height = (labelAbove ? LEADING : 0) + rowPitch + descent;
+    const captionClearance = labelAbove ? (role === "attorney" ? ATTORNEY_SIGNING_CLEARANCE : LEADING) : 0;
+    const height = captionClearance + rowPitch + descent;
     if (baseline + height > BOTTOM + EPSILON) newPage(pageLimit);
     if (baseline + height > BOTTOM + EPSILON) throw pageError(pageLimit);
     addSignatureGroup(role);
