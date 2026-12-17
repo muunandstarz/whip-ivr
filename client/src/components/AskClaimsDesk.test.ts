@@ -659,3 +659,20 @@ describe("Server citation links are checked again client-side", () => {
     );
   });
 });
+
+describe("sidebar icon-only Ask trigger", () => {
+  it("keeps a native 44px labelled icon trigger and opens the unchanged dialog without submitting", async () => {
+    await act(async () => root.render(React.createElement(AskClaimsDesk, { iconOnly: true, onOpen })));
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-label="Ask Claims Desk"]')!;
+    expect(trigger.tagName).toBe("BUTTON");
+    expect(trigger.type).toBe("button");
+    expect(trigger.title).toBe("Ask Claims Desk");
+    expect(trigger.classList.contains("min-h-11")).toBe(true);
+    expect(trigger.classList.contains("min-w-11")).toBe(true);
+    expect(trigger.querySelector("span")?.className).toBe("sr-only");
+    await act(async () => trigger.click());
+    expect(dialog()).not.toBeNull();
+    expect(onOpen).toHaveBeenCalledOnce();
+    expect(api.mutateAsync).not.toHaveBeenCalled();
+  });
+});

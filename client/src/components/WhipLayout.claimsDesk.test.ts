@@ -89,6 +89,7 @@ vi.mock("@/components/ClaimsDeskSidebar", () => ({
         "data-preview": props.isImpersonating,
         "data-overdue": props.overdueCount,
         "data-overdue-loading": props.overdueLoading,
+        "data-compact": props.compact,
       },
       "Navigation"
     ),
@@ -168,6 +169,10 @@ beforeEach(() => {
     callbackLoading: false,
   });
   vi.clearAllMocks();
+  vi.spyOn(window, "matchMedia").mockImplementation((query: string) => ({
+    matches: query === "(min-width: 1024px)", media: query,
+    addEventListener: vi.fn(), removeEventListener: vi.fn(),
+  }) as any);
 });
 describe("Claims Desk layout preserved controls", () => {
   it("bounds the shell to the current viewport without adding a document scroller", () => {
@@ -277,12 +282,12 @@ describe("Claims Desk layout preserved controls", () => {
       expect.objectContaining({ enabled: false })
     );
   });
-  it("keeps a closed mobile sidebar invisible to keyboard navigation, with named mobile controls", () => {
+  it("keeps a closed mobile sidebar as a static icon rail with named mobile controls", () => {
+    vi.mocked(window.matchMedia).mockReturnValue({ matches: false } as any);
     const node = layout();
-    expect(node.querySelector("aside")?.className).toContain(
-      "invisible -translate-x-full"
-    );
-    expect(node.querySelector("aside")?.className).toContain("lg:visible");
+    expect(node.querySelector("aside")?.className).toContain("static w-20");
+    expect(node.querySelector("aside")?.className).not.toContain("invisible");
+    expect(node.querySelector("aside")?.getAttribute("data-compact")).toBe("true");
     expect(
       node
         .querySelector('button[aria-label="Open navigation"]')
@@ -294,7 +299,7 @@ describe("Claims Desk layout preserved controls", () => {
     const mobileAsk = node.querySelector('header button[aria-label="Ask Claims Desk"]');
     expect(mobileAsk).not.toBeNull();
     expect(mobileAsk?.textContent).toBe("Ask");
-    expect(node.querySelector('aside button[aria-label="Ask Claims Desk"]')?.textContent).toBe("Ask Claims Desk");
+    expect(node.querySelector('aside button[aria-label="Ask Claims Desk"] span')?.className).toBe("sr-only");
   });
   it("preserves selecting and exiting preview without invoking logout or softphone", async () => {
     const holder = document.createElement("div");
@@ -368,5 +373,131 @@ describe('callback priority count in persistent layout', () => {
     const node = layout(); expect(node.querySelector('[data-testid="sidebar"]')?.getAttribute('data-overdue')).toBe('0');
     expect(node.querySelector('header a[aria-label="0 overdue callbacks"]')).not.toBeNull();
     expect(node.textContent).toContain('Viewing as Alice Jones');
+  });
+});
+
+describe("persistent compact sidebar shell", () => {
+  async function mount() {
+    const holder = document.createElement("div");
+    document.body.append(holder);
+    const root = createRoot(holder);
+    await act(async () => root.render(React.createElement(WhipLayout, null,
+      React.createElement("input", { "aria-label": "Main working draft", defaultValue: "Initial draft" }))));
+    const main = holder.querySelector("main")!;
+    const input = main.querySelector<HTMLInputElement>("input")!;
+    input.value = "Unsaved claim details";
+    return { holder, root, main, input, cleanup: async () => {
+      await act(async () => root.unmount()); holder.remove();
+    } };
+  }
+  const toggle = (holder: HTMLElement) => holder.querySelector<HTMLButtonElement>("button[data-sidebar-toggle]")!;
+  const click = async (button: HTMLButtonElement) => { await act(async () => button.click()); };
+  const expectRail = (holder: HTMLElement) => {
+    const aside = holder.querySelector("aside")!;
+    expect(aside.className).toContain("static w-20");
+    expect(aside.className).not.toContain("invisible");
+    expect(aside.getAttribute("data-compact")).toBe("true");
+    expect(toggle(holder).getAttribute("aria-expanded")).toBe("false");
+    expect(holder.querySelector('[data-testid="sidebar"]')?.getAttribute("data-compact")).toBe("true");
+    expect(aside.querySelector('img[src="/claims-desk/icon-192.png"]')).not.toBeNull();
+    expect(aside.querySelector('img[src="/claims-desk/sidebar-wordmark.png"]')).toBeNull();
+  };
+  it.each(["dark", "high-contrast"])("C collapses and expands without replacing main DOM or changing %s backgrounds", async theme => {
+    fixture.theme = theme;
+    const mounted = await mount();
+    const { holder, main, input } = mounted;
+    try {
+      const aside = holder.querySelector("aside")!;
+      const background = aside.style.backgroundColor;
+      const shellBackground = aside.parentElement!.style.backgroundColor;
+      expect(background).toBe(theme === "high-contrast" ? "#000000" : "#0e1330");
+      expect(shellBackground).toBe("");
+      expect(toggle(holder).tagName).toBe("BUTTON");
+      expect(toggle(holder).type).toBe("button");
+      expect(toggle(holder).classList.contains("min-h-11")).toBe(true);
+      expect(toggle(holder).classList.contains("min-w-11")).toBe(true);
+      expect(toggle(holder).getAttribute("aria-expanded")).toBe("true");
+      await click(toggle(holder));
+      expectRail(holder);
+      const account = aside.querySelector('button[aria-label="Account menu for Jane Smith, Admin"]')!;
+      expect(account.getAttribute("title")).toContain("Jane Smith");
+      expect(account.querySelector(".sr-only")?.textContent).toContain("Jane Smith");
+      expect(aside.querySelector('select[aria-label="Preview selector"]')?.closest("[hidden]")).not.toBeNull();
+      expect(aside.querySelector('[aria-label="Appearance"]')?.classList.contains("flex-col")).toBe(true);
+      expect(aside.querySelector('button[aria-label="Ask Claims Desk"] span')?.className).toBe("sr-only");
+      await click(toggle(holder));
+      expect(aside.className).toContain("lg:w-64");
+      expect(toggle(holder).getAttribute("aria-expanded")).toBe("true");
+      expect(aside.querySelector('img[src="/claims-desk/sidebar-wordmark.png"]')).not.toBeNull();
+      expect(holder.querySelector("main")).toBe(main);
+      expect(holder.querySelector('main input')).toBe(input);
+      expect(input.value).toBe("Unsaved claim details");
+      expect(aside.style.backgroundColor).toBe(background);
+      expect(aside.parentElement!.style.backgroundColor).toBe(shellBackground);
+      expect(fixture.setTheme).not.toHaveBeenCalled();
+      expect(fixture.logout).not.toHaveBeenCalled();
+    } finally { await mounted.cleanup(); }
+  });
+  it("keeps mobile rail visible, opens expanded labels, and returns to the same rail with C, Close, or Escape", async () => {
+    vi.mocked(window.matchMedia).mockReturnValue({ matches: false } as any);
+    const mounted = await mount();
+    const { holder, main, input } = mounted;
+    try {
+      expectRail(holder);
+      const menu = holder.querySelector<HTMLButtonElement>('button[aria-label="Open navigation"]')!;
+      expect(menu.classList.contains("min-h-11")).toBe(true);
+      await click(menu);
+      const aside = holder.querySelector("aside")!;
+      expect(aside.className).toContain("fixed inset-y-0 left-0 z-50 w-64");
+      expect(aside.getAttribute("data-compact")).toBe("false");
+      expect(menu.getAttribute("aria-expanded")).toBe("true");
+      expect(toggle(holder).getAttribute("aria-expanded")).toBe("true");
+      expect(aside.querySelector('img[src="/claims-desk/sidebar-wordmark.png"]')).not.toBeNull();
+      expect(aside.querySelector('button[aria-label="Ask Claims Desk"] span')?.className).not.toBe("sr-only");
+      await click(toggle(holder));
+      expectRail(holder);
+      expect(menu.getAttribute("aria-expanded")).toBe("false");
+      await click(toggle(holder));
+      expect(aside.getAttribute("data-compact")).toBe("false");
+      const close = holder.querySelector<HTMLButtonElement>('button[aria-label="Close navigation"]')!;
+      expect(close.classList.contains("min-h-11")).toBe(true);
+      expect(close.classList.contains("min-w-11")).toBe(true);
+      await click(close);
+      expectRail(holder);
+      expect(document.activeElement).toBe(menu);
+      await click(menu);
+      await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+      expectRail(holder);
+      expect(holder.querySelector("main")).toBe(main);
+      expect(holder.querySelector("main input")).toBe(input);
+      expect(input.value).toBe("Unsaved claim details");
+      expect(document.activeElement).toBe(menu);
+    } finally { await mounted.cleanup(); }
+  });
+});
+
+describe("compact sidebar responsive breakpoint", () => {
+  it("converts a desktop-expanded sidebar to a static mobile rail without replacing the main draft", async () => {
+    let listener: ((event: MediaQueryListEvent) => void) | undefined;
+    const media = { matches: true, addEventListener: (_: string, callback: typeof listener) => { listener = callback; }, removeEventListener: vi.fn() };
+    vi.mocked(window.matchMedia).mockReturnValue(media as any);
+    const holder = document.createElement("div"); document.body.append(holder);
+    const root = createRoot(holder);
+    try {
+      await act(async () => root.render(React.createElement(WhipLayout, null, React.createElement("input", { defaultValue: "Unsaved draft" }))));
+      const main = holder.querySelector("main")!;
+      const draft = main.querySelector<HTMLInputElement>("input")!;
+      const aside = holder.querySelector("aside")!;
+      expect(aside.getAttribute("data-compact")).toBe("false");
+      expect(listener).toBeDefined();
+      media.matches = false;
+      await act(async () => listener!({ matches: false } as MediaQueryListEvent));
+      expect(aside.className).toContain("static w-20");
+      expect(aside.getAttribute("data-compact")).toBe("true");
+      expect(holder.querySelector("main")).toBe(main);
+      expect(holder.querySelector("main input")).toBe(draft);
+      expect(draft.value).toBe("Unsaved draft");
+    } finally { await act(async () => root.unmount()); holder.remove(); }
+    expect(media.removeEventListener).toHaveBeenCalledWith("change", listener);
   });
 });

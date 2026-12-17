@@ -14,6 +14,7 @@ describe("standard-release team update", () => {
     expect(note.title).toContain("PD, BI and Limited Liability");
     expect(note.message).toContain("blank signing fields");
     expect(note.message).toContain("roomier optional attorney signing space");
+    expect(note.message).toContain("aligned labels");
     expect(note.message).toContain("Total Loss packets are unchanged");
     expect(note.message.length).toBeLessThan(400);
     expect(note.message.split(/(?<=[.!?])\s+/)).toHaveLength(2);

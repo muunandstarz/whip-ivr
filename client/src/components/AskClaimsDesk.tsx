@@ -27,6 +27,7 @@ import {
 export type AskClaimsDeskProps = {
   triggerClassName?: string;
   compact?: boolean;
+  iconOnly?: boolean;
   onOpen?: () => void;
 };
 type Scope = Pick<
@@ -168,6 +169,7 @@ export default function AskClaimsDesk(props: AskClaimsDeskProps) {
 function ScopedAskClaimsDesk({
   triggerClassName,
   compact = false,
+  iconOnly = false,
   onOpen,
   scope,
   scopeLabel,
@@ -317,14 +319,16 @@ function ScopedAskClaimsDesk({
           type="button"
           variant="outline"
           aria-label="Ask Claims Desk"
+          title={iconOnly ? "Ask Claims Desk" : undefined}
           className={cn(
             "min-h-11 w-full justify-start border-border bg-background px-3 text-foreground hover:bg-accent hover:text-accent-foreground",
+            iconOnly && "min-w-11 justify-center px-0",
             focus,
             triggerClassName
           )}
         >
           <MessageCircle className="size-4" aria-hidden="true" />
-          <span>{compact ? "Ask" : "Ask Claims Desk"}</span>
+          <span className={iconOnly ? "sr-only" : undefined}>{compact ? "Ask" : "Ask Claims Desk"}</span>
         </Button>
       </DialogTrigger>
       <DialogContent

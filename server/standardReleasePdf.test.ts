@@ -72,7 +72,7 @@ function assertText(result: ReturnType<typeof render>) {
   const claimantPage = result.pages.find(page => page.includes("Claimant Signature:") && page.includes(execution));
   expect(claimantPage).toBeDefined();
   expect(claimantPage).toContain(result.content.entityClaimant ? "Printed Name and Title:" : "Printed Name:");
-  for (const page of result.pages.filter(page => !page.includes(execution))) expect(page).not.toMatch(/(?:^|\n)Claimant Signature:/);
+  for (const page of result.pages.filter(page => !page.includes(execution))) expect(page.replace(/Attorney for\s+Claimant Signature:/g, "")).not.toMatch(/(?:^|\n)Claimant Signature:/);
 }
 
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
@@ -244,7 +244,7 @@ describe("standard release actual PDFs — owner-approved example geometry", () 
     expect(result.layout.signatureGroups.map(group => group.role)).toEqual(["claimant", "witness", "attorney"]);
     for (const group of result.layout.signatureGroups) {
       const pageText = result.pages[group.page - 1];
-      expect(pageText).toContain(group.role === "claimant" ? "Claimant Signature:" : group.role === "witness" ? "Witness Signature:" : "Attorney for Claimant Signature:");
+      expect(compact(pageText)).toContain(group.role === "claimant" ? "Claimant Signature:" : group.role === "witness" ? "Witness Signature:" : "Attorney for Claimant Signature:");
       expect(pageText).toContain(group.role === "claimant" && result.content.entityClaimant ? "Printed Name and Title:" : "Printed Name:");
       const rules = result.layout.rules.filter(rule => rule.role === group.role);
       expect(rules).toHaveLength(3);
@@ -252,9 +252,9 @@ describe("standard release actual PDFs — owner-approved example geometry", () 
     }
     const attorney = result.layout.signatureGroups.find(group => group.role === "attorney")!;
     expect(attorney.labelAbove).toBe(true);
-    const caption = result.layout.lines.find(line => line.role === "attorney" && line.text === "Attorney for Claimant Signature:")!;
+    const caption = result.layout.lines.find(line => line.role === "attorney" && line.text === "Attorney for")!;
     const firstRule = result.layout.rules.find(rule => rule.role === "attorney")!;
-    expect(firstRule.y - caption.baseline).toBeCloseTo(kind === "pd" ? 36 : 36.75, 5);
+    expect(firstRule.y - caption.baseline).toBeCloseTo(kind === "pd" ? 13.2 : 13.95, 5);
     const actual = await inspect(result.bytes);
     expect(Array.from(actual.streams.join("\n").matchAll(/ m\s*[\d.-]+ [\d.-]+ l\s*S/g))).toHaveLength(9);
     for (const words of bbox(result.path)) for (const word of words) {
@@ -273,14 +273,16 @@ describe("standard release actual PDFs — owner-approved example geometry", () 
     expect(result.layout.rules.filter(rule => rule.role !== "attorney")).toEqual(prior.layout.rules);
     const group = result.layout.signatureGroups.find(item => item.role === "attorney")!;
     const rules = result.layout.rules.filter(item => item.role === "attorney");
-    const caption = result.layout.lines.find(line => line.role === "attorney" && line.text === "Attorney for Claimant Signature:")!;
+    const captions = result.layout.lines.filter(line => line.role === "attorney" && ["Attorney for", "Claimant Signature:"].includes(line.text));
     const date = result.layout.lines.find(line => line.role === "attorney" && line.text === "Date:")!;
-    expect(date.baseline - caption.baseline).toBe(36);
+    expect(captions.map(line => line.text).join(" ")).toBe("Attorney for Claimant Signature:");
+    expect(date.baseline - captions[0].baseline).toBeCloseTo(13.2, 5);
+    expect(captions[1].baseline).toBe(date.baseline);
+    expect(captions.every(line => line.x === 72 && line.x + line.width + 4.5 <= 173.25)).toBe(true);
     expect(rules.map(rule => rule.width)).toEqual([210.75, 105.75, 216]);
     expect(rules.every(rule => rule.page === group.page)).toBe(true);
-    const captionWords = bbox(result.path)[group.page - 1].filter(word => word.yMin < caption.baseline && word.yMax > caption.baseline && word.xMin < 270);
-    expect(captionWords.length).toBeGreaterThan(0);
-    expect(rules[0].y - Math.max(...captionWords.map(word => word.yMax))).toBeGreaterThan(32);
+    const occupiedSigningArea = bbox(result.path)[group.page - 1].filter(word => word.xMin < 384 && word.xMax > 173.25 && word.yMin < rules[0].y && word.yMax > date.baseline - 36);
+    expect(occupiedSigningArea).toEqual([]);
     expect(result.pages.length).toBeLessThanOrEqual(kind === "limited" ? 3 : 2);
   });
 
@@ -293,7 +295,7 @@ describe("standard release actual PDFs — owner-approved example geometry", () 
       expect(result.layout.rules.filter(rule => rule.role === "claimant")).toEqual(base.layout.rules);
       expect(result.layout.signatureGroups.map(group => group.role)).toEqual(["claimant", witness ? "witness" : "attorney"]);
       for (let page = base.layout.basePageLimit; page < result.pages.length; page += 1) {
-        expect(result.pages[page]).not.toMatch(/KNOW ALL|This Release|IN WITNESS WHEREOF|(?:^|\n)Claimant Signature:\s*Date:/);
+        expect(result.pages[page].replace(/Attorney for\s+Claimant Signature:/g, "")).not.toMatch(/KNOW ALL|This Release|IN WITNESS WHEREOF|(?:^|\n)Claimant Signature:\s*Date:/);
       }
       const actual = await inspect(result.bytes);
       const words = bbox(result.path);

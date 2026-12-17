@@ -56,6 +56,10 @@ export default function WhipLayout({
   const [location, navigate] = useLocation();
   const { user, loading, logout } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [sidebarCompact, setSidebarCompact] = useState(
+    () => typeof window !== "undefined" && !window.matchMedia("(min-width: 1024px)").matches
+  );
+  const compact = !mobileOpen && sidebarCompact;
   const [onboardingDismissed, setOnboardingDismissed] = useState(false);
   const showOnboarding =
     !!user && !user.onboardingSeenAt && !onboardingDismissed;
@@ -108,6 +112,25 @@ export default function WhipLayout({
         ? intakeData?.intakeToReturn ?? null
         : null;
 
+  const expandNavigation = () => {
+    if (window.matchMedia("(min-width: 1024px)").matches) setSidebarCompact(false);
+    else setMobileOpen(true);
+  };
+  const closeNavigation = () => {
+    if (!window.matchMedia("(min-width: 1024px)").matches) setSidebarCompact(true);
+    setMobileOpen(false);
+  };
+
+  useEffect(() => {
+    const desktop = window.matchMedia("(min-width: 1024px)");
+    const onBreakpointChange = (event: MediaQueryListEvent) => {
+      setMobileOpen(false);
+      if (!event.matches) setSidebarCompact(true);
+    };
+    desktop.addEventListener?.("change", onBreakpointChange);
+    return () => desktop.removeEventListener?.("change", onBreakpointChange);
+  }, []);
+
   // Mobile drawer stays keyboard usable without remounting the persistent SDK.
   useEffect(() => {
     if (
@@ -123,9 +146,10 @@ export default function WhipLayout({
           'a[href], button:not([disabled]), input, [role="combobox"], [tabindex="0"]'
         )
       ).filter(element => !element.closest("[hidden]"));
-    focusable()[0]?.focus();
+    if (!sidebar.contains(document.activeElement)) focusable()[0]?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        setSidebarCompact(true);
         setMobileOpen(false);
         menuRef.current?.focus();
       }
@@ -209,19 +233,38 @@ export default function WhipLayout({
         id="claims-desk-sidebar"
         ref={asideRef}
         aria-label="Claims Desk sidebar"
+        data-compact={compact}
         style={{
           backgroundColor: theme === "high-contrast" ? "#000000" : "#0e1330",
         }}
-        className={`fixed inset-y-0 left-0 z-50 w-64 shrink-0 text-white flex flex-col overflow-hidden motion-safe:transition-transform motion-safe:duration-200 ${mobileOpen ? "visible translate-x-0" : "invisible -translate-x-full"} lg:visible lg:translate-x-0 lg:static lg:flex`}
+        className={`${mobileOpen ? "fixed inset-y-0 left-0 z-50 w-64" : "static w-20"} ${compact ? "lg:w-20" : "lg:w-64"} shrink-0 text-white flex flex-col overflow-hidden motion-safe:transition-[width] motion-safe:duration-200 lg:static`}
       >
-        <div className="flex items-center gap-3 border-b border-white/15 px-4 py-5">
-          <ClaimsDeskBrand className="w-[188px]" contrastSurface />
+        <div className={`flex items-center gap-3 border-b border-white/15 py-5 ${compact ? "justify-center px-2" : "px-4"}`}>
+          <button
+            type="button"
+            aria-label={compact ? "Expand navigation" : "Collapse navigation"}
+            aria-controls="claims-desk-sidebar"
+            aria-expanded={!compact}
+            title={compact ? "Expand navigation" : "Collapse navigation"}
+            data-sidebar-toggle
+            className={`min-h-11 min-w-11 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${compact ? "flex items-center justify-center p-0" : "w-full text-left"}`}
+            onClick={() => {
+              if (compact) expandNavigation();
+              else {
+                setSidebarCompact(true);
+                setMobileOpen(false);
+              }
+            }}
+          >
+            <ClaimsDeskBrand className={compact ? "w-10" : "w-full max-w-[188px]"} sidebar compact={compact} />
+          </button>
           <button
             type="button"
             aria-label="Close navigation"
-            className={`ml-auto rounded p-1 text-slate-200 hover:text-white lg:hidden ${sidebarFocus}`}
+            hidden={!mobileOpen}
+            className={`ml-auto min-h-11 min-w-11 items-center justify-center rounded p-1 text-slate-200 hover:text-white ${mobileOpen ? "flex" : "hidden"} lg:hidden ${sidebarFocus}`}
             onClick={() => {
-              setMobileOpen(false);
+              closeNavigation();
               menuRef.current?.focus();
             }}
           >
@@ -230,8 +273,9 @@ export default function WhipLayout({
         </div>
         <div className="shrink-0 px-3 pt-3">
           <AskClaimsDesk
+            iconOnly={compact}
             triggerClassName="border-white/25 bg-white/5 text-white hover:bg-white/10 hover:text-white focus-visible:ring-white"
-            onOpen={() => setMobileOpen(false)}
+            onOpen={closeNavigation}
           />
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3 pb-8">
@@ -240,16 +284,18 @@ export default function WhipLayout({
             isImpersonating={isImpersonating}
             location={location}
             navigate={navigate}
-            onNavigate={() => setMobileOpen(false)}
+            onNavigate={closeNavigation}
             intakeCount={intakeCount}
             countLoading={countLoading || !countScopeReady}
             overdueCount={overdueCount}
             overdueLoading={callbackPriority.loading}
+            compact={compact}
+            onExpand={expandNavigation}
           />
         </div>
-        <div className="max-h-[45vh] shrink-0 space-y-3 overflow-y-auto border-t border-white/15 px-4 py-4">
+        <div className={`max-h-[45vh] shrink-0 space-y-3 overflow-y-auto border-t border-white/15 py-4 ${compact ? "px-3" : "px-4"}`}>
           {isAdmin && (
-            <div>
+            <div hidden={compact}>
               <label
                 htmlFor="claims-desk-preview"
                 className="mb-2 flex items-center gap-2 text-[10px] font-medium uppercase tracking-wider text-slate-300"
@@ -322,12 +368,13 @@ export default function WhipLayout({
               <button
                 type="button"
                 aria-label={`Account menu for ${displayName}, ${displayRole}`}
-                className={`flex min-h-12 w-full items-center gap-3 rounded-xl px-1 py-1 text-left hover:bg-white/10 ${sidebarFocus}`}
+                title={`Account menu for ${displayName}, ${displayRole}`}
+                className={`flex min-h-12 min-w-11 w-full items-center rounded-xl px-1 py-1 text-left hover:bg-white/10 ${compact ? "justify-center" : "gap-3"} ${sidebarFocus}`}
               >
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-indigo-200/15 text-xs font-medium text-indigo-100">
                   {userInitials(displayName)}
                 </span>
-                <span className="min-w-0 flex-1">
+                <span className={compact ? "sr-only" : "min-w-0 flex-1"}>
                   <span
                     className="block truncate text-sm font-medium text-white"
                     title={displayName}
@@ -378,7 +425,7 @@ export default function WhipLayout({
             </DropdownMenuContent>
           </DropdownMenu>
           <div
-            className="flex items-center gap-1"
+            className={`flex items-center gap-1 ${compact ? "flex-col" : ""}`}
             role="group"
             aria-label="Appearance"
           >
@@ -402,10 +449,10 @@ export default function WhipLayout({
                 }
                 aria-pressed={theme === value}
                 onClick={() => setTheme(value)}
-                className={`flex min-h-9 flex-1 items-center justify-center gap-1 rounded-lg text-xs font-medium ${sidebarFocus} ${theme === value ? "bg-white/20 text-white" : "text-slate-300 hover:bg-white/10 hover:text-white"}`}
+                className={`flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-lg text-xs font-medium ${compact ? "w-11" : "flex-1"} ${sidebarFocus} ${theme === value ? "bg-white/20 text-white" : "text-slate-300 hover:bg-white/10 hover:text-white"}`}
               >
                 <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{label}</span>
+                <span className={compact ? "sr-only" : undefined}>{label}</span>
               </button>
             ))}
           </div>
@@ -418,7 +465,7 @@ export default function WhipLayout({
           tabIndex={-1}
           className="fixed inset-0 z-40 bg-black/50 lg:hidden"
           onClick={() => {
-            setMobileOpen(false);
+            closeNavigation();
             menuRef.current?.focus();
           }}
         />
@@ -432,7 +479,7 @@ export default function WhipLayout({
             aria-controls="claims-desk-sidebar"
             aria-expanded={mobileOpen}
             onClick={() => setMobileOpen(true)}
-            className="rounded p-1 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="min-h-11 min-w-11 rounded p-1 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Menu className="h-5 w-5" aria-hidden="true" />
           </button>

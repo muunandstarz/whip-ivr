@@ -7,9 +7,15 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
-    id: 'release-standard-settlement-releases-20261216', publishedAt: Date.parse('2026-12-17T19:12:00Z'), source: 'release',
+    id: 'release-claims-sidebar-compact-20261217', publishedAt: Date.parse('2026-12-17T20:10:00Z'), source: 'release',
+    title: 'More working space in Claims Desk',
+    message: 'Click the C/logo to switch between full navigation and an icon-only rail without leaving your work. Sidebar branding sits directly on its dark background; full labels, account controls and appearance options remain available when expanded.',
+    actionLabel: 'Open Claims Desk', actionHref: '/',
+  },
+  {
+    id: 'release-standard-settlement-releases-20261216', publishedAt: Date.parse('2026-12-17T20:00:00Z'), source: 'release',
     title: 'Updated PD, BI and Limited Liability releases',
-    message: 'The three standard releases use the approved wording and example-PDF layout, with state-specific rules, blank signing fields and roomier optional attorney signing space. Minor or incapacitated claimants are referred to counsel; Total Loss packets are unchanged.',
+    message: 'The three standard releases use the approved wording and example-PDF layout, with state-specific rules, blank signing fields and roomier optional attorney signing space with aligned labels. Minor or incapacitated claimants are referred to counsel; Total Loss packets are unchanged.',
     actionLabel: 'Open Standard Releases', actionHref: '/doc-generator?tab=release-pd',
   },
   {

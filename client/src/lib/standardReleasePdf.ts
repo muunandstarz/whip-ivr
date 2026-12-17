@@ -37,7 +37,7 @@ const LEADING = 13.2;
 const PARAGRAPH_GAP = 6.6;
 const TITLE_LEADING = 14.25;
 const FAMILY = "LiberationSans";
-const ATTORNEY_SIGNING_CLEARANCE = 36; // Half an inch below the caption, per owner review.
+const ATTORNEY_SIGNING_CLEARANCE = 36; // Blank room above the signing row, not a detached caption.
 const EPSILON = 0.001;
 const EXECUTION = "IN WITNESS WHEREOF, Claimant has executed this Release on the date set forth below.";
 const FONT_ERROR = "The release fonts could not be loaded. Your entries have been kept. Please try generating the PDF again.";
@@ -165,12 +165,20 @@ export function createStandardReleasePdf(content: ReleaseContent, fonts: Standar
   baseline = baseline - LEADING + executionToSignature;
 
   const addSignatureGroup = (role: SignatureRole) => {
-    const firstBaseline = baseline;
     const labelAbove = LEFT + measure(doc, CAPTIONS[role], BODY_SIZE, "normal") + 4.5 > 173.25;
     const captionClearance = labelAbove ? (role === "attorney" ? ATTORNEY_SIGNING_CLEARANCE : LEADING) : 0;
     const addLabel = (text: string, x: number) => layout.lines.push({ page, text, x, baseline, width: measure(doc, text, BODY_SIZE, "normal"), size: BODY_SIZE, style: "normal", section: "signature", role });
-    addLabel(CAPTIONS[role], LEFT);
-    baseline += captionClearance;
+    const firstBaseline = baseline + (role === "attorney" && labelAbove ? captionClearance - LEADING : 0);
+    if (role === "attorney" && labelAbove) {
+      // Keep the full caption in its label column, connected to the row it labels.
+      baseline = firstBaseline;
+      addLabel("Attorney for", LEFT);
+      baseline += LEADING;
+      addLabel("Claimant Signature:", LEFT);
+    } else {
+      addLabel(CAPTIONS[role], LEFT);
+      baseline += captionClearance;
+    }
     addLabel("Date:", 399.164);
     const signatureRuleOffset = content.kind === "pd" ? 0 : 0.75;
     layout.rules.push(

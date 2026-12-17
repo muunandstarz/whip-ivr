@@ -12,6 +12,7 @@ import {
   BookOpen,
   Calculator,
   ChevronDown,
+  Clock3,
   ExternalLink,
   FileText,
   GraduationCap,
@@ -46,17 +47,23 @@ const icons: Record<ClaimsDeskNavItem["icon"], typeof Home> = {
 const focusClass =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#0e1330]";
 
+const railCount = (count: number) => count > 99 ? "99+" : String(count);
+
 /** A native disclosure, not a menu: Tab follows the ordinary inline links. */
 function SidebarDisclosure({
   item,
   active,
   routeKey,
   children,
+  compact = false,
+  onExpand,
 }: {
   item: ClaimsDeskNavItem;
   active: boolean;
   routeKey: string;
   children: ReactNode;
+  compact?: boolean;
+  onExpand?: () => void;
 }) {
   const id = useId();
   const triggerId = `${id}-trigger`;
@@ -84,6 +91,8 @@ function SidebarDisclosure({
   useEffect(() => {
     if (!open) return;
     const outside = (event: MouseEvent) => {
+      // Collapsing the shell hides children without forgetting the open group.
+      if (event.target instanceof Element && event.target.closest("[data-sidebar-toggle]")) return;
       if (
         event.target instanceof Node &&
         !groupRef.current?.contains(event.target)
@@ -95,6 +104,11 @@ function SidebarDisclosure({
     document.addEventListener("click", outside);
     return () => document.removeEventListener("click", outside);
   }, [open]);
+
+  useEffect(() => {
+    if (compact && childrenRef.current?.contains(document.activeElement))
+      triggerRef.current?.focus();
+  }, [compact]);
 
   return (
     <div
@@ -112,30 +126,34 @@ function SidebarDisclosure({
         ref={triggerRef}
         id={triggerId}
         type="button"
-        aria-expanded={open}
+        aria-expanded={open && !compact}
         aria-controls={childrenId}
         aria-current={active ? "location" : undefined}
+        title={compact ? item.label : undefined}
         onClick={() => {
-          if (open) close();
+          if (compact) {
+            onExpand?.();
+            setOpen(true);
+          } else if (open) close();
           else setOpen(true);
         }}
-        className={`flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2 text-left text-sm font-medium ${focusClass} ${active ? "bg-white/15 text-white" : "text-slate-200 hover:bg-white/10 hover:text-white"}`}
+        className={`flex min-h-11 min-w-11 w-full items-center rounded-xl py-2 text-left text-sm font-medium ${compact ? "justify-center px-0" : "gap-3 px-3"} ${focusClass} ${active ? "bg-white/15 text-white" : "text-slate-200 hover:bg-white/10 hover:text-white"}`}
       >
         <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-        <span className="flex-1">{item.label}</span>
+        <span className={compact ? "sr-only" : "flex-1"}>{item.label}</span>
         <ChevronDown
-          className={`h-4 w-4 shrink-0 ${open ? "rotate-180" : ""}`}
+          className={compact ? "sr-only" : `h-4 w-4 shrink-0 ${open ? "rotate-180" : ""}`}
           aria-hidden="true"
         />
       </button>
       <div
         ref={childrenRef}
         id={childrenId}
-        hidden={!open}
+        hidden={!open || compact}
         aria-labelledby={triggerId}
         className="ml-5 space-y-1 border-l border-white/15 pl-3 pt-1"
       >
-        {references ? <ReferenceNavigationVisibility.Provider value={open}>{children}</ReferenceNavigationVisibility.Provider> : children}
+        {references ? <ReferenceNavigationVisibility.Provider value={open && !compact}>{children}</ReferenceNavigationVisibility.Provider> : children}
       </div>
     </div>
   );
@@ -161,6 +179,8 @@ export default function ClaimsDeskSidebar({
   countLoading,
   overdueCount = null,
   overdueLoading = false,
+  compact = false,
+  onExpand,
 }: {
   admin: boolean;
   isImpersonating: boolean;
@@ -171,13 +191,25 @@ export default function ClaimsDeskSidebar({
   countLoading: boolean;
   overdueCount?: number | null;
   overdueLoading?: boolean;
+  compact?: boolean;
+  onExpand?: () => void;
 }) {
   const [search, setSearch] = useState("");
   const searchId = useId();
+  const searchRef = useRef<HTMLInputElement>(null);
+  const focusSearchOnExpand = useRef(false);
+  useEffect(() => {
+    if (!compact && focusSearchOnExpand.current) {
+      searchRef.current?.focus();
+      focusSearchOnExpand.current = false;
+    }
+  }, [compact]);
   const routeSearch = useSearch();
   const routeKey = `${location.split("?")[0]}?${routeSearch || location.split("?")[1] || ""}`;
   const { sdkReady, sdkError, callState } = useSoftphone();
   const status = softphoneStatus({ sdkReady, sdkError, callState });
+  const knownOverdue = overdueCount !== null && Number.isSafeInteger(overdueCount) && overdueCount >= 0;
+  const overdueLabel = knownOverdue ? `${overdueCount.toLocaleString()} overdue callbacks` : overdueLoading ? "Loading overdue callbacks" : "Overdue callback count unavailable";
   const submitSearch = (event: FormEvent) => {
     event.preventDefault();
     navigate(intakeSearchPath(search));
@@ -194,12 +226,28 @@ export default function ClaimsDeskSidebar({
         <label htmlFor={searchId} className="sr-only">
           Search claims or callers
         </label>
-        <div className="flex items-center gap-2 rounded-xl border border-white/25 bg-white/5 px-3 focus-within:ring-2 focus-within:ring-white">
+        {compact && (
+          <button
+            type="button"
+            aria-label="Expand navigation and search claims or callers"
+            title="Search claims or callers"
+            aria-controls={searchId}
+            className={`flex min-h-11 min-w-11 w-full items-center justify-center rounded-xl border border-white/25 bg-white/5 text-slate-200 hover:bg-white/10 ${focusClass}`}
+            onClick={() => {
+              focusSearchOnExpand.current = true;
+              onExpand?.();
+            }}
+          >
+            <Search className="h-4 w-4" aria-hidden="true" />
+          </button>
+        )}
+        <div hidden={compact} className={`${compact ? "hidden" : "flex"} items-center gap-2 rounded-xl border border-white/25 bg-white/5 px-3 focus-within:ring-2 focus-within:ring-white`}>
           <Search
             className="h-4 w-4 shrink-0 text-slate-300"
             aria-hidden="true"
           />
           <input
+            ref={searchRef}
             id={searchId}
             type="search"
             placeholder="Search claims or callers"
@@ -210,7 +258,7 @@ export default function ClaimsDeskSidebar({
           <button
             type="submit"
             aria-label="Search"
-            className={`rounded p-1 text-slate-200 hover:bg-white/10 ${focusClass}`}
+            className={`min-h-11 min-w-11 rounded p-1 text-slate-200 hover:bg-white/10 ${focusClass}`}
           >
             <span aria-hidden="true">↵</span>
           </button>
@@ -223,52 +271,63 @@ export default function ClaimsDeskSidebar({
           target="_blank"
           rel="noopener noreferrer"
           onClick={onNavigate}
-          className={`flex min-h-16 w-full items-center gap-3 rounded-xl bg-gradient-to-r from-indigo-700 to-fuchsia-800 px-4 py-3 text-white hover:from-indigo-600 hover:to-fuchsia-700 ${focusClass}`}
+          title="Claims Pulse — dashboards and reports (opens in a new tab)"
+          className={`flex min-w-11 w-full items-center rounded-xl bg-gradient-to-r from-indigo-700 to-fuchsia-800 text-white hover:from-indigo-600 hover:to-fuchsia-700 ${compact ? "min-h-11 justify-center p-0" : "min-h-16 gap-3 px-4 py-3"} ${focusClass}`}
         >
           <BarChart3 className="h-5 w-5 shrink-0" aria-hidden="true" />
-          <span className="min-w-0 flex-1">
-            <span className="block text-sm font-medium">Claims Pulse</span>
-            <span className="block text-xs text-white">
+          <span className={compact ? "sr-only" : "min-w-0 flex-1"}>
+            <span className={compact ? "sr-only" : "block text-sm font-medium"}>Claims Pulse</span>
+            <span className={compact ? "sr-only" : "block text-xs text-white"}>
               Dashboards and reports
             </span>
           </span>
-          <ExternalLink className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <ExternalLink className={compact ? "hidden" : "h-4 w-4 shrink-0"} aria-hidden="true" />
           <span className="sr-only">Opens in a new tab</span>
         </a>
         <Link
           href="/softphone"
           onClick={onNavigate}
           aria-label={`Softphone — ${status.label}`}
+          title={`Softphone — ${status.label}`}
           aria-current={
             navItemActive(location, "/softphone") ? "page" : undefined
           }
-          className={`flex min-h-12 w-full items-center justify-between gap-2 rounded-xl border border-teal-400/40 bg-gradient-to-r from-teal-800 to-indigo-800 px-3 py-2 text-white hover:from-teal-700 hover:to-indigo-700 ${focusClass}`}
+          className={`relative flex min-h-12 min-w-11 w-full items-center rounded-xl border border-teal-400/40 bg-gradient-to-r from-teal-800 to-indigo-800 py-2 text-white hover:from-teal-700 hover:to-indigo-700 ${compact ? "justify-center px-0" : "justify-between gap-2 px-3"} ${focusClass}`}
         >
           <span className="flex items-center gap-2">
             <span className="rounded-lg bg-white/10 p-1.5">
               <Phone className="h-4 w-4 shrink-0" aria-hidden="true" />
             </span>
-            <span className="text-sm font-medium">Softphone</span>
+            <span className={compact ? "sr-only" : "text-sm font-medium"}>Softphone</span>
           </span>
           <span
             role="status"
             aria-live="polite"
-            className="flex items-center gap-1.5 text-[11px] font-medium"
+            className={compact ? "absolute right-1.5 top-1.5" : "flex items-center gap-1.5 text-[11px] font-medium"}
           >
             <span
               aria-hidden="true"
-              className={`h-2 w-2 shrink-0 rounded-full ${status.tone === "ready" ? "bg-green-300" : status.tone === "busy" ? "bg-amber-200" : "bg-slate-200"}`}
+              className={`block h-2 w-2 shrink-0 rounded-full ${status.tone === "ready" ? "bg-green-300" : status.tone === "busy" ? "bg-amber-200" : "bg-slate-200"}`}
             />
-            {status.label}
+            <span className={compact ? "sr-only" : undefined}>{status.label}</span>
           </span>
         </Link>
-        <ClaimsDeskCallbackBadge count={overdueCount} loading={overdueLoading} onNavigate={onNavigate} />
+        {compact ? (
+          <Link href="/?callbacks=1" onClick={onNavigate} aria-label={overdueLabel} title={`${overdueLabel} — open the full callback queue`}
+            className={`relative flex min-h-11 min-w-11 w-full items-center justify-center rounded-xl border text-white ${knownOverdue && overdueCount > 0 ? "border-red-300/50 bg-red-950/60 hover:bg-red-900/60" : "border-white/25 bg-white/5 hover:bg-white/10"} ${focusClass}`}>
+            <Clock3 className="h-4 w-4" aria-hidden="true" />
+            <span aria-hidden="true" className="absolute right-0 top-0 max-w-full rounded-md bg-black/60 px-1 text-[9px] leading-3 tabular-nums">
+              {knownOverdue ? railCount(overdueCount) : overdueLoading ? "…" : "—"}
+            </span>
+            <span className="sr-only">{overdueLabel}</span>
+          </Link>
+        ) : <ClaimsDeskCallbackBadge count={overdueCount} loading={overdueLoading} onNavigate={onNavigate} />}
       </div>
 
       <nav aria-label="Claims Desk navigation" className="space-y-3">
         {claimsDeskGroups(admin, isImpersonating).map(group => (
           <section key={group.label} aria-label={group.label}>
-            <h2 className="mb-1 px-3 text-[10px] font-medium tracking-[0.16em] text-slate-300">
+            <h2 className={compact ? "sr-only" : "mb-1 px-3 text-[10px] font-medium tracking-[0.16em] text-slate-300"}>
               {group.label}
             </h2>
             <div className="space-y-1">
@@ -299,6 +358,8 @@ export default function ClaimsDeskSidebar({
                       item={item}
                       active={active}
                       routeKey={routeKey}
+                      compact={compact}
+                      onExpand={onExpand}
                     >
                       <ul className="space-y-1">
                         {item.children.filter(child => !references || !["Liability & recovery", "Knowledge & policies"].includes(child.label)).map(child => {
@@ -356,10 +417,11 @@ export default function ClaimsDeskSidebar({
                       href={item.href}
                       onClick={onNavigate}
                       aria-current={active ? "page" : undefined}
-                      className={`flex min-h-10 items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium ${focusClass} ${active ? "bg-white/15 text-white" : "text-slate-200 hover:bg-white/10 hover:text-white"}`}
+                      title={compact ? item.label : undefined}
+                      className={`relative flex min-h-11 min-w-11 items-center rounded-xl py-2 text-sm font-medium ${compact ? "justify-center px-0" : "gap-3 px-3"} ${focusClass} ${active ? "bg-white/15 text-white" : "text-slate-200 hover:bg-white/10 hover:text-white"}`}
                     >
                       <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                      <span className="flex-1">{item.label}</span>
+                      <span className={compact ? "sr-only" : "flex-1"}>{item.label}</span>
                       {item.icon === "intake" && (
                         <span
                           title={
@@ -376,13 +438,13 @@ export default function ClaimsDeskSidebar({
                                 : "Records to return count unavailable"
                               : `${intakeCount} records to return`
                           }
-                          className="min-w-6 rounded-md bg-white/15 px-1.5 py-0.5 text-center text-xs tabular-nums"
+                          className={compact ? "absolute right-0 top-0 max-w-full rounded-md bg-white/15 px-1 text-center text-[9px] leading-3 tabular-nums" : "min-w-6 rounded-md bg-white/15 px-1.5 py-0.5 text-center text-xs tabular-nums"}
                         >
                           {intakeCount === null
                             ? countLoading
                               ? "…"
                               : "—"
-                            : intakeCount.toLocaleString()}
+                            : compact ? railCount(intakeCount) : intakeCount.toLocaleString()}
                         </span>
                       )}
                     </Link>

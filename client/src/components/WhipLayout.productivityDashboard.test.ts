@@ -409,3 +409,112 @@ describe("resource permissions and interim count contract", () => {
     expect(userInitials("")).toBe("?");
   });
 });
+
+describe("rendered compact sidebar rail", () => {
+  async function mount(initialCompact = true) {
+    const holder = document.createElement("div"); document.body.append(holder);
+    const root = createRoot(holder);
+    function Harness() {
+      const [compact, setCompact] = React.useState(initialCompact);
+      return React.createElement("div", null,
+        React.createElement("button", { type: "button", "data-sidebar-toggle": "", "aria-label": "Toggle shell", onClick: () => setCompact(value => !value) }, "C"),
+        React.createElement(ClaimsDeskSidebar, { ...defaultProps, compact, onExpand: () => setCompact(false), intakeCount: 12345, overdueCount: 9876 }));
+    }
+    await act(async () => root.render(React.createElement(Harness)));
+    return { holder, cleanup: async () => { await act(async () => root.unmount()); holder.remove(); } };
+  }
+  async function click(button: HTMLButtonElement) { await act(async () => button.click()); }
+  const shellToggle = (holder: HTMLElement) => holder.querySelector<HTMLButtonElement>("[data-sidebar-toggle]")!;
+  const searchInput = (holder: HTMLElement) => holder.querySelector<HTMLInputElement>('input[type="search"]')!;
+  it("expands the single compact search button, focuses the same input, preserves its draft and submits the unchanged intake route", async () => {
+    const mounted = await mount(false); const { holder } = mounted;
+    try {
+      const input = searchInput(holder);
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, " CLM/123 & Jane ");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await click(shellToggle(holder));
+      expect(input.closest("[hidden]")).not.toBeNull();
+      const expand = holder.querySelector<HTMLButtonElement>('button[aria-label="Expand navigation and search claims or callers"]')!;
+      expect(expand.type).toBe("button");
+      expect(expand.classList.contains("min-h-11")).toBe(true);
+      expect(expand.classList.contains("min-w-11")).toBe(true);
+      const visibleButtons = [...holder.querySelectorAll('form button')].filter(button => !button.closest("[hidden]"));
+      expect(visibleButtons).toEqual([expand]);
+      await click(expand);
+      expect(searchInput(holder)).toBe(input);
+      expect(input.value).toBe(" CLM/123 & Jane ");
+      expect(input.closest("[hidden]")).toBeNull();
+      expect(document.activeElement).toBe(input);
+      await act(async () => holder.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+      expect(defaultProps.navigate).toHaveBeenLastCalledWith("/intake?q=CLM%2F123%20%26%20Jane");
+    } finally { await mounted.cleanup(); }
+  });
+  it.each([
+    ["Document Generator", "/doc-generator"],
+    ["Calculators", "/pro-rata"],
+    ["Reference Hub", "/reference-hub"],
+    ["Claims Academy", "/training"],
+  ])("%s rail icon expands and opens only its matching disclosure without losing it on collapse", async (label, href) => {
+    const mounted = await mount(false); const { holder } = mounted;
+    try {
+      const input = searchInput(holder);
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "Saved claim search");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await click(shellToggle(holder));
+      const trigger = holder.querySelector<HTMLButtonElement>(`button[title="${label}"]`)!;
+      const panel = holder.querySelector<HTMLElement>(`[id="${trigger.getAttribute("aria-controls")}"]`)!;
+      expect(trigger.getAttribute("aria-expanded")).toBe("false");
+      expect(trigger.classList.contains("min-h-11")).toBe(true);
+      expect(trigger.classList.contains("min-w-11")).toBe(true);
+      expect(trigger.querySelector("span")?.className).toBe("sr-only");
+      await click(trigger);
+      expect(trigger.getAttribute("aria-expanded")).toBe("true");
+      expect(panel.hidden).toBe(false);
+      expect(panel.querySelector(`a[href="${href}"]`)).not.toBeNull();
+      expect(searchInput(holder)).toBe(input);
+      expect(input.value).toBe("Saved claim search");
+      for (const other of holder.querySelectorAll<HTMLButtonElement>('button[aria-controls]')) {
+        if (other !== trigger && other !== holder.querySelector('form button')) expect(other.getAttribute("aria-expanded")).toBe("false");
+      }
+      await click(shellToggle(holder));
+      expect(panel.hidden).toBe(true);
+      expect(trigger.getAttribute("aria-expanded")).toBe("false");
+      await click(shellToggle(holder));
+      expect(panel.hidden).toBe(false);
+      expect(trigger.getAttribute("aria-expanded")).toBe("true");
+      await click(trigger);
+      expect(panel.hidden).toBe(true);
+      expect(trigger.getAttribute("aria-expanded")).toBe("false");
+      expect(defaultProps.navigate).not.toHaveBeenCalled();
+    } finally { await mounted.cleanup(); }
+  });
+  it("keeps Pulse, softphone, callback and intake rail controls icon-only with full accessible labels and capped counts", async () => {
+    const mounted = await mount(); const { holder } = mounted;
+    try {
+      const pulse = holder.querySelector<HTMLAnchorElement>(`a[href="${CLAIMS_PULSE_URL}"]`)!;
+      expect(pulse.title).toContain("Claims Pulse");
+      expect(pulse.querySelector("span")?.className).toBe("sr-only");
+      expect(pulse.querySelector("svg.hidden")).not.toBeNull();
+      expect(pulse.target).toBe("_blank");
+      const phone = holder.querySelector<HTMLAnchorElement>('a[href="/softphone"]')!;
+      expect(phone.getAttribute("aria-label")).toBe("Softphone — Not connected");
+      expect(phone.title).toBe("Softphone — Not connected");
+      expect(phone.querySelector('[role="status"] .sr-only')?.textContent).toBe("Not connected");
+      const callbacks = holder.querySelector<HTMLAnchorElement>('a[href="/?callbacks=1"]')!;
+      expect(callbacks.getAttribute("aria-label")).toBe("9,876 overdue callbacks");
+      expect(callbacks.querySelector('[aria-hidden="true"]:not(svg)')?.textContent).toBe("99+");
+      expect(callbacks.querySelector(".sr-only")?.textContent).toBe("9,876 overdue callbacks");
+      const intake = holder.querySelector<HTMLAnchorElement>('a[href="/intake?return=1"]')!;
+      expect(intake.title).toBe("Intake Records");
+      const badge = intake.querySelector('[aria-label="12345 records to return"]')!;
+      expect(badge.textContent).toBe("99+");
+      expect(badge.classList.contains("absolute")).toBe(true);
+      expect(badge.classList.contains("right-0")).toBe(true);
+      expect(holder.querySelector('a[href="/"]')?.getAttribute("title")).toBe("Home");
+    } finally { await mounted.cleanup(); }
+  });
+});
