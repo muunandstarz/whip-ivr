@@ -37,6 +37,8 @@ import { pdSubroProcedures } from "../pdSubroRebuttal";
 import { estimateHeaderSettingsSchema, estimateHeaderSwapInputSchema } from "../../shared/estimateHeaderSwap";
 import { headerSwapFilesService } from "../estimateHeaderSwapFiles";
 import { transformEstimateHeaders } from "../estimateHeaderSwap";
+import { releaseStateRulesSchema } from "../../shared/standardRelease";
+import { getStandardReleaseSettings, saveStandardReleaseSettings } from "../standardReleaseSettings";
 function extractText(result: Awaited<ReturnType<typeof invokeLLM>>): string {
   const message = result.choices?.[0]?.message as (Awaited<ReturnType<typeof invokeLLM>>["choices"][number]["message"] & {
     parsed?: unknown;
@@ -1501,6 +1503,9 @@ Format as JSON: { payments: [{date, provider, amount, serviceType}], totalPaid: 
 
   // Header swapping prepares and saves native Claims files only. It never sends,
   // signs, writes to Snapsheet or invokes Mailroom/Mail Bot.
+  standardReleaseSettings: protectedProcedure.query(({ ctx }) => getStandardReleaseSettings(ctx.user)),
+  saveStandardReleaseSettings: protectedProcedure.input(releaseStateRulesSchema)
+    .mutation(({ ctx, input }) => saveStandardReleaseSettings(ctx.user, input)),
   estimateHeaderSettings: protectedProcedure.query(({ ctx }) => headerSwapFilesService.settings(ctx.user)),
   saveEstimateHeaderSettings: protectedProcedure.input(estimateHeaderSettingsSchema)
     .mutation(({ ctx, input }) => headerSwapFilesService.saveSettings(ctx.user, input)),

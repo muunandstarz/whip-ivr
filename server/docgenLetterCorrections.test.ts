@@ -35,18 +35,20 @@ describe('Document Generator letter corrections', () => {
     expect(source).not.toContain('Claim Number (if known):');
   });
 
-  it('renders BI and PD releases as approved-style claimant-facing documents with a witness block', () => {
-    expect(source).toContain('GENERAL RELEASE OF ALL CLAIMS – BODILY INJURY');
-    expect(source).toContain('GENERAL RELEASE OF ALL CLAIMS – PROPERTY DAMAGE');
-    expect(source).toContain('KNOW ALL PERSONS BY THESE PRESENTS');
-    expect(source).toContain('Claimant Signature:');
-    expect(source).toContain('Witness Signature:');
-    expect(source).toContain('Signature of Parent/Guardian:');
-    expect(source).toContain('doc.text(title, pageWidth / 2, y, { align: "center" });');
+  it('routes only the three standard releases through the source-approved form and renderer', () => {
+    expect(source).toContain('<StandardReleaseTab kind="bi" PreviewPanel={PreviewPanel} HandlerSelect={HandlerSelect} />');
+    expect(source).toContain('<StandardReleaseTab kind="pd" PreviewPanel={PreviewPanel} HandlerSelect={HandlerSelect} />');
+    expect(source).toContain('<StandardReleaseTab kind="limited" PreviewPanel={PreviewPanel} HandlerSelect={HandlerSelect} />');
+    const standard = fs.readFileSync(path.resolve(process.cwd(), 'client/src/components/StandardReleaseTab.tsx'), 'utf8');
+    expect(standard).toContain('STANDARD_RELEASE_CAPACITY_ERROR');
+    expect(standard).toContain('Add witness line');
+    expect(standard).toContain('Add attorney line');
+    expect(standard).not.toContain('writeReleaseText(');
+    expect(standard).not.toContain('Parent/Guardian Signature:');
     expect(source).not.toContain('"Whip Claims Management / Metrocars Leasing Corp",\n  ].join("\\n");');
   });
 
-  it('keeps releases plain, compact, and claimant-completed at signature', () => {
+  it('preserves the separate legacy Total Loss renderer and its claimant-completed signatures', () => {
     expect(source).toContain('doc.setTextColor(0, 0, 0);');
     expect(source).toContain('renderPair(printLabel, "Printed Name:");');
     expect(source).toContain('renderPair("Relationship to Minor:", "Witness Address:");');
