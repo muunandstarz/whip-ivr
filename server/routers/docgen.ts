@@ -39,6 +39,9 @@ import { headerSwapFilesService } from "../estimateHeaderSwapFiles";
 import { transformEstimateHeaders } from "../estimateHeaderSwap";
 import { releaseStateRulesSchema } from "../../shared/standardRelease";
 import { getStandardReleaseSettings, saveStandardReleaseSettings } from "../standardReleaseSettings";
+import { pdfHeaderSwapInputSchema, savePdfHeaderSwapSchema } from "../../shared/pdfHeaderSwap";
+import { analyzePdfHeaders, transformPdfHeaders } from "../pdfHeaderSwap";
+import { pdfHeaderSwapFilesService } from "../pdfHeaderSwapFiles";
 function extractText(result: Awaited<ReturnType<typeof invokeLLM>>): string {
   const message = result.choices?.[0]?.message as (Awaited<ReturnType<typeof invokeLLM>>["choices"][number]["message"] & {
     parsed?: unknown;
@@ -1519,6 +1522,15 @@ Format as JSON: { payments: [{date, provider, amount, serviceType}], totalPaid: 
   savedEstimateHeaderSwaps: protectedProcedure.query(({ ctx }) => headerSwapFilesService.list(ctx.user)),
   openEstimateHeaderSwap: protectedProcedure.input(z.object({ id: z.number().int().positive() }).strict())
     .mutation(({ ctx, input }) => headerSwapFilesService.open(ctx.user, input.id)),
+  inspectPdfHeaders: protectedProcedure.input(pdfHeaderSwapInputSchema)
+    .mutation(({ input }) => analyzePdfHeaders(input)),
+  swapPdfHeaders: protectedProcedure.input(pdfHeaderSwapInputSchema)
+    .mutation(({ input }) => transformPdfHeaders(input)),
+  savePdfHeaderSwap: protectedProcedure.input(savePdfHeaderSwapSchema)
+    .mutation(({ ctx, input }) => pdfHeaderSwapFilesService.save(ctx.user, input)),
+  savedPdfHeaderSwaps: protectedProcedure.query(({ ctx }) => pdfHeaderSwapFilesService.list(ctx.user)),
+  openPdfHeaderSwap: protectedProcedure.input(z.object({ id: z.number().int().positive() }).strict())
+    .mutation(({ ctx, input }) => pdfHeaderSwapFilesService.open(ctx.user, input.id)),
 
   listUsers: protectedProcedure.query(async () => {
     const users = await listAllUsers();

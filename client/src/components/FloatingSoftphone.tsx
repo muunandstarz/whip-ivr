@@ -170,10 +170,24 @@ function useAircallContainer(isOnSoftphonePage: boolean, widgetVisible: boolean,
     if (!container) return;
 
     // Helper to snap container onto the page slot
+    let ro: ResizeObserver | null = null;
+    let mainEl: HTMLElement | null = null;
+    let watchedSlot: HTMLElement | null = null;
     function snapToSlot() {
       if (!container) return;
       const slot = document.getElementById("aircall-phone-page-slot");
       if (!slot) return;
+      if (watchedSlot !== slot) {
+        watchedSlot = slot;
+        ro?.disconnect();
+        if (typeof ResizeObserver !== "undefined") {
+          ro = new ResizeObserver(snapToSlot);
+          ro.observe(slot);
+        }
+        mainEl?.removeEventListener("scroll", snapToSlot);
+        mainEl = document.querySelector("main.flex-1");
+        mainEl?.addEventListener("scroll", snapToSlot, { passive: true });
+      }
       const rect = slot.getBoundingClientRect();
       Object.assign(container.style, {
         bottom: "auto",
@@ -190,14 +204,19 @@ function useAircallContainer(isOnSoftphonePage: boolean, widgetVisible: boolean,
     }
 
     if (isOnSoftphonePage) {
-      // PAGE MODE: overlay the page slot, keep aligned on scroll/resize
-      const slot = document.getElementById("aircall-phone-page-slot");
-      if (slot) {
+      // The lazy route may mount well after one animation frame. Observe only
+      // child-list changes while waiting, then disconnect as soon as it exists.
+      let slotObserver: MutationObserver | null = null;
+      const attachSlot = () => {
+        if (!document.getElementById("aircall-phone-page-slot")) return;
         snapToSlot();
-      } else {
-        // Slot not in DOM yet — retry after paint
-        requestAnimationFrame(snapToSlot);
+        slotObserver?.disconnect();
+      };
+      if (!document.getElementById("aircall-phone-page-slot")) {
+        slotObserver = new MutationObserver(attachSlot);
+        slotObserver.observe(document.body, { childList: true, subtree: true });
       }
+      attachSlot();
 
       // Keep aligned when user scrolls or window resizes
       // Note: WhipLayout uses overflow-auto on <main>, so scroll events fire on
@@ -205,25 +224,12 @@ function useAircallContainer(isOnSoftphonePage: boolean, widgetVisible: boolean,
       window.addEventListener("scroll", snapToSlot, { passive: true });
       window.addEventListener("resize", snapToSlot, { passive: true });
 
-      // Also attach to the layout's main scroll container
-      const mainEl = document.querySelector("main.flex-1") as HTMLElement | null;
-      if (mainEl) {
-        mainEl.addEventListener("scroll", snapToSlot, { passive: true });
-      }
-
-      // Also observe the slot itself for layout changes
-      let ro: ResizeObserver | null = null;
-      const slotEl = document.getElementById("aircall-phone-page-slot");
-      if (slotEl && typeof ResizeObserver !== "undefined") {
-        ro = new ResizeObserver(snapToSlot);
-        ro.observe(slotEl);
-      }
-
       return () => {
         window.removeEventListener("scroll", snapToSlot);
         window.removeEventListener("resize", snapToSlot);
         if (mainEl) mainEl.removeEventListener("scroll", snapToSlot);
         ro?.disconnect();
+        slotObserver?.disconnect();
       };
     } else {
       // WIDGET MODE: Aircall container stacks directly ABOVE the widget header bar.
@@ -252,7 +258,7 @@ function useAircallContainer(isOnSoftphonePage: boolean, widgetVisible: boolean,
 export default function FloatingSoftphone() {
   const [location, navigate] = useLocation();
   const {
-    sdkReady, sdkError, initAircall,
+    sdkReady, sdkError, sdkChecking, recheckPhone,
     callState, activeCallInfo, wrapUpCallInfo, callDuration,
     selectedDisposition, setSelectedDisposition, dispositionNote, setDispositionNote,
     handleSaveDisposition, handleSkipDisposition,
@@ -272,14 +278,14 @@ export default function FloatingSoftphone() {
     }
   });
   const dragOrigin = useRef<{ x: number; y: number; right: number; bottom: number } | null>(null);
-  const isOnSoftphonePage = location.startsWith("/softphone");
+  const isOnSoftphonePage = location === "/softphone" || location === "/softphone/";
 
   // widgetVisible = the Aircall iframe is shown in widget mode.
   // CRITICAL: during an active/ringing/incoming call, ALWAYS keep the iframe
   // visible even if the user minimizes the widget. Hiding the iframe while a
   // WebRTC call is active causes Aircall SDK to drop the call.
   const callIsLive = callState === "active" || callState === "ringing" || callState === "incoming";
-  const widgetVisible = !isOnSoftphonePage && widgetOpen && (widgetExpanded || callIsLive);
+  const widgetVisible = !isOnSoftphonePage && (callIsLive || (widgetOpen && widgetExpanded));
 
   // Manage the persistent container (never reparented)
   useAircallContainer(isOnSoftphonePage, widgetVisible, dockPosition);
@@ -462,10 +468,13 @@ export default function FloatingSoftphone() {
       <div className="px-3 pb-2">
         <div className="text-[10px] text-gray-400 flex items-center gap-1">
           {sdkReady
-            ? <><Wifi className="w-3 h-3 text-green-400" /> Connected</>
+            ? <><Wifi className="w-3 h-3 text-green-400" /> Aircall login confirmed</>
             : <><WifiOff className="w-3 h-3 text-red-400" /> {sdkError || "Not connected — log in below"}</>
           }
         </div>
+        <button type="button" onClick={recheckPhone} disabled={sdkChecking || callIsLive} className="mt-1 text-xs text-violet-200 underline disabled:opacity-50">
+          {sdkChecking ? "Checking phone…" : "Recheck phone connection"}
+        </button>
       </div>
 
       {/* The Aircall iframe sits ABOVE the header bar (bottom:60px), so no spacer needed */}
@@ -474,6 +483,13 @@ export default function FloatingSoftphone() {
 
   return (
     <>
+      {sdkError && !isOnSoftphonePage && <div role="alert" className="fixed bottom-20 right-4 z-[10002] max-w-sm rounded-lg border border-destructive bg-background p-3 text-sm text-foreground">
+        <p>{sdkError}</p>
+        <button type="button" onClick={recheckPhone} disabled={sdkChecking || callIsLive} className="mt-2 underline disabled:opacity-50">
+          {sdkChecking ? "Checking phone…" : "Recheck phone connection"}
+        </button>
+        <button type="button" onClick={handleOpenFullPage} className="ml-3 underline">Open phone</button>
+      </div>}
       {/* ── Launcher button (when widget is fully closed) ── */}
       {showLauncher && (
         <div

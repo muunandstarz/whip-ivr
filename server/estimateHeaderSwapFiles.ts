@@ -122,7 +122,9 @@ export function createHeaderSwapFilesService(deps: HeaderSwapFileDependencies) {
     },
     async list(actor: Actor) {
       const rows = await deps.list(actor.id);
-      return rows.map(row => ({ id: row.id, ...metadata(readRecord(row, actor)) }));
+      // Flexible runs use the same finalized tab, but retain their own protocol.
+      return rows.filter(row => (row.formData as { version?: unknown } | null)?.version !== 2)
+        .map(row => ({ id: row.id, ...metadata(readRecord(row, actor)) }));
     },
     async open(actor: Actor, id: number) {
       const row = await deps.find(actor.id, id);

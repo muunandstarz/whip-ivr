@@ -3,8 +3,8 @@
  *
  * The Aircall SDK lives in SoftphoneContext (initialized once in App.tsx via
  * FloatingSoftphone). This page reads all call state from that context and
- * moves the persistent phone container into the left column by repositioning
- * the hidden div while this page is mounted.
+ * overlays its left-column slot by CSS positioning. The iframe stays in body;
+ * neither navigation nor a connection check reparents or replaces it.
  */
 import { useEffect, useState, useCallback } from "react";
 import { useSearch, useLocation } from "wouter";
@@ -265,7 +265,7 @@ export default function Softphone() {
 
   // ── Pull everything from the global softphone context ──
   const {
-    sdkReady, sdkError, aircallRef,
+    sdkReady, sdkError, sdkChecking, recheckPhone, aircallRef,
     callState, activeCallInfo, wrapUpCallInfo, callDuration, lookupPhone,
     selectedDisposition, setSelectedDisposition, dispositionNote, setDispositionNote,
     savedDispositions, handleSaveDisposition, handleSkipDisposition,
@@ -443,16 +443,20 @@ export default function Softphone() {
           <div className="flex items-center gap-2">
             {sdkReady ? (
               <Badge className="bg-green-500/15 text-green-700 border-green-200 border flex items-center gap-1.5">
-                <Wifi className="w-3 h-3" /> Connected
+                <Wifi className="w-3 h-3" /> Aircall login confirmed
               </Badge>
             ) : (
               <Badge className="bg-amber-100 text-amber-700 border-amber-200 border flex items-center gap-1.5">
                 <WifiOff className="w-3 h-3" /> Log in to Aircall phone
               </Badge>
             )}
+            <Button variant="outline" size="sm" onClick={recheckPhone} disabled={sdkChecking || ["active", "incoming", "ringing"].includes(callState)}>
+              {sdkChecking ? "Checking phone…" : "Recheck phone connection"}
+            </Button>
           </div>
         </div>
 
+        <p className="mb-4 text-xs text-muted-foreground">The phone remains mounted during Claims navigation. Login confirmation does not guarantee call availability; browser, device sleep and network interruptions can suspend it. Returning to this tab rechecks the existing connection without restarting a call.</p>
         {sdkError && (
           <div className="mb-4 flex items-center gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
             <AlertTriangle className="w-4 h-4 flex-shrink-0" />

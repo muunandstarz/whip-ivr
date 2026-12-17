@@ -98,7 +98,7 @@ const PipBillReviewWorkflow = lazy(() => import("@/components/PipBillReviewWorkf
 const MedicalDemandReviewWorkflow = lazy(() => import("@/components/MedicalDemandReviewWorkflow"));
 const AcordCertificateBuilder = lazy(() => import("@/components/AcordCertificateBuilder"));
 const PdSubroRebuttal = lazy(() => import("@/components/PdSubroRebuttal"));
-const EstimateHeaderSwap = lazy(() => import("@/components/EstimateHeaderSwap"));
+const EstimateHeaderSwap = lazy(() => import("@/components/PdfHeaderSwap"));
 const StorageMitigationSop = lazy(() => import("@/components/StorageMitigationSop"));
 const PdSopLetterPreview = lazy(() => import("@/components/PdSopLetterPreview"));
 const SubroDemandPacket = lazy(() => import("@/components/SubroDemandPacket"));
@@ -374,7 +374,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { id: "lou-calculator", label: "Insurance Direct: Loss of Use", icon: Calculator },
       { id: "dv-calculator", label: "DV Calculator", icon: TrendingDown },
-      { id: "estimate-header-swap", label: "Estimate Header Swap", icon: FileText },
+      { id: "estimate-header-swap", label: "PDF Header Swap", icon: FileText },
     ],
   },
   {
@@ -8077,7 +8077,7 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
     const next = ["coverage-tnc", "coi-whip", "coi-klutch"].includes(draft.tabKey) ? draft.tabKey as DocGenTab : normalizeDocGeneratorTab(draft.tabKey);
     draftSaveTab.current = next;
     const data = draft.formData && typeof draft.formData === "object" && !Array.isArray(draft.formData) ? draft.formData as Record<string, unknown> : {};
-    const finalizedHeader = next === "estimate-header-swap" && (draft.status === "finalized" || data.version === 1);
+    const finalizedHeader = next === "estimate-header-swap" && (draft.status === "finalized" || data.version === 1 || data.version === 2);
     genericDraftIdentity.current = finalizedHeader ? undefined : { tabKey: next, id: draft.id };
     setActiveTab(next);
     setCurrentDraftId(finalizedHeader ? undefined : draft.id);
@@ -8086,13 +8086,13 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
       nativeDraftOrigins.current[next] = draft.id;
       nativeFormOrigins.current[next] = data;
     }
-    setCurrentFormData(finalizedHeader ? { savedHeaderSwapId: draft.id } : data);
+    setCurrentFormData(finalizedHeader ? (data.version === 2 ? { savedPdfHeaderSwapId: draft.id } : { savedHeaderSwapId: draft.id }) : data);
     setFormResetKey(key => key + 1);
     setShowMyDocs(false);
     if (!Object.keys(data).length) {
       setDraftSaveStatus({ kind: "error", message: "This saved record contains no form fields. Inputs were not captured when it was created." });
       toast.info("This saved record has no captured form fields.");
-    } else toast.info("Draft loaded — reattach source files before generating");
+    } else toast.info(finalizedHeader ? "Preserved Header Swap files opened — originals and saved outputs are read-only" : "Draft loaded — reattach source files before generating");
   };
 
   const handleShareTemplate = () => {

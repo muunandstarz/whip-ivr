@@ -32,7 +32,7 @@ const IVRSetup = lazy(() => import("./pages/IVRSetup"));
 const CallTracking = lazy(() => import("./pages/CallTracking"));
 const WeeklyQA = lazy(() => import("./pages/WeeklyQA"));
 const HandlerProfile = lazy(() => import("./pages/HandlerProfile"));
-const Softphone = lazy(() => import("./pages/Softphone"));
+import Softphone from "./components/SoftphoneRoute";
 
 const UserManagement = lazy(() => import("./pages/UserManagement"));
 const Settings = lazy(() => import("./pages/Settings"));

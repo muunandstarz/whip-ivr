@@ -7,6 +7,18 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-flexible-pdf-header-swap-20261217', publishedAt: Date.parse('2026-12-17T23:10:00Z'), source: 'release',
+    title: 'Header Swap for one or multiple PDFs',
+    message: 'PDF Header Swap accepts ordered documents with their actual titles, using recognized headers automatically or reviewed page-header selections for unfamiliar layouts. Review before-and-after copies before separate or combined downloads and saving; untouched originals and classic saved files remain available.',
+    actionLabel: 'Open PDF Header Swap', actionHref: '/doc-generator?tab=estimate-header-swap',
+  },
+  {
+    id: 'release-phone-safe-recovery-20261217', publishedAt: Date.parse('2026-12-17T23:09:59Z'), source: 'release',
+    title: 'Safer phone loading and connection recovery',
+    message: 'Retry phone-page loading or use Recheck phone connection without refreshing away your work; returning to the tab rechecks the existing Aircall login. The phone stays mounted across Claims navigation, and recovery does not restart active calls or replay dialing; device and network availability still apply.',
+    actionLabel: 'Open Phone', actionHref: '/softphone',
+  },
+  {
     id: 'release-claims-sidebar-compact-20261217', publishedAt: Date.parse('2026-12-17T20:10:00Z'), source: 'release',
     title: 'More working space in Claims Desk',
     message: 'Click the C/logo to switch between full navigation and an icon-only rail without leaving your work. Sidebar branding sits directly on its dark background; full labels, account controls and appearance options remain available when expanded.',
