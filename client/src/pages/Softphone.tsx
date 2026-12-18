@@ -633,7 +633,7 @@ export default function Softphone() {
           {/* ── Left column: Aircall Phone + call context ── */}
           <div className="lg:col-span-2 space-y-4">
 
-            {/* Aircall Workspace iframe — the persistent container is moved here */}
+            {/* Aircall Workspace iframe — the persistent body container overlays this slot */}
             <Card className="border border-gray-200 shadow-sm">
               <div className="bg-primary px-4 py-3 flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -642,12 +642,12 @@ export default function Softphone() {
                 </div>
                 <div className="flex items-center gap-1.5">
                   <div className={`w-2 h-2 rounded-full ${sdkReady ? "bg-green-400" : "bg-gray-400"}`} />
-                  <span className="text-xs text-white/70">{sdkReady ? "Ready" : "Not connected"}</span>
+                  <span className="text-xs text-white/70">{sdkReady ? "Login confirmed" : "Login unconfirmed"}</span>
                 </div>
               </div>
               {/* The globally-persistent Aircall container is rendered here by
-                  FloatingSoftphone when on the /softphone route. It switches
-                  from fixed/hidden to static/full-size automatically. */}
+                  FloatingSoftphone when on the /softphone route. Its CSS aligns
+                  with this slot; the iframe stays fixed in body throughout. */}
               <div
                 id="aircall-phone-page-slot"
                 style={{ width: "100%", minWidth: "0", height: "666px", minHeight: "666px", display: "block", overflowX: "auto" }}

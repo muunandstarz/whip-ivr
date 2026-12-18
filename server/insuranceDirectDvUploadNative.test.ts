@@ -94,6 +94,51 @@ describe("native scan-only completed-DV multipart upload", () => {
     expect(services.catalog).not.toHaveBeenCalled(); expect(services.invoke).not.toHaveBeenCalled();
     expect(services.review).toHaveBeenCalledOnce();
   });
+  it.each([{ pages: 39, opinionPage: 6 }, { pages: 37, opinionPage: 4 }])("reads a synthetic 26 MiB $pages-page tracked-heading report without mistaking wrapped Model prose for identity", async ({ pages, opinionPage }) => {
+    const pdf = await PDFDocument.create();
+    for (let num = 1; num <= pages; num++) {
+      const text = num === 1 ? [
+        "CarSense Appraisals", "Diminished Value Report", "Prepared 2026-12-01",
+        "C L A I M A N T", "Synthetic Owner", "C L A I M N U M B E R", "SYN-CARRIER",
+        "D AT E O F L O S S", "2026-11-01", "R E PA I R S H O P", "Synthetic Repair",
+        "Year", "2024", "Make", "Tesla", "Model", "Model 3", "VIN", VIN,
+      ].join("\n") : num === 2 ? "Synthetic comparable evidence for a Tesla\nModel 3 with similar mileage and synthetic condition."
+        : num === opinionPage ? "T O TA L D I M I N I S H E D VA L U E\n$1,250.25\nDiminished Value Opinion: $1,250.25\nAdjusted Vehicle Value: $18,000.00"
+        : `Synthetic supporting exhibit page ${num}, containing no additional identity or amount.`;
+      pdf.addPage([612, 792]).drawText(text, { x: 25, y: 750, size: 10 });
+    }
+    const source = Buffer.from(await pdf.save());
+    const eof = source.lastIndexOf("%%EOF");
+    expect(eof).toBeGreaterThan(0);
+    const bytes = Buffer.alloc(26 * 1024 * 1024, 32);
+    bytes.set(source.subarray(0, eof));
+    bytes.set(source.subarray(eof), bytes.length - (source.length - eof));
+    source.fill(0);
+    const { status, result } = await post(bytes, "application/octet-stream", "synthetic-tracked.PDF");
+    expect(status).toBe(200);
+    expect(result).toMatchObject({ modelId: "deterministic-carsense", reviewId: 42, report: {
+      reportId: "", claimantName: "Synthetic Owner", claimNumber: "SYN-CARRIER", claimNumberRole: "unknown",
+      dateOfLoss: "2026-11-01", repairFacility: "Synthetic Repair", vehicleMake: "Tesla", vehicleModel: "Model 3", vin: VIN,
+      dvAmount: "1250.25", dvSourcePage: String(opinionPage), adjustedVehicleValue: "18000.00", prelossValue: "", postlossValue: "",
+    } });
+    expect(services.catalog).not.toHaveBeenCalled(); expect(services.invoke).not.toHaveBeenCalled();
+    expect(services.review).toHaveBeenCalledOnce();
+    expect(JSON.stringify(services.review.mock.calls)).not.toContain("synthetic-tracked.PDF");
+  }, 30_000);
+  it("rejects a native BMW model conflict in an unpunctuated supporting field and records only a failed review", async () => {
+    const pdf = await PDFDocument.create();
+    pdf.addPage([612, 792]).drawText([
+      "CarSense Appraisals", "Diminished Value Report", "Make: BMW", "Model: 5 Series",
+      "Final Diminished Value Opinion: $1,250.25", "Synthetic appraisal identity evidence.",
+    ].join("\n"), { x: 25, y: 750, size: 10 });
+    pdf.addPage([612, 792]).drawText("Synthetic supporting identity evidence.\nMake: BMW\nModel 3 Series", { x: 25, y: 750, size: 10 });
+    const { status, result } = await post(Buffer.from(await pdf.save()));
+    expect(status).toBe(422); expect(result.report).toBeUndefined();
+    expect(result.error).toContain("Conflicting report identity");
+    expect(services.catalog).not.toHaveBeenCalled(); expect(services.invoke).not.toHaveBeenCalled();
+    expect(services.review).toHaveBeenCalledOnce();
+    expect(services.review.mock.calls[0][0]).toMatchObject({ status: "failed", reviewOutput: { report: null, failure: { stage: "validation" } } });
+  });
   it.each([
     ["application/octet-stream", "fake.pdf", Buffer.from("not a PDF")],
     ["text/plain", "appraisal.pdf", null],

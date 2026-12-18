@@ -136,6 +136,96 @@ describe("request-only CarSense report extraction", () => {
   describe("text-layer vehicle identity normalization", () => {
     // These descriptions are already equivalent under normalizeFacts' Tesla
     // make alias and anchored Model/trim regex; text conflict checks must agree.
+    it("does not interpret an unpunctuated Tesla model in wrapped narrative as a field label", async () => {
+      const source = fixtures();
+      source[1] += "\nSynthetic comparable evidence for a Tesla\nModel 3 Single Motor with similar mileage, trim,\nand geographic market.\nSynthetic repair evidence for a Tesla\nModel 3, requiring repairs to a synthetic body panel.";
+      const result = await analyze(source);
+      expect(result.error).toBeUndefined();
+      expect(result.report).toMatchObject({ vehicleMake: "Tesla", vehicleModel: "Model 3", dvAmount: "249925" });
+      expect(mocks.catalog).not.toHaveBeenCalled(); expect(mocks.invoke).not.toHaveBeenCalled();
+    });
+
+    it("rejects BMW 5 Series versus an unpunctuated supporting Model 3 Series field", async () => {
+      const source = fixtures();
+      source[0] = source[0].replace("Make\nTesla", "Make: BMW").replace("Model\nModel 3", "Model: 5 Series");
+      source[3] += "\nMake: BMW\nModel 3 Series";
+      const result = await analyze(source);
+      expect(result.report).toBeUndefined(); expect(result.error).toContain("Conflicting report identity");
+      expect(mocks.catalog).not.toHaveBeenCalled(); expect(mocks.invoke).not.toHaveBeenCalled();
+      expect(mocks.fetch).not.toHaveBeenCalled();
+    });
+
+    it.each(["Model Y", "Model Y Touring"])('rejects an unpunctuated Tesla model field without verified narrative: %s', async conflict => {
+      const source = fixtures(); source[3] += `\nMake: Tesla\n${conflict}`;
+      const result = await analyze(source);
+      expect(result.report).toBeUndefined(); expect(result.error).toContain("Conflicting report identity");
+      expect(mocks.catalog).not.toHaveBeenCalled(); expect(mocks.invoke).not.toHaveBeenCalled();
+    });
+
+    it("does not exempt narrative-shaped Model fields when the make is unknown", async () => {
+      const source = fixtures(); source[0] = source[0].replace("Make\nTesla", "Make\nUnknown");
+      source[1] += "\nSynthetic comparable evidence for a Tesla\nModel 3 with similar mileage and synthetic condition.";
+      const result = await analyze(source);
+      expect(result.report).toBeUndefined(); expect(result.error).toContain("Conflicting report identity");
+      expect(mocks.catalog).not.toHaveBeenCalled(); expect(mocks.invoke).not.toHaveBeenCalled();
+    });
+
+    it("does not exempt a narrative-shaped Model field without the verified preceding Tesla wrap", async () => {
+      const source = fixtures(); source[1] += "\nModel Y with similar mileage and synthetic condition.";
+      const result = await analyze(source);
+      expect(result.report).toBeUndefined(); expect(result.error).toContain("Conflicting report identity");
+      expect(mocks.catalog).not.toHaveBeenCalled(); expect(mocks.invoke).not.toHaveBeenCalled();
+    });
+
+    it.each(["Make\nTESL", "Vehicle: 2024 TESL Model 3"])('accepts verified wrapped narrative with confirmed Tesla context from %s', async make => {
+      const source = fixtures(); source[0] = source[0].replace("Make\nTesla", make);
+      source[1] += "\nSynthetic comparable evidence for a Tesla\nModel 3 with similar mileage and synthetic condition.";
+      const result = await analyze(source);
+      expect(result.error).toBeUndefined();
+      expect(result.report).toMatchObject({ vehicleMake: "Tesla", vehicleModel: "Model 3", dvAmount: "249925" });
+      expect(mocks.catalog).not.toHaveBeenCalled(); expect(mocks.invoke).not.toHaveBeenCalled();
+    });
+
+    it("does not invent a labeled model from verified wrapped Tesla narrative", async () => {
+      const source = fixtures(); source[0] = source[0].replace("Model\nModel 3\n", "");
+      source[1] += "\nSynthetic comparable evidence for a Tesla\nModel 3 with similar mileage and synthetic condition.";
+      const result = await analyze(source);
+      expect(result.error).toBeUndefined();
+      expect(result.report).toMatchObject({ vehicleMake: "Tesla", vehicleModel: "", dvAmount: "249925" });
+      expect(mocks.catalog).not.toHaveBeenCalled(); expect(mocks.invoke).not.toHaveBeenCalled();
+    });
+
+    it.each(["Model: Model Y", "Model = Model Y", "Model\nModel Y", "Vehicle Model: Model Y"])('still rejects a genuine model label %s alongside narrative', async conflict => {
+      const source = fixtures();
+      source[1] += `\nSynthetic comparable evidence for a Tesla\nModel 3 with similar mileage and synthetic market evidence.\n${conflict}`;
+      const result = await analyze(source);
+      expect(result.report).toBeUndefined(); expect(result.error).toContain("Conflicting report identity");
+      expect(mocks.invoke).not.toHaveBeenCalled();
+    });
+
+    it("reads known letter-spaced headings without inventing an owner role, report ID or post-repair value", async () => {
+      const source = fixtures();
+      source[0] = "CarSense Appraisals\nDiminished Value Report\nClaim #SYN-CARRIER · Prepared 2026-10-14\nC L A I M A N T\nSynthetic Owner\nC L A I M N U M B E R\nSYN-CARRIER\nD AT E O F L O S S\n2026-09-01\nR E PA I R S H O P\nSynthetic Repair\nYear\n2024\nMake\nTesla\nModel\nModel 3\nVIN\n" + VIN;
+      source[1] += "\nP R E - L O S S VA L U E\n$18,000.00\nPre-Loss Adjusted Value: $17,000.00";
+      const result = await analyze(source);
+      expect(result.error).toBeUndefined();
+      expect(result.report).toMatchObject({ claimantName: "Synthetic Owner", claimNumber: "SYN-CARRIER", claimNumberRole: "unknown", dateOfLoss: "2026-09-01", repairFacility: "Synthetic Repair", reportId: "", reportDate: "2026-10-14", prelossValue: "1800000", postlossValue: "", dvAmount: "249925" });
+      expect(result.report?.ourClaimNumber).toBeUndefined();
+      expect(mocks.invoke).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      "C L A I M A N T\nDifferent Synthetic Owner",
+      "D AT E O F L O S S\n2026-09-02",
+      "M O D E L\nModel Y",
+      "Y E A R\n2023",
+    ])("still rejects a genuine conflict in tracked heading %s", async conflict => {
+      const source = fixtures(); source[1] += `\n${conflict}`;
+      const result = await analyze(source);
+      expect(result.report).toBeUndefined(); expect(result.error).toContain("Conflicting report identity");
+      expect(mocks.invoke).not.toHaveBeenCalled();
+    });
+
     it.each([
       ["supplementary CCC make abbreviation", "Tesla", "Model Y", "Make: TESL"],
       ["supplementary Tesla trim", "Tesla", "Model Y", "Model: Model Y Premium RWD w/ Long Range Battery"],

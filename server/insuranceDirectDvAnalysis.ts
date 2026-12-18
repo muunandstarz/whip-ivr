@@ -56,14 +56,36 @@ export function cents(value: string): string {
   return (BigInt(match[1].replace(/,/g, "")) * BigInt(100) + BigInt((match[2] ?? "").padEnd(2, "0"))).toString();
 }
 
+// PDF.js preserves tracking spaces in these printed headings. Normalize only
+// exact known uppercase labels, never prose, identities or monetary values.
+const trackedHeadings = new Map([
+  "Claimant", "Claim Number", "Date of Loss", "Repair Shop", "Report ID",
+  "Report Date", "Vehicle Owner", "Year", "Make", "Model", "VIN",
+  "Total Diminished Value", "Diminished Value Opinion", "Final Diminished Value Opinion",
+  "Pre-Loss Value", "Post-Repair Value", "Adjusted Vehicle Value",
+].map(label => [label.replace(/[^A-Za-z0-9]/g, "").toUpperCase(), label]));
+function reportLine(value: string): string {
+  const text = value.replace(/[\t\u00a0]+/g, " ").trim();
+  if (!/^[A-Z0-9 –—-]+$/.test(text) || !/(?:^| )[A-Z](?= |$)/.test(text)) return text;
+  return trackedHeadings.get(text.replace(/[^A-Z0-9]/g, "")) || text;
+}
+function modelNarrative(lines: Line[], index: number, label: string, makeContext: string): boolean {
+  // Only the verified Tesla sentence wraps are prose. Bare model names,
+  // unknown/non-Tesla makes and explicit labels remain identity evidence.
+  return label === "(?:vehicle\\s+)?model" && makeContext === "Tesla"
+    && /\b(?:TESL|Tesla)$/i.test(lines[index - 1]?.text || "")
+    && /^Model\s+(?:3|S|X|Y)(?:\s+(?:Single Motor(?:\s+[–—-]\s+Standard\s*\/\s*Performance)?\s+)?with\s+similar\s+mileage\b|,\s+(?:necessitated\s+by|requiring\s+repairs)\b)/i.test(lines[index].text);
+}
+
 function linesFor(pages: Page[]): Line[] {
-  return pages.flatMap(page => page.text.split(/\r?\n/).map(text => ({ page: page.num, text: text.replace(/[\t\u00a0]+/g, " ").trim() })).filter(line => line.text && !/^--\s*\d+\s+of\s+\d+\s*--$/.test(line.text)));
+  return pages.flatMap(page => page.text.split(/\r?\n/).map(text => ({ page: page.num, text: reportLine(text) })).filter(line => line.text && !/^--\s*\d+\s+of\s+\d+\s*--$/.test(line.text)));
 }
 
 /** Known report labels; the value can wrap to the next page. */
-function field(lines: Line[], label: string): string {
+function field(lines: Line[], label: string, makeContext = ""): string {
   const pattern = new RegExp(`^(?:${label})(?=\\s|[:#=]|$)\\s*(?:[:#=]|[–—-](?=\\s))?\\s*(.*)$`, "i");
   for (let i = 0; i < lines.length; i++) {
+    if (modelNarrative(lines, i, label, makeContext)) continue;
     const match = lines[i].text.match(pattern);
     if (match) return clean(match[1] || lines[i + 1]?.text || "");
   }
@@ -91,10 +113,11 @@ export function isWhipClaimReference(value: string): boolean {
   return /^(?:RCK|GB|ATL|GA|CHI|RVA|PHL|MIA|ORL|BOS|DAL|MD)-\d{4,5}-\d{6}-\d{6}$/i.test(value);
 }
 
-function fieldValues(lines: Line[], label: string): { value: string; index: number }[] {
+function fieldValues(lines: Line[], label: string, makeContext = ""): { value: string; index: number }[] {
   const pattern = new RegExp(`^(?:${label})(?=\\s|[:#=]|$)\\s*(?:[:#=]|[–—-](?=\\s))?\\s*(.*)$`, "i");
   const values: { value: string; index: number }[] = [];
   for (let index = 0; index < lines.length; index++) {
+    if (modelNarrative(lines, index, label, makeContext)) continue;
     const match = lines[index].text.match(pattern);
     if (!match) continue;
     const value = clean(match[1] || lines[index + 1]?.text || "");
@@ -161,7 +184,7 @@ function checkTextIdentities(lines: Line[]): void {
   const makeContext = makes[0] === "TESLA" ? "Tesla" : "";
   const labels = ["report\\s*(?:id|number|no\\.?)", "(?:report\\s+date|date\\s+prepared)", "(?:claimant(?:\\s+name)?|vehicle\\s+owner|owner(?:\\s+name)?)", "(?:date\\s+of\\s+loss|loss\\s+date|DOL)", "(?:vehicle\\s+)?year", makeLabel, modelLabel];
   for (const label of labels) {
-    const values = fieldValues(lines, label).map(({ value }) => {
+    const values = fieldValues(lines, label, makeContext).map(({ value }) => {
       if (/loss|DOL|date|prepared/.test(label)) return isoDate(value);
       if (label === makeLabel) return normalizeVehicle(value, "").make.toUpperCase();
       if (label === modelLabel) return normalizeVehicle(makeContext, value).model.toUpperCase();
@@ -293,8 +316,8 @@ function readCarSense(pages: Page[], allowGeneric = false): Result | null {
   report.claimantName = field(lines, "(?:claimant(?:\\s+name)?|vehicle\\s+owner|owner(?:\\s+name)?)");
   report.vehicleYear = field(lines, "(?:vehicle\\s+)?year");
   report.vehicleMake = field(lines, "(?:vehicle\\s+)?make");
-  report.vehicleModel = field(lines, "(?:vehicle\\s+)?model");
   const vehicle = field(lines, "(?:vehicle(?:\\s+description)?|year\\s*[/,]\\s*make\\s*[/,]\\s*model)").match(/^(\d{4})\s+([A-Za-z-]+)\s+(.+)$/);
+  report.vehicleModel = field(lines, "(?:vehicle\\s+)?model", normalizeVehicle(report.vehicleMake || vehicle?.[2] || "", "").make);
   if (vehicle) [report.vehicleYear, report.vehicleMake, report.vehicleModel] = [vehicle[1], vehicle[2], clean(vehicle[3], 80)];
   report.vin = vins[0] ?? "";
   report.dateOfLoss = isoDate(field(lines, "(?:date\\s+of\\s+loss|loss\\s+date|DOL)"));

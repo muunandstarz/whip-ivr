@@ -2,11 +2,11 @@
  * SoftphoneContext
  *
  * Holds the Aircall SDK instance and all call state at the application root.
- * The SDK is initialized ONCE and never destroyed on navigation — this is the
- * key to persistent softphone behavior across the entire platform.
+ * The SDK is initialized once across ordinary Claims navigation. Public/company
+ * surfaces retire this provider's adapter without replacing the existing iframe.
  *
- * The hidden phone container div is rendered inside FloatingSoftphone (in App.tsx)
- * and stays mounted for the lifetime of the app session.
+ * FloatingSoftphone owns a body-mounted phone container (outside route pages).
+ * Its iframe survives ordinary Claims navigation and provider retirement.
  */
 import React, {
   createContext, useContext, useRef, useState, useCallback, useEffect,
@@ -102,16 +102,22 @@ export function SoftphoneProvider({ children }: { children: ReactNode }) {
 
   // SDK state
   const [sdkReady, setSdkReady] = useState(false);
+  const sdkReadyRef = useRef(false);
+  sdkReadyRef.current = sdkReady;
   const [sdkError, setSdkError] = useState<string | null>(null);
   const [sdkChecking, setSdkChecking] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const initializeRef = useRef<(node: HTMLDivElement | null) => void>(() => {});
   const recoveryRef = useRef<ReturnType<typeof createSoftphoneRecovery> | null>(null);
+  const retiredRef = useRef(false);
+  const sdkMessageAdapterRef = useRef<((event: MessageEvent) => void) | null>(null);
 
   // Call state
   const [callState, setCallState] = useState<CallState>("idle");
   const [activeCallInfo, setActiveCallInfo] = useState<ActiveCallInfo | null>(null);
   const [wrapUpCallInfo, setWrapUpCallInfo] = useState<ActiveCallInfo | null>(null);
+  const activeCallInfoRef = useRef(activeCallInfo);
+  activeCallInfoRef.current = activeCallInfo;
   const [callDuration, setCallDuration] = useState(0);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [lookupPhone, setLookupPhone] = useState<string | null>(null);
@@ -157,7 +163,7 @@ export function SoftphoneProvider({ children }: { children: ReactNode }) {
   // container is created. The container is never removed from the DOM, so this
   // only fires once per session.
   const initAircall = useCallback((node: HTMLDivElement | null) => {
-    if (!node) return; // Container is never unmounted — ignore null calls
+    if (!node || retiredRef.current) return;
     containerRef.current = node;
     if (aircallRef.current) return; // Already initialized
     // A constructor can partially create an iframe before failing. Replacing it
@@ -171,20 +177,51 @@ export function SoftphoneProvider({ children }: { children: ReactNode }) {
     node.id = containerId;
 
     try {
+      let loginCallbacks = 0;
+      // 2.0.5 invokes onLogin only once until an explicit logout. A repeated
+      // loaded handshake refreshes its message channel but suppresses onLogin.
+      // Observe that handshake through the SDK's supported window option, then
+      // ask the existing phone for its actual status instead of inventing ready.
+      // The SDK itself does not validate message source/origin; bind ALL of its
+      // events and request responses to our one official, mounted iframe.
+      const sdkWindow = {
+        addEventListener: (_type: string, listener: (event: MessageEvent) => void) => {
+          const adapter = (event: MessageEvent) => {
+            if (retiredRef.current) return;
+            const frame = node.querySelector("iframe");
+            if (!frame?.contentWindow || event.source !== frame.contentWindow || event.origin !== "https://workspace.aircall.io") return;
+            const before = loginCallbacks;
+            listener(event);
+            if (event.data?.name === "apm_phone_loaded" && before === loginCallbacks && !sdkReadyRef.current) {
+              recoveryOnlyRef.current = true;
+              recoveryRef.current?.workspaceLoaded();
+            }
+          };
+          if (sdkMessageAdapterRef.current) window.removeEventListener("message", sdkMessageAdapterRef.current);
+          sdkMessageAdapterRef.current = adapter;
+          window.addEventListener("message", adapter);
+        },
+      };
       const phone = new AircallPhone({
         domToLoadWorkspace: `#${containerId}`,
         size: "auto",
+        window: sdkWindow,
         onLogin: () => {
+          if (retiredRef.current) return;
+          loginCallbacks += 1;
           recoveryRef.current?.confirmedLogin();
+          sdkReadyRef.current = true;
           setSdkReady(true);
           setSdkError(null);
         },
         onLogout: () => {
-          recoveryRef.current?.confirmedLogin();
+          if (retiredRef.current) return;
+          recoveryOnlyRef.current = true;
+          recoveryRef.current?.signedOut();
+          sdkReadyRef.current = false;
           setSdkReady(false);
-          setCallState("idle");
-          setActiveCallInfo(null);
-          stopTimer();
+          // A logout/offline event is not a call_ended event. Keep live call
+          // metadata, timer and iframe visibility until the actual call ends.
         },
       });
       // Keep the instance even if registering a later event throws. Never
@@ -196,34 +233,52 @@ export function SoftphoneProvider({ children }: { children: ReactNode }) {
         const rawPhone = callData.from || "";
         const digits = rawPhone.replace(/\D/g, "");
         setLookupPhone(digits.length >= 10 ? `+${digits}` : rawPhone);
-        setActiveCallInfo({
+        const info: ActiveCallInfo = {
           name: rawPhone,
           number: rawPhone,
           callerType: "unknown",
           direction: "inbound",
           aircallCallId: callData.call_id,
-        });
+        };
+        activeCallInfoRef.current = info;
+        setActiveCallInfo(info);
+        callStateRef.current = "incoming";
         setCallState("incoming");
         // Auto-open the widget on incoming call
         setWidgetOpen(true);
       });
 
       // ── Call answered (inbound) ──
-      phone.on("call_answered", () => {
-        setCallState("active");
-        startTimer();
+      phone.on("call_end_ringtone", (callData: { call_id: number; answer_status: string }) => {
+        if (callStateRef.current !== "incoming" || activeCallInfoRef.current?.aircallCallId !== callData.call_id) return;
+        if (callData.answer_status === "answered") {
+          callStateRef.current = "active";
+          setCallState("active");
+          startTimer();
+        } else if (["disconnected", "refused"].includes(callData.answer_status)) {
+          callStateRef.current = "idle";
+          setCallState("idle");
+          activeCallInfoRef.current = null;
+          setActiveCallInfo(null);
+          setLookupPhone(null);
+          stopTimer();
+        }
       });
 
       // ── Outbound call initiated ──
       phone.on("outgoing_call", (callData: { call_id: number; to: string; from: string }) => {
         const rawPhone = callData.to || "";
-        setActiveCallInfo((prev) => ({
+        const prev = activeCallInfoRef.current;
+        const info: ActiveCallInfo = {
           name: prev?.name || rawPhone,
           number: rawPhone,
           callerType: prev?.callerType || "unknown",
           direction: "outbound",
           aircallCallId: callData.call_id,
-        }));
+        };
+        activeCallInfoRef.current = info;
+        setActiveCallInfo(info);
+        callStateRef.current = "ringing";
         setCallState("ringing");
         // Only open the floating widget if the call was NOT initiated from the sidebar dialer
         if (!sidebarDialRef.current) {
@@ -233,33 +288,26 @@ export function SoftphoneProvider({ children }: { children: ReactNode }) {
       });
 
       // ── Outbound answered ──
-      phone.on("outgoing_answered", () => {
+      phone.on("outgoing_answered", (callData?: { call_id: number }) => {
+        const current = activeCallInfoRef.current;
+        if (callStateRef.current !== "ringing" || current?.direction !== "outbound" || current.aircallCallId == null || current.aircallCallId !== callData?.call_id) return;
+        callStateRef.current = "active";
         setCallState("active");
         startTimer();
       });
 
       // ── Call ended ──
       phone.on("call_ended", (callData: { call_id: number; duration: number }) => {
+        const current = activeCallInfoRef.current;
+        if (!["active", "ringing", "incoming"].includes(callStateRef.current) || current?.aircallCallId == null || current.aircallCallId !== callData?.call_id) return;
         stopTimer();
         setCallDuration(callData.duration ?? 0);
-        setWrapUpCallInfo((prev) => prev ?? activeCallInfo);
+        setWrapUpCallInfo(current);
+        callStateRef.current = "wrap_up";
         setCallState("wrap_up");
         setSelectedDisposition(null);
         setDispositionNote("");
         setLookupPhone(null);
-      });
-
-      // ── SDK ready — fire auto-dial if pending ──
-      phone.on("ready", () => {
-        setAutoDialPending((pending) => {
-          if (recoveryOnlyRef.current) return pending;
-          if (pending && !autoDialFiredRef.current) {
-            autoDialFiredRef.current = true;
-            const digits = pending.replace(/\D/g, "");
-            phone.send("dial_number", { phone_number: digits }, () => {});
-          }
-          return null;
-        });
       });
 
       aircallRef.current = phone;
@@ -271,12 +319,15 @@ export function SoftphoneProvider({ children }: { children: ReactNode }) {
   initializeRef.current = initAircall;
 
   useEffect(() => {
+    retiredRef.current = false;
+    // Reattach the same function on effect replay, never a second SDK/iframe.
+    if (sdkMessageAdapterRef.current) window.addEventListener("message", sdkMessageAdapterRef.current);
     const recovery = createSoftphoneRecovery({
       getPhone: () => aircallRef.current,
       getCallState: () => callStateRef.current,
       initialize: () => { recoveryOnlyRef.current = true; initializeRef.current(containerRef.current); },
-      onChecking: setSdkChecking,
-      onStatus: (ready, error) => { recoveryOnlyRef.current = true; setSdkReady(ready); setSdkError(error); },
+      onChecking: (checking) => { if (checking) recoveryOnlyRef.current = true; setSdkChecking(checking); },
+      onStatus: (ready, error) => { recoveryOnlyRef.current = true; sdkReadyRef.current = ready; setSdkReady(ready); setSdkError(error); },
     });
     recoveryRef.current = recovery;
     const resume = () => { if (document.visibilityState !== "hidden") recovery.recover(); };
@@ -287,6 +338,8 @@ export function SoftphoneProvider({ children }: { children: ReactNode }) {
     document.addEventListener("visibilitychange", resume);
     window.addEventListener("offline", offline);
     return () => {
+      retiredRef.current = true;
+      if (sdkMessageAdapterRef.current) window.removeEventListener("message", sdkMessageAdapterRef.current);
       window.removeEventListener("focus", resume);
       window.removeEventListener("online", resume);
       window.removeEventListener("pageshow", resume);

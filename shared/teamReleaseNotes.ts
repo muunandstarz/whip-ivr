@@ -7,6 +7,18 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-aircall-status-recovery-20261218', publishedAt: Date.parse('2026-12-18T17:35:00Z'), source: 'release',
+    title: 'Clearer Aircall connection recovery',
+    message: 'Phone checks distinguish a reported sign-out from an unanswered check and recognize verified reconnection without restarting the existing phone or replaying a call. Inbound answer state and current caller details remain available through call wrap-up; browser, network and provider availability still apply.',
+    actionLabel: 'Open Phone', actionHref: '/softphone',
+  },
+  {
+    id: 'release-dv-source-labels-20261218', publishedAt: Date.parse('2026-12-18T17:35:00Z'), source: 'release',
+    title: 'More reliable DV report reading',
+    message: 'The DV reader handles supported letter-spaced appraisal headings and Tesla model names in narrative without false identity conflicts. Genuine conflict checks and original report attachments remain intact; review extracted fields and choose the authoritative report when appraisals differ.',
+    actionLabel: 'Open Insurance Direct / Loss of Use', actionHref: '/doc-generator?tab=lou-calculator',
+  },
+  {
     id: 'release-header-customer-details-20261217', publishedAt: Date.parse('2026-12-18T00:50:00Z'), source: 'release',
     title: 'Customer and insurance details in Header Swap',
     message: 'Review customer, insurer, adjuster and contact overrides separately for each PDF, with optional last-name/VIN8 filenames. Safe existing fields are updated; otherwise a Customer & Insurance Details page is added while originals and protected estimate content remain unchanged.',
