@@ -12,6 +12,20 @@ import DocgenPdfPreview, {
   type DocgenPdfPreviewProps,
 } from "./DocgenPdfPreview";
 import PdfHeaderSelection from "./PdfHeaderSelection";
+import PdfCustomerDetails, {
+  emptyCustomerEdits,
+  restoreCustomerEdits,
+  customerScalarDraft,
+  customerReady,
+  customerPayload,
+  validateCustomerReceipts,
+  CustomerReceiptSummary,
+  type CustomerEdits,
+} from "./PdfCustomerDetails";
+import {
+  pdfCustomerFilename,
+  pdfCustomerCombinedFilename,
+} from "@shared/pdfCustomerDetails";
 import { downloadReceipt } from "@/lib/receiptBrowser";
 import { downloadSubroBytes } from "@/lib/subroDownload";
 import {
@@ -111,6 +125,7 @@ type Source = {
   sha256: string;
   url: string;
   title: string;
+  customer: CustomerEdits;
   description?: PdfHeaderAnalysis["documents"][number];
   manual: boolean;
   regions: Record<number, PdfHeaderRect | null>;
@@ -132,8 +147,6 @@ const field = `${control} mt-1 block w-full`;
 const box = "min-w-0 space-y-3 rounded-xl border border-border bg-card p-4";
 const failureMessage = (failure: unknown, fallback: string) =>
   failure instanceof Error ? failure.message : fallback;
-const outputName = (filename: string) =>
-  `${filename.slice(0, -4).slice(0, 169)} - Whip.pdf`;
 const sizeLabel = (size: number) => `${(size / 1024 / 1024).toFixed(2)} MiB`;
 const scalarId = (value: unknown) => {
   const id = Number(value);
@@ -207,6 +220,7 @@ function fingerprint(sources: Source[], settings: EstimateHeaderSettings) {
       size: source.size,
       sha256: source.sha256,
       title: source.title.trim(),
+      customer: source.customer,
       ...(source.manual
         ? { regions: source.regions, confirmedHash: source.confirmedHash }
         : {}),
@@ -214,12 +228,19 @@ function fingerprint(sources: Source[], settings: EstimateHeaderSettings) {
     settings,
   });
 }
-function makeInput(sources: Source[], settings: EstimateHeaderSettings) {
+function makeInput(
+  sources: Source[],
+  settings: EstimateHeaderSettings,
+  includeCustomer = false
+) {
   return pdfHeaderSwapInputSchema.parse({
     documents: sources.map(source => ({
       id: source.id,
       filename: source.filename,
       base64: source.base64,
+      ...(includeCustomer
+        ? customerPayload(source.customer, source.sha256)
+        : {}),
       ...(source.title.trim() ? { title: source.title.trim() } : {}),
       ...(source.manual && source.confirmedHash === source.sha256
         ? {
@@ -542,14 +563,25 @@ function FlexiblePdfHeaderSwap({
     sources.forEach((source, index) => {
       if (source.title.trim())
         draft[`pdfHeaderTitle${index + 1}`] = source.title;
+      Object.assign(
+        draft,
+        customerScalarDraft(source.customer, `pdfCustomer${index + 1}`)
+      );
     });
-    // Only a bounded scalar title list and saved ID. No filenames, selections, bytes, URLs or proof.
+    // Only intentional bounded scalar edits and saved ID. No extraction, filenames, hashes, selections, bytes, URLs or proof.
     if (!sources.length && !hadSources.current)
       for (let index = 1; index <= 6; index++) {
         const title = safeTitle(
           restoredDraft.current?.[`pdfHeaderTitle${index}`]
         );
         if (title.trim()) draft[`pdfHeaderTitle${index}`] = title;
+        Object.assign(
+          draft,
+          customerScalarDraft(
+            restoreCustomerEdits(restoredDraft.current, `pdfCustomer${index}`),
+            `pdfCustomer${index}`
+          )
+        );
       }
     if (savedId) draft.savedPdfHeaderSwapId = String(savedId);
     draftCallback.current?.(draft);
@@ -591,6 +623,17 @@ function FlexiblePdfHeaderSwap({
 
   async function upload(files: File[], replaceId?: string) {
     invalidate();
+    if (replaceId)
+      updateSources(
+        sourcesRef.current.map(source =>
+          source.id === replaceId
+            ? {
+                ...source,
+                customer: { ...source.customer, confirmation: undefined },
+              }
+            : source
+        )
+      );
     const ownRead = ++readEpoch.current;
     const base = replaceId
       ? sourcesRef.current.filter(source => source.id !== replaceId)
@@ -661,6 +704,13 @@ function FlexiblePdfHeaderSwap({
                 `pdfHeaderTitle${base.length + index + 1}`
               ]
             ),
+          customer:
+            previous || hadSources.current
+              ? emptyCustomerEdits()
+              : restoreCustomerEdits(
+                  restoredDraft.current,
+                  `pdfCustomer${base.length + index + 1}`
+                ),
           manual: false,
           regions: {},
         })
@@ -778,7 +828,10 @@ function FlexiblePdfHeaderSwap({
       analysisRef.current.epoch !== epoch.current ||
       analysisRef.current.fingerprint !==
         fingerprint(sourcesRef.current, settingsRef.current) ||
-      !sourcesRef.current.every(manualReady)
+      !sourcesRef.current.every(
+        source =>
+          manualReady(source) && customerReady(source.customer, source.sha256)
+      )
     )
       return;
     flight.current = true;
@@ -795,7 +848,7 @@ function FlexiblePdfHeaderSwap({
       snapshot = sourcesRef.current,
       inputFingerprint = fingerprint(snapshot, settingsRef.current);
     try {
-      const input = makeInput(snapshot, settingsRef.current);
+      const input = makeInput(snapshot, settingsRef.current, true);
       const output = pdfHeaderSwapOutputSchema.parse(
         await transformMutation.mutateAsync(input)
       );
@@ -811,6 +864,17 @@ function FlexiblePdfHeaderSwap({
         throw new Error(
           "The output count, page or combined 40 MiB limit does not match."
         );
+      const customerReceipts = validateCustomerReceipts(
+        output.report.customerDetails,
+        snapshot.map((source, index) => ({
+          id: source.id,
+          sourceSha256: source.sha256,
+          pages: output.report.originals[index].pages,
+          outputPages: output.files[index].pages,
+          expected: customerPayload(source.customer, source.sha256),
+        })),
+        true
+      );
       const checked: {
         file: PdfHeaderSwapOutput["files"][number];
         bytes: Uint8Array<ArrayBuffer>;
@@ -821,8 +885,13 @@ function FlexiblePdfHeaderSwap({
           source = snapshot[index];
         if (
           file.id !== source.id ||
-          file.filename !== outputName(source.filename) ||
-          file.pages !== original.pages
+          file.filename !==
+            pdfCustomerFilename({
+              filename: source.filename,
+              naming: input.documents[index].naming,
+            }) ||
+          file.pages !==
+            original.pages + (customerReceipts[index]?.addedPages ?? 0)
         )
           throw new Error(
             "The output IDs, order, names or page counts do not match the exact request."
@@ -956,7 +1025,11 @@ function FlexiblePdfHeaderSwap({
         proof.files.map(file => decode(file.base64))
       );
       if (!isCurrent()) return;
-      downloadSubroBytes(bytes, "application/pdf", "Whip - Reviewed PDFs.pdf");
+      downloadSubroBytes(
+        bytes,
+        "application/pdf",
+        pdfCustomerCombinedFilename(proof.report.customerDetails ?? [])
+      );
     } catch (failure) {
       if (isCurrent()) {
         if (historical) {
@@ -1169,6 +1242,15 @@ function FlexiblePdfHeaderSwap({
           ESTIMATE_HEADER_MAX_OUTPUT_BYTES
       )
         throw new Error("Saved record is incomplete or exceeds limits.");
+      const customerReceipts = validateCustomerReceipts(
+        response.report.customerDetails,
+        originals.map((original, index) => ({
+          id: original.id,
+          sourceSha256: original.sha256,
+          pages: original.pages,
+          outputPages: response.files[index].pages,
+        }))
+      );
       for (let index = 0; index < originals.length; index++) {
         const original = originals[index],
           stored = response.originals[index],
@@ -1180,8 +1262,18 @@ function FlexiblePdfHeaderSwap({
           original.pages !== stored.pages ||
           original.filename !== stored.filename ||
           file.id !== original.id ||
-          file.filename !== outputName(original.filename) ||
-          file.pages !== original.pages
+          file.filename !==
+            pdfCustomerFilename({
+              filename: original.filename,
+              naming: customerReceipts[index]?.naming
+                ? {
+                    lastName: customerReceipts[index].naming!.lastName,
+                    vin: customerReceipts[index].naming!.vin8,
+                  }
+                : undefined,
+            }) ||
+          file.pages !==
+            original.pages + (customerReceipts[index]?.addedPages ?? 0)
         )
           throw new Error(
             "Saved IDs, order, hashes, sizes or pages do not match the record."
@@ -1297,6 +1389,7 @@ function FlexiblePdfHeaderSwap({
             Numbers, photos and protected content verified. Originals untouched.
             Review every page of every before-and-after pair.
           </p>
+          <CustomerReceiptSummary receipts={proof.report.customerDetails} />
           <details>
             <summary className="min-h-11 cursor-pointer">
               Removals and exact file receipts
@@ -1377,7 +1470,8 @@ function FlexiblePdfHeaderSwap({
               }}
             />
             I reviewed all pages of these exact before-and-after PDFs and listed
-            removals.
+            removals, authorized customer updates and field placements.
+            Protected unrelated figures and photos are retained.
           </label>
           {!allReady && (
             <p className="text-sm">
@@ -1657,6 +1751,22 @@ function FlexiblePdfHeaderSwap({
                 }
               />
             </label>
+            <PdfCustomerDetails
+              filename={source.filename}
+              sourceSha256={source.sha256}
+              edits={source.customer}
+              extracted={source.description?.customerFields}
+              disabled={saving}
+              onChange={customer => {
+                if (
+                  saveLock.current ||
+                  sourcesRef.current.find(item => item.id === source.id)
+                    ?.sha256 !== source.sha256
+                )
+                  return;
+                editSource(source.id, previous => ({ ...previous, customer }));
+              }}
+            />
             {source.description && (
               <div>
                 <p>
@@ -1757,7 +1867,11 @@ function FlexiblePdfHeaderSwap({
           className={control}
           disabled={
             !analysisCurrent ||
-            !sources.every(manualReady) ||
+            !sources.every(
+              source =>
+                manualReady(source) &&
+                customerReady(source.customer, source.sha256)
+            ) ||
             reading ||
             busy ||
             saving ||

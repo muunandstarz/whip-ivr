@@ -14,6 +14,7 @@ import re
 import sys
 
 import estimate_header_swap as legacy
+import pdf_customer_details as customer
 import fitz
 
 Unsupported = legacy.Unsupported
@@ -34,7 +35,7 @@ DEFAULTS = {
 KNOWN_TITLE = re.compile(r"(?:final\s*bill|parts\s*list|image\s*report|estimate(?:\s*of\s*record)?|supplement\s*\d{1,3})", re.I)
 ACTIVE = re.compile(r"/(?:JavaScript|JS|OpenAction|AA|Launch|RichMedia|XFA|EmbeddedFiles|Filespec|AcroForm|ByteRange|Sig|URI|GoToR|GoToE|Sound|Movie|3D|Rendition|Collection|Encrypt)\b")
 PROTECTED_BODY = re.compile(r"(?:Insurance\s+Total|Customer\s+Total|Received\s+from\s+(?:Insurance|Customer)|Balance\s+due|guarantees\s+the\s+repairs|\bwarranty\b|Estimate\s+Totals|Estimate\s+Version|Grand\s+Total|Net\s+Total|\bNOTE\s*:|\b(?:Qty|Quantity)\s+(?:Price|Rate)|\b(?:Labor|Paint)\s+(?:Hours|Rate|Total)|\b\d+\s+[ES]\d+\s+(?:Repair|Remove|Replace))", re.I)
-PROTECTED_FIELDS = re.compile(r"(?:\b(?:Workfile\s*ID|Federal\s*ID|License\s*Number|RO\s*Number|Claim(?:\s*Number)?|Customer|Owner|Estimator|Comments?|Notes?|VIN|Odometer|Mileage|Loss\s*Date|Vehicle|Job\s*#)\s*:|\b(?:Qty|Quantity|Price|Rate|Amount|Hours|Description|Part\s*(?:Number|No\.?))\b)", re.I)
+PROTECTED_FIELDS = re.compile(r"(?:\b(?:Workfile\s*ID|Federal\s*ID|License\s*Number|RO\s*Number|Claim(?:\s*Number)?|Customer(?:\s+(?:Name|Phone|Telephone))?|Owner|Insurance(?:\s+Company)?|Insurer|Adjuster(?:\s+(?:Name|Phone|Telephone))?|Estimator|Comments?|Notes?|VIN|Odometer|Mileage|Loss\s*Date|Vehicle|Job\s*#)\s*:|\b(?:Qty|Quantity|Price|Rate|Amount|Hours|Description|Part\s*(?:Number|No\.?))\b)", re.I)
 SHOP_CONTACT = re.compile(r"(?:\d+ [A-Za-z0-9 .,/-]+, [A-Z]{2} \d{5}|(?:Phone|FAX): \(\d{3}\) \d{3}-\d{4}(?:, Fax: \(\d{3}\) \d{3}-\d{4})?|PO BOX \d+|[A-Za-z .-]+, [A-Z]{2} \d{5})", re.I)
 SPLIT_CONTACT = re.compile(r"(?:\d{1,6} [A-Za-z0-9 .'-]{1,80} (?:Street|St\.?|Lane|Ln\.?|Road|Rd\.?|Avenue|Ave\.?|Drive|Dr\.?|Boulevard|Blvd\.?|Court|Ct\.?|Way)|\(\d{3}\) \d{3}-\d{4})", re.I)
 
@@ -81,7 +82,7 @@ def validate_input(value, operation):
     require(isinstance(documents, list) and 1 <= len(documents) <= 6, "Supply between one and six PDFs.")
     files, ids, total = [], set(), 0
     for item in documents:
-        strict_keys(item, ("id", "filename", "base64", "title", "selection"), ("id", "filename", "base64"), "Invalid PDF document.")
+        strict_keys(item, ("id", "filename", "base64", "title", "selection", "customerDetails", "naming"), ("id", "filename", "base64"), "Invalid PDF document.")
         id_, name, encoded = (item[key] for key in ("id", "filename", "base64"))
         require(isinstance(id_, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,60}", id_) and id_ not in ids, "Document IDs must be bounded and unique.")
         ids.add(id_)
@@ -95,6 +96,7 @@ def validate_input(value, operation):
         require(base64.b64encode(data).decode() == encoded and 0 < len(data) <= MAX_PDF, "Use canonical PDF base64 within the 20 MiB limit.")
         total += len(data)
         require(total <= MAX_TOTAL, "Combined PDF uploads exceed 30 MiB.")
+        customer.validate_item(item, data)
         require("title" not in item or printable(item["title"], 80), "Use a printable single-line title of at most 80 characters.")
         selection = item.get("selection")
         if "selection" in item:
@@ -336,8 +338,12 @@ def inspect_document(item, data, doc):
         suggestions = [{"page": i + 1, "rect": None} for i in range(len(doc))]
         recognized = False
         reason = "Unfamiliar or ambiguous header geometry. Manually select every page, using null for pages with no header."
-    return {**receipt(item, data, doc), "detectedTitle": title["text"] if title else "",
-            "recognized": recognized, "suggestions": suggestions, "reason": reason}
+    result = {**receipt(item, data, doc), "detectedTitle": title["text"] if title else "",
+              "recognized": recognized, "suggestions": suggestions, "reason": reason}
+    fields = customer.analyze_fields(doc)
+    if fields:
+        result["customerFields"] = fields
+    return result
 
 
 def native_chars(page, masks=()):
@@ -558,6 +564,7 @@ def apply(page, plan, fontset):
         fontname = "FlexibleHeaderBold" if bold else "FlexibleHeaderRegular"
         page.insert_font(fontname=fontname, fontfile=fontset[bold][0])
         page.insert_text((x, y), value, fontsize=size, fontname=fontname, color=(0, 0, 0))
+    customer.insert_existing(page, plan)
     verify_snapshot(page, plan["protected"], plan["masks"])
 
 
@@ -566,8 +573,11 @@ def finalize(doc, plans, source, settings, item):
     if hasattr(doc, "del_xml_metadata"):
         doc.del_xml_metadata()
     # No clock, randomness, incremental history or regenerated document ID.
-    seed = digest(json.dumps({"source": digest(source), "settings": settings,
-                              "selection": item.get("selection"), "title": item.get("title")},
+    payload = customer.seed_payload({"source": digest(source), "settings": settings,
+                                     "selection": item.get("selection"), "title": item.get("title")}, item)
+    if "classicSource" in item:
+        payload["classicSource"] = item["classicSource"]
+    seed = digest(json.dumps(payload,
                              sort_keys=True, separators=(",", ":")).encode())[:32]
     doc.xref_set_key(-1, "ID", "[<%s><%s>]" % (seed, seed))
     snapshots = [masks_snapshot(page, []) for page in doc]
@@ -610,7 +620,8 @@ def transform(value):
     files, settings, docs = opened(value, "transform")
     try:
         fontset = legacy.fonts()
-        all_plans, originals = [], []
+        all_plans, originals, extensions = [], [], []
+        extended = any("customerDetails" in item or "naming" in item for item, _ in files)
         # Preflight every document and every insertion before any redaction.
         for (item, data), doc in zip(files, docs):
             originals.append(receipt(item, data, doc))
@@ -626,21 +637,40 @@ def transform(value):
                 require(analysis["recognized"], "Unrecognized PDF header; analyze and provide reviewed manual selections for every page.")
                 by_page = {entry["page"]: entry["rect"] for entry in analysis["suggestions"]}
             require(any(rectangle is not None for rectangle in by_page.values()), "At least one edited header page is required per document; all-null selections cannot be transformed.")
-            all_plans.append([prepare(page, by_page[page.number + 1], settings, fontset, item.get("title"), manual=selection is not None) for page in doc])
+            plans = [prepare(page, by_page[page.number + 1], settings, fontset, item.get("title"), manual=selection is not None) for page in doc]
+            all_plans.append(plans)
+            if extended:
+                extensions.append(customer.prepare(item["id"], data, doc, item, settings, fontset, header_plans=plans))
+        if extended:
+            require(sum(len(doc) + extension["report"]["addedPages"] for doc, extension in zip(docs, extensions)) <= MAX_PAGES,
+                    "Combined final PDFs exceed 150 pages including customer details pages.")
         outputs, removed, total = [], [], 0
-        for (item, data), doc, plans in zip(files, docs, all_plans):
+        for index, ((item, data), doc, plans) in enumerate(zip(files, docs, all_plans)):
             for page, plan in zip(doc, plans):
                 apply(page, plan, fontset)
                 if plan["masks"]:
-                    removed.append("Document %s page %d: selected shop header only; native title, body and unselected content protected." % (item["id"], page.number + 1))
+                    if plan.get("customerInsertions"):
+                        removed.append("Document %s page %d: selected shop header and explicitly reviewed customer/contact value glyphs; all other native content protected." % (item["id"], page.number + 1))
+                    else:
+                        removed.append("Document %s page %d: selected shop header only; native title, body and unselected content protected." % (item["id"], page.number + 1))
+            if extended:
+                customer.append(doc, extensions[index])
+                customer.verify_values(doc, extensions[index])
             output = finalize(doc, plans, data, settings, item)
+            if extended:
+                with open_pdf(output) as saved:
+                    customer.verify_values(saved, extensions[index])
             total += len(output)
             require(total <= MAX_OUTPUT, "Combined PDF outputs exceed 40 MiB; no output was released.")
-            outputs.append({"id": item["id"], "filename": item["filename"][:-4][:169] + " - Whip.pdf",
+            naming = extensions[index]["naming"] if extended else None
+            outputs.append({"id": item["id"], "filename": customer.output_filename(item["filename"], naming, item["filename"][:-4][:169] + " - Whip.pdf"),
                             "base64": base64.b64encode(output).decode(), "size": len(output),
                             "sha256": digest(output), "pages": len(doc)})
-        return {"files": outputs, "report": {"originals": originals, "removed": removed,
-                "numericVerified": True, "photosVerified": True, "protectedVerified": True}}
+        report = {"originals": originals, "removed": removed,
+                  "numericVerified": True, "photosVerified": True, "protectedVerified": True}
+        if extended:
+            report["customerDetails"] = [extension["report"] for extension in extensions]
+        return {"files": outputs, "report": report}
     finally:
         for doc in docs:
             doc.close()

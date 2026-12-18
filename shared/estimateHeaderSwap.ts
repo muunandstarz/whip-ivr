@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { pdfCustomerDetailsSchema, pdfCustomerNamingSchema, pdfCustomerReceiptsSchema } from "./pdfCustomerDetails";
 
 export const ESTIMATE_HEADER_MAX_PDF_BYTES = 20 * 1024 * 1024;
 export const ESTIMATE_HEADER_MAX_TOTAL_BYTES = 30 * 1024 * 1024;
@@ -52,6 +53,8 @@ export const estimateHeaderSwapInputSchema = z.object({
   documentTitle: z.string().regex(/^[\x20-\x7e]+$/, "Use a single printable ASCII line.").pipe(line(80)).optional(),
   claimNumber: line(60).regex(/^[A-Za-z0-9][A-Za-z0-9 ._/-]*$/, "Unsupported claim number.").optional(),
   settings: estimateHeaderSettingsSchema.default({ ...defaultEstimateHeaderSettings }),
+  customerDetails: z.object({ estimate: pdfCustomerDetailsSchema.optional(), imageReport: pdfCustomerDetailsSchema.optional() }).strict().refine(value => value.estimate !== undefined || value.imageReport !== undefined, "Supply at least one document's reviewed details.").optional(),
+  naming: z.object({ estimate: pdfCustomerNamingSchema.optional(), imageReport: pdfCustomerNamingSchema.optional() }).strict().refine(value => value.estimate !== undefined || value.imageReport !== undefined, "Supply at least one document's reviewed naming.").optional(),
 }).strict();
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
@@ -71,7 +74,13 @@ export const estimateHeaderSwapOutputSchema = z.object({
     removed: z.array(z.string()),
     numericVerified: z.literal(true),
     photosVerified: z.literal(true),
-  }).strict(),
+    customerDetails: pdfCustomerReceiptsSchema.optional(),
+    protectedVerified: z.literal(true).optional(),
+  }).strict().superRefine((report, context) => {
+    if (report.customerDetails !== undefined && report.protectedVerified !== true) {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: ["protectedVerified"], message: "Customer updates require verified protected content." });
+    }
+  }),
 }).strict();
 
 export type EstimateHeaderSettings = z.infer<typeof estimateHeaderSettingsSchema>;

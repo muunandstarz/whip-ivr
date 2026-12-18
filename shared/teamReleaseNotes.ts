@@ -7,6 +7,12 @@ import type { TeamUpdate } from './teamUpdates';
  */
 export const TEAM_RELEASE_NOTES: readonly TeamUpdate[] = [
   {
+    id: 'release-header-customer-details-20261217', publishedAt: Date.parse('2026-12-18T00:50:00Z'), source: 'release',
+    title: 'Customer and insurance details in Header Swap',
+    message: 'Review customer, insurer, adjuster and contact overrides separately for each PDF, with optional last-name/VIN8 filenames. Safe existing fields are updated; otherwise a Customer & Insurance Details page is added while originals and protected estimate content remain unchanged.',
+    actionLabel: 'Open PDF Header Swap', actionHref: '/doc-generator?tab=estimate-header-swap',
+  },
+  {
     id: 'release-flexible-pdf-header-swap-20261217', publishedAt: Date.parse('2026-12-17T23:10:00Z'), source: 'release',
     title: 'Header Swap for one or multiple PDFs',
     message: 'PDF Header Swap accepts ordered documents with their actual titles, using recognized headers automatically or reviewed page-header selections for unfamiliar layouts. Review before-and-after copies before separate or combined downloads and saving; untouched originals and classic saved files remain available.',

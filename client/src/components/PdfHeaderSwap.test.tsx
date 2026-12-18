@@ -9,6 +9,7 @@ import type {
   PdfHeaderSwapInput,
   PdfHeaderSwapOutput,
 } from "@shared/pdfHeaderSwap";
+import { pdfCustomerFilename } from "@shared/pdfCustomerDetails";
 import type { DocgenPdfPreviewProps } from "./DocgenPdfPreview";
 const mocks = vi.hoisted(() => ({
   inspect: vi.fn(),
@@ -170,11 +171,11 @@ function output(input: PdfHeaderSwapInput): PdfHeaderSwapOutput {
       const raw = `%PDF-1.7\nverified output ${document.id} ${document.title ?? "Native Final Bill"}`;
       return {
         id: document.id,
-        filename: `${document.filename.slice(0, -4).slice(0, 169)} - Whip.pdf`,
+        filename: pdfCustomerFilename(document),
         base64: btoa(raw),
         size: raw.length,
         sha256: hash(raw),
-        pages: 2,
+        pages: 2 + (document.customerDetails ? 1 : 0),
       };
     }),
     report: {
@@ -184,6 +185,7 @@ function output(input: PdfHeaderSwapInput): PdfHeaderSwapOutput {
           reason: __,
           detectedTitle: ___,
           suggestions: ____,
+          customerFields: _____,
           ...original
         }) => original
       ),
@@ -191,6 +193,35 @@ function output(input: PdfHeaderSwapInput): PdfHeaderSwapOutput {
       numericVerified: true,
       photosVerified: true,
       protectedVerified: true,
+      ...(input.documents.some(
+        document => document.customerDetails || document.naming
+      )
+        ? {
+            customerDetails: input.documents.map(document => ({
+              id: document.id,
+              sourceSha256: hash(atob(document.base64)),
+              addedPages: document.customerDetails
+                ? (1 as const)
+                : (0 as const),
+              fields: Object.entries(
+                document.customerDetails?.values ?? {}
+              ).map(([name, value]) => ({
+                name: name as "customerName",
+                value: value!,
+                placement: "details-page" as const,
+                page: 3,
+              })),
+              ...(document.naming
+                ? {
+                    naming: {
+                      lastName: document.naming.lastName,
+                      vin8: document.naming.vin.slice(-8),
+                    },
+                  }
+                : {}),
+            })),
+          }
+        : {}),
     },
   };
 }
@@ -1088,5 +1119,288 @@ describe("PdfHeaderSwap flexible rendered workflow", () => {
     );
     expect(disabled("#pdf-header-saved-combined")).toBe(true);
     expect(mocks.transform).not.toHaveBeenCalled();
+  });
+});
+
+describe("Flexible customer updates and naming integration", () => {
+  const customerInput = (label: string, name = "A.pdf") =>
+    `[aria-label="${label} for ${name}"]`;
+  const authorize = (name = "A.pdf") =>
+    click(
+      query(customerInput("I reviewed customer details and filenames", name))
+    );
+  it("permits handlers to override five independent fields, confirms exact uploaded SHA and appends verified pages/names", async () => {
+    mocks.settings.data!.canEdit = false;
+    await render();
+    await upload([file("A.pdf"), file("B.pdf")]);
+    await analyze();
+    const fields = [
+      ["Customer name", "Jane Smith"],
+      ["Insurance company", "Example Insurer"],
+      ["Adjuster name", "Alex Jones"],
+      ["Customer phone", "555-0101"],
+      ["Adjuster phone", "555-0102"],
+    ];
+    for (const [label, value] of fields)
+      await edit(customerInput(label), value);
+    await edit(customerInput("Customer last name for filenames"), "Smith");
+    await edit(customerInput("VIN for filenames"), "1HGCM82633A004352");
+    expect(disabled("#pdf-header-transform")).toBe(true);
+    await authorize();
+    expect(disabled("#pdf-header-transform")).toBe(false);
+    await transform();
+    const input = mocks.transform.mock.calls.at(-1)![0] as PdfHeaderSwapInput;
+    expect(input.documents[0].customerDetails).toEqual({
+      sourceSha256: hash(text("A.pdf")),
+      reviewed: true,
+      values: {
+        customerName: "Jane Smith",
+        insuranceCompany: "Example Insurer",
+        adjusterName: "Alex Jones",
+        customerPhone: "555-0101",
+        adjusterPhone: "555-0102",
+      },
+    });
+    expect(input.documents[0].naming).toEqual({
+      sourceSha256: hash(text("A.pdf")),
+      reviewed: true,
+      lastName: "Smith",
+      vin: "1HGCM82633A004352",
+    });
+    expect(input.documents[1]).not.toHaveProperty("customerDetails");
+    expect(input.documents[1]).not.toHaveProperty("naming");
+    expect(container.textContent).toContain("Smith_3A004352 - A - Whip.pdf");
+    expect(container.textContent).toContain("1 added page");
+    expect(container.textContent).toContain(
+      "Authorized customer updates verified"
+    );
+    expect(container.textContent).toContain(
+      "Customer & Insurance Details page"
+    );
+    expect(JSON.stringify(draft.mock.calls)).not.toMatch(
+      /sourceSha256|confirmation|customerFields|base64|blob:/
+    );
+    expect(draft.mock.calls.at(-1)![0].pdfCustomer1_customerName).toBe(
+      "Jane Smith"
+    );
+    await review();
+    await click(query("#pdf-header-combined"));
+    await settle();
+    expect(mocks.downloadBytes.mock.calls.at(-1)![2]).toBe(
+      "Whip - Reviewed PDFs.pdf"
+    );
+    await click(query("#pdf-header-save"));
+    expect(mocks.save.mock.calls.at(-1)![0].input).toEqual(input);
+    expect(mocks.save.mock.calls.at(-1)![0].expectedHashes).toEqual(
+      Object.fromEntries(
+        output(input).files.map(file => [file.id, file.sha256])
+      )
+    );
+  });
+  it("retains exact field authorization after title edits but retires it on values and replacement, and preserves blank source fields", async () => {
+    await render();
+    await upload([file("A.pdf")]);
+    await analyze();
+    await edit(customerInput("Customer name"), "Jane");
+    await authorize();
+    await transform();
+    await review();
+    await edit('[aria-label="Title for A.pdf"]', "Supplement 2");
+    expect(
+      query<HTMLInputElement>(
+        customerInput("I reviewed customer details and filenames")
+      ).checked
+    ).toBe(true);
+    await transform();
+    await edit(customerInput("Customer phone"), "555");
+    expect(container.querySelector("[data-header-proof]")).toBeNull();
+    expect(disabled("#pdf-header-transform")).toBe(true);
+    await edit(customerInput("Customer phone"), "   ");
+    await authorize();
+    await transform();
+    expect(
+      mocks.transform.mock.calls.at(-1)![0].documents[0].customerDetails.values
+    ).toEqual({ customerName: "Jane" });
+    await upload([file("Replacement.pdf")], '[aria-label="Replace A.pdf"]');
+    expect(
+      query<HTMLInputElement>(customerInput("Customer name", "Replacement.pdf"))
+        .value
+    ).toBe("");
+    expect(
+      query<HTMLInputElement>(
+        customerInput(
+          "I reviewed customer details and filenames",
+          "Replacement.pdf"
+        )
+      ).checked
+    ).toBe(false);
+  });
+  it("displays safely extracted values without persisting or submitting them as manual overrides", async () => {
+    mocks.inspect.mockImplementationOnce(async (input: PdfHeaderSwapInput) => {
+      const result = inspection(input);
+      result.documents[0].customerFields = {
+        customerName: "EXTRACTED JANE",
+        insuranceCompany: "EXTRACTED INSURER",
+      };
+      return result;
+    });
+    await render();
+    await upload([file("A.pdf")]);
+    await analyze();
+    expect(query<HTMLInputElement>(customerInput("Customer name")).value).toBe(
+      ""
+    );
+    expect(container.textContent).toContain("Safely source-extracted");
+    await transform();
+    expect(
+      mocks.transform.mock.calls.at(-1)![0].documents[0]
+    ).not.toHaveProperty("customerDetails");
+    expect(JSON.stringify(draft.mock.calls)).not.toMatch(
+      /EXTRACTED|customerFields/
+    );
+  });
+  it.each(["missing", "hash", "value", "name", "placement", "pages", "order"])(
+    "rejects %s customer receipts without releasing partial output",
+    async defect => {
+      mocks.transform.mockImplementationOnce(
+        async (input: PdfHeaderSwapInput) => {
+          const result = output(input);
+          if (defect === "missing") delete result.report.customerDetails;
+          if (defect === "hash")
+            result.report.customerDetails![0].sourceSha256 = "b".repeat(64);
+          if (defect === "value")
+            result.report.customerDetails![0].fields[0].value = "UNAUTHORIZED";
+          if (defect === "name") result.files[0].filename = "Wrong.pdf";
+          if (defect === "placement")
+            result.report.customerDetails![0].fields[0].page = 1;
+          if (defect === "pages") result.files[0].pages--;
+          if (defect === "order") result.report.customerDetails!.reverse();
+          return result;
+        }
+      );
+      await render();
+      await upload([file("A.pdf"), file("B.pdf")]);
+      await analyze();
+      await edit(customerInput("Customer name"), "Jane");
+      await authorize();
+      await transform();
+      expect(container.querySelector("[data-header-proof]")).toBeNull();
+      expect(container.textContent).toContain("No partial output");
+    }
+  );
+  it("opens new saved receipts read-only with exact filename/page parity and combines the stored common identity", async () => {
+    const sourceRaw = text("Saved.pdf"),
+      input: PdfHeaderSwapInput = {
+        documents: [
+          {
+            id: "saved-3",
+            filename: "Saved.pdf",
+            base64: btoa(sourceRaw),
+            customerDetails: {
+              sourceSha256: hash(sourceRaw),
+              reviewed: true,
+              values: { customerName: "Jane Smith" },
+            },
+            naming: {
+              sourceSha256: hash(sourceRaw),
+              reviewed: true,
+              lastName: "Smith",
+              vin: "3A004352",
+            },
+          },
+        ],
+        settings: defaultEstimateHeaderSettings,
+      };
+    const result = output(input);
+    mocks.open.mockResolvedValue({
+      id: 12,
+      report: result.report,
+      originals: result.report.originals.map(file => ({
+        ...file,
+        url: "/private/new-original.pdf",
+      })),
+      files: result.files.map(({ base64: _, ...file }) => ({
+        ...file,
+        url: "/private/new-output.pdf",
+      })),
+    });
+    mocks.fetch.mockImplementation(
+      async (url: string) =>
+        new Response(
+          new URL(url).pathname.endsWith("new-original.pdf")
+            ? sourceRaw
+            : atob(result.files[0].base64)
+        )
+    );
+    await render({ initialDraft: { savedPdfHeaderSwapId: "12" } });
+    await settle();
+    expect(
+      container.querySelector('[data-header-proof="saved"]')
+    ).not.toBeNull();
+    expect(container.textContent).toContain(
+      "Smith_3A004352 - Saved - Whip.pdf"
+    );
+    expect(container.textContent).toContain("1 added page");
+    await review(true);
+    await click(query("#pdf-header-saved-combined"));
+    await settle();
+    expect(mocks.downloadBytes.mock.calls.at(-1)![2]).toBe(
+      "Smith_3A004352 - Combined - Whip.pdf"
+    );
+    expect(mocks.transform).not.toHaveBeenCalled();
+    expect(mocks.save).not.toHaveBeenCalled();
+  });
+});
+
+describe("Flexible customer scalar draft lifecycle", () => {
+  it("restores intentional inputs with fresh-source approval and publishes to a stateful parent without feedback", async () => {
+    const published = vi.fn();
+    function Parent() {
+      const [current, setCurrent] = useState<Record<string, unknown>>({
+        pdfCustomer1_customerName: "Draft Jane",
+        pdfCustomer1_lastName: "Smith",
+        pdfCustomer1_vin: "3A004352",
+        customerFields: { insuranceCompany: "EXTRACTED" },
+        confirmation: "OLD",
+        sourceSha256: "a".repeat(64),
+      });
+      return (
+        <PdfHeaderSwap
+          initialDraft={current}
+          onDraftChange={value => {
+            published(value);
+            if (published.mock.calls.length > 20)
+              throw new Error("Draft feedback loop");
+            setCurrent({ ...value });
+          }}
+        />
+      );
+    }
+    await act(async () => root.render(<Parent />));
+    await settle();
+    expect(published).toHaveBeenCalledOnce();
+    expect(container.querySelector("[data-customer-details]")).toBeNull();
+    await upload([file("A.pdf")]);
+    await analyze();
+    expect(
+      query<HTMLInputElement>('[aria-label="Customer name for A.pdf"]').value
+    ).toBe("Draft Jane");
+    expect(
+      query<HTMLInputElement>(
+        '[aria-label="I reviewed customer details and filenames for A.pdf"]'
+      ).checked
+    ).toBe(false);
+    expect(disabled("#pdf-header-transform")).toBe(true);
+    await edit('[aria-label="Customer name for A.pdf"]', "Updated Jane");
+    const count = published.mock.calls.length;
+    await settle();
+    await settle();
+    expect(published.mock.calls.length).toBe(count);
+    expect(JSON.stringify(published.mock.calls)).not.toMatch(
+      /EXTRACTED|customerFields|confirmation|sourceSha256|base64|blob:/
+    );
+    expect(published.mock.calls.at(-1)![0].pdfCustomer1_customerName).toBe(
+      "Updated Jane"
+    );
   });
 });

@@ -18,13 +18,21 @@ describe("Estimate Header Swap Insurance Direct placement", () => {
   });
 
   it("preserves the stable query tab, lazy render case, original draft isolation, and saved-record reopen", () => {
-    expect(source).toContain('const EstimateHeaderSwap = lazy(() => import("@/components/EstimateHeaderSwap"))');
+    expect(source).toContain('const EstimateHeaderSwap = lazy(() => import("@/components/PdfHeaderSwap"))');
     expect(source).toContain('case "estimate-header-swap": return <EstimateHeaderSwap initialDraft={currentFormData} onDraftChange={setCurrentFormData} />');
     expect(source).toContain('"subro-rebuttal","estimate-header-swap","carrier-rebuttal"');
-    expect(source).toContain('const finalizedHeader = next === "estimate-header-swap" && (draft.status === "finalized" || data.version === 1)');
-    expect(source).toContain('setCurrentFormData(finalizedHeader ? { savedHeaderSwapId: draft.id } : data)');
+    expect(source).toContain('const finalizedHeader = next === "estimate-header-swap" && (draft.status === "finalized" || [1, 2, 3, 4].includes(Number(data.version)))');
+    expect(source).toContain('setCurrentFormData(finalizedHeader ? ([2, 3].includes(Number(data.version)) ? { savedPdfHeaderSwapId: draft.id } : { savedHeaderSwapId: draft.id }) : data)');
     expect(source).toContain('genericDraftIdentity.current = finalizedHeader ? undefined : { tabKey: next, id: draft.id }');
     expect(source).toContain('draft.tabKey === "estimate-header-swap" && draft.status === "finalized"');
+  });
+
+  it("routes saved flexible versions 2/3 and classic versions 1/4 read-only rather than restoring generic drafts", () => {
+    const restoration = source.slice(source.indexOf("const handleLoadDraft ="), source.indexOf("const handleLoadDraft =") + 2700);
+    expect(restoration).toContain("[1, 2, 3, 4].includes(Number(data.version))");
+    expect(restoration).toContain("[2, 3].includes(Number(data.version)) ? { savedPdfHeaderSwapId: draft.id } : { savedHeaderSwapId: draft.id }");
+    expect(restoration).toContain("genericDraftIdentity.current = finalizedHeader ? undefined");
+    expect(restoration).toContain("setCurrentDraftId(finalizedHeader ? undefined : draft.id)");
   });
 
   it("removes the unrelated prominent shortcut but preserves policy/certificate tools", () => {

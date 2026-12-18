@@ -3,7 +3,22 @@ import { FileCheck2, Loader2, Upload } from "lucide-react";
 import { z } from "zod";
 import { trpc } from "@/lib/trpc";
 import { Button } from "@/components/ui/button";
-import DocgenPdfPreview, { type DocgenPdfPreviewProps } from "@/components/DocgenPdfPreview";
+import DocgenPdfPreview, {
+  type DocgenPdfPreviewProps,
+} from "@/components/DocgenPdfPreview";
+import PdfCustomerDetails, {
+  restoreCustomerEdits,
+  customerScalarDraft,
+  customerReady,
+  customerPayload,
+  validateCustomerReceipts,
+  CustomerReceiptSummary,
+  type CustomerEdits,
+} from "./PdfCustomerDetails";
+import {
+  pdfCustomerFilename,
+  pdfCustomerCombinedFilename,
+} from "@shared/pdfCustomerDetails";
 import { downloadReceipt } from "@/lib/receiptBrowser";
 import { downloadSubroBytes as downloadHeaderBytes } from "@/lib/subroDownload";
 import {
@@ -54,7 +69,10 @@ const openedSwapSchema = z.object({
     .length(2),
   report: estimateHeaderSwapOutputSchema.shape.report,
 });
-type OpenedSwap = z.infer<typeof openedSwapSchema> & { id: number };
+type OpenedSwap = Omit<z.infer<typeof openedSwapSchema>, "files"> & {
+  id: number;
+  files: (z.infer<typeof savedFileSchema> & { base64: string })[];
+};
 
 /** The server must re-transform and match these hashes before storing originals + outputs. */
 export type EstimateHeaderSwapSaveRequest = {
@@ -70,15 +88,30 @@ export type EstimateHeaderSwapProps = {
 
 /** Keep native rendering callbacks stable while binding them to this exact proof. */
 function HeaderPdfPreview<Proof>({
-  proof, proofKey, onProof, ...props
+  proof,
+  proofKey,
+  onProof,
+  ...props
 }: DocgenPdfPreviewProps & {
   proof: Proof;
   proofKey: string;
   onProof: (proof: Proof, key: string, failed: boolean) => void;
 }) {
-  const rendered = React.useCallback(() => onProof(proof, proofKey, false), [onProof, proof, proofKey]);
-  const failed = React.useCallback(() => onProof(proof, proofKey, true), [onProof, proof, proofKey]);
-  return <DocgenPdfPreview {...props} onFirstPageRendered={rendered} onPreviewError={failed} />;
+  const rendered = React.useCallback(
+    () => onProof(proof, proofKey, false),
+    [onProof, proof, proofKey]
+  );
+  const failed = React.useCallback(
+    () => onProof(proof, proofKey, true),
+    [onProof, proof, proofKey]
+  );
+  return (
+    <DocgenPdfPreview
+      {...props}
+      onFirstPageRendered={rendered}
+      onPreviewError={failed}
+    />
+  );
 }
 
 const labels: Record<Kind, string> = {
@@ -109,7 +142,10 @@ const message = (failure: unknown, fallback: string) =>
 const defaultClaimHelp =
   "Leave blank to use the Claim: field on the estimate’s first page.";
 
-function bytesFromBase64(base64: string, maxBytes = ESTIMATE_HEADER_MAX_PDF_BYTES): Uint8Array<ArrayBuffer> {
+function bytesFromBase64(
+  base64: string,
+  maxBytes = ESTIMATE_HEADER_MAX_PDF_BYTES
+): Uint8Array<ArrayBuffer> {
   if (
     !base64 ||
     base64.length > Math.ceil(maxBytes / 3) * 4 ||
@@ -200,10 +236,14 @@ export default function EstimateHeaderSwap({
   const [opened, setOpened] = useState<OpenedSwap | null>(null);
   const openedRef = useRef<OpenedSwap | null>(null);
   const openEpoch = useRef(0);
+  const savedReviewEpoch = useRef(0);
+  const savedReadyRef = useRef(false);
+  const fetches = useRef(new Set<AbortController>());
   const [opening, setOpening] = useState(false);
   const [savedError, setSavedError] = useState("");
   const [savedRendered, setSavedRendered] = useState<string[]>([]);
   const [savedReviewed, setSavedReviewed] = useState(false);
+  const [savedFailed, setSavedFailed] = useState<string[]>([]);
   const [settings, setSettings] = useState<EstimateHeaderSettings>({
     ...defaultEstimateHeaderSettings,
   });
@@ -214,8 +254,10 @@ export default function EstimateHeaderSwap({
   const [savingSettings, setSavingSettings] = useState(false);
   const settingsLock = useRef(false);
   const [documentTitle, setDocumentTitle] = useState(() =>
-    typeof initialDraft?.documentTitle === "string" && initialDraft.documentTitle.length <= 80
-      ? initialDraft.documentTitle : ""
+    typeof initialDraft?.documentTitle === "string" &&
+    initialDraft.documentTitle.length <= 80
+      ? initialDraft.documentTitle
+      : ""
   );
   const [claim, setClaim] = useState<ClaimState>(() => {
     const override =
@@ -231,16 +273,25 @@ export default function EstimateHeaderSwap({
         : defaultClaimHelp,
     };
   });
+  const [customer, setCustomer] = useState<Record<Kind, CustomerEdits>>(() => ({
+    estimate: restoreCustomerEdits(initialDraft, "estimateCustomer"),
+    imageReport: restoreCustomerEdits(initialDraft, "imageReportCustomer"),
+  }));
+  const customerRef = useRef(customer);
+  const updateCustomer = (kind: Kind, edits: CustomerEdits) => {
+    customerRef.current = { ...customerRef.current, [kind]: edits };
+    setCustomer(customerRef.current);
+  };
   const [sources, setSources] = useState<Partial<Record<Kind, Source>>>({});
   const sourceRef = useRef<Partial<Record<Kind, Source>>>({});
   // Extraction belongs only to these exact source objects, never to a scalar draft.
-  const claimNumber = claim.override || (
-    claim.extracted &&
+  const claimNumber =
+    claim.override ||
+    (claim.extracted &&
     claim.extracted.estimate === sources.estimate &&
     claim.extracted.imageReport === sources.imageReport
       ? claim.extracted.value
-      : ""
-  );
+      : "");
   const [reading, setReading] = useState<Partial<Record<Kind, boolean>>>({});
   const epochs = useRef<Record<Kind, number>>({ estimate: 0, imageReport: 0 });
   const readers = useRef(new Set<FileReader>());
@@ -305,6 +356,8 @@ export default function EstimateHeaderSwap({
       revision.current++;
       epochs.current.estimate++;
       epochs.current.imageReport++;
+      openEpoch.current++;
+      fetches.current.forEach(controller => controller.abort());
       readers.current.forEach(reader => reader.abort());
       readers.current.clear();
       urls.current.forEach(url => URL.revokeObjectURL(url));
@@ -316,8 +369,10 @@ export default function EstimateHeaderSwap({
       claimNumber: claim.override,
       ...(documentTitle.trim() ? { documentTitle } : {}),
       ...(savedId ? { savedHeaderSwapId: String(savedId) } : {}),
+      ...customerScalarDraft(customer.estimate, "estimateCustomer"),
+      ...customerScalarDraft(customer.imageReport, "imageReportCustomer"),
     });
-  }, [claim.override, documentTitle, savedId]);
+  }, [claim.override, documentTitle, savedId, customer]);
   useEffect(() => {
     if (!settingsQuery.data || settingsTouched.current) return;
     const parsed = estimateHeaderSettingsSchema.safeParse(
@@ -340,6 +395,10 @@ export default function EstimateHeaderSwap({
   async function choose(kind: Kind, files: File[]) {
     if (saveLock.current) return;
     invalidate();
+    updateCustomer(kind, {
+      ...customerRef.current[kind],
+      confirmation: undefined,
+    });
     const ownEpoch = ++epochs.current[kind];
     setReading(previous => ({ ...previous, [kind]: false }));
     const file = files[0];
@@ -413,6 +472,10 @@ export default function EstimateHeaderSwap({
   function clearSource(kind: Kind) {
     if (saveLock.current) return;
     epochs.current[kind]++;
+    updateCustomer(kind, {
+      ...customerRef.current[kind],
+      confirmation: undefined,
+    });
     invalidate();
     const previous = sourceRef.current[kind];
     if (previous) revoke(previous.url);
@@ -445,14 +508,54 @@ export default function EstimateHeaderSwap({
         throw new Error(
           "Resolve the header settings error before transforming."
         );
+      if (
+        !kinds.every(kind =>
+          customerReady(
+            customerRef.current[kind],
+            sourceRef.current[kind]!.sha256
+          )
+        )
+      )
+        throw new Error(
+          "Review and authorize the current customer details and filenames for each PDF before transforming."
+        );
+      const customerRequests = Object.fromEntries(
+        kinds.map(kind => [
+          kind,
+          customerPayload(
+            customerRef.current[kind],
+            sourceRef.current[kind]!.sha256
+          ),
+        ])
+      ) as Record<Kind, ReturnType<typeof customerPayload>>;
+      const details = Object.fromEntries(
+        kinds.flatMap(kind =>
+          customerRequests[kind].customerDetails
+            ? [[kind, customerRequests[kind].customerDetails]]
+            : []
+        )
+      );
+      const naming = Object.fromEntries(
+        kinds.flatMap(kind =>
+          customerRequests[kind].naming
+            ? [[kind, customerRequests[kind].naming]]
+            : []
+        )
+      );
       const input = estimateHeaderSwapInputSchema.parse({
         estimate: { filename: estimate.filename, base64: estimate.base64 },
         imageReport: {
           filename: imageReport.filename,
           base64: imageReport.base64,
         },
-        ...(claim.override.trim() ? { claimNumber: claim.override.trim() } : {}),
-        ...(documentTitle.trim() ? { documentTitle: documentTitle.trim() } : {}),
+        ...(Object.keys(details).length ? { customerDetails: details } : {}),
+        ...(Object.keys(naming).length ? { naming } : {}),
+        ...(claim.override.trim()
+          ? { claimNumber: claim.override.trim() }
+          : {}),
+        ...(documentTitle.trim()
+          ? { documentTitle: documentTitle.trim() }
+          : {}),
         settings,
       });
       const output = estimateHeaderSwapOutputSchema.parse(
@@ -492,6 +595,21 @@ export default function EstimateHeaderSwap({
         throw new Error(
           "Both transformed PDFs are required. No output is available."
         );
+      const customerReceipts = validateCustomerReceipts(
+        output.report.customerDetails,
+        kinds.map(kind => ({
+          id: kind,
+          sourceSha256: originalByKind[kind].sha256,
+          pages: output.report.originals.find(
+            original =>
+              original.sha256 === originalByKind[kind].sha256 &&
+              original.filename === originalByKind[kind].filename
+          )!.pages,
+          outputPages: output.files.find(file => file.kind === kind)!.pages,
+          expected: customerRequests[kind],
+        })),
+        true
+      );
       const checked: {
         file: EstimateHeaderSwapOutput["files"][number];
         bytes: Uint8Array<ArrayBuffer>;
@@ -504,16 +622,32 @@ export default function EstimateHeaderSwap({
             original.filename === source.filename
         )!;
         if (
-          file.filename !== pdfFilename(source.filename) ||
+          file.filename !==
+            (customerRequests[file.kind].naming
+              ? pdfCustomerFilename({
+                  filename: source.filename,
+                  naming: customerRequests[file.kind].naming,
+                })
+              : pdfFilename(source.filename)) ||
           file.size > ESTIMATE_HEADER_MAX_OUTPUT_BYTES ||
           (file.kind === "imageReport"
-            ? file.pages !== original.pages
-            : file.pages > original.pages)
+            ? file.pages !==
+              original.pages +
+                (customerReceipts[kinds.indexOf(file.kind)]?.addedPages ?? 0)
+            : file.pages >
+                original.pages +
+                  (customerReceipts[kinds.indexOf(file.kind)]?.addedPages ??
+                    0) ||
+              file.pages <=
+                (customerReceipts[kinds.indexOf(file.kind)]?.addedPages ?? 0))
         )
           throw new Error(
             "The returned PDF name, size or page count is invalid. No output is available."
           );
-        const bytes = bytesFromBase64(file.base64, ESTIMATE_HEADER_MAX_OUTPUT_BYTES);
+        const bytes = bytesFromBase64(
+          file.base64,
+          ESTIMATE_HEADER_MAX_OUTPUT_BYTES
+        );
         if (bytes.length !== file.size || (await sha256(bytes)) !== file.sha256)
           throw new Error(
             "The returned PDF failed its hash or size check. No output is available."
@@ -539,13 +673,15 @@ export default function EstimateHeaderSwap({
         setClaim({
           override: "",
           extracted: { value: detected, estimate, imageReport },
-          origin: "Read from the original estimate’s Claim: field. You can override it; changing it requires a new transformation.",
+          origin:
+            "Read from the original estimate’s Claim: field. You can override it; changing it requires a new transformation.",
         });
       } else
         setClaim(previous => ({
           ...previous,
           extracted: null,
-          origin: "Your override was applied. The estimator and Workfile ID remain unchanged.",
+          origin:
+            "Your override was applied. The estimator and Workfile ID remain unchanged.",
         }));
     } catch (failure) {
       if (current())
@@ -557,22 +693,33 @@ export default function EstimateHeaderSwap({
       if (mounted.current) setBusy(false);
     }
   }
-  const markPreview = React.useCallback((snapshot: Result, key: string, failed: boolean) => {
-    if (resultRef.current !== snapshot) return;
-    if (failed) {
-      downloadReadyRef.current = false;
-      setPreviewFailed(previous =>
-        previous.includes(key) ? previous : [...previous, key]
-      );
-      setRendered(previous => previous.includes(key) ? previous.filter(value => value !== key) : previous);
-      setReviewed(false);
-    } else {
-      setPreviewFailed(previous => previous.includes(key) ? previous.filter(value => value !== key) : previous);
-      setRendered(previous =>
-        previous.includes(key) ? previous : [...previous, key]
-      );
-    }
-  }, []);
+  const markPreview = React.useCallback(
+    (snapshot: Result, key: string, failed: boolean) => {
+      if (resultRef.current !== snapshot) return;
+      if (failed) {
+        downloadReadyRef.current = false;
+        setPreviewFailed(previous =>
+          previous.includes(key) ? previous : [...previous, key]
+        );
+        setRendered(previous =>
+          previous.includes(key)
+            ? previous.filter(value => value !== key)
+            : previous
+        );
+        setReviewed(false);
+      } else {
+        setPreviewFailed(previous =>
+          previous.includes(key)
+            ? previous.filter(value => value !== key)
+            : previous
+        );
+        setRendered(previous =>
+          previous.includes(key) ? previous : [...previous, key]
+        );
+      }
+    },
+    []
+  );
   const allPreviewsReady =
     !!result &&
     kinds.every(
@@ -592,26 +739,46 @@ export default function EstimateHeaderSwap({
   downloadReadyRef.current = ready;
   async function downloadCombined() {
     const snapshot = resultRef.current;
-    if (!ready || !downloadReadyRef.current || !snapshot || combineLock.current) return;
+    if (!ready || !downloadReadyRef.current || !snapshot || combineLock.current)
+      return;
     combineLock.current = true;
     setCombining(true);
     setError("");
-    const isCurrent = () => mounted.current && downloadReadyRef.current &&
-      resultRef.current === snapshot && snapshot.revision === revision.current && !saveLock.current;
+    const isCurrent = () =>
+      mounted.current &&
+      downloadReadyRef.current &&
+      resultRef.current === snapshot &&
+      snapshot.revision === revision.current &&
+      !saveLock.current;
     try {
-      const { combineHeaderSwapPdfs } = await import("@/lib/headerSwapCombined");
+      const { combineHeaderSwapPdfs } = await import(
+        "@/lib/headerSwapCombined"
+      );
       if (!isCurrent()) return;
       const estimate = snapshot.files.find(file => file.kind === "estimate")!;
-      const imageReport = snapshot.files.find(file => file.kind === "imageReport")!;
+      const imageReport = snapshot.files.find(
+        file => file.kind === "imageReport"
+      )!;
       const bytes = await combineHeaderSwapPdfs(
         bytesFromBase64(estimate.base64, ESTIMATE_HEADER_MAX_OUTPUT_BYTES),
         bytesFromBase64(imageReport.base64, ESTIMATE_HEADER_MAX_OUTPUT_BYTES)
       );
       if (!isCurrent()) return;
-      downloadHeaderBytes(bytes, "application/pdf",
-        `Whip_${snapshot.report.claimNumber.replace(/[^A-Za-z0-9._-]/g, "_")}_Estimate-and-Images.pdf`);
+      downloadHeaderBytes(
+        bytes,
+        "application/pdf",
+        snapshot.report.customerDetails?.some(receipt => receipt.naming)
+          ? pdfCustomerCombinedFilename(snapshot.report.customerDetails)
+          : `Whip_${snapshot.report.claimNumber.replace(/[^A-Za-z0-9._-]/g, "_")}_Estimate-and-Images.pdf`
+      );
     } catch (failure) {
-      if (isCurrent()) setError(message(failure, "Could not combine the reviewed PDFs. Separate downloads remain available."));
+      if (isCurrent())
+        setError(
+          message(
+            failure,
+            "Could not combine the reviewed PDFs. Separate downloads remain available."
+          )
+        );
     } finally {
       combineLock.current = false;
       if (mounted.current) setCombining(false);
@@ -686,46 +853,224 @@ export default function EstimateHeaderSwap({
       if (mounted.current) setSavingSettings(false);
     }
   }
+  async function fetchSavedBytes(
+    file: { url: string; size: number; sha256: string },
+    maxBytes: number,
+    active: () => boolean
+  ) {
+    const url = new URL(file.url, window.location.origin);
+    if (
+      !["http:", "https:"].includes(url.protocol) ||
+      url.username ||
+      url.password
+    )
+      throw new Error("The saved PDF link is invalid.");
+    const controller = new AbortController();
+    fetches.current.add(controller);
+    try {
+      const response = await fetch(url.href, {
+        credentials: "same-origin",
+        signal: controller.signal,
+      });
+      if (!response.ok)
+        throw new Error(
+          "Saved PDF access expired or failed. Reopen the record."
+        );
+      const declared = response.headers.get("content-length");
+      if (declared && Number(declared) !== file.size)
+        throw new Error("Saved PDF size receipt mismatch.");
+      const reader = response.body?.getReader();
+      if (!reader) throw new Error("Saved PDF cannot be verified.");
+      const chunks: Uint8Array[] = [];
+      let size = 0;
+      while (true) {
+        const chunk = await reader.read();
+        if (!active()) {
+          await reader.cancel();
+          throw new Error("Saved PDF opening retired.");
+        }
+        if (chunk.done) break;
+        size += chunk.value.byteLength;
+        if (size > file.size || size > maxBytes) {
+          await reader.cancel();
+          throw new Error("Saved PDF exceeds the receipt size.");
+        }
+        chunks.push(chunk.value);
+      }
+      if (size !== file.size)
+        throw new Error("Saved PDF size receipt mismatch.");
+      const bytes = new Uint8Array(size);
+      let offset = 0;
+      for (const chunk of chunks) {
+        bytes.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+      if (
+        new TextDecoder().decode(bytes.subarray(0, 5)) !== "%PDF-" ||
+        (await sha256(bytes)) !== file.sha256
+      )
+        throw new Error("Saved PDF hash verification failed.");
+      return bytes;
+    } finally {
+      fetches.current.delete(controller);
+    }
+  }
   async function openSaved(id: number) {
     if (!Number.isSafeInteger(id) || id <= 0 || saveLock.current) return;
     const ownEpoch = ++openEpoch.current;
+    savedReadyRef.current = false;
+    savedReviewEpoch.current++;
+    fetches.current.forEach(controller => controller.abort());
+    openedRef.current?.files.forEach(file => revoke(file.url));
+    openedRef.current?.originals.forEach(file => revoke(file.url));
     setShowSaved(true);
     setOpening(true);
     setSavedError("");
     setOpened(null);
     openedRef.current = null;
     setSavedRendered([]);
+    setSavedFailed([]);
     setSavedReviewed(false);
+    const active = () => mounted.current && openEpoch.current === ownEpoch;
     try {
       const response = openedSwapSchema.parse(
         await openMutation.mutateAsync({ id })
       );
-      if (!mounted.current || openEpoch.current !== ownEpoch) return;
+      if (!active()) return;
       if (
         new Set(response.files.map(file => file.kind)).size !== 2 ||
-        !response.report.claimNumber.trim()
+        !response.report.claimNumber.trim() ||
+        response.originals.reduce((sum, file) => sum + file.size, 0) >
+          ESTIMATE_HEADER_MAX_TOTAL_BYTES ||
+        response.files.reduce((sum, file) => sum + file.size, 0) >
+          ESTIMATE_HEADER_MAX_OUTPUT_BYTES
       )
-        throw new Error("The saved record is incomplete.");
-      for (const file of [...response.files, ...response.originals]) {
-        const url = new URL(file.url, window.location.origin);
+        throw new Error("The saved record is incomplete or exceeds limits.");
+      const receipts = validateCustomerReceipts(
+        response.report.customerDetails,
+        kinds.map((kind, index) => ({
+          id: kind,
+          sourceSha256: response.report.originals[index].sha256,
+          pages: response.report.originals[index].pages,
+          outputPages: response.files.find(file => file.kind === kind)!.pages,
+        }))
+      );
+      kinds.forEach((kind, index) => {
+        const original = response.report.originals[index],
+          stored = response.originals[index],
+          file = response.files.find(file => file.kind === kind)!;
+        const naming = receipts[index]?.naming;
+        const expectedName = naming
+          ? pdfCustomerFilename({
+              filename: original.filename,
+              naming: { lastName: naming.lastName, vin: naming.vin8 },
+            })
+          : pdfFilename(original.filename);
+        const addedPages = receipts[index]?.addedPages ?? 0;
         if (
-          !["http:", "https:"].includes(url.protocol) ||
-          url.username ||
-          url.password
+          stored.filename !== original.filename ||
+          stored.sha256 !== original.sha256 ||
+          stored.size !== original.size ||
+          stored.pages !== original.pages ||
+          file.filename !== expectedName ||
+          original.size > ESTIMATE_HEADER_MAX_PDF_BYTES ||
+          (kind === "imageReport"
+            ? file.pages !== original.pages + addedPages
+            : file.pages > original.pages + addedPages ||
+              file.pages <= addedPages)
         )
-          throw new Error("The saved PDF link is invalid.");
+          throw new Error(
+            "Saved names, sources, page counts or customer receipts do not match."
+          );
+      });
+      const originalBytes: Uint8Array<ArrayBuffer>[] = [],
+        fileBytes: Uint8Array<ArrayBuffer>[] = [];
+      for (const original of response.originals) {
+        originalBytes.push(
+          await fetchSavedBytes(original, ESTIMATE_HEADER_MAX_PDF_BYTES, active)
+        );
+        if (!active()) return;
       }
-      const snapshot = { ...response, id };
+      for (const file of response.files) {
+        fileBytes.push(
+          await fetchSavedBytes(file, ESTIMATE_HEADER_MAX_OUTPUT_BYTES, active)
+        );
+        if (!active()) return;
+      }
+      const encode = (bytes: Uint8Array) => {
+        let binary = "";
+        for (let offset = 0; offset < bytes.length; offset += 32768)
+          binary += String.fromCharCode(
+            ...Array.from(bytes.subarray(offset, offset + 32768))
+          );
+        return btoa(binary);
+      };
+      if (!active()) return;
+      const snapshot: OpenedSwap = {
+        ...response,
+        id,
+        originals: response.originals.map((original, index) => ({
+          ...original,
+          url: makeUrl(originalBytes[index]),
+        })),
+        files: response.files.map((file, index) => ({
+          ...file,
+          url: makeUrl(fileBytes[index]),
+          base64: encode(fileBytes[index]),
+        })),
+      };
       openedRef.current = snapshot;
       setOpened(snapshot);
       setSavedId(id);
     } catch (failure) {
-      if (mounted.current && openEpoch.current === ownEpoch)
+      if (active())
         setSavedError(
-          `${message(failure, "Saved files could not be opened.")} Refresh access or retry opening the record. Uploaded originals are unchanged.`
+          `${message(failure, "Saved files could not be opened.")} No partial previews or downloads. Refresh access or retry opening the record. Uploaded originals are unchanged.`
         );
     } finally {
-      if (mounted.current && openEpoch.current === ownEpoch) setOpening(false);
+      if (active()) setOpening(false);
+    }
+  }
+  async function downloadSavedCombined(snapshot: OpenedSwap) {
+    const ownReview = savedReviewEpoch.current;
+    const active = () =>
+      mounted.current &&
+      openedRef.current === snapshot &&
+      savedReadyRef.current &&
+      savedReviewEpoch.current === ownReview;
+    if (!active() || combineLock.current) return;
+    combineLock.current = true;
+    setCombining(true);
+    try {
+      const { combineHeaderSwapPdfs } = await import(
+        "@/lib/headerSwapCombined"
+      );
+      if (!active()) return;
+      const estimate = snapshot.files.find(file => file.kind === "estimate")!,
+        images = snapshot.files.find(file => file.kind === "imageReport")!;
+      const bytes = await combineHeaderSwapPdfs(
+        bytesFromBase64(estimate.base64, ESTIMATE_HEADER_MAX_OUTPUT_BYTES),
+        bytesFromBase64(images.base64, ESTIMATE_HEADER_MAX_OUTPUT_BYTES)
+      );
+      if (!active()) return;
+      downloadHeaderBytes(
+        bytes,
+        "application/pdf",
+        snapshot.report.customerDetails?.some(receipt => receipt.naming)
+          ? pdfCustomerCombinedFilename(snapshot.report.customerDetails)
+          : `Whip_${snapshot.report.claimNumber.replace(/[^A-Za-z0-9._-]/g, "_")}_Estimate-and-Images.pdf`
+      );
+    } catch (failure) {
+      if (active()) {
+        savedReadyRef.current = false;
+        savedReviewEpoch.current++;
+        setSavedReviewed(false);
+        setSavedRendered([]);
+        setSavedError(message(failure, "Saved combined download failed."));
+      }
+    } finally {
+      combineLock.current = false;
+      if (mounted.current) setCombining(false);
     }
   }
   useEffect(() => {
@@ -736,21 +1081,52 @@ export default function EstimateHeaderSwap({
     // Reopen only the saved scalar ID; never restore customer bytes or review state.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const markSavedPreview = React.useCallback((
-    snapshot: OpenedSwap,
-    key: string,
-    failed: boolean
-  ) => {
-    if (openedRef.current !== snapshot) return;
-    if (failed) {
-      setSavedRendered(previous => previous.includes(key) ? previous.filter(value => value !== key) : previous);
+  const markSavedPreview = React.useCallback(
+    (snapshot: OpenedSwap, key: string, failed: boolean) => {
+      if (openedRef.current !== snapshot) return;
+      if (failed) {
+        savedReadyRef.current = false;
+        savedReviewEpoch.current++;
+        setSavedFailed(previous =>
+          previous.includes(key) ? previous : [...previous, key]
+        );
+        setSavedRendered(previous =>
+          previous.includes(key)
+            ? previous.filter(value => value !== key)
+            : previous
+        );
+        setSavedReviewed(false);
+      } else {
+        setSavedFailed(previous =>
+          previous.includes(key)
+            ? previous.filter(value => value !== key)
+            : previous
+        );
+        setSavedRendered(previous =>
+          previous.includes(key) ? previous : [...previous, key]
+        );
+      }
+    },
+    []
+  );
+  const savedPreviewsReady =
+    !!opened && savedRendered.length === 4 && !savedFailed.length;
+  const savedReady =
+    !!opened &&
+    openedRef.current === opened &&
+    savedPreviewsReady &&
+    savedReviewed &&
+    !opening &&
+    !savedQuery.error;
+  savedReadyRef.current = savedReady;
+  useEffect(() => {
+    if (savedQuery.error) {
+      savedReadyRef.current = false;
+      savedReviewEpoch.current++;
       setSavedReviewed(false);
-    } else
-      setSavedRendered(previous =>
-        previous.includes(key) ? previous : [...previous, key]
-      );
-  }, []);
-  const savedPreviewsReady = !!opened && savedRendered.length === 4;
+      setSavedRendered([]);
+    }
+  }, [savedQuery.error]);
 
   return (
     <section
@@ -768,8 +1144,8 @@ export default function EstimateHeaderSwap({
         </p>
         <p className="text-xs text-muted-foreground">
           A warranty page is not required. Only a verified warranty-only page is
-          deleted; pages containing estimate totals or versions are kept. Unsupported
-          layouts stop without releasing either output.
+          deleted; pages containing estimate totals or versions are kept.
+          Unsupported layouts stop without releasing either output.
         </p>
       </header>
       <details className="rounded-xl border border-border bg-card p-4">
@@ -784,7 +1160,10 @@ export default function EstimateHeaderSwap({
             One header for estimates, supplements and image reports.
             Administrators can save a later company change without a rebuild.
           </p>
-          <label htmlFor="estimate-header-document-title" className="block text-sm font-semibold">
+          <label
+            htmlFor="estimate-header-document-title"
+            className="block text-sm font-semibold"
+          >
             Document title / override
             <input
               id="estimate-header-document-title"
@@ -801,10 +1180,14 @@ export default function EstimateHeaderSwap({
               }}
             />
           </label>
-          <p id="estimate-header-document-title-help" className="text-xs text-muted-foreground">
-            Leave blank to keep the original document title. Or enter Final Bill,
-            Estimate of Record, Supplement 1, Supplement 2, or any custom title.
-            This applies only to this document, not shared company settings or the image report.
+          <p
+            id="estimate-header-document-title-help"
+            className="text-xs text-muted-foreground"
+          >
+            Leave blank to keep the original document title. Or enter Final
+            Bill, Estimate of Record, Supplement 1, Supplement 2, or any custom
+            title. This applies only to this document, not shared company
+            settings or the image report.
           </p>
           <div className="grid gap-3 sm:grid-cols-2">
             {settingFields.map(([key, label]) => (
@@ -989,6 +1372,25 @@ export default function EstimateHeaderSwap({
           </div>
         ))}
       </div>
+      <div className="grid gap-4 md:grid-cols-2">
+        {kinds.map(kind => (
+          <PdfCustomerDetails
+            key={kind}
+            filename={sources[kind]?.filename ?? `${labels[kind]} PDF`}
+            sourceSha256={sources[kind]?.sha256}
+            edits={customer[kind]}
+            disabled={saving}
+            onChange={edits => {
+              if (saveLock.current) return;
+              invalidate();
+              // Retire any outstanding read of this source: it cannot acquire edits made against old bytes.
+              epochs.current[kind]++;
+              setReading(previous => ({ ...previous, [kind]: false }));
+              updateCustomer(kind, edits);
+            }}
+          />
+        ))}
+      </div>
       <p className="text-xs text-muted-foreground">
         PDF only · 20 MiB per file · 30 MiB combined. Uploaded bytes stay in
         this session, never in browser storage or saved drafts. Claim save
@@ -1033,6 +1435,11 @@ export default function EstimateHeaderSwap({
           disabled={
             !sources.estimate ||
             !sources.imageReport ||
+            !kinds.every(
+              kind =>
+                !sources[kind] ||
+                customerReady(customer[kind], sources[kind]!.sha256)
+            ) ||
             busy ||
             saving ||
             savingSettings ||
@@ -1074,6 +1481,7 @@ export default function EstimateHeaderSwap({
               untouched. Review both document pairs below before downloading or
               saving.
             </p>
+            <CustomerReceiptSummary receipts={result.report.customerDetails} />
             <details className="mt-3 text-sm">
               <summary className="cursor-pointer font-medium">
                 Removals and file integrity
@@ -1185,7 +1593,8 @@ export default function EstimateHeaderSwap({
               />
               I reviewed all pages of these exact before-and-after PDFs, the
               claim number and listed removals. Numbers, notes and photos are
-              unchanged.
+              retained outside authorized customer updates; customer placements
+              and added pages are verified.
             </label>
             {!allPreviewsReady && (
               <p className="text-xs text-muted-foreground">
@@ -1216,7 +1625,9 @@ export default function EstimateHeaderSwap({
                 disabled={!ready || combining}
                 onClick={() => void downloadCombined()}
               >
-                {combining ? "Combining reviewed PDFs…" : "Download combined PDF"}
+                {combining
+                  ? "Combining reviewed PDFs…"
+                  : "Download combined PDF"}
               </Button>
               <Button
                 id="estimate-header-save"
@@ -1374,6 +1785,9 @@ export default function EstimateHeaderSwap({
                   Numbers and photos verified. Review the exact reopened PDFs
                   before downloading outputs.
                 </p>
+                <CustomerReceiptSummary
+                  receipts={opened.report.customerDetails}
+                />
                 <details className="text-sm">
                   <summary className="cursor-pointer font-medium">
                     Saved removals and hashes
@@ -1412,7 +1826,7 @@ export default function EstimateHeaderSwap({
                         src={original.url}
                         title={`Saved original ${index + 1} preview`}
                         filename={original.filename}
-                        allowDownload={true}
+                        allowDownload={false}
                         className="h-[55vh] min-h-[360px]"
                         proof={opened}
                         proofKey={`before:${index}`}
@@ -1432,7 +1846,7 @@ export default function EstimateHeaderSwap({
                         src={file.url}
                         title={`Saved ${labels[file.kind].toLowerCase()} output preview`}
                         filename={file.filename}
-                        allowDownload={savedPreviewsReady && savedReviewed}
+                        allowDownload={false}
                         className="h-[55vh] min-h-[360px]"
                         proof={opened}
                         proofKey={`after:${file.kind}`}
@@ -1448,11 +1862,55 @@ export default function EstimateHeaderSwap({
                     className="mt-1 h-4 w-4 accent-[#ff6221]"
                     checked={savedReviewed}
                     disabled={!savedPreviewsReady}
-                    onChange={event => setSavedReviewed(event.target.checked)}
+                    onChange={event => {
+                      savedReadyRef.current = false;
+                      savedReviewEpoch.current++;
+                      setSavedReviewed(event.target.checked);
+                    }}
                   />
                   I reviewed all pages of these exact saved originals and
-                  outputs, the claim number and listed removals.
+                  outputs, the claim number, listed removals, authorized
+                  customer updates and placements; protected unrelated figures
+                  and photos are retained.
                 </label>
+                <div className="flex flex-wrap gap-2">
+                  {opened.files.map(file => (
+                    <Button
+                      key={file.kind}
+                      type="button"
+                      variant="outline"
+                      disabled={!savedReady}
+                      onClick={() => {
+                        if (
+                          !savedReadyRef.current ||
+                          openedRef.current !== opened
+                        )
+                          return;
+                        try {
+                          downloadReceipt(file.url, file.filename);
+                        } catch (failure) {
+                          savedReadyRef.current = false;
+                          savedReviewEpoch.current++;
+                          setSavedReviewed(false);
+                          setSavedRendered([]);
+                          setSavedError(
+                            message(failure, "Saved download failed.")
+                          );
+                        }
+                      }}
+                    >
+                      Download saved {labels[file.kind].toLowerCase()}
+                    </Button>
+                  ))}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={!savedReady || combining}
+                    onClick={() => void downloadSavedCombined(opened)}
+                  >
+                    Download saved combined PDF
+                  </Button>
+                </div>
                 {!savedPreviewsReady && (
                   <p className="text-xs text-muted-foreground">
                     Wait for all saved previews to render. If access has

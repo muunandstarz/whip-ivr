@@ -23,10 +23,38 @@ export function isAvowPrivateStorageKey(input: string): boolean {
   return normalized[0]?.toLowerCase() === "avowprint-private";
 }
 
+// Header-swap files are released only by their owner-authorized open services,
+// never by this generic proxy. Decode until stable (without an encoding-depth
+// bypass); decoding escapes individually also tolerates malformed residual '%'
+// sequences. Check as components arrive so later '..' cannot erase a denial.
+function isHeaderSwapPrivateStorageKey(input: string): boolean {
+  let decoded = input;
+  for (;;) {
+    const next = decoded.replace(/%([0-9a-f]{2})/gi, (_match, hex: string) =>
+      String.fromCharCode(Number.parseInt(hex, 16)),
+    );
+    if (next === decoded) break;
+    decoded = next;
+  }
+
+  const normalized: string[] = [];
+  for (const part of decoded.replace(/\\/g, "/").toLowerCase().split("/")) {
+    if (!part || part === ".") continue;
+    if (part === "..") {
+      normalized.pop();
+      continue;
+    }
+    if (part === "docgen-header-swap" && normalized.at(-1) === "private") return true;
+    normalized.push(part);
+  }
+  return false;
+}
+
 export function registerStorageProxy(app: Express) {
   app.get("/manus-storage/*", async (req, res) => {
     const key = (req.params as unknown as Record<string, string>)[0];
-    if (isAvowPrivateStorageKey(key ?? "") || isAvowPrivateStorageKey(req.originalUrl.split("?")[0])) {
+    const paths = [key ?? "", req.originalUrl.split("?")[0]];
+    if (paths.some(path => isAvowPrivateStorageKey(path) || isHeaderSwapPrivateStorageKey(path))) {
       res.set("Cache-Control", "no-store").status(404).send("Storage object not found");
       return;
     }

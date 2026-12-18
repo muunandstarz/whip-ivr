@@ -769,7 +769,7 @@ def finalize(doc, snapshots, amount, forbidden):
 
 
 def validate_input(value):
-    require(isinstance(value, dict) and set(value) <= {"estimate", "imageReport", "claimNumber", "documentTitle", "settings"}, "Invalid header swap request.")
+    require(isinstance(value, dict) and set(value) <= {"estimate", "imageReport", "claimNumber", "documentTitle", "settings", "customerDetails", "naming"}, "Invalid header swap request.")
     defaults = {"companyName": "Whip Claims Management", "addressLines": ["PO BOX 10622", "Rockville, MD 20850"], "phone": "(855) 906-5949", "supplementLine": "For supplement requests call the number above", "logoEnabled": False}
     settings = value.get("settings", {})
     require(isinstance(settings, dict) and set(settings) <= set(defaults), "Invalid header settings.")
@@ -803,12 +803,18 @@ def validate_input(value):
         total += len(data)
         files.append((kind, name, data))
     require(total <= MAX_TOTAL, "Combined uploads exceed 30 MiB.")
+    if "customerDetails" in value or "naming" in value:
+        import pdf_customer_details as customer
+        customer.validate_classic(value, files)
     return files, settings, claim, document_title
 
 
 def transform(value):
     native_runtime()
     files, settings, override, document_title = validate_input(value)
+    if "customerDetails" in value or "naming" in value:
+        import pdf_customer_details as customer
+        return customer.classic_transform(value, files, settings, transform)
     fontset = fonts()
     originals, outputs, removed = [], [], []
     estimate = open_pdf(files[0][2], 50)

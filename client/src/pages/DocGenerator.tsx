@@ -8077,7 +8077,7 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
     const next = ["coverage-tnc", "coi-whip", "coi-klutch"].includes(draft.tabKey) ? draft.tabKey as DocGenTab : normalizeDocGeneratorTab(draft.tabKey);
     draftSaveTab.current = next;
     const data = draft.formData && typeof draft.formData === "object" && !Array.isArray(draft.formData) ? draft.formData as Record<string, unknown> : {};
-    const finalizedHeader = next === "estimate-header-swap" && (draft.status === "finalized" || data.version === 1 || data.version === 2);
+    const finalizedHeader = next === "estimate-header-swap" && (draft.status === "finalized" || [1, 2, 3, 4].includes(Number(data.version)));
     genericDraftIdentity.current = finalizedHeader ? undefined : { tabKey: next, id: draft.id };
     setActiveTab(next);
     setCurrentDraftId(finalizedHeader ? undefined : draft.id);
@@ -8086,7 +8086,7 @@ export default function DocGenerator({ initialTab: directInitialTab }: { initial
       nativeDraftOrigins.current[next] = draft.id;
       nativeFormOrigins.current[next] = data;
     }
-    setCurrentFormData(finalizedHeader ? (data.version === 2 ? { savedPdfHeaderSwapId: draft.id } : { savedHeaderSwapId: draft.id }) : data);
+    setCurrentFormData(finalizedHeader ? ([2, 3].includes(Number(data.version)) ? { savedPdfHeaderSwapId: draft.id } : { savedHeaderSwapId: draft.id }) : data);
     setFormResetKey(key => key + 1);
     setShowMyDocs(false);
     if (!Object.keys(data).length) {

@@ -3,11 +3,13 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { pdfCustomerFilename, validatePdfCustomerReceipts } from "../shared/pdfCustomerDetails";
 import {
   ESTIMATE_HEADER_MAX_PDF_BYTES,
   ESTIMATE_HEADER_MAX_TOTAL_BYTES,
   estimateHeaderSwapInputSchema,
   estimateHeaderSwapOutputSchema,
+  ESTIMATE_HEADER_MAX_OUTPUT_BYTES,
   type EstimateHeaderSwapInput,
   type EstimateHeaderSwapOutput,
 } from "../shared/estimateHeaderSwap";
@@ -89,6 +91,9 @@ export async function transformEstimateHeaders(input: EstimateHeaderSwapInput): 
       throw new Error("Estimate header swap PDF exceeds the 20 MiB limit.");
     return { filename: file.filename, size: bytes.length, sha256: sha256(bytes) };
   });
+  (["estimate", "imageReport"] as const).forEach((kind, index) => {
+    if ([parsed.customerDetails?.[kind], parsed.naming?.[kind]].some(value => value && value.sourceSha256 !== originals[index].sha256)) throw new Error("Source hash changed; review these exact PDF bytes again.");
+  });
   if (originals.reduce((total, file) => total + file.size, 0) > ESTIMATE_HEADER_MAX_TOTAL_BYTES)
     throw new Error("Estimate header swap uploads exceed the 30 MiB combined limit.");
   if (activeWorkers >= MAX_WORKERS) throw new Error("Estimate header swap is busy; retry when a current run completes.");
@@ -140,20 +145,41 @@ export async function transformEstimateHeaders(input: EstimateHeaderSwapInput): 
       child.stdin.end(JSON.stringify(parsed));
     });
     const output = estimateHeaderSwapOutputSchema.parse(JSON.parse(raw));
-    if (output.files[0].kind !== "estimate" || output.files[1].kind !== "imageReport")
-      throw new Error("Estimate header swap returned an invalid file pair.");
-    output.report.originals.forEach((file, index) => {
-      const original = originals[index];
-      if (file.filename !== original.filename || file.size !== original.size || file.sha256 !== original.sha256)
-        throw new Error("Estimate header swap original receipt mismatch; no output was released.");
-    });
-    output.files.forEach(file => {
-      const bytes = Buffer.from(file.base64, "base64");
-      if (bytes.toString("base64") !== file.base64 || bytes.length !== file.size || sha256(bytes) !== file.sha256 || !bytes.subarray(0, 5).equals(Buffer.from("%PDF-")))
-        throw new Error("Estimate header swap output receipt mismatch; no output was released.");
-    });
+    validateEstimateHeaderSwapResult(parsed, output);
     return output;
   } finally {
     activeWorkers--;
   }
+}
+
+export function estimateHeaderExpectedFilename(source: { filename: string }, naming?: { lastName: string; vin: string }): string {
+  return naming ? pdfCustomerFilename({ ...source, naming }) : source.filename.slice(0, -4) + " - Whip.pdf";
+}
+export function estimateHeaderRemovedPages(report: EstimateHeaderSwapOutput["report"]): number {
+  return report.removed.filter(value => /^Estimate page \d+: entire warranty-only page and Customer Total\/Received\/Balance billing block$/.test(value)).length;
+}
+/** Full validation precedes every storage write, including injected transforms. */
+export function validateEstimateHeaderSwapResult(input: EstimateHeaderSwapInput, output: EstimateHeaderSwapOutput): void {
+  const parsed = estimateHeaderSwapInputSchema.parse(input), kinds = ["estimate", "imageReport"] as const;
+  if (!output.report.customerDetails && output.report.protectedVerified !== undefined) throw new Error("Unexpected customer protection receipt on a legacy response.");
+  if (output.report.customerDetails && output.report.protectedVerified !== true) throw new Error("Customer updates require verified protected content.");
+  if (output.files.length !== 2 || output.report.originals.length !== 2 || output.report.originals[0].pages > 50 || output.report.originals[1].pages > 100
+    || output.report.originals.some(file => file.size > ESTIMATE_HEADER_MAX_PDF_BYTES) || output.report.originals.reduce((sum, file) => sum + file.size, 0) > ESTIMATE_HEADER_MAX_TOTAL_BYTES
+    || output.report.originals.reduce((sum, file) => sum + file.pages, 0) > 150 || output.files.reduce((sum, file) => sum + file.pages, 0) > 150
+    || output.files.reduce((sum, file) => sum + file.size, 0) > ESTIMATE_HEADER_MAX_OUTPUT_BYTES) throw new Error("Estimate header swap page or size receipt mismatch.");
+  const removedPages = estimateHeaderRemovedPages(output.report);
+  if (removedPages > 1) throw new Error("Estimate header swap warranty reduction receipt mismatch.");
+  validatePdfCustomerReceipts(kinds.map((id, index) => ({ id, sha256: output.report.originals[index].sha256, customerDetails: parsed.customerDetails?.[id], naming: parsed.naming?.[id] })), output.files, output.report.customerDetails);
+  kinds.forEach((kind, index) => {
+    const source = parsed[kind], original = output.report.originals[index], file = output.files[index];
+    const bytes = Buffer.from(source.base64, "base64"), result = Buffer.from(file.base64, "base64");
+    try {
+      const sourceHash = sha256(bytes);
+      if (original.filename !== source.filename || original.size !== bytes.length || original.sha256 !== sourceHash || bytes.toString("base64") !== source.base64 || !bytes.subarray(0, 5).equals(Buffer.from("%PDF-"))) throw new Error("The original PDF changed; original receipt mismatch. Nothing was saved.");
+      if (file.kind !== kind || file.filename !== estimateHeaderExpectedFilename(source, parsed.naming?.[kind])
+        || file.pages !== original.pages - (index === 0 ? removedPages : 0) + (output.report.customerDetails?.[index].addedPages ?? 0)
+        || result.toString("base64") !== file.base64 || result.length !== file.size || sha256(result) !== file.sha256 || !result.subarray(0, 5).equals(Buffer.from("%PDF-"))) throw new Error("Estimate header swap output PDF receipt mismatch; no output was released.");
+      if ([parsed.customerDetails?.[kind], parsed.naming?.[kind]].some(value => value && value.sourceSha256 !== sourceHash)) throw new Error("Source hash changed; review these exact PDF bytes again.");
+    } finally { bytes.fill(0); result.fill(0); }
+  });
 }

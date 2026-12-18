@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ESTIMATE_HEADER_MAX_PDF_BYTES, ESTIMATE_HEADER_MAX_OUTPUT_BYTES } from "../shared/estimateHeaderSwap";
+import { pdfCustomerFilename, validatePdfCustomerReceipts } from "../shared/pdfCustomerDetails";
 import {
   pdfHeaderSwapInputSchema, pdfHeaderAnalysisSchema, pdfHeaderSwapOutputSchema,
   PDF_HEADER_MAX_TOTAL_BYTES, PDF_HEADER_MAX_TOTAL_PAGES,
@@ -36,6 +37,8 @@ async function run(operation: "analyze" | "transform", input: PdfHeaderSwapInput
     const hash = sha256(bytes);
     if (document.selection && document.selection.sourceSha256 !== hash)
       throw new Error("Source hash changed; analyze and review these PDF bytes again.");
+    if ([document.customerDetails, document.naming].some(value => value && value.sourceSha256 !== hash))
+      throw new Error("Source hash changed; review these exact PDF bytes again.");
     return { id: document.id, filename: document.filename, sha256: hash, size: bytes.length };
   });
   if (originals.reduce((sum, item) => sum + item.size, 0) > PDF_HEADER_MAX_TOTAL_BYTES)
@@ -116,15 +119,7 @@ async function run(operation: "analyze" | "transform", input: PdfHeaderSwapInput
     checkOriginals(output.report.originals);
     if (output.files.length !== originals.length || output.files.reduce((sum, file) => sum + file.size, 0) > ESTIMATE_HEADER_MAX_OUTPUT_BYTES)
       throw new Error("PDF output count or size mismatch; no output was released.");
-    output.files.forEach((file, index) => {
-      const bytes = Buffer.from(file.base64, "base64");
-      const source = parsed.documents[index];
-      const expectedName = source.filename.slice(0, -4).slice(0, 169) + " - Whip.pdf";
-      if (file.id !== source.id || file.filename !== expectedName || file.pages !== output.report.originals[index].pages
-        || bytes.toString("base64") !== file.base64 || bytes.length !== file.size || sha256(bytes) !== file.sha256
-        || !bytes.subarray(0, 5).equals(Buffer.from("%PDF-")))
-        throw new Error("PDF output receipt mismatch; no output was released.");
-    });
+    validatePdfHeaderSwapResult(parsed, output);
     return output;
   } finally {
     activeWorkers--;
@@ -137,4 +132,27 @@ export async function analyzePdfHeaders(input: PdfHeaderSwapInput): Promise<PdfH
 
 export async function transformPdfHeaders(input: PdfHeaderSwapInput): Promise<PdfHeaderSwapOutput> {
   return await run("transform", input) as PdfHeaderSwapOutput;
+}
+
+/** Re-run all source, customer, name, byte and page guards even for injected storage transforms. */
+export function validatePdfHeaderSwapResult(input: PdfHeaderSwapInput, output: PdfHeaderSwapOutput): void {
+  const parsed = pdfHeaderSwapInputSchema.parse(input);
+  if (output.files.length !== parsed.documents.length || output.report.originals.length !== parsed.documents.length
+    || output.report.originals.reduce((sum, file) => sum + file.pages, 0) > PDF_HEADER_MAX_TOTAL_PAGES
+    || output.files.reduce((sum, file) => sum + file.pages, 0) > PDF_HEADER_MAX_TOTAL_PAGES
+    || output.files.reduce((sum, file) => sum + file.size, 0) > ESTIMATE_HEADER_MAX_OUTPUT_BYTES) throw new Error("PDF count or total page/size receipt mismatch.");
+  validatePdfCustomerReceipts(parsed.documents.map((source, index) => ({ ...source, sha256: output.report.originals[index].sha256 })), output.files, output.report.customerDetails);
+  parsed.documents.forEach((source, index) => {
+    const original = output.report.originals[index], file = output.files[index];
+    const bytes = Buffer.from(source.base64, "base64"), result = Buffer.from(file.base64, "base64");
+    try {
+      const sourceHash = sha256(bytes), added = output.report.customerDetails?.[index].addedPages ?? 0;
+      if (original.id !== source.id || original.filename !== source.filename || original.size !== bytes.length || original.sha256 !== sourceHash
+        || file.id !== source.id || file.filename !== pdfCustomerFilename(source) || file.pages !== original.pages + added
+        || bytes.toString("base64") !== source.base64 || !bytes.subarray(0, 5).equals(Buffer.from("%PDF-"))
+        || result.toString("base64") !== file.base64 || result.length !== file.size || sha256(result) !== file.sha256 || !result.subarray(0, 5).equals(Buffer.from("%PDF-"))
+        || [source.selection, source.customerDetails, source.naming].some(value => value && value.sourceSha256 !== sourceHash)
+        || (source.selection && (source.selection.pages.length !== original.pages || source.selection.pages.some(page => page.page > original.pages)))) throw new Error("PDF output or original receipt mismatch; no output was released.");
+    } finally { bytes.fill(0); result.fill(0); }
+  });
 }

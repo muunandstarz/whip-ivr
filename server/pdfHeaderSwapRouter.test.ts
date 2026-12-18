@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-const m = vi.hoisted(() => ({ analyze: vi.fn(), transform: vi.fn(), save: vi.fn(), list: vi.fn(), open: vi.fn(), claimsAccess: true }));
+const m = vi.hoisted(() => ({ analyze: vi.fn(), transform: vi.fn(), save: vi.fn(), list: vi.fn(), open: vi.fn(), classicTransform: vi.fn(), classicSave: vi.fn(), claimsAccess: true }));
 vi.mock("./pdfHeaderSwap", () => ({ analyzePdfHeaders: m.analyze, transformPdfHeaders: m.transform }));
 vi.mock("./pdfHeaderSwapFiles", () => ({ pdfHeaderSwapFilesService: { save: m.save, list: m.list, open: m.open } }));
+vi.mock("./estimateHeaderSwap", () => ({ transformEstimateHeaders: m.classicTransform }));
+vi.mock("./estimateHeaderSwapFiles", () => ({ headerSwapFilesService: { save: m.classicSave } }));
 vi.mock("./db", () => ({ getDb: vi.fn(async () => ({ select: () => ({ from: (table: unknown) => {
   expect(table).toBe(avowWorkspaceMembers);
   return { where: () => ({ limit: async () => [{ claimsAccess: m.claimsAccess, role: "none", active: true }] }) };
@@ -41,4 +43,37 @@ describe("Protected flexible PDF Header Swap endpoints", () => {
     expect(m.transform).not.toHaveBeenCalled(); expect(m.save).not.toHaveBeenCalled();
   });
   it.each([0, -1, 1.2])("rejects invalid saved record ID %s before signing", async id => { await expect(docgenRouter.createCaller(ctx).openPdfHeaderSwap({ id })).rejects.toMatchObject({ code: "BAD_REQUEST" }); expect(m.open).not.toHaveBeenCalled(); });
+});
+
+describe("Protected reviewed customer protocol passthrough", () => {
+  const details = { sourceSha256: "a".repeat(64), reviewed: true as const, values: { customerName: "Approved Person", customerPhone: "555-0100" } };
+  const naming = { sourceSha256: "a".repeat(64), reviewed: true as const, lastName: "Smith", vin: "1HGCM82633A004352" };
+  it("passes exact customer values/hash/review to analyze, transform and save with no generic draft write", async () => {
+    const caller = docgenRouter.createCaller(ctx);
+    const flexible = { ...input, documents: [{ ...input.documents[0], customerDetails: details, naming }] };
+    await caller.inspectPdfHeaders(flexible); await caller.swapPdfHeaders(flexible); await caller.savePdfHeaderSwap({ ...saveInput, input: flexible });
+    expect(m.analyze).toHaveBeenCalledWith(flexible); expect(m.transform).toHaveBeenCalledWith(flexible); expect(m.save).toHaveBeenCalledWith(user, { ...saveInput, input: flexible });
+    const classic = { estimate: input.documents[0], imageReport: input.documents[0], customerDetails: { estimate: details }, naming: { imageReport: naming }, settings: input.settings };
+    const cleanClassic = { ...classic, estimate: { filename: classic.estimate.filename, base64: classic.estimate.base64 }, imageReport: { filename: classic.imageReport.filename, base64: classic.imageReport.base64 } };
+    await caller.swapEstimateHeaders(cleanClassic);
+    const save = { input: cleanClassic, reviewed: true as const, expectedHashes: { estimate: "a".repeat(64), imageReport: "b".repeat(64) } };
+    await caller.saveEstimateHeaderSwap(save);
+    expect(m.classicTransform).toHaveBeenCalledWith(cleanClassic); expect(m.classicSave).toHaveBeenCalledWith(user, save);
+  });
+  it.each(["unreviewed", "bad-hash", "empty-values", "unknown-key", "nonascii", "phone-length", "bad-vin", "empty-safe-name"])("rejects %s before native/service invocation", async kind => {
+    const caller = docgenRouter.createCaller(ctx), customerDetails: any = structuredClone(details), name: any = structuredClone(naming);
+    if (kind === "unreviewed") customerDetails.reviewed = false;
+    if (kind === "bad-hash") customerDetails.sourceSha256 = "bad";
+    if (kind === "empty-values") customerDetails.values = { customerName: " " };
+    if (kind === "unknown-key") customerDetails.values.policy = "123";
+    if (kind === "nonascii") customerDetails.values.customerName = "Jos\u00e9";
+    if (kind === "phone-length") customerDetails.values.customerPhone = "5".repeat(41);
+    if (kind === "bad-vin") name.vin = "1234567I";
+    if (kind === "empty-safe-name") name.lastName = "._- /";
+    const flexible = { ...input, documents: [{ ...input.documents[0], customerDetails, naming: name }] };
+    await expect(caller.swapPdfHeaders(flexible)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    const classic = { estimate: { filename: input.documents[0].filename, base64: input.documents[0].base64 }, imageReport: { filename: input.documents[0].filename, base64: input.documents[0].base64 }, customerDetails: { estimate: customerDetails }, naming: { imageReport: name } };
+    await expect(caller.swapEstimateHeaders(classic)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(m.transform).not.toHaveBeenCalled(); expect(m.classicTransform).not.toHaveBeenCalled(); expect(m.save).not.toHaveBeenCalled(); expect(m.classicSave).not.toHaveBeenCalled();
+  });
 });
